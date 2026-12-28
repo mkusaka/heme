@@ -43,7 +43,7 @@ pub fn fts_index_column(
     let mut pos: u32 = 0;
     while fts_next_token(cfg, raw, &mut at, &mut tok, retained)? {
         charge(retained, 40)?;
-        let id = match terms.ids.index_of(&tok) {
+        let id = match terms.ids.index_of_slice_opt(&tok) {
             Some(i) => i,
             None => {
                 *bytes += 12 + tok.len() as u64;
@@ -123,7 +123,7 @@ pub fn fts_build_doc_terms(
         let len = terms.positions.len() as u64 - start;
         charge(
             &mut retained,
-            64 + terms.ids.keys_view()[term as u64 as usize].len() as u64 + len,
+            64 + terms.ids.keys[term as u64 as usize].len() as u64 + len,
         )?;
         terms.posts.push(FtsPosting {
             term,
@@ -1023,7 +1023,7 @@ pub fn fts_query_has_match(q: &Query) -> bool {
 
 #[derive(Debug)]
 pub struct FtsSrcCols {
-    pub names: Vec<String>,
+    pub names: Vec<Str>,
     pub has_rowid: bool,
     pub is_fts: bool,
 }
@@ -1044,10 +1044,10 @@ pub fn fts_visible_col_names(
         && (src.in_main || lookup_cte(env, &src.name).is_none())
     {
         if name_eq(&src.name, "sqlite_schema") || name_eq(&src.name, "sqlite_master") {
-            let mut names: Vec<String> = Vec::new();
+            let mut names: Vec<Str> = Vec::new();
             for c in schema_columns().iter() {
                 if matches!(c.visibility, Visibility::Visible) {
-                    names.push(c.name.to_string());
+                    names.push(c.name.to_text());
                 }
             }
             return Some(FtsSrcCols {
@@ -1057,10 +1057,10 @@ pub fn fts_visible_col_names(
             });
         }
         if let Some(ti) = s.table_index(&src.name) {
-            let mut names: Vec<String> = Vec::new();
+            let mut names: Vec<Str> = Vec::new();
             for c in s.tables[ti as usize].cols.iter() {
                 if matches!(c.visibility, Visibility::Visible) {
-                    names.push(c.name.to_string());
+                    names.push(c.name.to_text());
                 }
             }
             return Some(FtsSrcCols {
@@ -1070,9 +1070,9 @@ pub fn fts_visible_col_names(
             });
         }
         if let Some(fi) = s.fts_index(&src.name) {
-            let mut names: Vec<String> = vec![s.fts[fi as usize].name.to_string()];
+            let mut names: Vec<Str> = vec![s.fts[fi as usize].name.to_text()];
             for cname in s.fts[fi as usize].cols.iter() {
-                names.push(cname.to_string());
+                names.push(cname.to_text());
             }
             return Some(FtsSrcCols {
                 names,
@@ -1082,13 +1082,13 @@ pub fn fts_visible_col_names(
         }
     }
     if let Some((cols, _)) = describe_source_cols(p, s, env, src, depth) {
-        let mut names: Vec<String> = Vec::new();
+        let mut names: Vec<Str> = Vec::new();
         let mut has_rowid = false;
         for c in cols.iter() {
             if matches!(c.visibility, Visibility::Rowid) {
                 has_rowid = true;
             } else {
-                names.push(c.name.to_string());
+                names.push(c.name.to_text());
             }
         }
         return Some(FtsSrcCols {
@@ -1445,7 +1445,7 @@ pub fn fts_eval_rhs(
             let mut reach = vec![false; eq.exprs.len()];
             let mut stack: Vec<u64> = vec![rhs.raw as u64];
             while !stack.is_empty() {
-                let Ok(idx) = stack.pop().ok_or(NotFound) else {
+                let Ok(idx) = stack.pop().ok_or(NotFound {}) else {
                     break;
                 };
                 if idx >= reach.len() as u64 || reach[idx as usize] {
@@ -1488,7 +1488,7 @@ pub fn fts_eval_rhs(
                 expr: rhs,
                 alias: None,
                 is_star: false,
-                label: String::new(),
+                label: Str::new(),
             });
             eq.projected = eq.exprs.len() as u64;
             let empty_t = TableRef {
@@ -1779,8 +1779,8 @@ pub fn fts_collect_and_matches(
             fts_neutralize_expr(q, rhs, 0);
             if owner_src.is_none() && matches!(q.sources[chosen_si as usize].join, JoinKind::Left) {
                 let qlabel = match &q.sources[chosen_si as usize].alias {
-                    Some(a) => a.to_string(),
-                    None => q.sources[chosen_si as usize].name.to_string(),
+                    Some(a) => a.to_text(),
+                    None => q.sources[chosen_si as usize].name.to_text(),
                 };
                 let qoff = q.lits.len() as u64 as u32;
                 q.lits.extend_from_slice(qlabel.as_bytes());

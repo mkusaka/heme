@@ -357,11 +357,11 @@ pub struct FileRef {
 
 #[derive(Debug)]
 pub struct Files {
-    pub path: String,
+    pub path: Str,
     // The sidecar names, spelled once per lease: a watched check allocates nothing.
-    pub wal_name: String,
-    pub shm_name: String,
-    pub journal_name: String,
+    pub wal_name: Str,
+    pub shm_name: Str,
+    pub journal_name: Str,
     pub main: Option<FileRef>,
     pub wal: Option<FileRef>,
     pub journal: Option<FileRef>,
@@ -1439,7 +1439,7 @@ pub fn pool_for(g: Geometry, cache: Option<i64>, access: Access) -> Result<Buffe
 pub fn main_is_wal(path: &str) -> bool {
     // A hot rollback journal may still hold the real page one while main carries
     // an uncommitted WAL version header; recovery needs the exclusive writer.
-    let hot = match regular_stat(&format!("{path}-journal")) {
+    let hot = match regular_stat(&heme_rt::text(&[&path, &"-journal"])) {
         Ok(Some(j)) => j.len != 0,
         Ok(None) => false,
         Err(_) => false,
@@ -1491,18 +1491,18 @@ pub fn opening_pager(path: &str, access: Access, scratch: &str) -> Result<Pager,
     let policy = if matches!(access, Access::Reader) {
         ScratchPolicy::ReadOnly
     } else if !scratch.is_empty() {
-        ScratchPolicy::Directory(scratch.to_string())
+        ScratchPolicy::Directory(scratch.to_text())
     } else {
-        ScratchPolicy::Directory(fs::parent(path).unwrap_or_else(|| ".").to_string())
+        ScratchPolicy::Directory(fs::parent(path).unwrap_or_else(|| ".").to_text())
     };
     let head = virtual_head();
     let g = geometry(head.header.page_size, head.header.reserved)?;
     Ok(Pager {
         files: Files {
-            path: path.to_string(),
-            wal_name: format!("{path}-wal"),
-            shm_name: format!("{path}-shm"),
-            journal_name: format!("{path}-journal"),
+            path: path.to_text(),
+            wal_name: heme_rt::text(&[&path, &"-wal"]),
+            shm_name: heme_rt::text(&[&path, &"-shm"]),
+            journal_name: heme_rt::text(&[&path, &"-journal"]),
             main: None,
             wal: None,
             shm: None,

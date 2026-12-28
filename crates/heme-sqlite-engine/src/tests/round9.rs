@@ -18,10 +18,10 @@ pub fn r9_exec(db: &str, sql: &str, out: &mut Bytes) -> Result<Outcome, Error> {
     Ok(res)
 }
 
-pub fn r9_sql(db: &str, sql: &str) -> Result<String, Error> {
+pub fn r9_sql(db: &str, sql: &str) -> Result<Str, Error> {
     let mut out = Bytes::with_capacity(256);
     let _ = r9_exec(db, sql, &mut out)?;
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 pub fn r9_refused(sql: &str) -> bool {

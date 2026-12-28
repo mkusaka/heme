@@ -225,11 +225,11 @@ fn h08_c001_fast_upsert_rejects_explicit_rowid_alias_column_target_and_preserves
             has_do_update_ops: false,
         };
         let mut0 = db.session.pager.mutation;
-        let ucases: &[(OwnedVal, String)] = &[
-            (OwnedVal::Int(99), "u_explicit".to_string()),
-            (OwnedVal::Int(1), "u_conflict".to_string()),
-            (OwnedVal::Text(fd_bytes("bad")), "u_type".to_string()),
-            (OwnedVal::Null, "u_null".to_string()),
+        let ucases: &[(OwnedVal, Str)] = &[
+            (OwnedVal::Int(99), Str::lit("u_explicit")),
+            (OwnedVal::Int(1), Str::lit("u_conflict")),
+            (OwnedVal::Text(fd_bytes("bad")), Str::lit("u_type")),
+            (OwnedVal::Null, Str::lit("u_null")),
         ];
         for uc in ucases.iter() {
             let utargets: Vec<Target> = vec![
@@ -431,7 +431,7 @@ fn h08_c002_free_chain_rejects_short_boundary_and_trunk_crossing_cycles_without_
             let cur = (3 + i) as u32;
             h08_put_next(&mut bb, 512, cur, if i + 1 < bn { cur + 1 } else { 0 });
         }
-        let bp = tt_open(dir, &format!("valid_{bn}"), &bb, 4)?;
+        let bp = tt_open(dir, &Str::from(format!("valid_{bn}")), &bb, 4)?;
         let mut bp_scope = Scoped::new(bp, Pager::close);
         let bp = &mut *bp_scope;
         begin(bp, Transaction::Explicit)?;

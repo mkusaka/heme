@@ -187,7 +187,7 @@ pub fn bk_rec_int(payload: &[u8], i: u64) -> Result<i64, Error> {
     }
 }
 
-pub fn bk_rec_text(payload: &[u8], i: u64) -> Result<String, Error> {
+pub fn bk_rec_text(payload: &[u8], i: u64) -> Result<Str, Error> {
     let mut rec = Rec {
         types: Vec::new(),
         offs: Vec::new(),
@@ -273,8 +273,8 @@ pub fn bk_drive(
 pub fn bk_open(dir: &str, name: &str, image: &mut Bytes, ps: u64) -> Result<Pager, Error> {
     let pages = ((image.len() as u64 / ps) as u32).swap_bytes();
     store_u32_le(image, 28, pages);
-    lp_seed(&format!("{dir}/{name}"), image)?;
-    lp_open(&format!("{dir}/{name}"), dir, 4)
+    lp_seed(&Str::from(format!("{dir}/{name}")), image)?;
+    lp_open(&Str::from(format!("{dir}/{name}")), dir, 4)
 }
 
 pub fn bk_catalog(p: &mut Pager, roots: &[u32]) -> Result<Catalog, Error> {
@@ -301,7 +301,7 @@ pub fn bk_text(id: u64) -> Vec<u8> {
 /// row not divisible by 3 deleted in a second commit: a freelist and stamped trailers.
 pub fn bk_vacuum_seed(dir: &str, name: &str, n: u64, wal: bool) -> Result<u64, Error> {
     let image = tt_image(512, 32, &[PAGE_LEAF_TABLE, PAGE_LEAF_INDEX], 0)?;
-    lp_seed(&format!("{dir}/{name}"), &image)?;
+    lp_seed(&Str::from(format!("{dir}/{name}")), &image)?;
     let mut cfg = Settings {
         sync: SyncPolicy::Default,
         threshold: 1000,
@@ -313,7 +313,7 @@ pub fn bk_vacuum_seed(dir: &str, name: &str, n: u64, wal: bool) -> Result<u64, E
     let mut row = Bytes::new();
     let mut key = Bytes::new();
     {
-        let p = lp_open(&format!("{dir}/{name}"), dir, 4)?;
+        let p = lp_open(&Str::from(format!("{dir}/{name}")), dir, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         begin(p, Transaction::Explicit)?;
@@ -361,15 +361,15 @@ pub fn bk_vacuum_seed(dir: &str, name: &str, n: u64, wal: bool) -> Result<u64, E
     }
     // Stamp every committed page's [480..512) physical trailer in main before opening DELETE/WAL deletions
     // so P06 verifies compact_main preserves real pre-existing destination trailers across every reused page.
-    let mut seeded = lp_read(&format!("{dir}/{name}"))?;
+    let mut seeded = lp_read(&Str::from(format!("{dir}/{name}")))?;
     let pages = seeded.len() as u64 / 512;
     for pg_i in 0..pages {
         for j in 480u64..512 {
             seeded[(pg_i * 512 + j) as usize] = tt_stamp(pg_i + 1, j - 480);
         }
     }
-    lp_seed(&format!("{dir}/{name}"), &seeded)?;
-    let p = lp_open(&format!("{dir}/{name}"), dir, 4)?;
+    lp_seed(&Str::from(format!("{dir}/{name}")), &seeded)?;
+    let p = lp_open(&Str::from(format!("{dir}/{name}")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     if wal {
@@ -825,7 +825,7 @@ fn bulk_p06_compact_main_empties_the_freelist_relocates_roots_and_keeps_every_re
     for &wal in [false, true].iter() {
         let name = if wal { "wal" } else { "del" };
         let old = bk_vacuum_seed(dir, name, 600, wal)?;
-        let p = lp_open(&format!("{dir}/{name}"), dir, 4)?;
+        let p = lp_open(&Str::from(format!("{dir}/{name}")), dir, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         let cookie = header(p).schema_cookie;
@@ -864,7 +864,7 @@ fn bulk_p06_compact_main_empties_the_freelist_relocates_roots_and_keeps_every_re
             &[tt_schema(), now.trees[1].clone(), now.trees[2].clone()],
             &[]
         )?);
-        let main = lp_read(&format!("{dir}/{name}"))?;
+        let main = lp_read(&Str::from(format!("{dir}/{name}")))?;
         assert_eq!(main.len() as u64, page_count(p) * 512);
         for n in 0..page_count(p) {
             for j in 480u64..512 {
@@ -874,7 +874,7 @@ fn bulk_p06_compact_main_empties_the_freelist_relocates_roots_and_keeps_every_re
         if wal {
             assert_eq!(wal_pages(p), 0);
         } else {
-            assert!(!lp_exists(&format!("{dir}/{name}-journal"))?);
+            assert!(!lp_exists(&Str::from(format!("{dir}/{name}-journal")))?);
         }
     }
     Ok(())
@@ -1792,7 +1792,7 @@ fn bulk_compact_main_refuses_a_stale_catalog_and_compacts_a_virtual_empty_databa
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let p = acquire(&format!("{dir}/db"), Access::Exclusive, dir)?;
+    let p = acquire(&Str::from(format!("{dir}/db")), Access::Exclusive, dir)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     virtual_geometry(p, 512, 32)?;
@@ -1862,10 +1862,10 @@ fn bulk_compact_main_refuses_a_stale_catalog_and_compacts_a_virtual_empty_databa
 #[test]
 fn bulk_vacuum_main_honors_pragma_synchronous_and_keeps_unreserved_pages_header_and_index_intact()
 -> TestResult {
-    let cases: [(String, u64); 3] = [
-        ("FULL".to_string(), 5),
-        ("NORMAL".to_string(), 3),
-        ("OFF".to_string(), 0),
+    let cases: [(Str, u64); 3] = [
+        (Str::lit("FULL"), 5),
+        (Str::lit("NORMAL"), 3),
+        (Str::lit("OFF"), 0),
     ];
     for pair in cases.iter() {
         {
@@ -1880,22 +1880,18 @@ fn bulk_vacuum_main_honors_pragma_synchronous_and_keeps_unreserved_pages_header_
                 let _ = db.exec("PRAGMA page_size=512; PRAGMA user_version=42; PRAGMA application_id=99; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT); CREATE INDEX iv ON t(v)")?;
                 let _ = db.exec("BEGIN")?;
                 for i in 1i64..201 {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO t VALUES({i}, {}, 'row-padding-bytes-0123456789')",
                         i % 17
-                    ))?;
+                    )))?;
                 }
                 let _ = db.exec("COMMIT; DELETE FROM t WHERE k % 2 = 0")?;
-                let _ = db.exec(&format!("PRAGMA synchronous={}", pair.0))?;
+                let _ = db.exec(&Str::from(format!("PRAGMA synchronous={}", pair.0)))?;
                 let start = trace_lines()?.len() as u64;
                 let _ = db.exec("VACUUM MAIN")?;
                 let ev = lp_events(
                     start,
-                    &[
-                        "/db".to_string(),
-                        "/db-journal".to_string(),
-                        "/".to_string(),
-                    ],
+                    &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
                 )?;
                 let mut syncs = 0u64;
                 for line in ev.iter() {
@@ -1925,23 +1921,23 @@ fn vacuum_main_preserves_rows_across_borrowed_and_evicted_source_leaves_includin
         let _fs = MemRoot::new();
 
         for &cache in [64i64, 4i64].iter() {
-            let path = format!("/vac-{cache}");
+            let path = Str::from(format!("/vac-{cache}"));
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA page_size=512; PRAGMA cache_size={cache}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, body TEXT); CREATE INDEX iv ON t(v);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA page_size=512; PRAGMA cache_size={cache}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, body TEXT); CREATE INDEX iv ON t(v);")))?;
             let _ = db.exec("BEGIN")?;
             for i in 1i64..161 {
                 if i == 37 || i == 113 {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO t VALUES({i}, {}, hex(zeroblob(450)))",
                         i % 13
-                    ))?;
+                    )))?;
                 } else {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO t VALUES({i}, {}, 'payload-item-{i}-padding')",
                         i % 13
-                    ))?;
+                    )))?;
                 }
             }
             let _ = db.exec("COMMIT; DELETE FROM t WHERE k % 3 = 0")?;

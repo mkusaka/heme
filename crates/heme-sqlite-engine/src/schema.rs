@@ -33,8 +33,8 @@ pub enum Dflt {
     Null,
     Int(i64),
     Real(f64),
-    Text(String),
-    Blob(String),
+    Text(Str),
+    Blob(Str),
     CurrentDate,
     CurrentTime,
     CurrentTimestamp,
@@ -42,7 +42,7 @@ pub enum Dflt {
     /// evaluated once per inserted row. Short-row reads still fail `Unsupported`
     /// (SQLite forbids adding non-constant defaults to non-empty tables; constant
     /// expression forms such as `DEFAULT (CAST(...))` on non-empty ALTER are not folded yet).
-    Expr(String),
+    Expr(Str),
     /// A default this reader cannot evaluate; reading a short row for the column
     /// fails `Unsupported` instead of inventing a value.
     Unsupported,
@@ -77,8 +77,8 @@ pub enum Visibility {
 /// One column definition parsed out of `CREATE TABLE`.
 #[derive(Clone, Debug)]
 pub struct ColSpec {
-    pub name: CompactString,
-    pub decl: CompactString,
+    pub name: Str,
+    pub decl: Str,
     pub affinity: Affinity,
     pub coll: Collation,
     pub has_coll: bool,
@@ -92,11 +92,11 @@ pub struct ColSpec {
     pub slot: i64,
     pub dflt: Dflt,
     /// The original default literal text as written, for PRAGMA table_info.
-    pub dflt_text: Option<String>,
+    pub dflt_text: Option<Str>,
     /// True for any generated column; generated_virtual is one of its kinds.
     pub generated: bool,
     /// The expression text inside the generated column's parentheses.
-    pub generated_expr: String,
+    pub generated_expr: Str,
     pub generated_virtual: bool,
     /// True for an INTEGER PRIMARY KEY AUTOINCREMENT column.
     pub autoincrement: bool,
@@ -413,16 +413,16 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
         return None;
     }
     let name = span_text(b, first);
-    let mut decl = String::new();
+    let mut decl = Str::new();
     let mut in_decl = true;
     let mut pk = false;
     let mut generated = false;
     let mut generated_virtual = false;
-    let mut generated_expr = String::new();
+    let mut generated_expr = Str::new();
     let mut autoincrement = false;
     let mut not_null = false;
     let mut dflt: Dflt = Dflt::None;
-    let mut dflt_text: Option<String> = None;
+    let mut dflt_text: Option<Str> = None;
     let mut coll: Collation = Collation::Binary;
     let mut at = tok_after(first);
     while at < to {
@@ -478,7 +478,7 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
                     },
                 )
                 .trim_ascii()
-                .to_string(),
+                .to_text(),
             );
             at = next;
         } else if tok_is(b, t, "PRIMARY") {
@@ -554,7 +554,7 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
                 },
             )
             .trim_ascii()
-            .to_string();
+            .to_text();
             at = cl + 1;
             generated_virtual = true;
             let kind = lex_at(b, at);
@@ -570,7 +570,7 @@ pub fn parse_column_def(b: &[u8], from: u64, to: u64, desc: &mut bool) -> Option
     let integer_pk = pk && !*desc && decl_eq_integer(&decl);
     Some(ColSpec {
         name,
-        decl: CompactString::from(decl),
+        decl,
         affinity: aff,
         pk,
         integer_pk,
@@ -622,7 +622,7 @@ pub fn default_token(b: &[u8], t: Token, sign: u8, depth: u64) -> (Dflt, Option<
             if sign == b'-' {
                 Dflt::Unsupported
             } else {
-                Dflt::Text(span_text(b, t).into())
+                Dflt::Text(span_text(b, t))
             },
             None,
         );
@@ -630,7 +630,7 @@ pub fn default_token(b: &[u8], t: Token, sign: u8, depth: u64) -> (Dflt, Option<
     if t.kind == TK_QUOTED {
         return (
             if depth == 0 && sign == 0 {
-                Dflt::Text(span_text(b, t).into())
+                Dflt::Text(span_text(b, t))
             } else {
                 Dflt::Unsupported
             },
@@ -705,7 +705,7 @@ pub fn parse_default_inner(b: &[u8], at: u64, to: u64, depth: u64) -> ParsedDefa
     }
     if t.kind == TK_BLOB {
         return ParsedDefault {
-            value: Dflt::Blob(span_text(b, t).into()),
+            value: Dflt::Blob(span_text(b, t)),
             next: tok_after(t),
             int_min: None,
         };
@@ -778,7 +778,7 @@ pub fn parse_default_inner(b: &[u8], at: u64, to: u64, depth: u64) -> ParsedDefa
                 };
             }
             return ParsedDefault {
-                value: Dflt::Expr(expr.to_string()),
+                value: Dflt::Expr(expr.to_text()),
                 next: close + 1,
                 int_min: None,
             };
@@ -800,7 +800,7 @@ pub fn parse_default_inner(b: &[u8], at: u64, to: u64, depth: u64) -> ParsedDefa
         && (!ddl_word_in(b, lit_tok, &DDL_TYPE_WORDS) || tok_is(b, lit_tok, "INDEXED"))
     {
         return ParsedDefault {
-            value: Dflt::Text(raw_text(b, lit_tok).into()),
+            value: Dflt::Text(raw_text(b, lit_tok)),
             next,
             int_min: None,
         };
@@ -1130,9 +1130,9 @@ pub struct GenExpr {
 /// A read-only table: its root page, its DDL, and its parsed columns.
 #[derive(Clone, Debug)]
 pub struct Table {
-    pub name: String,
+    pub name: Str,
     pub root: u32,
-    pub sql: String,
+    pub sql: Str,
     pub cols: Vec<ColSpec>,
     pub rowid_alias: Option<u32>,
     pub without_rowid: bool,
@@ -1148,14 +1148,14 @@ pub struct Table {
 /// A secondary index: its root page and key columns by table index.
 #[derive(Clone, Debug)]
 pub struct DbIndex {
-    pub name: String,
-    pub table: String,
+    pub name: Str,
+    pub table: Str,
     pub root: u32,
     pub unique: bool,
     pub layout: IndexLayout,
-    pub sql: String,
+    pub sql: Str,
     /// Partial index WHERE expression text, empty for a full index.
-    pub predicate: String,
+    pub predicate: Str,
 }
 
 /// Every table, index and view named by `sqlite_schema`.
@@ -1228,7 +1228,7 @@ pub fn parse_create_view(sql: &str, fallback: &str) -> Option<CommonTable> {
             return None;
         }
     }
-    let mut columns: Vec<String> = Vec::new();
+    let mut columns: Vec<Str> = Vec::new();
     if d.punct(b'(') {
         let open = d.take();
         let close = find_close_paren(b, open.off);
@@ -1242,7 +1242,7 @@ pub fn parse_create_view(sql: &str, fallback: &str) -> Option<CommonTable> {
             {
                 return None;
             }
-            columns.push(span_text(b, col).into());
+            columns.push(span_text(b, col));
         }
         d.at = close + 1;
     }
@@ -1262,11 +1262,11 @@ pub fn parse_create_view(sql: &str, fallback: &str) -> Option<CommonTable> {
         return None;
     }
     Some(CommonTable {
-        name: fallback.to_string(),
+        name: fallback.to_text(),
         columns,
         sql: body,
         base: None,
-        definition: String::new(),
+        definition: Str::new(),
         body_at: 0,
     })
 }
@@ -1417,7 +1417,7 @@ pub fn collect_physical(
     Ok(())
 }
 
-pub fn text_field(row: &[OwnedVal], i: u64) -> Result<String, Error> {
+pub fn text_field(row: &[OwnedVal], i: u64) -> Result<Str, Error> {
     if i >= row.len() as u64 {
         return Err(Error::Corrupt);
     }
@@ -1428,7 +1428,7 @@ pub fn text_field(row: &[OwnedVal], i: u64) -> Result<String, Error> {
         });
     }
     if i == 4 && matches!(row[i as usize], OwnedVal::Null) {
-        return Ok(String::new());
+        return Ok(Str::new());
     }
     Err(Error::Corrupt)
 }
@@ -1606,18 +1606,18 @@ pub fn starts_create_unique(sql: &str) -> bool {
 }
 
 /// The WHERE predicate text of a partial index SQL statement, or empty.
-pub fn index_predicate_text(sql: &str) -> String {
+pub fn index_predicate_text(sql: &str) -> Str {
     let b = sql.as_bytes();
     let Some(open) = find_open_paren(b, 0) else {
-        return String::new();
+        return Str::new();
     };
     let close = find_close_paren(b, open);
     if close >= b.len() as u64 {
-        return String::new();
+        return Str::new();
     }
     let at = lex_at(b, close + 1);
     if !tok_is(b, at, "WHERE") {
-        return String::new();
+        return Str::new();
     }
     let start = tok_after(at);
     let end: u64 = if !b.is_empty() && b[b.len() - 1] == b';' {
@@ -1626,7 +1626,7 @@ pub fn index_predicate_text(sql: &str) -> String {
         b.len() as u64
     };
     if start > end {
-        return String::new();
+        return Str::new();
     }
     raw_text(
         b,
@@ -1637,5 +1637,5 @@ pub fn index_predicate_text(sql: &str) -> String {
         },
     )
     .trim_ascii()
-    .to_string()
+    .to_text()
 }

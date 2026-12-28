@@ -12,7 +12,7 @@ pub enum SetOp {
 #[derive(Clone, Debug)]
 pub struct Arm {
     pub op: SetOp,
-    pub sql: String,
+    pub sql: Str,
     pub base: Option<u64>,
     pub after_with: bool,
 }
@@ -104,13 +104,13 @@ pub fn compound_tail(p: &mut Parser<'_>, q: &mut Query) -> Result<bool, Error> {
         expr: star,
         alias: None,
         is_star: true,
-        label: String::new(),
+        label: Str::new(),
     });
     q.projected = q.exprs.len() as u64;
     q.sources.push(Source {
-        name: String::new(),
+        name: Str::new(),
         alias: None,
-        sql: String::new(),
+        sql: Str::new(),
         join: JoinKind::First,
         on: None,
         using_cols: Vec::new(),
@@ -343,8 +343,8 @@ pub fn combine_rows(
 #[derive(Debug)]
 pub struct CompoundOrderKey {
     pub order_idx: u64,
-    pub name: String,
-    pub qualifier: Option<String>,
+    pub name: Str,
+    pub qualifier: Option<Str>,
     pub in_main: bool,
     pub saw_truth: bool,
     pub resolved: Option<u32>,
@@ -551,9 +551,9 @@ pub fn compound_order_keys(q: &Query) -> Vec<CompoundOrderKey> {
         let ExprKind::Name(span) = node.kind else {
             continue;
         };
-        let name = span_str(&q.lits, span).to_string();
+        let name = span_str(&q.lits, span).to_text();
         let qualifier = match node.qualifier {
-            Some(qs) => Some(span_str(&q.lits, qs).to_string()),
+            Some(qs) => Some(span_str(&q.lits, qs).to_text()),
             None => None,
         };
         let mut qual_span: Option<StrSpan> = None;

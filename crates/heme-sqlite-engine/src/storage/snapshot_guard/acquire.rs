@@ -1177,7 +1177,7 @@ pub fn downgrade_wal_writer(p: &mut Pager) -> Result<(), Error> {
         pin_live(
             fd,
             IndexRights::ReadWrite,
-            &Some(p.files.shm_name.to_string()),
+            &Some(p.files.shm_name.to_text()),
         )
     });
     let pin = match pin_holder {

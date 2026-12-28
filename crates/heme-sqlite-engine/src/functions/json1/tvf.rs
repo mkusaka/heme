@@ -11,20 +11,20 @@ pub fn j_tvf_describe_rel() -> Relation {
     rel.cols.push(rid);
     rel.set_coll.push(None);
     rel.in_coll.push(Collation::Binary);
-    let vis_names: [String; 8] = [
-        "key".to_string(),
-        "value".to_string(),
-        "type".to_string(),
-        "atom".to_string(),
-        "id".to_string(),
-        "parent".to_string(),
-        "fullkey".to_string(),
-        "path".to_string(),
+    let vis_names: [Str; 8] = [
+        Str::lit("key"),
+        Str::lit("value"),
+        Str::lit("type"),
+        Str::lit("atom"),
+        Str::lit("id"),
+        Str::lit("parent"),
+        Str::lit("fullkey"),
+        Str::lit("path"),
     ];
     let mut i: u64 = 0;
     while i < 8 {
         let mut c = result_column(
-            CompactString::from(&*vis_names[i as usize]),
+            Str::from(&*vis_names[i as usize]),
             Affinity::None,
             Collation::Binary,
             i + 1,
@@ -155,20 +155,20 @@ pub fn j_tvf_node_vals(
     doc: &JDoc,
     id: u64,
     tmp: &mut Bytes,
-) -> Result<(OwnedVal, String, OwnedVal), Error> {
+) -> Result<(OwnedVal, Str, OwnedVal), Error> {
     if id >= doc.nodes.len() as u64 {
         return Err(Error::Corrupt);
     }
     match &doc.nodes[id as usize].kind {
-        JKind::Null => Ok((OwnedVal::Null, "null".to_string(), OwnedVal::Null)),
-        JKind::True => Ok((OwnedVal::Int(1), "true".to_string(), OwnedVal::Int(1))),
-        JKind::False => Ok((OwnedVal::Int(0), "false".to_string(), OwnedVal::Int(0))),
+        JKind::Null => Ok((OwnedVal::Null, Str::lit("null"), OwnedVal::Null)),
+        JKind::True => Ok((OwnedVal::Int(1), Str::lit("true"), OwnedVal::Int(1))),
+        JKind::False => Ok((OwnedVal::Int(0), Str::lit("false"), OwnedVal::Int(0))),
         JKind::RawNumber(b) => {
             tmp.clear();
             let ty = if j_is_int_number(b) {
-                "integer".to_string()
+                Str::lit("integer")
             } else {
-                "real".to_string()
+                Str::lit("real")
             };
             let v = j_node_number(b, tmp);
             let ov = match v {
@@ -176,19 +176,19 @@ pub fn j_tvf_node_vals(
                 Val::Real(f) => OwnedVal::Real(f),
                 _ => OwnedVal::Null,
             };
-            Ok((ov.clone(), ty.to_string(), ov))
+            Ok((ov.clone(), ty.to_text(), ov))
         }
         JKind::RawString(raw) => {
             let dec = j_decode_string(raw, true);
             let ov = OwnedVal::Text(dec.clone());
-            Ok((ov, "text".to_string(), OwnedVal::Text(dec)))
+            Ok((ov, Str::lit("text"), OwnedVal::Text(dec)))
         }
         JKind::Array(_) => {
             tmp.clear();
             j_write(doc, id, tmp)?;
             Ok((
                 OwnedVal::Text(own_bytes(tmp)),
-                "array".to_string(),
+                Str::lit("array"),
                 OwnedVal::Null,
             ))
         }
@@ -197,7 +197,7 @@ pub fn j_tvf_node_vals(
             j_write(doc, id, tmp)?;
             Ok((
                 OwnedVal::Text(own_bytes(tmp)),
-                "object".to_string(),
+                Str::lit("object"),
                 OwnedVal::Null,
             ))
         }

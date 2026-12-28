@@ -439,7 +439,12 @@ pub fn index_set(
             continue;
         }
         set_key(v, key_mode, coll, buf, &mut bytes);
-        if set.index.index_of(&bytes).ok_or(NotFound).is_ok() {
+        if set
+            .index
+            .index_of_slice_opt(&bytes)
+            .ok_or(NotFound {})
+            .is_ok()
+        {
             continue;
         }
         charge(retained, bytes.len() as u64 + 80)?;
@@ -468,7 +473,7 @@ pub fn index_set(
             continue;
         }
         set_key(v, key_mode, coll, buf, &mut bytes);
-        if let Ok(at) = set.index.index_of(&bytes).ok_or(NotFound) {
+        if let Ok(at) = set.index.index_of_slice_opt(&bytes).ok_or(NotFound {}) {
             if skip != 0 && pending[at as usize] != 0 {
                 if let Some(re) = rerr
                     && !re.skippable
@@ -477,12 +482,12 @@ pub fn index_set(
                     let ei = set.errs.len() as u64;
                     set.errs.push(re.err);
                     pending[at as usize] = 0;
-                    let values = set.index.values_view_mut();
+                    let values = &mut set.index.values;
                     values[at as usize] = SET_ERR_BIT | ei;
                 } else {
                     pending[at as usize] -= 1;
                     if pending[at as usize] == 0 {
-                        let values = set.index.values_view_mut();
+                        let values = &mut set.index.values;
                         if values[at as usize] != set.payload.len() as u64 {
                             return Err(Error::Corrupt);
                         }
@@ -500,12 +505,12 @@ pub fn index_set(
                 && matches!(lookup.kind, TestKind::SelfIn(_))
                 && let Some(re) = rerr
                 && !re.skippable
-                && set.index.values_view()[at as usize] < SET_ERR_BIT
+                && set.index.values[at as usize] < SET_ERR_BIT
             {
                 charge(retained, 16)?;
                 let ei = set.errs.len() as u64;
                 set.errs.push(re.err);
-                let values = set.index.values_view_mut();
+                let values = &mut set.index.values;
                 values[at as usize] = SET_ERR_BIT | ei;
             }
         } else {
@@ -567,8 +572,8 @@ pub fn lookup_tmp_bytes(
         append_key_within(is_txt, lo, n, set.coll, tmp);
     }
     set.index
-        .index_of(&tmp[mark as usize..])
-        .ok_or(NotFound)
+        .index_of_slice_opt(&tmp[mark as usize..])
+        .ok_or(NotFound {})
         .ok()
 }
 
@@ -606,8 +611,8 @@ pub fn lookup_set_index(
                 tmp,
             );
             set.index
-                .index_of(&tmp[mark as usize..])
-                .ok_or(NotFound)
+                .index_of_slice_opt(&tmp[mark as usize..])
+                .ok_or(NotFound {})
                 .ok()
         }
     };
@@ -618,7 +623,7 @@ pub fn lookup_set_index(
 /// Decodes a `set.index` slot value, failing with the recorded `SET_ERR_BIT`
 /// error or `Error.Corrupt` when its error index is out of bounds.
 pub fn set_index_entry(set: &Membership, pos: u64) -> Result<u64, Error> {
-    let at = set.index.values_view()[pos as usize];
+    let at = set.index.values[pos as usize];
     if at >= SET_ERR_BIT {
         let ei: u64 = at - SET_ERR_BIT;
         if ei < set.errs.len() as u64 {
@@ -719,7 +724,7 @@ pub fn set_truth(set: &Membership, kind: TestKind, v: Val, pos: Option<u64>) -> 
         }
         TestKind::Scalar(fallback, _) => {
             if let Some(i) = pos {
-                let at = set.index.values_view()[i as usize];
+                let at = set.index.values[i as usize];
                 if at < set.payload.len() as u64 {
                     return set.payload[at as usize];
                 }
@@ -850,7 +855,7 @@ pub fn find_correlation(
         return None;
     }
     let inner_first: bool;
-    let outside: String;
+    let outside: Str;
     let mut unqual_span: Option<StrSpan> = None;
     match (a.qualifier, b.qualifier) {
         (Some(qa), Some(qb)) => {
@@ -1541,7 +1546,7 @@ pub fn has_unqualified_outer_ref(
     s: &Schema,
     env: &mut Scope<'_>,
     depth: u64,
-    lifted_alias: &Option<String>,
+    lifted_alias: &Option<Str>,
 ) -> Result<bool, Error> {
     has_unqualified_outer_ref_mode(p, parent, probe, child, s, env, depth, lifted_alias, false)
 }
@@ -1554,7 +1559,7 @@ pub fn has_unqualified_outer_ref_mode(
     s: &Schema,
     env: &mut Scope<'_>,
     depth: u64,
-    lifted_alias: &Option<String>,
+    lifted_alias: &Option<Str>,
     all_sources: bool,
 ) -> Result<bool, Error> {
     let has_alias_scope = probe.raw as u64 >= parent.projected
@@ -1894,7 +1899,7 @@ pub fn query_uses_outer_truth(
                 let (csql, cbase, chead) = match &env.bindings[cid.raw as usize].state {
                     CteState::Pending(body)
                     | CteState::Described(body)
-                    | CteState::ReadyOuter(body) => (body.sql.to_string(), body.base, body.head),
+                    | CteState::ReadyOuter(body) => (body.sql.to_text(), body.base, body.head),
                     CteState::Resolving => return Ok(true),
                     CteState::Ready => continue,
                 };
@@ -2474,7 +2479,7 @@ pub fn build_row_outer_scopes(
             }
         }
         let scope = OuterScope {
-            name: src_name.to_string(),
+            name: src_name.to_text(),
             cols: scols,
             vals: svals,
             rowid: srowid,
@@ -4758,7 +4763,7 @@ pub fn run_correlated_rows(
             expr: rid_e,
             alias: None,
             is_star: false,
-            label: String::new(),
+            label: Str::new(),
         });
         let mut need_col = vec![false; t.cols.len()];
         for &node in q.exprs.iter() {
@@ -4822,7 +4827,7 @@ pub fn run_correlated_rows(
                 expr: ce,
                 alias: None,
                 is_star: false,
-                label: String::new(),
+                label: Str::new(),
             });
         }
         q_scan.need = t.cols.len() as u64;

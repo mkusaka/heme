@@ -196,7 +196,7 @@ fn serial_values_decode_with_sign_extension() -> TestResult {
     }
 }
 
-pub fn fmt_one(x: f64) -> String {
+pub fn fmt_one(x: f64) -> Str {
     let mut out = Bytes::with_capacity(32);
     fmt_real(x, &mut out);
     bytes_to_str(&out).unwrap_or_default()

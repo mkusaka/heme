@@ -1219,7 +1219,7 @@ pub fn ctl_word_eq(b: &[u8], start: u64, end: u64, upper_word: &str) -> bool {
 }
 
 #[inline]
-pub fn ctl_word_str(b: &[u8], start: u64, end: u64) -> String {
+pub fn ctl_word_str(b: &[u8], start: u64, end: u64) -> Str {
     bytes_to_str(&b[start as usize..end as usize]).unwrap_or_default()
 }
 
@@ -1425,7 +1425,7 @@ pub fn parse_control(sql: &[u8]) -> Result<Control, Error> {
         return Ok(Control::RollbackTo(name));
     }
     if p.consume("REINDEX") {
-        let mut name: Option<String> = None;
+        let mut name: Option<Str> = None;
         if p.peek().kind != TK_END {
             name = Some(main_name(&mut p)?);
         }

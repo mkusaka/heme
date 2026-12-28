@@ -590,7 +590,7 @@ fn wal_a_peer_s_completed_backfill_retires_stale_main_frames_when_this_writer_tr
         // A caches row 1 from main and updates it in its log, a peer
         // backfills the whole log, and A then retires the log with each mode.
         for &mode in ["TRUNCATE", "RESTART"].iter() {
-            let path = format!("/{mode}");
+            let path = Str::from(format!("/{mode}"));
             let a = Database::open_writer(&path, "/")?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -619,7 +619,7 @@ fn wal_a_peer_s_completed_backfill_retires_stale_main_frames_when_this_writer_tr
                     Ok(v) => v,
                     Err(e) => break 'try_8 Err(e),
                 };
-                let _ = match a.exec(&format!("PRAGMA wal_checkpoint({mode})")) {
+                let _ = match a.exec(&Str::from(format!("PRAGMA wal_checkpoint({mode})"))) {
                     Ok(v) => v,
                     Err(e) => break 'try_8 Err(e),
                 };
@@ -711,9 +711,13 @@ fn count_cells_memo_keeps_wal_snapshot_isolation_warms_hits_and_bypasses_uncommi
         let a = Database::open_writer("/cnt-iso", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
-        let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(k INTEGER PRIMARY KEY, b BLOB); BEGIN;".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(k INTEGER PRIMARY KEY, b BLOB); BEGIN;",
+        );
         for i in 0..160u64 {
-            seed.push_str(&format!(" INSERT INTO t VALUES({i}, zeroblob(180));"));
+            seed.push_str(&Str::from(format!(
+                " INSERT INTO t VALUES({i}, zeroblob(180));"
+            )));
         }
         seed.push_str(" COMMIT");
         let _ = a.exec(&seed)?;

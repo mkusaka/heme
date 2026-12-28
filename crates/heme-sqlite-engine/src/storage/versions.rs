@@ -38,7 +38,7 @@ pub struct VersionStore {
 #[derive(Debug)]
 pub enum LevelName {
     Root,
-    Named(String),
+    Named(Str),
     Statement,
 }
 

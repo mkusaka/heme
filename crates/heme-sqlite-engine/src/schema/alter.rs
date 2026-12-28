@@ -2,12 +2,12 @@ use crate::*;
 
 #[derive(Debug)]
 pub enum AlterOp {
-    RenameTable(String),
-    RenameColumn(ColumnId, String),
-    AddColumn(String),
+    RenameTable(Str),
+    RenameColumn(ColumnId, Str),
+    AddColumn(Str),
     DropColumn(ColumnId),
-    AddCheck(String),
-    DropConstraint(String),
+    AddCheck(Str),
+    DropConstraint(Str),
     SetNotNull(ColumnId),
     DropNotNull(ColumnId),
 }
@@ -44,13 +44,13 @@ pub struct AlterRule {
     pub table: TableId,
     pub dependencies: bool,
     pub rejected: bool,
-    pub label: Option<String>,
+    pub label: Option<Str>,
     pub renamed: bool,
     pub reference_default: bool,
     pub non_constant_default: bool,
     pub stored_added: bool,
-    pub rename_from: String,
-    pub rename_to: String,
+    pub rename_from: Str,
+    pub rename_to: Str,
     pub drop_column: bool,
 }
 
@@ -72,7 +72,7 @@ pub fn alter_column(t: &Table, d: &mut Ddl<'_>) -> Result<ColumnId, Error> {
     Ok(ColumnId { raw: i as u32 })
 }
 
-pub fn alter_body(d: &mut Ddl<'_>) -> Result<String, Error> {
+pub fn alter_body(d: &mut Ddl<'_>) -> Result<Str, Error> {
     let from = d.peek().off;
     let end = sql_extent(d.b, from)?.end;
     if from >= end {
@@ -85,7 +85,7 @@ pub fn alter_body(d: &mut Ddl<'_>) -> Result<String, Error> {
 pub fn alter_op(
     t: &Table,
     d: &mut Ddl<'_>,
-    suffix: &mut String,
+    suffix: &mut Str,
     quoted: &mut bool,
 ) -> Result<AlterOp, Error> {
     if d.accept("ADD") {
@@ -98,7 +98,7 @@ pub fn alter_op(
     if d.accept("DROP") {
         if d.accept("CONSTRAINT") {
             let tok = d.take_name()?;
-            return Ok(AlterOp::DropConstraint(span_text(d.b, tok).into()));
+            return Ok(AlterOp::DropConstraint(span_text(d.b, tok)));
         }
         let _ = d.accept("COLUMN");
         return Ok(AlterOp::DropColumn(alter_column(t, d)?));
@@ -128,19 +128,19 @@ pub fn alter_op(
             let token = d.take_name()?;
             let name = span_text(d.b, token);
             ddl_reserved(&name, token.off)?;
-            return Ok(AlterOp::RenameTable(name.into()));
+            return Ok(AlterOp::RenameTable(name));
         }
         let _ = d.accept("COLUMN");
         let col = alter_column(t, d)?;
         d.expect("TO")?;
         let token = d.take_name()?;
         *quoted = token.kind != TK_IDENT;
-        return Ok(AlterOp::RenameColumn(col, span_text(d.b, token).into()));
+        return Ok(AlterOp::RenameColumn(col, span_text(d.b, token)));
     }
     Err(Error::Sql(d.peek().off))
 }
 
-pub fn sql_splice(sql: &str, start: u64, end: u64, insert: &str) -> Result<String, Error> {
+pub fn sql_splice(sql: &str, start: u64, end: u64, insert: &str) -> Result<Str, Error> {
     if end < start || end > sql.len() as u64 {
         return Err(Error::Corrupt);
     }
@@ -148,7 +148,7 @@ pub fn sql_splice(sql: &str, start: u64, end: u64, insert: &str) -> Result<Strin
         return Err(Error::ResourceLimit);
     }
     let mut out =
-        String::with_capacity((sql.len() as u64 - (end - start) + insert.len() as u64) as usize);
+        Str::with_capacity((sql.len() as u64 - (end - start) + insert.len() as u64) as usize);
     out.push_str(&sql[..start as usize]);
     out.push_str(insert);
     out.push_str(&sql[end as usize..sql.len()]);
@@ -166,7 +166,7 @@ pub fn constraint_site(sql: &str, sites: &DefinitionSites, name: &str) -> Option
     None
 }
 
-pub fn remove_rule(sql: &str, site: RuleSite) -> Result<String, Error> {
+pub fn remove_rule(sql: &str, site: RuleSite) -> Result<Str, Error> {
     if site.column.is_none() {
         if site.start == 0 || sql.as_bytes()[(site.start - 1) as usize] != b',' {
             return Err(Error::Corrupt);
@@ -174,9 +174,9 @@ pub fn remove_rule(sql: &str, site: RuleSite) -> Result<String, Error> {
         return sql_splice(sql, site.start - 1, site.to, "");
     }
     let gap = if site.next < site.to {
-        " ".to_string()
+        Str::lit(" ")
     } else {
-        String::new()
+        Str::new()
     };
     sql_splice(sql, site.start, site.next, &gap)
 }
@@ -186,7 +186,7 @@ pub fn null_rule(
     sites: &DefinitionSites,
     col: ColumnId,
     suffix: &str,
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     let end = sites.segments[col.raw as usize].1;
     if end > t.sql.len() as u64 {
         return Err(Error::Corrupt);
@@ -200,7 +200,7 @@ pub fn null_rule(
         return Err(Error::ResourceLimit);
     }
     let target = col.raw as u64;
-    let mut out = String::with_capacity((t.sql.len() as u64 + add_len) as usize);
+    let mut out = Str::with_capacity((t.sql.len() as u64 + add_len) as usize);
     let mut cursor: u64 = 0;
     let mut have_span = false;
     let mut span_start: u64 = 0;
@@ -249,7 +249,7 @@ pub fn null_rule(
     Ok(out)
 }
 
-pub fn drop_segment(t: &Table, sites: &DefinitionSites, col: ColumnId) -> Result<String, Error> {
+pub fn drop_segment(t: &Table, sites: &DefinitionSites, col: ColumnId) -> Result<Str, Error> {
     let i = col.raw as u64;
     if t.cols.len() == 1 || t.cols[i as usize].pk {
         return Err(Error::Sql(sites.segments[i as usize].0));
@@ -283,14 +283,14 @@ pub fn add_definition(
     rule: &mut AlterRule,
     rewrite: &mut RowRewrite,
     hash_key: SipKey,
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     let n = t.cols.len() as u64;
     let end = sites.segments[(n - 1) as usize].1;
-    let next = sql_splice(&t.sql, end, end, &format!(", {text}"))?;
+    let next = sql_splice(&t.sql, end, end, &heme_rt::text(&[&", ", &text]))?;
     // A single column, not a splice of multiple definitions or a tail.
     let mut cols: Vec<ColDdl> = Vec::new();
     let mut keys: Vec<KeyDef> = Vec::new();
-    let mut checks: Vec<String> = Vec::new();
+    let mut checks: Vec<Str> = Vec::new();
     let mut discard = DefinitionSites {
         references: Vec::new(),
         collect: false,
@@ -331,9 +331,9 @@ pub fn add_definition(
         ss_charge_default_expr(&q, &mut retained)?;
     }
     if cols[0].not_null && matches!(added.dflt, Dflt::Null | Dflt::None) {
-        rule.label = Some(
-            "sqlite_fail('Cannot add a NOT NULL column with default value NULL', 1)".to_string(),
-        );
+        rule.label = Some(Str::lit(
+            "sqlite_fail('Cannot add a NOT NULL column with default value NULL', 1)",
+        ));
         *rewrite = RowRewrite::Validate(rule.table);
     }
     if table_option(t.sql.as_bytes(), "STRICT") && ddl_strict_type(&added.decl, end).is_err() {
@@ -356,24 +356,26 @@ pub fn add_check(
     text: &str,
     rule: &mut AlterRule,
     hash_key: SipKey,
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     let mut d = Ddl {
         b: text.as_bytes(),
         at: 0,
     };
-    rule.label = Some("sqlite_fail('constraint failed', 19)".to_string());
+    rule.label = Some(Str::lit("sqlite_fail('constraint failed', 19)"));
     if d.accept("CONSTRAINT") {
         let tok = d.take_name()?;
         let name = span_text(text.as_bytes(), tok);
-        let escaped = double_byte(&name, b'\'');
-        rule.label = Some(format!(
-            "sqlite_fail('constraint {escaped} already exists', 1)"
-        ));
+        let escaped = heme_rt::text::replace(&name, "'", "''");
+        rule.label = Some(heme_rt::text(&[
+            &"sqlite_fail('constraint ",
+            &escaped,
+            &" already exists', 1)",
+        ]));
         rule.rejected = constraint_site(&t.sql, sites, &name).is_some();
     }
     d.expect("CHECK")?;
     let mut keys: Vec<KeyDef> = Vec::new();
-    let mut checks: Vec<String> = Vec::new();
+    let mut checks: Vec<Str> = Vec::new();
     let mut discard = DefinitionSites {
         references: Vec::new(),
         collect: false,
@@ -393,7 +395,12 @@ pub fn add_check(
     )?;
     let mut retained = 0u64;
     let _ = ss_check_exprs(t, &checks, &mut retained)?;
-    let next = sql_splice(&t.sql, sites.close, sites.close, &format!(", {text}"))?;
+    let next = sql_splice(
+        &t.sql,
+        sites.close,
+        sites.close,
+        &heme_rt::text(&[&", ", &text]),
+    )?;
     let _ = write_table_with_key_mode(&next, hash_key, DefaultExprMode::DeferUnsupported)?;
     Ok(next)
 }
@@ -403,7 +410,7 @@ pub fn drop_constraint(
     sites: &DefinitionSites,
     name: &str,
     rule: &mut AlterRule,
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     if let Some(site) = constraint_site(&t.sql, sites, name) {
         if tok_is(t.sql.as_bytes(), site.keyword, "CHECK")
             || tok_is(t.sql.as_bytes(), site.keyword, "NOT")
@@ -417,7 +424,7 @@ pub fn drop_constraint(
         }
     }
     rule.rejected = true;
-    Ok(t.sql.to_string())
+    Ok(t.sql.to_text())
 }
 
 pub fn plan_alter(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<SchemaDelta, Error> {
@@ -435,7 +442,7 @@ pub fn plan_alter(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<Schem
         return Err(Error::NotFound);
     };
     let t = &cat.schema.tables[ti as usize];
-    let mut suffix = String::new();
+    let mut suffix = Str::new();
     let mut quoted = false;
     let op = alter_op(t, &mut d, &mut suffix, &mut quoted)?;
     ddl_finish(sql.as_bytes(), d.at)?;
@@ -469,8 +476,8 @@ pub fn plan_alter(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<Schem
         reference_default: false,
         non_constant_default: false,
         stored_added: false,
-        rename_from: String::new(),
-        rename_to: String::new(),
+        rename_from: Str::new(),
+        rename_to: Str::new(),
         drop_column: false,
     };
     let mut rewrite: RowRewrite = RowRewrite::Metadata;
@@ -489,7 +496,7 @@ pub fn plan_alter(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<Schem
         }
         AlterOp::DropConstraint(key) => drop_constraint(t, &sites, key, &mut rule)?,
         AlterOp::SetNotNull(col) => {
-            rule.label = Some("sqlite_fail('constraint failed', 19)".to_string());
+            rule.label = Some(Str::lit("sqlite_fail('constraint failed', 19)"));
             rewrite = RowRewrite::Validate(rule.table);
             null_rule(t, &sites, *col, &suffix)?
         }

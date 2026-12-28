@@ -83,7 +83,7 @@ pub fn start_change(
             buf: Bytes::new(),
             cells: Vec::new(),
             returning: spool_new(),
-            scratch: String::new(),
+            scratch: Str::new(),
             spill: None,
             spilled: 0,
             sent: 0,

@@ -138,7 +138,7 @@ type Outcome = Result<Vec<u8>, String>;
 fn run(dir: &Scratch, db: &Path, sql: &str) -> Outcome {
     let out = dir.file("out");
     let f = File::create(&out).expect("output file");
-    execute_script(text(db), sql, false, f.as_raw_fd()).map_err(error_text)?;
+    execute_script(text(db), sql, false, f.as_raw_fd()).map_err(|e| error_text(e).to_string())?;
     Ok(std::fs::read(&out).expect("output file"))
 }
 
@@ -933,8 +933,11 @@ fn a_damaged_image_in_memory_answers_as_the_file_does() {
         }
         case.before.write(&db);
         let ran = |c: Result<Database, _>| {
-            let mut c = c.map_err(error_text)?;
-            let r = c.exec(case.sql).map(|_| ()).map_err(error_text);
+            let mut c = c.map_err(|e| error_text(e).to_string())?;
+            let r = c
+                .exec(case.sql)
+                .map(|_| ())
+                .map_err(|e| error_text(e).to_string());
             c.close();
             r
         };

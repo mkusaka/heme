@@ -149,9 +149,9 @@ pub struct PreparedSql {
     pub stamp: SchemaStamp,
     pub expire: Epoch,
     pub body: PreparedBody,
-    pub source: String,
-    pub single_name: CompactString,
-    pub single_decl: CompactString,
+    pub source: Str,
+    pub single_name: Str,
+    pub single_decl: Str,
     pub columns: Vec<ColSpec>,
     pub fragments: Vec<ReadFragment>,
     pub fast: Option<FastDml>,
@@ -300,8 +300,8 @@ pub struct PointSyntax {
 pub enum PointPlan {
     Single {
         fast: FastSelect,
-        name: String,
-        decl: String,
+        name: Str,
+        decl: Str,
         arity: u32,
     },
     Point {
@@ -516,7 +516,7 @@ pub fn find_point_col(b: &[u8], sp: StrSpan, table: &Table) -> Option<u32> {
     None
 }
 
-pub fn point_col_label(table: &Table, ci: u32) -> CompactString {
+pub fn point_col_label(table: &Table, ci: u32) -> Str {
     if ci == ROWID_COL {
         if let Some(a) = table.rowid_alias {
             table.cols[a as usize].name.clone()
@@ -528,7 +528,7 @@ pub fn point_col_label(table: &Table, ci: u32) -> CompactString {
     }
 }
 
-pub fn point_col_decl(table: &Table, ci: u32) -> CompactString {
+pub fn point_col_decl(table: &Table, ci: u32) -> Str {
     if ci == ROWID_COL {
         if let Some(a) = table.rowid_alias {
             table.cols[a as usize].decl.clone()
@@ -566,8 +566,8 @@ pub fn bind_point_syntax(
                 budget: MAX_BUFFERED_RECORD,
                 source: FastSource::Once,
             },
-            name: name.into(),
-            decl: String::new(),
+            name,
+            decl: Str::new(),
             arity,
         });
     }
@@ -746,8 +746,8 @@ pub fn bind_point_syntax(
         };
         return Some(PointPlan::Single {
             fast,
-            name: point_col_label(table, ci).into(),
-            decl: point_col_decl(table, ci).into(),
+            name: point_col_label(table, ci),
+            decl: point_col_decl(table, ci),
             arity,
         });
     }
@@ -1056,9 +1056,9 @@ pub fn prepare_sql_checked(
                             stamp,
                             expire,
                             body: PreparedBody::Single(fast),
-                            source: String::new(),
-                            single_name: CompactString::from(name),
-                            single_decl: CompactString::from(decl),
+                            source: Str::new(),
+                            single_name: name,
+                            single_decl: decl,
                             columns: Vec::new(),
                             fragments: Vec::new(),
                             fast: None,
@@ -1084,9 +1084,9 @@ pub fn prepare_sql_checked(
                             stamp,
                             expire,
                             body: PreparedBody::Point(point),
-                            source: String::new(),
-                            single_name: CompactString::default(),
-                            single_decl: CompactString::default(),
+                            source: Str::new(),
+                            single_name: Str::default(),
+                            single_decl: Str::default(),
                             columns: cols,
                             fragments: Vec::new(),
                             fast: None,
@@ -1284,7 +1284,7 @@ pub fn prepare_sql_checked(
                 if columns.len() != 1 {
                     return Err(Error::Corrupt);
                 }
-                let Ok(c) = columns.pop().ok_or(NotFound) else {
+                let Ok(c) = columns.pop().ok_or(NotFound {}) else {
                     return Err(Error::Corrupt);
                 };
                 let ColSpec { name, decl, .. } = c;
@@ -1303,7 +1303,7 @@ pub fn prepare_sql_checked(
                 stamp: schema_stamp(s),
                 expire: s.expire,
                 body,
-                source: String::new(),
+                source: Str::new(),
                 single_name,
                 single_decl,
                 columns,
@@ -1365,7 +1365,7 @@ pub fn prepare_sql_checked(
             writes = true;
             uses_clock = true;
             // The schema plan owns its replacement SQL, not a slice of text.
-            let text_ddl = text[..extent.end as usize].to_string();
+            let text_ddl = text[..extent.end as usize].to_text();
             let edit = match schema_edit(cat, s.layout, &text_ddl) {
                 Ok(v) => v,
                 Err(e) => {
@@ -1381,7 +1381,7 @@ pub fn prepare_sql_checked(
                 if rule.reference_default && s.rules.foreign_keys {
                     let message = "sqlite_fail('Cannot add a REFERENCES column with non-NULL default value', 1)";
                     columns.push(result_column(
-                        CompactString::from(message),
+                        Str::from(message),
                         Affinity::None,
                         Collation::Binary,
                         0,
@@ -1391,7 +1391,7 @@ pub fn prepare_sql_checked(
                 {
                     let message = "sqlite_fail('Cannot add a column with non-constant default', 1)";
                     columns.push(result_column(
-                        CompactString::from(message),
+                        Str::from(message),
                         Affinity::None,
                         Collation::Binary,
                         0,
@@ -1399,14 +1399,14 @@ pub fn prepare_sql_checked(
                 } else if rule.stored_added && !alter_table_empty(&mut s.pager, cat, rule.table)? {
                     let message = "sqlite_fail('cannot add a STORED column', 1)";
                     columns.push(result_column(
-                        CompactString::from(message),
+                        Str::from(message),
                         Affinity::None,
                         Collation::Binary,
                         0,
                     ));
                 } else if let Some(label) = &rule.label {
                     columns.push(result_column(
-                        CompactString::from(label),
+                        Str::from(label),
                         Affinity::None,
                         Collation::Binary,
                         0,
@@ -1458,9 +1458,9 @@ pub fn prepare_sql_checked(
             stamp: schema_stamp(s),
             expire: s.expire,
             body,
-            source: String::new(),
-            single_name: CompactString::default(),
-            single_decl: CompactString::default(),
+            source: Str::new(),
+            single_name: Str::default(),
+            single_decl: Str::default(),
             columns,
             fragments,
             fast,
@@ -1594,11 +1594,7 @@ pub fn prepare_refresh(db: &mut Database, entry: &PrepareEntry, sql: &str) -> Re
 }
 
 #[inline]
-pub fn prepare_owned_with(
-    db: &mut Database,
-    sql: String,
-    checked: bool,
-) -> Result<Statement, Error> {
+pub fn prepare_owned_with(db: &mut Database, sql: Str, checked: bool) -> Result<Statement, Error> {
     let result: Result<_, Error> = (|| {
         let entry = prepare_enter(db)?;
         let result: Result<_, Error> = (|| {
@@ -1658,11 +1654,11 @@ pub fn apply_prepared_trusted_schema(s: &mut Session, plan: &PreparedSql) {
     }
 }
 
-pub fn prepare_owned(db: &mut Database, sql: String) -> Result<Statement, Error> {
+pub fn prepare_owned(db: &mut Database, sql: Str) -> Result<Statement, Error> {
     prepare_owned_with(db, sql, false)
 }
 
 #[inline]
-pub fn prepare_owned_checked(db: &mut Database, sql: String) -> Result<Statement, Error> {
+pub fn prepare_owned_checked(db: &mut Database, sql: Str) -> Result<Statement, Error> {
     prepare_owned_with(db, sql, true)
 }

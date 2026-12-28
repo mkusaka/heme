@@ -1,25 +1,25 @@
 use super::*;
 
-pub fn tp_err(e: Error) -> String {
+pub fn tp_err(e: Error) -> Str {
     match e {
-        Error::Unsupported => "Unsupported".to_string(),
-        Error::NotFound => "NotFound".to_string(),
-        Error::Usage => "Usage".to_string(),
-        Error::Ambiguous => "Ambiguous".to_string(),
-        Error::Sql(..) => "Sql".to_string(),
-        Error::Constraint => "Constraint".to_string(),
-        Error::Mismatch => "Mismatch".to_string(),
-        _ => "Other".to_string(),
+        Error::Unsupported => Str::lit("Unsupported"),
+        Error::NotFound => Str::lit("NotFound"),
+        Error::Usage => Str::lit("Usage"),
+        Error::Ambiguous => Str::lit("Ambiguous"),
+        Error::Sql(..) => Str::lit("Sql"),
+        Error::Constraint => Str::lit("Constraint"),
+        Error::Mismatch => Str::lit("Mismatch"),
+        _ => Str::lit("Other"),
     }
 }
 
-pub fn tp_rows(db: &mut Database, sql: &str) -> String {
+pub fn tp_rows(db: &mut Database, sql: &str) -> Str {
     match 'try_1: {
         let rs = match db.query(sql) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
-        let mut out = String::new();
+        let mut out = Str::new();
         for r in 0..rs.rows.len() as u64 {
             if r > 0 {
                 out.push_str(";");
@@ -30,10 +30,10 @@ pub fn tp_rows(db: &mut Database, sql: &str) -> String {
                 }
                 match &rs.rows[r as usize].vals[c as usize] {
                     OwnedVal::Null => out.push_str("NULL"),
-                    OwnedVal::Int(i) => out.push_str(&format!("{i}")),
-                    OwnedVal::Real(f) => out.push_str(&format!("{f:?}")),
+                    OwnedVal::Int(i) => out.push_str(&Str::from(format!("{i}"))),
+                    OwnedVal::Real(f) => out.push_str(&Str::from(format!("{f:?}"))),
                     OwnedVal::Text(b) => {
-                        let s = bytes_to_str(b).unwrap_or_else(|_| "?".to_string());
+                        let s = bytes_to_str(b).unwrap_or_else(|_| Str::lit("?"));
                         out.push_str(&s);
                     }
                     OwnedVal::Blob(_) => out.push_str("BLOB"),
@@ -43,25 +43,25 @@ pub fn tp_rows(db: &mut Database, sql: &str) -> String {
         Ok(out)
     } {
         Ok(v) => v,
-        Err(e) => format!("ERR:{}", tp_err(e)),
+        Err(e) => Str::from(format!("ERR:{}", tp_err(e))),
     }
 }
 
-pub fn tp_exec_err(db: &mut Database, sql: &str) -> String {
+pub fn tp_exec_err(db: &mut Database, sql: &str) -> Str {
     (match 'try_2: {
         let _ = match db.exec(sql) {
             Ok(v) => v,
             Err(e) => break 'try_2 Err(e),
         };
-        Ok("OK".to_string())
+        Ok(Str::lit("OK"))
     } {
         Ok(v) => v,
-        Err(e) => format!("ERR:{}", tp_err(e)),
+        Err(e) => Str::from(format!("ERR:{}", tp_err(e))),
     })
-    .to_string()
+    .to_text()
 }
 
-pub fn tp_prep_err(db: &mut Database, sql: &str) -> String {
+pub fn tp_prep_err(db: &mut Database, sql: &str) -> Str {
     (match 'try_3: {
         let st = match db.prepare(sql) {
             Ok(v) => v,
@@ -71,12 +71,12 @@ pub fn tp_prep_err(db: &mut Database, sql: &str) -> String {
             Ok(v) => v,
             Err(e) => break 'try_3 Err(e),
         };
-        Ok("OK".to_string())
+        Ok(Str::lit("OK"))
     } {
         Ok(v) => v,
-        Err(e) => format!("ERR:{}", tp_err(e)),
+        Err(e) => Str::from(format!("ERR:{}", tp_err(e))),
     })
-    .to_string()
+    .to_text()
 }
 
 #[test]
@@ -85,10 +85,10 @@ fn tcl_parity_empty_scalar_subquery_null_handling_across_fast_paths() -> TestRes
         let _fs = MemRoot::new();
 
         for &fp in ["1", "0"].iter() {
-            let db = Database::open_writer(&format!("/tp_ins_{fp}"), "")?;
+            let db = Database::open_writer(&Str::from(format!("/tp_ins_{fp}")), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}; CREATE TABLE t3(a,b,c); INSERT INTO t3 VALUES(6,4,5),(7,5,6);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}; CREATE TABLE t3(a,b,c); INSERT INTO t3 VALUES(6,4,5),(7,5,6);")))?;
             // Scalar subqueries inside INSERT ... VALUES remain explicitly unsupported.
             assert_eq!(
                 &*tp_exec_err(
@@ -140,10 +140,10 @@ fn tcl_parity_aggregate_in_order_by_and_having_on_non_aggregate_select() -> Test
         let _fs = MemRoot::new();
 
         for &fp in ["1", "0"].iter() {
-            let db = Database::open_writer(&format!("/tp_agg_{fp}"), "")?;
+            let db = Database::open_writer(&Str::from(format!("/tp_agg_{fp}")), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}; CREATE TABLE test1(f1 int, f2 int); INSERT INTO test1 VALUES(11,22),(33,44);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}; CREATE TABLE test1(f1 int, f2 int); INSERT INTO test1 VALUES(11,22),(33,44);")))?;
             for &bad in [
                 "SELECT f1 FROM test1 ORDER BY min(f1)",
                 "SELECT f1 FROM test1 ORDER BY max(f1)",
@@ -289,10 +289,10 @@ fn tcl_parity_compound_order_by_qualified_main_qualified_alias_and_right_arm_nam
         let _fs = MemRoot::new();
 
         for &fp in ["1", "0"].iter() {
-            let db = Database::open_writer(&format!("/tp_comp_{fp}"), "")?;
+            let db = Database::open_writer(&Str::from(format!("/tp_comp_{fp}")), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp};"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp};")))?;
             let _ = db.exec("CREATE TABLE t1(a,b,c); INSERT INTO t1 VALUES(1,3,10),(2,1,20);")?;
             let _ = db.exec("CREATE TABLE t2(a,b,c); INSERT INTO t2 VALUES(3,2,30);")?;
             let _ = db.exec(
@@ -776,7 +776,7 @@ fn tcl_parity_compound_order_by_qualified_main_qualified_alias_and_right_arm_nam
             // Prepared statement Describe/Execute parity across resets.
             let mut st =
                 db.prepare("SELECT b FROM t1 UNION SELECT c FROM t2 ORDER BY main.t1.b")?;
-            let mut out = String::new();
+            let mut out = Str::new();
             let ok = 'try_4: {
                 loop {
                     match match st.step(db) {
@@ -791,7 +791,7 @@ fn tcl_parity_compound_order_by_qualified_main_qualified_alias_and_right_arm_nam
                                 Ok(v) => v,
                                 Err(e) => break 'try_4 Err(e),
                             };
-                            out.push_str(&format!("{v}"));
+                            out.push_str(&Str::from(format!("{v}")));
                         }
                         StepResult::Done => break,
                     }
@@ -828,14 +828,14 @@ pub fn tp_rename_view(
     view_sql: &str,
     alter_sql: &str,
     extra_setup: &str,
-) -> Result<String, Error> {
-    let db = Database::open_writer(&format!("/tp_ren_{tag}"), "")?;
+) -> Result<Str, Error> {
+    let db = Database::open_writer(&Str::from(format!("/tp_ren_{tag}")), "")?;
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
-    let _ = db.exec(&format!(
+    let _ = db.exec(&Str::from(format!(
         "CREATE TABLE t1(a,b,c); CREATE TABLE t2(a,b,c); CREATE TABLE t3(x,y); {extra_setup}"
-    ))?;
-    let _ = db.exec(&format!("CREATE VIEW v AS {view_sql};"))?;
+    )))?;
+    let _ = db.exec(&Str::from(format!("CREATE VIEW v AS {view_sql};")))?;
     let _ = db.exec(alter_sql)?;
     Ok(tp_rows(
         db,
@@ -1128,10 +1128,10 @@ fn tcl_parity_parenthesized_subquery_in_in_list_unwraps_to_membership() -> TestR
         let _fs = MemRoot::new();
 
         for &fp in ["1", "0"].iter() {
-            let db = Database::open_writer(&format!("/tp_in_paren_{fp}"), "")?;
+            let db = Database::open_writer(&Str::from(format!("/tp_in_paren_{fp}")), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}; CREATE TABLE t1(x INT PRIMARY KEY, y INT); INSERT INTO t1 VALUES(1,100),(2,200),(3,300),(4,400); CREATE TABLE t2(a INT); INSERT INTO t2 VALUES(2),(4);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}; CREATE TABLE t1(x INT PRIMARY KEY, y INT); INSERT INTO t1 VALUES(1,100),(2,200),(3,300),(4,400); CREATE TABLE t2(a INT); INSERT INTO t2 VALUES(2),(4);")))?;
             // Extra wrapping parens around SELECT / VALUES / WITH / compound act as IN subquery, not scalar.
             assert_eq!(
                 &*tp_rows(

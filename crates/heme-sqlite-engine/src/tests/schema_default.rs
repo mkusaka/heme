@@ -99,35 +99,26 @@ fn intminlit_folds_parenthesized_and_unary_plus_decimal_2_63_to_integer_while_re
         ]
         .iter()
         {
-            let r = db.query(&format!("SELECT {int_expr}"))?;
+            let r = db.query(&Str::from(format!("SELECT {int_expr}")))?;
             assert!(matches!(&r.rows[0].vals[0], OwnedVal::Int(v) if *v == i64::MIN));
         }
         let neg_real: f64 = -9223372036854775808.0;
         let pos_real: f64 = 9223372036854775808.0;
         for (real_expr, want) in [
-            ("+(9223372036854775808)".to_string(), pos_real),
-            ("-(+9223372036854775808.0)".to_string(), neg_real),
-            ("-(+9223372036854775808e0)".to_string(), neg_real),
-            ("- -9223372036854775808".to_string(), pos_real),
-            ("-(-9223372036854775808)".to_string(), pos_real),
-            ("-(-(-9223372036854775808))".to_string(), neg_real),
-            (
-                "-(9223372036854775808 COLLATE BINARY)".to_string(),
-                neg_real,
-            ),
-            (
-                "-(+9223372036854775808 COLLATE BINARY)".to_string(),
-                neg_real,
-            ),
-            ("-(0x8000000000000000 COLLATE BINARY)".to_string(), pos_real),
-            (
-                "-(+0x8000000000000000 COLLATE BINARY)".to_string(),
-                pos_real,
-            ),
+            (Str::lit("+(9223372036854775808)"), pos_real),
+            (Str::lit("-(+9223372036854775808.0)"), neg_real),
+            (Str::lit("-(+9223372036854775808e0)"), neg_real),
+            (Str::lit("- -9223372036854775808"), pos_real),
+            (Str::lit("-(-9223372036854775808)"), pos_real),
+            (Str::lit("-(-(-9223372036854775808))"), neg_real),
+            (Str::lit("-(9223372036854775808 COLLATE BINARY)"), neg_real),
+            (Str::lit("-(+9223372036854775808 COLLATE BINARY)"), neg_real),
+            (Str::lit("-(0x8000000000000000 COLLATE BINARY)"), pos_real),
+            (Str::lit("-(+0x8000000000000000 COLLATE BINARY)"), pos_real),
         ]
         .iter()
         {
-            let r = db.query(&format!("SELECT {real_expr}"))?;
+            let r = db.query(&Str::from(format!("SELECT {real_expr}")))?;
             assert!(matches!(&r.rows[0].vals[0], OwnedVal::Real(v) if *v == *want));
         }
         for &bad_expr in [
@@ -144,7 +135,7 @@ fn intminlit_folds_parenthesized_and_unary_plus_decimal_2_63_to_integer_while_re
         .iter()
         {
             assert!(matches!(
-                db.query(&format!("SELECT {bad_expr}")),
+                db.query(&Str::from(format!("SELECT {bad_expr}"))),
                 Err(Error::Sql(..))
             ));
         }
@@ -245,7 +236,7 @@ assert!(matches!(trigger_header(bad_trig, tid, tid), Err(Error::Sql(..))));
 }
     // Direct ss_default_exprs(.DeferUnsupported) also rejects a non-constant stored ORDER BY term.
     let bad_t = &mut write_table("CREATE TABLE t(id INTEGER PRIMARY KEY, x INT DEFAULT 1)")?.table;
-    bad_t.cols[1].dflt = Dflt::Expr("my_udf(1 ORDER BY x)".to_string());
+    bad_t.cols[1].dflt = Dflt::Expr(Str::lit("my_udf(1 ORDER BY x)"));
     let mut retained_bad: u64 = 0;
     assert!(matches!(
         ss_default_exprs(bad_t, DefaultExprMode::DeferUnsupported, &mut retained_bad),
@@ -254,8 +245,8 @@ assert!(matches!(trigger_header(bad_trig, tid, tid), Err(Error::Sql(..))));
     Ok(())
 }
 
-pub fn default_test_repeat(item: &str, n: u64) -> String {
-    let mut out = String::with_capacity((n * (item.len() as u64 + 1)) as usize);
+pub fn default_test_repeat(item: &str, n: u64) -> Str {
+    let mut out = Str::with_capacity((n * (item.len() as u64 + 1)) as usize);
     for i in 0u64..n {
         if i > 0 {
             out.push_str(",");
@@ -277,72 +268,78 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     let tid = ObjectRef { rowid: 1 };
     // Views (.StoredRead): 127 args and 2,000 non-zero-arg ORDER BY terms pass; zero-arg ORDER BY stays uncapped.
     assert!(matches!(
-        bind_view(&format!("CREATE VIEW v AS SELECT my_udf({a127})")),
+        bind_view(&Str::from(format!(
+            "CREATE VIEW v AS SELECT my_udf({a127})"
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT my_udf({a127} ORDER BY 1)"
-        )),
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT my_udf({a127} ORDER BY {o2000})"
-        )),
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT count(1 ORDER BY {o2000})"
-        )),
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!("CREATE VIEW v AS SELECT count(ORDER BY {o2001})")),
+        bind_view(&Str::from(format!(
+            "CREATE VIEW v AS SELECT count(ORDER BY {o2001})"
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT count(DISTINCT ORDER BY {o2001})"
-        )),
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT count(ALL ORDER BY {o2001})"
-        )),
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!("CREATE VIEW v AS SELECT my_udf({a128})")),
+        bind_view(&Str::from(format!(
+            "CREATE VIEW v AS SELECT my_udf({a128})"
+        ))),
         Err(Error::ResourceLimit)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT my_udf({a128} ORDER BY 1)"
-        )),
+        ))),
         Err(Error::ResourceLimit)
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT count(1 ORDER BY {o2001})"
-        )),
+        ))),
         Err(Error::Sql(..))
     ));
     assert!(matches!(
-        bind_view(&format!(
+        bind_view(&Str::from(format!(
             "CREATE VIEW v AS SELECT my_udf({a127} ORDER BY {o2001})"
-        )),
+        ))),
         Err(Error::Sql(..))
     ));
     // Triggers (.StoredRead): 127/128 arg boundary hits MAX_CALL_ARGS in both body and WHEN
     // (2,000+ ORDER BY terms are already blocked earlier by trigger_tokens' 960-token cap).
     assert!(matches!(
         trigger_header(
-            &format!(
+            &Str::from(format!(
                 "CREATE TRIGGER tr_ok AFTER INSERT ON t BEGIN SELECT my_udf({a127} ORDER BY 1); END"
-            ),
+            )),
             tid,
             tid
         ),
@@ -350,9 +347,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         trigger_header(
-            &format!(
+            &Str::from(format!(
                 "CREATE TRIGGER tr_w_ok AFTER INSERT ON t WHEN my_udf({a127} ORDER BY 1) BEGIN SELECT 1; END"
-            ),
+            )),
             tid,
             tid
         ),
@@ -360,9 +357,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         trigger_header(
-            &format!(
+            &Str::from(format!(
                 "CREATE TRIGGER tr_a AFTER INSERT ON t BEGIN SELECT my_udf({a128} ORDER BY 1); END"
-            ),
+            )),
             tid,
             tid
         ),
@@ -370,9 +367,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         trigger_header(
-            &format!(
+            &Str::from(format!(
                 "CREATE TRIGGER tr_w_a AFTER INSERT ON t WHEN my_udf({a128} ORDER BY 1) BEGIN SELECT 1; END"
-            ),
+            )),
             tid,
             tid
         ),
@@ -380,9 +377,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         trigger_header(
-            &format!(
+            &Str::from(format!(
                 "CREATE TRIGGER tr_o AFTER INSERT ON t BEGIN SELECT count(1 ORDER BY {o2001}); END"
-            ),
+            )),
             tid,
             tid
         ),
@@ -391,7 +388,7 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     // Deferred stored defaults (.StoredDefault) and catalog_error admission.
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x INT DEFAULT (my_udf({a127})))"),
+            &Str::from(format!("CREATE TABLE t(x INT DEFAULT (my_udf({a127})))")),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -399,7 +396,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x INT DEFAULT (my_udf({a127} ORDER BY {o2000})))"),
+            &Str::from(format!(
+                "CREATE TABLE t(x INT DEFAULT (my_udf({a127} ORDER BY {o2000})))"
+            )),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -407,7 +406,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x INT DEFAULT (count(ORDER BY {o2001})))"),
+            &Str::from(format!(
+                "CREATE TABLE t(x INT DEFAULT (count(ORDER BY {o2001})))"
+            )),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -415,7 +416,7 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x INT DEFAULT (my_udf({a128})))"),
+            &Str::from(format!("CREATE TABLE t(x INT DEFAULT (my_udf({a128})))")),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -423,7 +424,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x INT DEFAULT (my_udf({a128} ORDER BY 1)))"),
+            &Str::from(format!(
+                "CREATE TABLE t(x INT DEFAULT (my_udf({a128} ORDER BY 1)))"
+            )),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -431,7 +434,7 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x TEXT DEFAULT (char({c128})))"),
+            &Str::from(format!("CREATE TABLE t(x TEXT DEFAULT (char({c128})))")),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -439,7 +442,9 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         write_table_with_key_mode(
-            &format!("CREATE TABLE t(x INT DEFAULT (count(1 ORDER BY {o2001})))"),
+            &Str::from(format!(
+                "CREATE TABLE t(x INT DEFAULT (count(1 ORDER BY {o2001})))"
+            )),
             default_hash_key(),
             DefaultExprMode::DeferUnsupported
         ),
@@ -452,44 +457,62 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     // Non-call expression lists (IN, VALUES, row tuples) remain unaffected by MAX_CALL_ARGS.
     assert!(matches!(
         parse_read(
-            format!("SELECT 1 WHERE 1 IN ({a128})").as_bytes(),
+            Str::from(format!("SELECT 1 WHERE 1 IN ({a128})")).as_bytes(),
             &[],
             None
         ),
         Ok(_)
     ));
     assert!(matches!(
-        bind_view(&format!("CREATE VIEW v_in AS SELECT 1 WHERE 1 IN ({a128})")),
+        bind_view(&Str::from(format!(
+            "CREATE VIEW v_in AS SELECT 1 WHERE 1 IN ({a128})"
+        ))),
         Ok(_)
     ));
     assert!(matches!(
-        parse_read(format!("VALUES ({a128})").as_bytes(), &[], None),
+        parse_read(Str::from(format!("VALUES ({a128})")).as_bytes(), &[], None),
         Ok(_)
     ));
     assert!(matches!(
-        parse_read(format!("SELECT ({a128}) = ({a128})").as_bytes(), &[], None),
+        parse_read(
+            Str::from(format!("SELECT ({a128}) = ({a128})")).as_bytes(),
+            &[],
+            None
+        ),
         Ok(_)
     ));
     // Strict CREATE TABLE + catalog reload via Database.open_writer (scalar char and variadic min/max)
     // and direct ss_default_exprs: user DDL rejects 128 args as .ResourceLimit, never .Corrupt.
     let char_t =
         &mut write_table("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT DEFAULT 'a')")?.table;
-    char_t.cols[1].dflt = Dflt::Expr(format!("char({c128})"));
+    char_t.cols[1].dflt = Dflt::Expr(Str::from(format!("char({c128})")));
     let mut retained_c: u64 = 0;
     assert!(matches!(
         ss_default_exprs(char_t, DefaultExprMode::DeferUnsupported, &mut retained_c),
         Err(Error::ResourceLimit)
     ));
     assert!(matches!(
-        parse_read(format!("SELECT char({c128})").as_bytes(), &[], None),
+        parse_read(
+            Str::from(format!("SELECT char({c128})")).as_bytes(),
+            &[],
+            None
+        ),
         Err(Error::ResourceLimit)
     ));
     assert!(matches!(
-        parse_read(format!("SELECT min({a128})").as_bytes(), &[], None),
+        parse_read(
+            Str::from(format!("SELECT min({a128})")).as_bytes(),
+            &[],
+            None
+        ),
         Err(Error::ResourceLimit)
     ));
     assert!(matches!(
-        parse_read(format!("SELECT max({a128})").as_bytes(), &[], None),
+        parse_read(
+            Str::from(format!("SELECT max({a128})")).as_bytes(),
+            &[],
+            None
+        ),
         Err(Error::ResourceLimit)
     ));
     {
@@ -499,48 +522,50 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
             let db = Database::open_writer("/dt_arg_cap.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("CREATE TABLE t_ok(x TEXT DEFAULT (char({c127})))"))?;
+            let _ = db.exec(&Str::from(format!(
+                "CREATE TABLE t_ok(x TEXT DEFAULT (char({c127})))"
+            )))?;
             let _ = db.exec("INSERT INTO t_ok DEFAULT VALUES")?;
             let rs = db.query("SELECT length(x) FROM t_ok")?;
             assert!(rs.rows.len() == 1 && matches!(rs.rows[0].vals[0], OwnedVal::Int(127)));
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "CREATE TABLE t_mm(a INT DEFAULT (min({a127})), b INT DEFAULT (max({a127})))"
-            ))?;
+            )))?;
             let _ = db.exec("INSERT INTO t_mm DEFAULT VALUES")?;
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "CREATE TABLE t_bad_udf127(x INT DEFAULT (my_udf({a127})))"
-                )),
+                ))),
                 Err(Error::Sql(..))
             ));
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "CREATE TABLE t_bad_c(x TEXT DEFAULT (char({c128})))"
-                )),
+                ))),
                 Err(Error::ResourceLimit)
             ));
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "CREATE TABLE t_bad_min(x INT DEFAULT (min({a128})))"
-                )),
+                ))),
                 Err(Error::ResourceLimit)
             ));
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "CREATE TABLE t_bad_max(x INT DEFAULT (max({a128})))"
-                )),
+                ))),
                 Err(Error::ResourceLimit)
             ));
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "CREATE TABLE t_bad_udf(x INT DEFAULT (my_udf({a128})))"
-                )),
+                ))),
                 Err(Error::ResourceLimit)
             ));
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "ALTER TABLE t_ok ADD COLUMN y TEXT DEFAULT (char({c128}))"
-                )),
+                ))),
                 Err(Error::ResourceLimit)
             ));
             let chk = db.query("SELECT count(*) FROM sqlite_schema WHERE name LIKE 't_bad_%'")?;
@@ -565,7 +590,7 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     // whereas > MAX_CALL_ORDER_TERMS on a non-zero-arg call fails .Sql during parsing.
     assert!(matches!(
         parse_read(
-            format!("SELECT count(1 ORDER BY {o2000})").as_bytes(),
+            Str::from(format!("SELECT count(1 ORDER BY {o2000})")).as_bytes(),
             &[],
             None
         ),
@@ -573,7 +598,7 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         parse_read(
-            format!("SELECT count(ORDER BY {o2001})").as_bytes(),
+            Str::from(format!("SELECT count(ORDER BY {o2001})")).as_bytes(),
             &[],
             None
         ),
@@ -581,22 +606,22 @@ fn parse_stored_call_parse_call_and_parse_aggregate_enforce_call_arg_and_order_b
     ));
     assert!(matches!(
         parse_read(
-            format!("SELECT count(1 ORDER BY {o2001})").as_bytes(),
+            Str::from(format!("SELECT count(1 ORDER BY {o2001})")).as_bytes(),
             &[],
             None
         ),
         Err(Error::Sql(..))
     ));
     assert!(matches!(
-        write_table(&format!(
+        write_table(&Str::from(format!(
             "CREATE TABLE t(x INT DEFAULT (count(1 ORDER BY {o2000})))"
-        )),
+        ))),
         Err(Error::Unsupported)
     ));
     assert!(matches!(
-        write_table(&format!(
+        write_table(&Str::from(format!(
             "CREATE TABLE t(x INT DEFAULT (count(1 ORDER BY {o2001})))"
-        )),
+        ))),
         Err(Error::Sql(..))
     ));
     Ok(())

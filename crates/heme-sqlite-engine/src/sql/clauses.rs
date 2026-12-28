@@ -355,7 +355,7 @@ pub fn parse_expr(p: &mut Parser<'_>, q: &mut Query, min_prec: u8) -> Result<Exp
     Ok(lhs)
 }
 
-pub fn parse_alias(p: &mut Parser<'_>) -> Result<Option<String>, Error> {
+pub fn parse_alias(p: &mut Parser<'_>) -> Result<Option<Str>, Error> {
     let explicit = p.consume("AS");
     let t = p.peek();
     if p.word("SELECT")
@@ -389,7 +389,7 @@ pub fn parse_alias(p: &mut Parser<'_>) -> Result<Option<String>, Error> {
             return Err(Error::Sql(t.off));
         }
         p.pos += 1;
-        return Ok(Some(span_text(p.b, t).into()));
+        return Ok(Some(span_text(p.b, t)));
     }
     if explicit {
         return Err(Error::Sql(t.off));
@@ -436,7 +436,7 @@ pub fn parse_projection(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> 
                 expr: e,
                 alias: None,
                 is_star: true,
-                label: String::new(),
+                label: Str::new(),
             });
         } else {
             let e = parse_expr(p, q, 0)?;
@@ -1050,9 +1050,9 @@ pub fn parse_limit(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
     }
 }
 
-pub fn ident_list(p: &mut Parser<'_>) -> Result<Vec<String>, Error> {
+pub fn ident_list(p: &mut Parser<'_>) -> Result<Vec<Str>, Error> {
     p.expect_punct(b'(')?;
-    let mut names: Vec<String> = Vec::new();
+    let mut names: Vec<Str> = Vec::new();
     loop {
         names.push(p.ident()?);
         if !p.punct(b',') {
@@ -1098,7 +1098,7 @@ pub fn parse_ctes(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
             columns,
             sql,
             base,
-            definition: String::new(),
+            definition: Str::new(),
             body_at: 0,
         });
         if !p.punct(b',') {
@@ -1187,8 +1187,8 @@ pub fn parse_sources(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
         if q.sources.len() >= 16 {
             return Err(Error::Unsupported);
         }
-        let mut name = String::new();
-        let mut sql = String::new();
+        let mut name = Str::new();
+        let mut sql = Str::new();
         let mut base: Option<u64> = None;
         let mut uses: Vec<SlotUse> = Vec::new();
         let mut in_main = false;
@@ -1267,7 +1267,7 @@ pub fn parse_sources(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
             return Err(Error::Sql(p.peek().off));
         }
         let mut on: Option<ExprId> = None;
-        let mut using_cols: Vec<String> = Vec::new();
+        let mut using_cols: Vec<Str> = Vec::new();
         if !matches!(join, JoinKind::First) {
             if p.consume("ON") {
                 on = Some(parse_expr(p, q, 0)?);
@@ -1403,8 +1403,8 @@ pub fn parse_values(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
                 q.cols.push(ProjCol {
                     expr: args[i as usize],
                     is_star: false,
-                    alias: Some(format!("column{}", i + 1)),
-                    label: String::new(),
+                    alias: Some(heme_rt::text(&[&"column", &(i + 1)])),
+                    label: Str::new(),
                 });
             }
         }

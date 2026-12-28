@@ -1,101 +1,10 @@
-//! Byte-slice helpers with `u64` offsets.
-
-pub use super::decimal::{push_i64_text, push_u64_text};
-pub use super::find::{common_prefix_len, find_byte};
-use super::utf8::validate_utf8;
-use super::{Malformed, NotFound};
-use compact_str::CompactString;
-use std::cmp::Ordering;
-
-/// A byte range inside a buffer (`std.bytes.Span`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Span {
-    pub off: u32,
-    pub len: u32,
-}
-
-#[inline]
-pub fn view_span(b: &[u8], s: Span) -> &[u8] {
-    &b[s.off as usize..][..s.len as usize]
-}
-
-macro_rules! words {
-    ($($t:ty, $n:literal, $load_be:ident, $load_le:ident, $store_be:ident, $store_le:ident;)*) => {$(
-        #[inline(always)]
-        pub fn $load_be(b: &[u8], at: u64) -> $t {
-            <$t>::from_be_bytes(*b[at as usize..].first_chunk::<$n>().expect("load past the end"))
-        }
-        #[inline(always)]
-        pub fn $load_le(b: &[u8], at: u64) -> $t {
-            <$t>::from_le_bytes(*b[at as usize..].first_chunk::<$n>().expect("load past the end"))
-        }
-        #[inline(always)]
-        pub fn $store_be(b: &mut [u8], at: u64, v: $t) {
-            *b[at as usize..].first_chunk_mut::<$n>().expect("store past the end") = v.to_be_bytes();
-        }
-        #[inline(always)]
-        pub fn $store_le(b: &mut [u8], at: u64, v: $t) {
-            *b[at as usize..].first_chunk_mut::<$n>().expect("store past the end") = v.to_le_bytes();
-        }
-    )*};
-}
-words! {
-    u16, 2, load_u16_be, load_u16_le, store_u16_be, store_u16_le;
-    u32, 4, load_u32_be, load_u32_le, store_u32_be, store_u32_le;
-    u64, 8, load_u64_be, load_u64_le, store_u64_be, store_u64_le;
-}
-
-/// Copy `src[from..from + n]` over `dst[at..]`.
-#[inline]
-pub fn copy_bytes(dst: &mut [u8], at: u64, src: &[u8], from: u64, n: u64) {
-    dst[at as usize..][..n as usize].copy_from_slice(&src[from as usize..][..n as usize]);
-}
-
-pub use super::copy::{copy_bytes as copy_into, double_byte};
-
-/// Remove item `i`, shifting the rest down.
-pub fn remove_at<T>(v: &mut Vec<T>, i: u64) -> Result<T, NotFound> {
-    if i < v.len() as u64 {
-        Ok(v.remove(i as usize))
-    } else {
-        Err(NotFound)
-    }
-}
-
-/// Remove item `i` by moving the last one into its place.
-pub fn swap_remove_at<T>(v: &mut Vec<T>, i: u64) -> Result<T, NotFound> {
-    if i < v.len() as u64 {
-        Ok(v.swap_remove(i as usize))
-    } else {
-        Err(NotFound)
-    }
-}
-
-/// Insert `x` before item `i`; `i` may be the length.
-pub fn insert_at<T>(v: &mut Vec<T>, i: u64, x: T) -> Result<(), NotFound> {
-    if i > v.len() as u64 {
-        return Err(NotFound);
-    }
-    v.insert(i as usize, x);
-    Ok(())
-}
-
-/// Replace item `i`.
-pub fn set_at<T>(v: &mut [T], i: u64, x: T) -> Result<(), NotFound> {
-    *v.get_mut(i as usize).ok_or(NotFound)? = x;
-    Ok(())
-}
-
-/// Move `n` items from `src` to `dst` inside one buffer; the ranges may overlap.
-#[inline]
-pub fn copy_within<T: Copy>(b: &mut [T], dst: u64, src: u64, n: u64) {
-    b.copy_within(src as usize..(src + n) as usize, dst as usize);
-}
-
-#[inline]
-pub fn cmp_bytes(a: &[u8], b: &[u8]) -> Ordering {
-    heme_rt::bytes::cmp(a, b)
-}
+//! Bytes with the names and the growth that the engine is written against.
+pub use super::copy::copy_bytes as copy_into;
+pub use heme_rt::{
+    copy_bytes, copy_within, insert_at, load_u16_be, load_u16_le, load_u32_be, load_u32_le,
+    load_u64_be, load_u64_le, remove_at, set_at, store_u16_be, store_u16_le, store_u32_be,
+    store_u32_le, store_u64_be, store_u64_le, swap_remove_at, view_span,
+};
 
 /// Appends to a `Bytes` with the growth of Blood's: 64 bytes at first, then twice as much. A `Vec`
 /// starts with just what the first piece needs, so that the second piece allocates again.
@@ -153,19 +62,4 @@ pub fn push_counted(b: &mut Vec<u8>, src: &[u8]) {
         b.reserve_exact(next - b.len());
     }
     b.extend_from_slice(src);
-}
-
-/// `std.text.from_utf8_slice`, for spellings and labels.
-#[inline]
-pub fn str_from_utf8(b: &[u8]) -> Result<CompactString, Malformed> {
-    validate_utf8(b)?;
-    // SAFETY: `validate_utf8` has just accepted all of `b`. Its tests hold it against Rust's check.
-    Ok(unsafe { CompactString::from_utf8_unchecked(b) })
-}
-
-/// `std.bytes.to_str`.
-pub fn bytes_to_str(b: &[u8]) -> Result<String, Malformed> {
-    validate_utf8(b)?;
-    // SAFETY: as in `str_from_utf8`.
-    Ok(unsafe { std::str::from_utf8_unchecked(b) }.to_owned())
 }

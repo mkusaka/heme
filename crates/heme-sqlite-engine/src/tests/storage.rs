@@ -7,11 +7,11 @@ pub fn fixture(b: &[u8]) -> Vec<u8> {
     v
 }
 
-pub fn cell_text(rows: &Vec<Vec<OwnedVal>>, r: u64, c: u64) -> String {
+pub fn cell_text(rows: &Vec<Vec<OwnedVal>>, r: u64, c: u64) -> Str {
     match &rows[r as usize][c as usize] {
-        OwnedVal::Text(s) => bytes_to_str(s).unwrap_or_else(|_| "<malformed>".to_string()),
-        OwnedVal::Null => "<null>".to_string(),
-        _ => "<not-text>".to_string(),
+        OwnedVal::Text(s) => bytes_to_str(s).unwrap_or_else(|_| Str::lit("<malformed>")),
+        OwnedVal::Null => Str::lit("<null>"),
+        _ => Str::lit("<not-text>"),
     }
 }
 
@@ -106,14 +106,14 @@ fn reads_every_row_including_an_overflowed_text() -> TestResult {
     }
 }
 
-pub fn run_sql(db: &str, sql: &str) -> Result<String, Error> {
+pub fn run_sql(db: &str, sql: &str) -> Result<Str, Error> {
     let mut p = Pager::open(db)?;
     let s = load_schema(&mut p)?;
     let mut q = parse_select(sql)?;
     let mut out = Bytes::with_capacity(256);
     let _res = execute(&mut p, &mut q, &s, &mut out)?;
     Pager::close(p);
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn an_index_probe_for_an_absent_key_yields_no_rows() -> TestResult {
         let mut q = parse_select("SELECT a FROM t WHERE b = 'nosuch'")?;
         let mut out = Bytes::with_capacity(64);
         let _res = execute(&mut p, &mut q, &s, &mut out)?;
-        let got = bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string());
+        let got = bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>"));
         assert_eq!(&*got, "");
         Pager::close(p);
         Ok(())

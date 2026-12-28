@@ -4,11 +4,11 @@ use super::*;
 
 fn table_with(rows: u64) -> Result<(), Error> {
     let mut db = Database::open_writer("/n", "/")?;
-    let mut sql = String::from(
+    let mut sql = Str::from(
         "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b INT); INSERT INTO t VALUES(0,'x',0)",
     );
     for i in 1..rows {
-        sql.push_str(&format!(",({i},'row {i}',{i})"));
+        sql.push_str(&Str::from(format!(",({i},'row {i}',{i})")));
     }
     let done = db.exec(&sql);
     Database::close(db);
@@ -37,8 +37,8 @@ fn a_query_result_allocates_one_vector_per_row() -> TestResult {
     let _fs = MemRoot::new();
     table_with(400)?;
     for cols in ["b", "b, id", "b, id, b+1"] {
-        let few = query_allocs(&format!("SELECT {cols} FROM t WHERE id < 100"))?;
-        let many = query_allocs(&format!("SELECT {cols} FROM t WHERE id < 300"))?;
+        let few = query_allocs(&Str::from(format!("SELECT {cols} FROM t WHERE id < 100")))?;
+        let many = query_allocs(&Str::from(format!("SELECT {cols} FROM t WHERE id < 300")))?;
         let growth = many - few;
         assert!((200..=210).contains(&growth), "{cols}: {few} then {many}");
     }
@@ -59,8 +59,8 @@ fn a_script_answer_allocates_nothing_per_row() -> TestResult {
         Ok(heap_allocs() - start)
     };
     for cols in ["b", "id, b", "id, a, b"] {
-        let few = run(&format!("SELECT {cols} FROM t WHERE id < 100"))?;
-        let many = run(&format!("SELECT {cols} FROM t WHERE id < 2100"))?;
+        let few = run(&Str::from(format!("SELECT {cols} FROM t WHERE id < 100")))?;
+        let many = run(&Str::from(format!("SELECT {cols} FROM t WHERE id < 2100")))?;
         assert!(many <= few + 24, "{cols}: {few} then {many}");
     }
     Ok(())
@@ -75,7 +75,7 @@ fn more_columns_do_not_allocate_more() -> TestResult {
     let mut db = Database::open("/n")?;
     db.exec("BEGIN")?;
     let mut seek = |cols: &str| -> Result<u64, Error> {
-        let sql = format!("SELECT {cols} FROM t WHERE id=?");
+        let sql = Str::from(format!("SELECT {cols} FROM t WHERE id=?"));
         for id in [1, 2] {
             db.query_params(&sql, &[OwnedVal::Int(id)])?;
         }
@@ -96,30 +96,32 @@ fn more_columns_do_not_allocate_more() -> TestResult {
     Ok(())
 }
 
-// CompactString keeps 24 bytes inline and Blood's str 23. Neither limit may show.
+// Str keeps 24 bytes inline and Blood's str 23. Neither limit may show.
 #[test]
 fn names_around_the_inline_limit_behave_alike() -> TestResult {
     let _fs = MemRoot::new();
     for n in [1, 22, 23, 24, 25, 26, 200] {
         for c in ["n", "\u{e9}"] {
             let name = c.repeat(n / c.len() + n % c.len());
-            let mut db = Database::open_writer(&format!("/c{n}{}", c.len()), "/")?;
-            db.exec(&format!(
+            let mut db = Database::open_writer(&Str::from(format!("/c{n}{}", c.len())), "/")?;
+            db.exec(&Str::from(format!(
                 "CREATE TABLE \"{name}\"(\"{name}\" \"{name}\", other INT)"
-            ))?;
-            db.exec(&format!("INSERT INTO \"{name}\" VALUES('v', 1)"))?;
+            )))?;
+            db.exec(&Str::from(format!("INSERT INTO \"{name}\" VALUES('v', 1)")))?;
             for sql in [
-                format!("SELECT \"{name}\", other AS \"{name}\" FROM \"{name}\""),
-                format!(
+                Str::from(format!(
+                    "SELECT \"{name}\", other AS \"{name}\" FROM \"{name}\""
+                )),
+                Str::from(format!(
                     "SELECT a.\"{name}\", other AS \"{name}\" FROM (SELECT * FROM \"{name}\") AS a"
-                ),
+                )),
             ] {
                 let got = db.query(&sql)?;
                 assert_eq!(got.columns[0].name, name.as_str());
                 assert_eq!(got.columns[1].name, name.as_str());
                 assert!(matches!(&got.rows[0].vals[0], OwnedVal::Text(t) if t == b"v"));
             }
-            let info = db.query(&format!("PRAGMA table_info(\"{name}\")"))?;
+            let info = db.query(&Str::from(format!("PRAGMA table_info(\"{name}\")")))?;
             assert!(matches!(&info.rows[0].vals[1], OwnedVal::Text(t) if t == name.as_bytes()));
             assert!(matches!(&info.rows[0].vals[2], OwnedVal::Text(t) if t == name.as_bytes()));
             Database::close(db);

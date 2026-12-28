@@ -31,12 +31,12 @@ pub fn ow_stmt_rows(
     db: &mut Database,
     st: &mut Statement,
     params: &[OwnedVal],
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     st.reset(db)?;
     for i in 0..params.len() as u64 {
         st.bind((i + 1) as u32, &params[i as usize].clone())?;
     }
-    let mut out = String::new();
+    let mut out = Str::new();
     let mut r: u64 = 0;
     loop {
         match st.step(db)? {
@@ -51,10 +51,10 @@ pub fn ow_stmt_rows(
                     }
                     match st.column(c)? {
                         OwnedVal::Null => out.push_str("NULL"),
-                        OwnedVal::Int(i) => out.push_str(&format!("{i}")),
-                        OwnedVal::Real(f) => out.push_str(&format!("{f:?}")),
+                        OwnedVal::Int(i) => out.push_str(&Str::from(format!("{i}"))),
+                        OwnedVal::Real(f) => out.push_str(&Str::from(format!("{f:?}"))),
                         OwnedVal::Text(b) => {
-                            out.push_str(&bytes_to_str(b).unwrap_or_else(|_| "?".to_string()))
+                            out.push_str(&bytes_to_str(b).unwrap_or_else(|_| Str::lit("?")))
                         }
                         OwnedVal::Blob(_) => out.push_str("BLOB"),
                     }
@@ -616,7 +616,7 @@ fn over_window_inheritance_group_by_having_distinct_join_cte_view_union_prepared
                 destination: Destination::Tsv,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,
@@ -736,7 +736,84 @@ fn over_syntax_validation_inheritance_scope_and_runtime_offset_errors() -> TestR
                 ""
             );
             // Runtime invalid ntile / nth_value / frame offsets
-            let bad_sql: &[String] = &["SELECT ROW_NUMBER() FROM t".to_string(), "SELECT ROW_NUMBER(1) OVER () FROM t".to_string(), "SELECT NTILE() OVER () FROM t".to_string(), "SELECT LAG() OVER () FROM t".to_string(), "SELECT LAG(v, 1, 0, 0) OVER () FROM t".to_string(), "SELECT NTH_VALUE(v) OVER () FROM t".to_string(), "SELECT ROW_NUMBER() FILTER (WHERE a > 0) OVER () FROM t".to_string(), "SELECT COUNT(DISTINCT a) OVER () FROM t".to_string(), "SELECT ABS(a) OVER () FROM t".to_string(), "SELECT CAST(a AS INT) OVER () FROM t".to_string(), "SELECT MIN(a, v) OVER () FROM t".to_string(), "SELECT COUNT(*) OVER 'w' FROM t WINDOW w AS ()".to_string(), "SELECT COUNT(*) OVER missing FROM t".to_string(), "SELECT COUNT(*) OVER (missing) FROM t".to_string(), "SELECT SUM(v) OVER w FROM t WINDOW w AS (), W AS ()".to_string(), "SELECT SUM(v) OVER w1 FROM t WINDOW w1 AS (w2), w2 AS (w1)".to_string(), "SELECT SUM(v) OVER (w) FROM t WINDOW w AS (ORDER BY id ROWS UNBOUNDED PRECEDING)".to_string(), "SELECT SUM(v) OVER (w PARTITION BY g) FROM t WINDOW w AS ()".to_string(), "SELECT SUM(v) OVER (w ORDER BY v) FROM t WINDOW w AS (ORDER BY a)".to_string(), "SELECT SUM(v) OVER (ORDER BY a, id RANGE 1 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (RANGE 1 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (w RANGE 1 PRECEDING) FROM t WINDOW w AS (ORDER BY a, id)".to_string(), "SELECT SUM(v) OVER (ROWS UNBOUNDED FOLLOWING) FROM t".to_string(), "SELECT SUM(v) OVER (ROWS 1 FOLLOWING) FROM t".to_string(), "SELECT SUM(v) OVER (ROWS BETWEEN CURRENT ROW AND 1 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ROWS BETWEEN 1 FOLLOWING AND CURRENT ROW) FROM t".to_string(), "SELECT SUM(v) OVER (ROWS BETWEEN 1 FOLLOWING AND 2 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ROWS BETWEEN UNBOUNDED FOLLOWING AND UNBOUNDED FOLLOWING) FROM t".to_string(), "SELECT SUM(v) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED PRECEDING) FROM t".to_string(), "SELECT a WINDOW w AS () FROM t".to_string(), "SELECT a FROM t WINDOW w".to_string(), "SELECT a FROM t WINDOW w AS".to_string(), "SELECT a FROM t WINDOW w AS (".to_string(), "SELECT a FROM t WHERE ROW_NUMBER() OVER () = 1".to_string(), "SELECT a FROM t GROUP BY ROW_NUMBER() OVER ()".to_string(), "SELECT a FROM t GROUP BY a HAVING COUNT(*) OVER () > 0".to_string(), "SELECT a, ROW_NUMBER() OVER (ORDER BY a) AS rn FROM t WHERE rn = 1".to_string(), "SELECT a FROM t LIMIT COUNT(*) OVER ()".to_string(), "SELECT SUM(COUNT(*) OVER ()) FROM t".to_string(), "SELECT SUM(SUM(v) OVER ()) OVER () FROM t".to_string(), "SELECT ROW_NUMBER() OVER (PARTITION BY ROW_NUMBER() OVER ()) FROM t".to_string(), "SELECT ROW_NUMBER() OVER (ORDER BY ROW_NUMBER() OVER ()) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS COUNT(*) PRECEDING) FROM t".to_string(), "SELECT NTILE(NULL) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTILE(0) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTILE(-1) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTILE(0.5) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTILE('abc') OVER (ORDER BY id) FROM t".to_string(), "SELECT NTILE(x'02') OVER (ORDER BY id) FROM t".to_string(), "SELECT NTH_VALUE(v, NULL) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTH_VALUE(v, 0) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTH_VALUE(v, -1) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTH_VALUE(v, 1.9) OVER (ORDER BY id) FROM t".to_string(), "SELECT NTH_VALUE(v, '2abc') OVER (ORDER BY id) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS NULL PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS -1 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS 1.5 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS '1abc' PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS 'abc' PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS a PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id ROWS 99999999999999999999999 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id GROUPS 1.5 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id RANGE NULL PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id RANGE -1 PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id RANGE 'abc' PRECEDING) FROM t".to_string(), "SELECT SUM(v) OVER (ORDER BY id RANGE '1.5abc' PRECEDING) FROM t".to_string()];
+            let bad_sql: &[Str] = &[
+                Str::lit("SELECT ROW_NUMBER() FROM t"),
+                Str::lit("SELECT ROW_NUMBER(1) OVER () FROM t"),
+                Str::lit("SELECT NTILE() OVER () FROM t"),
+                Str::lit("SELECT LAG() OVER () FROM t"),
+                Str::lit("SELECT LAG(v, 1, 0, 0) OVER () FROM t"),
+                Str::lit("SELECT NTH_VALUE(v) OVER () FROM t"),
+                Str::lit("SELECT ROW_NUMBER() FILTER (WHERE a > 0) OVER () FROM t"),
+                Str::lit("SELECT COUNT(DISTINCT a) OVER () FROM t"),
+                Str::lit("SELECT ABS(a) OVER () FROM t"),
+                Str::lit("SELECT CAST(a AS INT) OVER () FROM t"),
+                Str::lit("SELECT MIN(a, v) OVER () FROM t"),
+                Str::lit("SELECT COUNT(*) OVER 'w' FROM t WINDOW w AS ()"),
+                Str::lit("SELECT COUNT(*) OVER missing FROM t"),
+                Str::lit("SELECT COUNT(*) OVER (missing) FROM t"),
+                Str::lit("SELECT SUM(v) OVER w FROM t WINDOW w AS (), W AS ()"),
+                Str::lit("SELECT SUM(v) OVER w1 FROM t WINDOW w1 AS (w2), w2 AS (w1)"),
+                Str::lit(
+                    "SELECT SUM(v) OVER (w) FROM t WINDOW w AS (ORDER BY id ROWS UNBOUNDED PRECEDING)",
+                ),
+                Str::lit("SELECT SUM(v) OVER (w PARTITION BY g) FROM t WINDOW w AS ()"),
+                Str::lit("SELECT SUM(v) OVER (w ORDER BY v) FROM t WINDOW w AS (ORDER BY a)"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY a, id RANGE 1 PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (RANGE 1 PRECEDING) FROM t"),
+                Str::lit(
+                    "SELECT SUM(v) OVER (w RANGE 1 PRECEDING) FROM t WINDOW w AS (ORDER BY a, id)",
+                ),
+                Str::lit("SELECT SUM(v) OVER (ROWS UNBOUNDED FOLLOWING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ROWS 1 FOLLOWING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ROWS BETWEEN CURRENT ROW AND 1 PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ROWS BETWEEN 1 FOLLOWING AND CURRENT ROW) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ROWS BETWEEN 1 FOLLOWING AND 2 PRECEDING) FROM t"),
+                Str::lit(
+                    "SELECT SUM(v) OVER (ROWS BETWEEN UNBOUNDED FOLLOWING AND UNBOUNDED FOLLOWING) FROM t",
+                ),
+                Str::lit(
+                    "SELECT SUM(v) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED PRECEDING) FROM t",
+                ),
+                Str::lit("SELECT a WINDOW w AS () FROM t"),
+                Str::lit("SELECT a FROM t WINDOW w"),
+                Str::lit("SELECT a FROM t WINDOW w AS"),
+                Str::lit("SELECT a FROM t WINDOW w AS ("),
+                Str::lit("SELECT a FROM t WHERE ROW_NUMBER() OVER () = 1"),
+                Str::lit("SELECT a FROM t GROUP BY ROW_NUMBER() OVER ()"),
+                Str::lit("SELECT a FROM t GROUP BY a HAVING COUNT(*) OVER () > 0"),
+                Str::lit("SELECT a, ROW_NUMBER() OVER (ORDER BY a) AS rn FROM t WHERE rn = 1"),
+                Str::lit("SELECT a FROM t LIMIT COUNT(*) OVER ()"),
+                Str::lit("SELECT SUM(COUNT(*) OVER ()) FROM t"),
+                Str::lit("SELECT SUM(SUM(v) OVER ()) OVER () FROM t"),
+                Str::lit("SELECT ROW_NUMBER() OVER (PARTITION BY ROW_NUMBER() OVER ()) FROM t"),
+                Str::lit("SELECT ROW_NUMBER() OVER (ORDER BY ROW_NUMBER() OVER ()) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS COUNT(*) PRECEDING) FROM t"),
+                Str::lit("SELECT NTILE(NULL) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTILE(0) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTILE(-1) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTILE(0.5) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTILE('abc') OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTILE(x'02') OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTH_VALUE(v, NULL) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTH_VALUE(v, 0) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTH_VALUE(v, -1) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTH_VALUE(v, 1.9) OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT NTH_VALUE(v, '2abc') OVER (ORDER BY id) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS NULL PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS -1 PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS 1.5 PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS '1abc' PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS 'abc' PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id ROWS a PRECEDING) FROM t"),
+                Str::lit(
+                    "SELECT SUM(v) OVER (ORDER BY id ROWS 99999999999999999999999 PRECEDING) FROM t",
+                ),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id GROUPS 1.5 PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id RANGE NULL PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id RANGE -1 PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id RANGE 'abc' PRECEDING) FROM t"),
+                Str::lit("SELECT SUM(v) OVER (ORDER BY id RANGE '1.5abc' PRECEDING) FROM t"),
+            ];
             for sql in bad_sql.iter() {
                 assert_eq!(&*tp_rows(&mut db, sql), "ERR:Sql");
             }

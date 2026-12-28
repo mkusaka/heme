@@ -76,27 +76,27 @@ fn b10e_pragma_trusted_schema_default_metadata_boolean_forms_and_invalid_inputs(
         assert!(matches!(set_ok, Ok(true)));
         assert_eq!(b10e_read_i64(db, "PRAGMA trusted_schema")?, 0);
         // Boolean spellings matching SQLite 3.55.0 sqlite3GetBoolean.
-        let cases: [(String, i64); 20] = [
-            ("PRAGMA trusted_schema = ON".to_string(), 1),
-            ("PRAGMA trusted_schema = OFF".to_string(), 0),
-            ("PRAGMA trusted_schema = 1".to_string(), 1),
-            ("PRAGMA trusted_schema = 0".to_string(), 0),
-            ("PRAGMA trusted_schema = true".to_string(), 1),
-            ("PRAGMA trusted_schema = false".to_string(), 0),
-            ("PRAGMA trusted_schema = yes".to_string(), 1),
-            ("PRAGMA trusted_schema = no".to_string(), 0),
-            ("PRAGMA trusted_schema = 2".to_string(), 1),
-            ("PRAGMA trusted_schema = -1".to_string(), 0),
-            ("PRAGMA trusted_schema = +1".to_string(), 1),
-            ("PRAGMA trusted_schema = -0".to_string(), 0),
-            ("PRAGMA trusted_schema = 1.5".to_string(), 1),
-            ("PRAGMA trusted_schema = 0x0".to_string(), 0),
-            ("PRAGMA trusted_schema = 0x10".to_string(), 1),
-            ("PRAGMA trusted_schema = 'off'".to_string(), 0),
-            ("PRAGMA trusted_schema = 'on'".to_string(), 1),
-            ("PRAGMA trusted_schema = bogus".to_string(), 0),
-            ("PRAGMA trusted_schema(ON)".to_string(), 1),
-            ("PRAGMA main.trusted_schema(0)".to_string(), 0),
+        let cases: [(Str, i64); 20] = [
+            (Str::lit("PRAGMA trusted_schema = ON"), 1),
+            (Str::lit("PRAGMA trusted_schema = OFF"), 0),
+            (Str::lit("PRAGMA trusted_schema = 1"), 1),
+            (Str::lit("PRAGMA trusted_schema = 0"), 0),
+            (Str::lit("PRAGMA trusted_schema = true"), 1),
+            (Str::lit("PRAGMA trusted_schema = false"), 0),
+            (Str::lit("PRAGMA trusted_schema = yes"), 1),
+            (Str::lit("PRAGMA trusted_schema = no"), 0),
+            (Str::lit("PRAGMA trusted_schema = 2"), 1),
+            (Str::lit("PRAGMA trusted_schema = -1"), 0),
+            (Str::lit("PRAGMA trusted_schema = +1"), 1),
+            (Str::lit("PRAGMA trusted_schema = -0"), 0),
+            (Str::lit("PRAGMA trusted_schema = 1.5"), 1),
+            (Str::lit("PRAGMA trusted_schema = 0x0"), 0),
+            (Str::lit("PRAGMA trusted_schema = 0x10"), 1),
+            (Str::lit("PRAGMA trusted_schema = 'off'"), 0),
+            (Str::lit("PRAGMA trusted_schema = 'on'"), 1),
+            (Str::lit("PRAGMA trusted_schema = bogus"), 0),
+            (Str::lit("PRAGMA trusted_schema(ON)"), 1),
+            (Str::lit("PRAGMA main.trusted_schema(0)"), 0),
         ];
         for pair in cases.iter() {
             let _ = db.exec(&pair.0)?;

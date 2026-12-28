@@ -209,9 +209,11 @@ pub fn mu_next_id(
     } else {
         fs::temp_seed(name)
     };
-    let mut rng = Rng::seeded(nonce ^ pid as u64 ^ p.mutation.raw);
+    let mut rng = Rng {
+        state: nonce ^ pid as u64 ^ p.mutation.raw,
+    };
     for _ in 0u64..100 {
-        let id = (rng.next_u64() >> 2) as i64 + 1;
+        let id = (rng.next() >> 2) as i64 + 1;
         if !mu_find(p, primary, Key::Rowid(id), d)? {
             return Ok(id);
         }
@@ -632,7 +634,7 @@ pub fn mu_insert(
             let mut row_bytes: u64 = 0;
             vals.reverse();
             for &target in plan.targets.iter() {
-                let Some(value) = vals.pop().ok_or(NotFound).ok() else {
+                let Some(value) = vals.pop().ok_or(NotFound {}).ok() else {
                     return Err(Error::Corrupt);
                 };
                 match target {

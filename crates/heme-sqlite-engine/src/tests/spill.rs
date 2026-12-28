@@ -7,7 +7,7 @@ fn spill_playback_preserves_repeat_boundaries_and_a_direct_large_write() -> Test
 
         let mut out = Output {
             buf: Bytes::new(),
-            scratch: "/".to_string(),
+            scratch: Str::lit("/"),
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),
@@ -61,7 +61,7 @@ fn staged_changes_stay_in_order_beyond_the_repeated_block_budget() -> TestResult
 
         let mut out = Output {
             buf: Bytes::new(),
-            scratch: "/".to_string(),
+            scratch: Str::lit("/"),
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),
@@ -107,7 +107,7 @@ fn signed_and_real_projections_stay_within_the_spill_block_and_replay_byte_for_b
 
         let mut out = Output {
             buf: Bytes::new(),
-            scratch: "/".to_string(),
+            scratch: Str::lit("/"),
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),
@@ -157,7 +157,7 @@ fn a_completed_spill_fails_before_a_later_expression_or_statement() -> TestResul
     let bytes = vec![b'x'; 40_000];
     let part = bytes_to_str(&bytes)?;
     for &tail in [",abs(-9223372036854775808)", "; SELECT bad FROM missing"].iter() {
-        let sql = format!("SELECT '{part}', '{part}'{tail}");
+        let sql = Str::from(format!("SELECT '{part}', '{part}'{tail}"));
         {
             let _layer_0 = heme_rt::sim::SimDisk::provide();
 
@@ -210,7 +210,7 @@ fn repeat_playback_survives_batch_rollover_a_statement_flush_and_a_short_final_r
 
         let mut out = Output {
             buf: Bytes::new(),
-            scratch: "/".to_string(),
+            scratch: Str::lit("/"),
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),
@@ -319,7 +319,7 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
             (match 'try_2: {
                 let _ = match execute_script_stdio(
                     "/s.db",
-                    &format!("SELECT '{part}', '{part}'"),
+                    &Str::from(format!("SELECT '{part}', '{part}'")),
                     false,
                     "/scratch",
                 ) {
@@ -336,12 +336,12 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
         fs::make_dir_all("/scratch")?;
         let _ = execute_script_stdio(
             "/s.db",
-            &format!("SELECT '{part}', '{part}'"),
+            &Str::from(format!("SELECT '{part}', '{part}'")),
             false,
             "/scratch",
         )?;
         let mut want = Bytes::new();
-        want.extend_from_slice(format!("{part}\t{part}\n").as_bytes());
+        want.extend_from_slice(Str::from(format!("{part}\t{part}\n")).as_bytes());
         let big_out = stdout::stdout_bytes();
         assert!(&big_out == &want);
         assert_eq!(fs::list("/scratch")?.len() as u64, 0);
@@ -369,7 +369,7 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
 }
 
 /// `n` copies of `x`, to size an answer against FLUSH_AT.
-pub fn filled_text(n: u64) -> Result<String, Malformed> {
+pub fn filled_text(n: u64) -> Result<Str, Malformed> {
     let bytes = vec![b'x'; n as usize];
     bytes_to_str(&bytes)
 }
@@ -390,20 +390,30 @@ fn a_number_ending_within_flush_at_stays_in_memory_and_an_answer_past_it_needs_s
         let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
-        let _ = execute_script_stdio("/s.db", &format!("SELECT '{near}', 1"), false, "/scratch")?;
-        let _ = execute_script_stdio("/s.db", &format!("SELECT '{full}', 12"), false, "/scratch")?;
+        let _ = execute_script_stdio(
+            "/s.db",
+            &Str::from(format!("SELECT '{near}', 1")),
+            false,
+            "/scratch",
+        )?;
+        let _ = execute_script_stdio(
+            "/s.db",
+            &Str::from(format!("SELECT '{full}', 12")),
+            false,
+            "/scratch",
+        )?;
         let mut want = Bytes::new();
-        want.extend_from_slice(format!("{near}\t1\n{full}\t12\n").as_bytes());
+        want.extend_from_slice(Str::from(format!("{near}\t1\n{full}\t12\n")).as_bytes());
         let small_out = stdout::stdout_bytes();
         assert!(&small_out == &want);
         assert!(!fs::exists("/scratch")?);
         stdout::clear_stdout();
-        for wide in [past.to_string(), over.to_string()].iter() {
+        for wide in [past.to_text(), over.to_text()].iter() {
             assert!(
                 (match 'try_4: {
                     let _ = match execute_script_stdio(
                         "/s.db",
-                        &format!("SELECT '{wide}', 12"),
+                        &Str::from(format!("SELECT '{wide}', 12")),
                         false,
                         "/scratch",
                     ) {
@@ -420,10 +430,20 @@ fn a_number_ending_within_flush_at_stays_in_memory_and_an_answer_past_it_needs_s
             assert_eq!(none.len() as u64, 0);
         }
         fs::make_dir_all("/scratch")?;
-        let _ = execute_script_stdio("/s.db", &format!("SELECT '{past}', 12"), false, "/scratch")?;
-        let _ = execute_script_stdio("/s.db", &format!("SELECT '{over}', 12"), false, "/scratch")?;
+        let _ = execute_script_stdio(
+            "/s.db",
+            &Str::from(format!("SELECT '{past}', 12")),
+            false,
+            "/scratch",
+        )?;
+        let _ = execute_script_stdio(
+            "/s.db",
+            &Str::from(format!("SELECT '{over}', 12")),
+            false,
+            "/scratch",
+        )?;
         let mut want_big = Bytes::new();
-        want_big.extend_from_slice(format!("{past}\t12\n{over}\t12\n").as_bytes());
+        want_big.extend_from_slice(Str::from(format!("{past}\t12\n{over}\t12\n")).as_bytes());
         let big_out = stdout::stdout_bytes();
         assert!(&big_out == &want_big);
         assert_eq!(fs::list("/scratch")?.len() as u64, 0);
@@ -438,7 +458,7 @@ fn a_short_private_spill_is_rejected_before_the_consumer_sees_its_header() -> Te
 
         let mut out = Output {
             buf: Bytes::new(),
-            scratch: "/".to_string(),
+            scratch: Str::lit("/"),
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),
@@ -502,19 +522,20 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
 -> TestResult {
     let pad_bytes = vec![b'r'; 196];
     let pad = bytes_to_str(&pad_bytes)?;
-    let mut seed = format!(
+    let mut seed = Str::from(format!(
         "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER NOT NULL, s TEXT NOT NULL); CREATE INDEX ik ON t(k); INSERT INTO t VALUES(1,1,'row-1-{pad}')"
-    );
+    ));
     let mut want_spill = Bytes::new();
     for i in 1..41u64 {
         if i > 1 {
-            seed.push_str(&format!(",({i},1,'row-{i}-{pad}')"));
+            seed.push_str(&Str::from(format!(",({i},1,'row-{i}-{pad}')")));
         }
-        let s = format!("row-{i}-{pad}");
-        want_spill.extend_from_slice(format!("{i}\t{s}{s}{s}{s}{s}{s}{s}{s}{s}\n").as_bytes());
+        let s = Str::from(format!("row-{i}-{pad}"));
+        want_spill
+            .extend_from_slice(Str::from(format!("{i}\t{s}{s}{s}{s}{s}{s}{s}{s}{s}\n")).as_bytes());
     }
     for i in 41..46u64 {
-        seed.push_str(&format!(",({i},2,'keep-{i}-{pad}')"));
+        seed.push_str(&Str::from(format!(",({i},2,'keep-{i}-{pad}')")));
     }
     seed.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
     // No statement follows COMMIT: only staged_outcome on DELETE RETURNING prevents COMMIT from landing.
@@ -672,7 +693,9 @@ fn a_65536_byte_select_followed_by_an_empty_output_insert_never_opens_scratch() 
         let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
-        let script = format!("SELECT '{exact}', 1; INSERT INTO empty VALUES (1, 2);");
+        let script = Str::from(format!(
+            "SELECT '{exact}', 1; INSERT INTO empty VALUES (1, 2);"
+        ));
         let _ = execute_script_stdio("/s.db", &script, false, "/scratch")?;
         let got = stdout::stdout_bytes();
         assert_eq!(got.len() as u64, 65_536);

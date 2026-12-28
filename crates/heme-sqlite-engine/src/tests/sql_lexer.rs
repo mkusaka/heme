@@ -5,7 +5,7 @@ pub fn lex_spelling_inline_zero_alloc(
     t_plain: Token,
     n_plain: &[u8],
     tn_plain: Token,
-) -> (CompactString, CompactString) {
+) -> (Str, Str) {
     let _budget = AllocBudget::new(0);
     let r1 = span_text(q_plain, t_plain);
     let r2 = numeric_spelling(n_plain, tn_plain);
@@ -89,7 +89,52 @@ pub fn lx_check_scan(src: &str) -> Result<(), Error> {
 fn statement_scan_tokens_match_tokenize_and_number_slots_across_sql_forms() -> TestResult {
     let nul = bytes_to_str(b"SELECT 1\0 + ?").unwrap_or_default();
     let nul_after = bytes_to_str(b"SELECT ?\0").unwrap_or_default();
-    let cases: Vec<String> = vec![String::new(), "   \t\r\n".to_string(), "-- comment only".to_string(), "/* block comment */".to_string(), ";".to_string(), "  ; SELECT 1".to_string(), "CREATE".to_string(), "CREATE;".to_string(), "SELECT 1".to_string(), "SELECT ?1, ?2, ?, ?32766 FROM t WHERE a=?1 AND b=?2 -- ?9".to_string(), "SELECT '?' || '''', '', \"a\"\"?\", [a?b], `x``??`, x'3f', X'3f3f' /* ? */ FROM t".to_string(), "SELECT 1;".to_string(), "SELECT 1; -- trailing comment\n".to_string(), "SELECT 1; /* block */".to_string(), "SELECT a FROM t WHERE a=?; SELECT 2".to_string(), "WITH c AS (SELECT ?) SELECT * FROM c".to_string(), "INSERT INTO t VALUES(?) ON CONFLICT(a) DO UPDATE SET b=? RETURNING a;".to_string(), "INSERT INTO t VALUES(?) ON CONFLICT DO NOTHING".to_string(), "INSERT INTO t VALUES(?) ON CONFLICT (a, b) DO NOTHING RETURNING *".to_string(), "SELECT * FROM a JOIN b ON a.id = b.id".to_string(), "SELECT 1 ON ON CONFLICT DO UPDATE".to_string(), "SELECT 1 ON CONFLICT ON CONFLICT DO NOTHING".to_string(), "SELECT 1 ON CONFLICT RETURNING 2".to_string(), "SELECT 1 ON CONFLICT;".to_string(), "SELECT (ON CONFLICT DO NOTHING)".to_string(), "SELECT \"ON\" CONFLICT DO NOTHING".to_string(), "SELECT 1 ON CONFLICT (a) RETURNING b ON CONFLICT DO NOTHING".to_string(), "SELECT ?1?2?".to_string(), "SELECT ? 1, ?0007".to_string(), nul, nul_after, "CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET a=1; UPDATE t SET b='; END'; END;".to_string(), "CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET a=1; SELECT ?; END;".to_string(), "CREATE TRIGGER tr AFTER INSERT ON t WHEN NEW.a>0 BEGIN\nINSERT INTO log VALUES('A;' || CASE WHEN NEW.a>0 THEN NEW.a ELSE 0 END); END;".to_string(), "create trigger tr after insert on t begin select 'x; END'; -- ; END\nselect 2; end".to_string(), "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END; SELECT 2".to_string()];
+    let cases: Vec<Str> = vec![
+        Str::new(),
+        Str::lit("   \t\r\n"),
+        Str::lit("-- comment only"),
+        Str::lit("/* block comment */"),
+        Str::lit(";"),
+        Str::lit("  ; SELECT 1"),
+        Str::lit("CREATE"),
+        Str::lit("CREATE;"),
+        Str::lit("SELECT 1"),
+        Str::lit("SELECT ?1, ?2, ?, ?32766 FROM t WHERE a=?1 AND b=?2 -- ?9"),
+        Str::lit(
+            "SELECT '?' || '''', '', \"a\"\"?\", [a?b], `x``??`, x'3f', X'3f3f' /* ? */ FROM t",
+        ),
+        Str::lit("SELECT 1;"),
+        Str::lit("SELECT 1; -- trailing comment\n"),
+        Str::lit("SELECT 1; /* block */"),
+        Str::lit("SELECT a FROM t WHERE a=?; SELECT 2"),
+        Str::lit("WITH c AS (SELECT ?) SELECT * FROM c"),
+        Str::lit("INSERT INTO t VALUES(?) ON CONFLICT(a) DO UPDATE SET b=? RETURNING a;"),
+        Str::lit("INSERT INTO t VALUES(?) ON CONFLICT DO NOTHING"),
+        Str::lit("INSERT INTO t VALUES(?) ON CONFLICT (a, b) DO NOTHING RETURNING *"),
+        Str::lit("SELECT * FROM a JOIN b ON a.id = b.id"),
+        Str::lit("SELECT 1 ON ON CONFLICT DO UPDATE"),
+        Str::lit("SELECT 1 ON CONFLICT ON CONFLICT DO NOTHING"),
+        Str::lit("SELECT 1 ON CONFLICT RETURNING 2"),
+        Str::lit("SELECT 1 ON CONFLICT;"),
+        Str::lit("SELECT (ON CONFLICT DO NOTHING)"),
+        Str::lit("SELECT \"ON\" CONFLICT DO NOTHING"),
+        Str::lit("SELECT 1 ON CONFLICT (a) RETURNING b ON CONFLICT DO NOTHING"),
+        Str::lit("SELECT ?1?2?"),
+        Str::lit("SELECT ? 1, ?0007"),
+        nul,
+        nul_after,
+        Str::lit(
+            "CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET a=1; UPDATE t SET b='; END'; END;",
+        ),
+        Str::lit("CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET a=1; SELECT ?; END;"),
+        Str::lit(
+            "CREATE TRIGGER tr AFTER INSERT ON t WHEN NEW.a>0 BEGIN\nINSERT INTO log VALUES('A;' || CASE WHEN NEW.a>0 THEN NEW.a ELSE 0 END); END;",
+        ),
+        Str::lit(
+            "create trigger tr after insert on t begin select 'x; END'; -- ; END\nselect 2; end",
+        ),
+        Str::lit("CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END; SELECT 2"),
+    ];
     for src in cases.iter() {
         lx_check_scan(src)?;
     }
@@ -113,15 +158,15 @@ fn statement_scan_reports_lexical_errors_and_slot_errors_stay_with_numbering() -
     assert!(lx_scan_err("SELECT ?1abc") == Some(Error::Sql(8)));
     assert!(lx_scan_err("CREATE TRIGGER tr BEGIN 'unterminated") == Some(Error::Sql(24)));
     assert!(lx_slots_err("SELECT ?1abc") == Some(Error::Usage));
-    let bad_slots: Vec<String> = vec![
-        "SELECT ?0".to_string(),
-        "SELECT ?32767".to_string(),
-        "SELECT ?32766, ?".to_string(),
-        "SELECT ?1.5".to_string(),
-        "SELECT ?1_2".to_string(),
-        "SELECT ?1e2".to_string(),
-        "SELECT ?1$".to_string(),
-        "SELECT ?a".to_string(),
+    let bad_slots: Vec<Str> = vec![
+        Str::lit("SELECT ?0"),
+        Str::lit("SELECT ?32767"),
+        Str::lit("SELECT ?32766, ?"),
+        Str::lit("SELECT ?1.5"),
+        Str::lit("SELECT ?1_2"),
+        Str::lit("SELECT ?1e2"),
+        Str::lit("SELECT ?1$"),
+        Str::lit("SELECT ?a"),
     ];
     for src in bad_slots.iter() {
         assert!(lx_slots_err(src) == Some(Error::Usage));

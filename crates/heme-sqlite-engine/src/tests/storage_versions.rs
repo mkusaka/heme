@@ -59,8 +59,8 @@ pub fn vt_noop(p: &mut Pager) -> Result<bool, Error> {
 
 pub fn vt_untouched(path: &str, original: &[u8]) -> Result<bool, Error> {
     let now = fs::read(path).map_err(|_| Error::Io)?;
-    let journal = fs::exists(&format!("{path}-journal")).map_err(|_| Error::Io)?;
-    let wal = fs::exists(&format!("{path}-wal")).map_err(|_| Error::Io)?;
+    let journal = fs::exists(&Str::from(format!("{path}-journal"))).map_err(|_| Error::Io)?;
+    let wal = fs::exists(&Str::from(format!("{path}-wal"))).map_err(|_| Error::Io)?;
     Ok(&now == original && !journal && !wal)
 }
 
@@ -70,7 +70,7 @@ fn versions_cold_records_round_trip_prior_next_spilled_bodies_and_free_spares_sl
     let tmp = TempDir::with_prefix("w1b-cold")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
-    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     w.limits = WorkLimits {
@@ -175,8 +175,8 @@ fn versions_hot_fork_reuse_and_rollback_leave_the_committed_snapshot_and_every_d
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(30)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -205,7 +205,7 @@ fn versions_hot_fork_reuse_and_rollback_leave_the_committed_snapshot_and_every_d
     );
     assert!(p.work.nodes.is_empty() && p.work.body_high == 0 && p.edits.levels.is_empty());
     assert!(vt_has(p, 3, VisibilityAt::Current, b"\x00\x00\x00\x00")?);
-    assert!(vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(vt_untouched(&Str::from(format!("{dir}/db")), &original)?);
     Ok(())
 }
 
@@ -217,8 +217,8 @@ fn versions_spill_keeps_the_sole_private_body_in_the_private_file_and_faults_it_
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(30)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -246,9 +246,9 @@ fn versions_spill_keeps_the_sole_private_body_in_the_private_file_and_faults_it_
         );
     }
     assert!(p.work.io.body_reads >= 4);
-    assert!(vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(vt_untouched(&Str::from(format!("{dir}/db")), &original)?);
     abort(p)?;
-    assert!(vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(vt_untouched(&Str::from(format!("{dir}/db")), &original)?);
     Ok(())
 }
 
@@ -264,12 +264,12 @@ fn p03_stale_read_tickets_write_tickets_and_permits_never_revive_after_rollback_
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    fs::write(&format!("{dir}/db"), &numbered_pages(30)?)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 8)?;
+    fs::write(&Str::from(format!("{dir}/db")), &numbered_pages(30)?)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 8)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
-    let a = push_mark(p, LevelName::Named("a".to_string()))?;
+    let a = push_mark(p, LevelName::Named(Str::lit("a")))?;
     vt_put(p, 2, 8, b"1111")?;
     let old = fetch(p, pg(2), VisibilityAt::Current, ReadHint::Seek)?;
     let v = vt_head(p, 2)?;
@@ -292,7 +292,7 @@ fn p03_stale_read_tickets_write_tickets_and_permits_never_revive_after_rollback_
         Err(e) => matches!(e, Error::Corrupt),
     };
     assert!(matches!(bumped, Ok(_)) && refused && matches!(p.phase, Phase::Editing));
-    let b = push_mark(p, LevelName::Named("b".to_string()))?;
+    let b = push_mark(p, LevelName::Named(Str::lit("b")))?;
     vt_put(p, 2, 8, b"3333")?;
     let child = fetch(p, pg(2), VisibilityAt::Current, ReadHint::Seek)?;
     assert!(matches!(release_to(p, b)?, ReleaseAction::Continue));
@@ -343,8 +343,8 @@ fn p03_release_moves_a_spilled_child_into_its_spilled_parent_with_zero_body_i_o_
     let dir = tmp.path();
     let original = numbered_pages(30)?;
     for &hot in [8u32, 1].iter() {
-        fs::write(&format!("{dir}/db"), &numbered_pages(30)?)?;
-        let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+        fs::write(&Str::from(format!("{dir}/db")), &numbered_pages(30)?)?;
+        let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         p.work.limits = WorkLimits {
@@ -360,7 +360,7 @@ fn p03_release_moves_a_spilled_child_into_its_spilled_parent_with_zero_body_i_o_
         let Some(b1) = vt_spilled(p, v1)? else {
             return Err(Error::Corrupt.into());
         };
-        let mark = push_mark(p, LevelName::Named("b".to_string()))?;
+        let mark = push_mark(p, LevelName::Named(Str::lit("b")))?;
         vt_put(p, 2, 8, b"5555")?;
         let v2 = vt_head(p, 2)?;
         assert!(v2 != v1 && (hot == 8 || v2.raw > 1));
@@ -392,7 +392,7 @@ fn p03_release_moves_a_spilled_child_into_its_spilled_parent_with_zero_body_i_o_
         assert_eq!(p.work.io.body_reads, before.body_reads + 1);
         abort(p)?;
         assert!(vt_has(p, 2, VisibilityAt::Current, b"\x00\x00\x00\x00")?);
-        assert!(vt_untouched(&format!("{dir}/db"), &original)?);
+        assert!(vt_untouched(&Str::from(format!("{dir}/db")), &original)?);
     }
     Ok(())
 }
@@ -404,8 +404,8 @@ fn p03_a_damaged_private_body_envelope_fails_io_and_is_never_replaced_by_an_olde
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    fs::write(&format!("{dir}/db"), &numbered_pages(30)?)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &numbered_pages(30)?)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -441,14 +441,14 @@ fn p04_nested_rollback_to_restores_live_by_value_extent_and_pages_release_retarg
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(12)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     let committed = p.snap.head;
     begin(p, Transaction::Explicit)?;
     vt_put(p, 2, 8, b"a111")?;
-    let a = push_mark(p, LevelName::Named("a".to_string()))?;
+    let a = push_mark(p, LevelName::Named(Str::lit("a")))?;
     let at_a = current_head(p);
     vt_put(p, 2, 8, b"a222")?;
     let grow = {
@@ -459,7 +459,7 @@ fn p04_nested_rollback_to_restores_live_by_value_extent_and_pages_release_retarg
     let mut h = header(p);
     h.schema_cookie += 1;
     edit_header(p, h)?;
-    let inner = push_mark(p, LevelName::Named("A".to_string()))?;
+    let inner = push_mark(p, LevelName::Named(Str::lit("A")))?;
     let at_inner = current_head(p);
     vt_put(p, 3, 8, b"A333")?;
     let mut h8 = header(p);
@@ -504,7 +504,9 @@ fn p04_nested_rollback_to_restores_live_by_value_extent_and_pages_release_retarg
     assert!(matches!(release_to(p, a)?, ReleaseAction::Continue));
     assert!(vt_has(p, 2, VisibilityAt::Current, b"a111")? && p.edits.heads.count == 1);
     abort(p)?;
-    assert!(current_head(p) == committed && vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(
+        current_head(p) == committed && vt_untouched(&Str::from(format!("{dir}/db")), &original)?
+    );
     Ok(())
 }
 
@@ -515,13 +517,13 @@ fn p04_marks_latest_name_wins_64_named_marks_cost_no_version_the_65th_and_invali
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    fs::write(&format!("{dir}/db"), &numbered_pages(12)?)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &numbered_pages(12)?)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     assert!(
         (match 'try_8: {
-            match push_mark(p, LevelName::Named("x".to_string())) {
+            match push_mark(p, LevelName::Named(Str::lit("x"))) {
                 Ok(v) => v,
                 Err(e) => break 'try_8 Err(e),
             };
@@ -556,8 +558,8 @@ fn p04_marks_latest_name_wins_64_named_marks_cost_no_version_the_65th_and_invali
             Err(e) => matches!(e, Error::Transaction),
         })
     );
-    let x = push_mark(p, LevelName::Named("x".to_string()))?;
-    let upper = push_mark(p, LevelName::Named("X".to_string()))?;
+    let x = push_mark(p, LevelName::Named(Str::lit("x")))?;
+    let upper = push_mark(p, LevelName::Named(Str::lit("X")))?;
     assert!(mark_named(p, "x")? == upper && upper != x);
     assert!(
         (match 'try_11: {
@@ -584,12 +586,12 @@ fn p04_marks_latest_name_wins_64_named_marks_cost_no_version_the_65th_and_invali
         })
     );
     for i in 2u64..64 {
-        let _ = push_mark(p, LevelName::Named(format!("m{i}")))?;
+        let _ = push_mark(p, LevelName::Named(Str::from(format!("m{i}"))))?;
     }
     assert!(p.edits.levels.len() == 65 && p.work.nodes.is_empty() && p.edits.heads.count == 0);
     assert!(
         (match 'try_13: {
-            let _ = match push_mark(p, LevelName::Named("over".to_string())) {
+            let _ = match push_mark(p, LevelName::Named(Str::lit("over"))) {
                 Ok(v) => v,
                 Err(e) => break 'try_13 Err(e),
             };
@@ -602,8 +604,8 @@ fn p04_marks_latest_name_wins_64_named_marks_cost_no_version_the_65th_and_invali
     let _ = push_mark(p, LevelName::Statement)?;
     abort(p)?;
     begin(p, Transaction::OuterSavepoint)?;
-    let outer = push_mark(p, LevelName::Named("outer".to_string()))?;
-    let inside = push_mark(p, LevelName::Named("inside".to_string()))?;
+    let outer = push_mark(p, LevelName::Named(Str::lit("outer")))?;
+    let inside = push_mark(p, LevelName::Named(Str::lit("inside")))?;
     assert!(matches!(release_to(p, inside)?, ReleaseAction::Continue));
     assert!(matches!(release_to(p, outer)?, ReleaseAction::Commit));
     Ok(())
@@ -644,8 +646,8 @@ fn p04_seal_no_edit_and_a_byte_identical_dirty_page_emit_nothing_a_header_only_c
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(12)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Auto)?;
@@ -657,7 +659,7 @@ fn p04_seal_no_edit_and_a_byte_identical_dirty_page_emit_nothing_a_header_only_c
     assert!(
         matches!(p.phase, Phase::Snapshot)
             && p.work.nodes.is_empty()
-            && vt_untouched(&format!("{dir}/db"), &original)?
+            && vt_untouched(&Str::from(format!("{dir}/db")), &original)?
     );
     begin(p, Transaction::Auto)?;
     let mut h = header(p);
@@ -670,7 +672,10 @@ fn p04_seal_no_edit_and_a_byte_identical_dirty_page_emit_nothing_a_header_only_c
     let ok = vt_header_only(p, &batch);
     abort_sealed(p, batch);
     assert!(ok == Ok(true));
-    assert!(matches!(p.phase, Phase::Poisoned) && vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(
+        matches!(p.phase, Phase::Poisoned)
+            && vt_untouched(&Str::from(format!("{dir}/db")), &original)?
+    );
     Ok(())
 }
 
@@ -704,8 +709,8 @@ fn seal_orders_the_dirty_set_page_1_last_drops_versions_above_a_shrunk_extent_an
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(12)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -745,7 +750,7 @@ fn seal_orders_the_dirty_set_page_1_last_drops_versions_above_a_shrunk_extent_an
     let ok = vt_ordered(p, &batch);
     abort_sealed(p, batch);
     assert!(ok == Ok(true));
-    assert!(vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(vt_untouched(&Str::from(format!("{dir}/db")), &original)?);
     Ok(())
 }
 
@@ -811,11 +816,14 @@ fn a_virtual_genesis_materializes_only_through_a_persistent_seal_and_never_by_ge
 
 pub fn vt_swap(dir: &str, original: &[u8]) -> Result<(), Error> {
     'try_17: {
-        match fs::rename(&format!("{dir}/db"), &format!("{dir}/moved")) {
+        match fs::rename(
+            &Str::from(format!("{dir}/db")),
+            &Str::from(format!("{dir}/moved")),
+        ) {
             Ok(v) => v,
             Err(e) => break 'try_17 Err(e),
         };
-        match fs::write(&format!("{dir}/db"), &test_bytes(original)) {
+        match fs::write(&Str::from(format!("{dir}/db")), &test_bytes(original)) {
             Ok(v) => v,
             Err(e) => break 'try_17 Err(e),
         }
@@ -833,8 +841,8 @@ fn publish_rechecks_the_lease_first_and_a_replaced_main_name_poisons_with_the_fi
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(12)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Auto)?;
@@ -879,8 +887,8 @@ fn publish_rechecks_the_lease_first_and_a_replaced_main_name_poisons_with_the_fi
         })
     );
     assert!(
-        vt_untouched(&format!("{dir}/db"), &original)?
-            && vt_untouched(&format!("{dir}/moved"), &original)?
+        vt_untouched(&Str::from(format!("{dir}/db")), &original)?
+            && vt_untouched(&Str::from(format!("{dir}/moved")), &original)?
     );
     Ok(())
 }
@@ -893,8 +901,8 @@ fn p03_repeated_child_save_edit_and_release_keeps_one_root_version_and_bounded_s
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(30)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -904,7 +912,7 @@ fn p03_repeated_child_save_edit_and_release_keeps_one_root_version_and_bounded_s
     let roots = p.work.nodes.len() as u64;
     assert_eq!(roots, 17);
     for i in 0u64..250 {
-        let m = push_mark(p, LevelName::Named("c".to_string()))?;
+        let m = push_mark(p, LevelName::Named(Str::lit("c")))?;
         vt_put(
             p,
             2,
@@ -931,7 +939,7 @@ fn p03_repeated_child_save_edit_and_release_keeps_one_root_version_and_bounded_s
     );
     assert!(p.work.body_high <= roots + 1);
     abort(p)?;
-    assert!(vt_untouched(&format!("{dir}/db"), &original)?);
+    assert!(vt_untouched(&Str::from(format!("{dir}/db")), &original)?);
     Ok(())
 }
 
@@ -942,11 +950,11 @@ pub fn lp_open(path: &str, scratch: &str, frames: u64) -> Result<Pager, Error> {
     let mut p = opening_pager(path, Access::Exclusive, scratch)?;
     let mut p = Scoped::new(p, Pager::close);
     p.files.main = Some(test_slot(path)?);
-    if fs::exists(&format!("{path}-wal")).map_err(|_| Error::Io)? {
-        p.files.wal = Some(test_slot(&format!("{path}-wal"))?);
+    if fs::exists(&Str::from(format!("{path}-wal"))).map_err(|_| Error::Io)? {
+        p.files.wal = Some(test_slot(&Str::from(format!("{path}-wal")))?);
     }
-    if fs::exists(&format!("{path}-journal")).map_err(|_| Error::Io)? {
-        p.files.journal = Some(test_slot(&format!("{path}-journal"))?);
+    if fs::exists(&Str::from(format!("{path}-journal"))).map_err(|_| Error::Io)? {
+        p.files.journal = Some(test_slot(&Str::from(format!("{path}-journal")))?);
     }
     p.lease.guard = Guard::Private;
     finish_open(&mut p)?;
@@ -1002,19 +1010,19 @@ pub fn lp_pages(size: u64, n: u64) -> Result<Vec<u8>, Error> {
 }
 
 /// Trace lines from index from, keeping only events on the named paths.
-pub fn lp_events(from: u64, names: &[String]) -> Result<Vec<String>, Error> {
+pub fn lp_events(from: u64, names: &[Str]) -> Result<Vec<Str>, Error> {
     let all = trace_lines()?;
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<Str> = Vec::new();
     for i in from..all.len() as u64 {
         let line = &all[i as usize];
         for name in names.iter() {
-            if *line == format!("sync {name}")
-                || *line == format!("remove {name}")
+            if *line == Str::from(format!("sync {name}"))
+                || *line == Str::from(format!("remove {name}"))
                 || line.starts_with(&format!("write {name} "))
                 || line.starts_with(&format!("trunc {name} "))
                 || line.starts_with("EIO ")
             {
-                out.push(line.to_string());
+                out.push(line.to_text());
                 break;
             }
         }
@@ -1022,7 +1030,7 @@ pub fn lp_events(from: u64, names: &[String]) -> Result<Vec<String>, Error> {
     Ok(out)
 }
 
-pub fn lp_count(lines: &[String], want: &str) -> u64 {
+pub fn lp_count(lines: &[Str], want: &str) -> u64 {
     let mut n = 0u64;
     for line in lines.iter() {
         if line == want {
@@ -1042,7 +1050,7 @@ pub fn lp_match(line: &str, pat: &str) -> bool {
     line == pat
 }
 
-pub fn lp_first(lines: &[String], pat: &str) -> u64 {
+pub fn lp_first(lines: &[Str], pat: &str) -> u64 {
     for i in 0..lines.len() as u64 {
         if lp_match(&lines[i as usize], pat) {
             return i;
@@ -1051,7 +1059,7 @@ pub fn lp_first(lines: &[String], pat: &str) -> u64 {
     lines.len() as u64
 }
 
-pub fn lp_last(lines: &[String], pat: &str) -> u64 {
+pub fn lp_last(lines: &[Str], pat: &str) -> u64 {
     let mut at = lines.len() as u64;
     for i in 0..lines.len() as u64 {
         if lp_match(&lines[i as usize], pat) {
@@ -1107,7 +1115,7 @@ fn trace_disk_logs_durable_effects_by_opened_path_and_counts_faults_from_the_req
             assert!(
                 lines[2] == "write /f 3 1" && lines[3] == "EIO sync /f" && lines[4] == "sync /"
             );
-            let only = lp_events(0, &["/f".to_string()])?;
+            let only = lp_events(0, &[Str::lit("/f")])?;
             assert!(only.len() == 4 && lp_count(&only, "sync /f") == 1);
             Ok(())
         }

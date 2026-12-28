@@ -103,15 +103,28 @@ Replacements in `rt`:
 
 | Blood `std` | Rust |
 |---|---|
-| `std.slice.copy_bytes` | translated from Blood, in `src/rt/copy.rs`. `heme-rt` copies with Rust's function, which needs 1.11 to 1.42 times the instructions for 7 to 31 bytes |
+| `std.slice.copy_bytes` | translated from Blood, in `src/rt/copy.rs`. `heme-rt` copies with Rust's function, which needs 1.11 to 1.42 times the instructions for 7 to 31 bytes. The other tools gain nothing from the translation, so it stays here |
 | `text.eq_ignore_ascii_case` | the function of Rust with this name. Reading a schema of 600 tables needs 3 to 5% fewer instructions with it than with the translation |
-| Searches, comparison and equality of bytes, checks of UTF-8, integers and decimals from and to text, JSON strings, `sort_u64`, `sort_i64`, `sort_unstable` of `u64`, growth of `Bytes`, dates, paths, SplitMix64 | [`heme-rt`](heme-rt.md), translated from Blood. `src/rt` only passes them on |
-| `fmt_f64_fixed` | translated from Blood, in `src/rt/fixed.rs`. It returns the text type of the engine |
+| Searches, comparison and equality of bytes, checks of UTF-8, integers and decimals from and to text, JSON strings, `sort_u64`, `sort_i64`, `sort_unstable` of `u64`, growth of `Bytes`, dates, paths, SplitMix64, `SecureMap`, `SipKey` | [`heme-rt`](heme-rt.md), translated from Blood |
 | Mathematical functions | the shared crate `heme-math` |
-| `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
+| `str` | `Str` of `heme-rt`: up to 23 bytes in place, as in Blood |
 | Sorts with a comparison, and the rest of what is not translated | functions of Rust's library, with measurements in [hsqlite](hsqlite.md#functions-of-bloods-std-and-what-stands-for-them) |
 | The address of an allocated box, which tells connections apart | a counter |
 | Files, standard output, clock, shared mappings (`std.sys`) | the services of [`heme-rt`](heme-rt.md). `src/rt/fs.rs` and `src/rt/shm.rs` only pass them on |
+
+What is left in `src/rt`, and why it is not in `heme-rt`:
+
+| File | Lines | What it is |
+|---|---:|---|
+| `mod.rs` | 129 | The names that the engine has for functions of `heme-rt`, and `to_text` as a method |
+| `bytes.rs` | 65 | `push_byte`, `push_bytes` and `make_room` as methods. `push_counted`, whose growth the memory budget of a statement counts |
+| `copy.rs` | 98 | `std.slice.copy_bytes`, see above |
+| `simd.rs` | 213 | The vectors of `heme-simd` with offsets of `u64`, as the engine has them |
+| `fs.rs` | 83 | Calls of the file service with a path as text. A third is for tests |
+| `shm.rs` | 16 | Refuses to map a file that is not one of the system |
+| `layers.rs` | 273 | Tests only: a layer that defines some calls hands on the others |
+| `sim.rs` | 82 | Tests only: the same for the simulated disk |
+| `testing.rs` | 232 | Tests only: temporary directories, and starting `sqlite3` |
 
 ## Checks that must stay
 
@@ -305,12 +318,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 - The two `wal_concurrency` tests with a second task use a thread.
 - `size_of::<ExprNode>()` may be at most 72. Blood asserts exactly 72, which is its own layout. The test guards against growth, and Rust packs the node into 56.
 - Tests that call `sqlite3` first ask for stock defaults (`persist_wal` 0, `auto_vacuum` 0, schema format 4), because vendor builds change them.
-- `src/rt/std_tests.rs` holds nine tests of Blood's `std` for these functions. The other ten that name one of them also test functions that the engine does not have, and are not ported here:
-  - `whole-slice searches and counts ...` and `the earliest hit wins ...` (`count_byte`, `find_any2`, `find_byte_opt`)
-  - `find, rfind, rfind_byte, find_pair_offsets, find_byte3, and trims ...` and the seeded test of the same functions (`rfind`, `trim_ascii`)
-  - `find_non_ascii, is_ascii, to_str_ascii, and validate_utf8 ...` (`is_ascii`, `to_str_ascii`)
-  - `find_byte_in ...` (`std.text.find_byte_in`)
-  - `write_decimal, write_i64, push_u64, and push_i64 ...`, `push_u64, decimal_len, and write_decimal ...`, `push_u64, push_i64, and write_decimal ...` and `push_u64 and push_i64 match exact boundaries ...` (`push_u64` and `push_i64` of `str`)
+- The tests of Blood's `std` are in `heme-rt`. Checks of its functions against those of Rust, which this port added, are in `crates/heme-rt/tests/against_rust.rs`.
 - `own_checks.rs` holds tests of this port only: a query result allocates one vector per row, a script answer allocates nothing per row, more columns do not allocate more, names of 22 to 26 bytes behave alike, and every comparison that a sort uses is a total order. `stock_sqlite.rs` holds the `sqlite3` settings.
 
 <!-- tests:begin -->

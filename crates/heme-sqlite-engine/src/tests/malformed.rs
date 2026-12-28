@@ -42,14 +42,14 @@ pub fn h_push_be32(v: &mut Vec<u8>, n: u32) {
     v.push(n as u8);
 }
 
-pub fn h_run(db: &str, sql: &str) -> Result<String, Error> {
+pub fn h_run(db: &str, sql: &str) -> Result<Str, Error> {
     let mut p = Pager::open(db)?;
     let s = load_schema(&mut p)?;
     let mut q = parse_select(sql)?;
     let mut out = Bytes::with_capacity(512);
     let _ = execute(&mut p, &mut q, &s, &mut out)?;
     Pager::close(p);
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 pub fn h_zero_page(n: u64, tag: u8) -> Vec<u8> {
@@ -329,7 +329,7 @@ fn a_wal_that_grows_the_database_by_two_pages_reads_them_cleanly() -> TestResult
 }
 
 // ---- SQL edges: grouping, HAVING aggregates, LIMIT, ties, "virtual" -------
-pub fn h_sql(q: &str) -> Result<String, AnyError> {
+pub fn h_sql(q: &str) -> Result<Str, AnyError> {
     {
         let _fs = MemRoot::new();
 

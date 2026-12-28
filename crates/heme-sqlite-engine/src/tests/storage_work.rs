@@ -15,7 +15,7 @@ fn workspace_colliding_flat_keys_64_bit_values_and_the_ninth_key_migration_have_
     let tmp = TempDir::with_prefix("w1-flat")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
-    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     w.limits = pressure_limits();
@@ -70,7 +70,7 @@ fn workspace_claims_stay_in_place_through_group_512_then_reject_a_duplicate_afte
     let tmp = TempDir::with_prefix("w1-claims")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
-    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     let mut c = Claims { count: 0 };
@@ -123,7 +123,7 @@ fn workspace_metadata_survives_replacement_and_a_recycled_block_cannot_resurrect
     let tmp = TempDir::with_prefix("w1-meta")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
-    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     w.limits = pressure_limits();
@@ -149,7 +149,7 @@ fn workspace_private_bodies_verify_physical_and_page_ids_reuse_the_spare_and_rej
     let tmp = TempDir::with_prefix("w1-body")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
-    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(tmp.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     let mut b = Bytes::new();
@@ -205,7 +205,7 @@ fn workspace_spool_is_unlinked_independent_and_reused_until_teardown() -> TestRe
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let w = workspace_new(ScratchPolicy::Directory(dir.to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(dir.to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     assert!(
@@ -235,7 +235,7 @@ fn workspace_pressure_charges_distinct_claim_groups_not_the_largest_page_number(
     {
         let _fs = MemRoot::new();
 
-        let w = workspace_new(ScratchPolicy::Directory("/".to_string()));
+        let w = workspace_new(ScratchPolicy::Directory(Str::lit("/")));
         let mut w_scope = Scoped::new(w, close_workspace);
         let w = &mut *w_scope;
         w.limits = pressure_limits();
@@ -274,7 +274,7 @@ fn workspace_pressure_tiled_scans_require_no_key_mirror_recycle_subtrees_and_pre
     let dir = TempDir::with_prefix("w1-radix")?;
     let mut dir_scope = Scoped::new(dir, TempDir::close_quiet);
     let dir = &mut *dir_scope;
-    let w = workspace_new(ScratchPolicy::Directory(dir.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(dir.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     w.limits = pressure_limits();
@@ -400,7 +400,7 @@ fn workspace_pressure_fresh_tiles_are_dirty_verified_reloads_stay_clean_and_recy
     let dir = TempDir::with_prefix("w1-tiles")?;
     let mut dir_scope = Scoped::new(dir, TempDir::close_quiet);
     let dir = &mut *dir_scope;
-    let w = workspace_new(ScratchPolicy::Directory(dir.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(dir.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     w.limits.meta_tiles = 2;
@@ -445,7 +445,7 @@ fn workspace_a_damaged_metadata_victim_fails_closed_without_installing_a_tag() -
     let dir = TempDir::with_prefix("w1-verified")?;
     let mut dir_scope = Scoped::new(dir, TempDir::close_quiet);
     let dir = &mut *dir_scope;
-    let w = workspace_new(ScratchPolicy::Directory(dir.path().to_string()));
+    let w = workspace_new(ScratchPolicy::Directory(dir.path().to_text()));
     let mut w_scope = Scoped::new(w, close_workspace);
     let w = &mut *w_scope;
     w.limits.meta_tiles = 1;

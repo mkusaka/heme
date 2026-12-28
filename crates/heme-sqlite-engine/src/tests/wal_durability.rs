@@ -192,7 +192,7 @@ pub fn verify_generations() -> Result<(), AnyError> {
     let result: Result<_, AnyError> = (|| {
         for &kind in ["", "RESTART", "RESTART", "TRUNCATE"].iter() {
             if kind != "" {
-                let cp = format!("PRAGMA wal_checkpoint({kind})");
+                let cp = Str::from(format!("PRAGMA wal_checkpoint({kind})"));
                 let _ = execute_one(s, &cp, false, &mut out)?;
             }
             let _ = execute_one(s, sql, false, &mut out)?;

@@ -1404,7 +1404,7 @@ fn writer_catalog_and_preserve_classes_match_indexed_paths_above_admit_index_min
 
         let mut script = Bytes::with_capacity(4096);
         for i in 0u64..20 {
-            script.extend_from_slice(format!("CREATE TABLE T_{i}(id INTEGER PRIMARY KEY, u INT UNIQUE, k INT); CREATE INDEX Ix_{i} ON t_{i}(k);").as_bytes());
+            script.extend_from_slice(Str::from(format!("CREATE TABLE T_{i}(id INTEGER PRIMARY KEY, u INT UNIQUE, k INT); CREATE INDEX Ix_{i} ON t_{i}(k);")).as_bytes());
         }
         assert_eq!(&*write_test_script(&bytes_to_str(&script)?)?, "");
         let p = test_pager("/db", 4)?;

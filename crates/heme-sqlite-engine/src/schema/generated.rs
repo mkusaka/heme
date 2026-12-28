@@ -50,7 +50,7 @@ pub fn parse_schema_expr_with(text: &str, syntax: SyntaxUse) -> Result<Query, Er
         expr: e,
         alias: None,
         is_star: false,
-        label: String::new(),
+        label: Str::new(),
     });
     Ok(q)
 }
@@ -169,9 +169,9 @@ pub fn bind_schema_expr_ref(
         return Err(Error::Sql(0));
     }
     q.sources.push(Source {
-        name: name.to_string(),
+        name: name.to_text(),
         alias: None,
-        sql: String::new(),
+        sql: Str::new(),
         is_main_table: true,
         join: JoinKind::First,
         on: None,

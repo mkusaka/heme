@@ -41,6 +41,8 @@ for a stack of 256 MiB, which the system lets grow; `ulimit -Hs` can keep it sma
 
 The first port by hand allowed 4,096 calls on every system. This one follows Blood, so filters between the two limits work on Linux and stop on macOS.
 
+`bjq` itself can run out of its stack before it reaches the limit, and crashes then. `hjq` ends with the message above. One of 9,015 random filters on macOS showed it, with `recurse(.[0:2];.[])` inside of `join`.
+
 ## Differences
 
 - The program calls itself `hjq`, and `--build-configuration` says `hjq: Rust native`.

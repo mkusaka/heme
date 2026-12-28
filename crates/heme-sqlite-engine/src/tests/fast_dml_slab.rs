@@ -475,7 +475,7 @@ fn plan_defrag_image_and_slab_check_swap_known_match_fd_image_byte_for_byte() ->
     for &(pid_raw, usable) in [(3u32, 512u64), (1u32, 512u64), (4u32, 1024u64)].iter() {
         let seed = 0x9e3779b97f4a7c15 ^ pid_raw as u64 ^ usable;
         property(
-            &format!("w8_page_op_churn_{pid_raw}_{usable}"),
+            &Str::from(format!("w8_page_op_churn_{pid_raw}_{usable}")),
             seed,
             1,
             |t: &mut Tape| {
@@ -937,9 +937,9 @@ pub fn w8_leaf_cache_walk(t: &mut Tape) -> Result<(), Error> {
     let _ = a.exec("CREATE TABLE st(id INTEGER PRIMARY KEY, x INT, p TEXT) STRICT")?;
     let _ = b.exec("CREATE TABLE st(id INTEGER PRIMARY KEY, x INT, p TEXT) STRICT")?;
     let big = "z".repeat(6000);
-    let ins_big = format!(
+    let ins_big = Str::from(format!(
         "BEGIN; INSERT INTO st VALUES(1, 0, '{big}'), (2, 1, 'ok'); UPDATE st SET x = x + 1 WHERE id = 1; UPDATE st SET x = 1 WHERE id = 2; UPDATE st SET x = 50000 WHERE id = 2; COMMIT"
-    );
+    ));
     let _ = a.exec(&ins_big)?;
     let _ = b.exec(&ins_big)?;
     if !fd_same(
@@ -1308,7 +1308,7 @@ fn fd_walk_arith1_fallback_bypasses_arith1_on_write_no_per_row_bounce_and_handle
             } else {
                 OwnedVal::Int(i + 10)
             };
-            let sql = format!("INSERT INTO t VALUES({i}, ?1, '{long_txt}')");
+            let sql = Str::from(format!("INSERT INTO t VALUES({i}, ?1, '{long_txt}')"));
             let args: &[OwnedVal] = &[v.clone()];
             w8_exec_args(a, &sql, args)?;
             w8_exec_args(b, &sql, &[v])?;
@@ -1345,25 +1345,25 @@ fn fd_walk_arith1_fallback_bypasses_arith1_on_write_no_per_row_bounce_and_handle
             "SELECT group_concat(id || '=' || coalesce(v, 'N'), ',') FROM t"
         )?);
         // Wide table with hdr_len >= 128 (130 columns).
-        let mut cols = "id INTEGER PRIMARY KEY, v INT".to_string();
-        let mut vals = "1, 100".to_string();
+        let mut cols = Str::lit("id INTEGER PRIMARY KEY, v INT");
+        let mut vals = Str::lit("1, 100");
         for k in 0u64..128 {
-            cols.push_str(&format!(", c{k} INT"));
-            vals.push_str(&format!(", {k}"));
+            cols.push_str(&Str::from(format!(", c{k} INT")));
+            vals.push_str(&Str::from(format!(", {k}")));
         }
-        let _ = a.exec(&format!(
+        let _ = a.exec(&Str::from(format!(
             "CREATE TABLE wide({cols}); INSERT INTO wide VALUES({vals})"
-        ))?;
-        let _ = b.exec(&format!(
+        )))?;
+        let _ = b.exec(&Str::from(format!(
             "CREATE TABLE wide({cols}); INSERT INTO wide VALUES({vals})"
-        ))?;
+        )))?;
         let _ = a.exec("UPDATE wide SET v = v + 5")?;
         let _ = b.exec("UPDATE wide SET v = v + 5")?;
         assert!(fd_same(a, b, "SELECT v || ':' || c127 FROM wide")?);
         // Payload-overflow row (6000-byte TEXT) alongside normal rows -> falls back cleanly to ordinary DML.
         let big = "q".repeat(6000);
-        let _ = a.exec(&format!("CREATE TABLE ov(id INTEGER PRIMARY KEY, v INT, p TEXT); INSERT INTO ov VALUES(1, 50, 's'), (2, 60, '{big}'), (3, 70, 'e')"))?;
-        let _ = b.exec(&format!("CREATE TABLE ov(id INTEGER PRIMARY KEY, v INT, p TEXT); INSERT INTO ov VALUES(1, 50, 's'), (2, 60, '{big}'), (3, 70, 'e')"))?;
+        let _ = a.exec(&Str::from(format!("CREATE TABLE ov(id INTEGER PRIMARY KEY, v INT, p TEXT); INSERT INTO ov VALUES(1, 50, 's'), (2, 60, '{big}'), (3, 70, 'e')")))?;
+        let _ = b.exec(&Str::from(format!("CREATE TABLE ov(id INTEGER PRIMARY KEY, v INT, p TEXT); INSERT INTO ov VALUES(1, 50, 's'), (2, 60, '{big}'), (3, 70, 'e')")))?;
         let o1 = a.exec("UPDATE ov SET v = v + 3")?;
         let o2 = b.exec("UPDATE ov SET v = v + 3")?;
         assert_eq!(o1.changes, o2.changes);

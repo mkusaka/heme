@@ -999,18 +999,20 @@ pub fn dml_check_keyed_body(db: &mut Database, key: SipKey) -> Result<(), Error>
     let _ = db.exec("CREATE TABLE pairs(a INT, b TEXT);")?;
     // >16 row-value pairs so index_row_in enters its hashed SecureMap path (threshold 16).
     for i in 0i64..18 {
-        let _ = db.exec(&format!("INSERT INTO pairs VALUES ({i}, 'p{i}')"))?;
+        let _ = db.exec(&Str::from(format!(
+            "INSERT INTO pairs VALUES ({i}, 'p{i}')"
+        )))?;
     }
     let _ = db.exec("INSERT INTO pairs VALUES (2, 'p2'), (NULL, 'p0')")?;
     for i in 0i64..24 {
         let s = if i == 23 {
-            "NULL".to_string()
+            Str::lit("NULL")
         } else {
-            format!("'k{}'", i % 12)
+            Str::from(format!("'k{}'", i % 12))
         };
-        let _ = db.exec(&format!(
+        let _ = db.exec(&Str::from(format!(
             "INSERT INTO items VALUES ({i}, {s}, {i}, 'p{i}', 0)"
-        ))?;
+        )))?;
     }
     // 1. index_set past small mode (>4 distinct non-integer keys, duplicates, NULL).
     assert_eq!(
@@ -1072,7 +1074,9 @@ pub fn dml_check_keyed_body(db: &mut Database, key: SipKey) -> Result<(), Error>
     );
     // 3. Direct resolve_dml_subset_with_key pin: SipKey stamping and SecureMap promotion
     //    for both want_filter = true (index_set) and false (index_row_in + cached resolved_write).
-    let upd_sql = "UPDATE items SET hit = CASE WHEN (a, b) IN (SELECT a, b FROM pairs) THEN 2 ELSE 1 END WHERE s IN (SELECT s FROM dict)".to_string();
+    let upd_sql = Str::lit(
+        "UPDATE items SET hit = CASE WHEN (a, b) IN (SELECT a, b FROM pairs) THEN 2 ELSE 1 END WHERE s IN (SELECT s FROM dict)",
+    );
     {
         let Some(cat) = &db.session.catalog else {
             return Err(Error::Corrupt);
@@ -1175,11 +1179,11 @@ pub fn dml_run_keyed_subquery_probe(key: SipKey) -> Result<(), Error> {
 #[test]
 fn membership_index_stamps_sipkey_and_promotes_hashed_text_row_value_in_across_dml_and_select()
 -> TestResult {
-    let k1 = SipKey::from_bytes(&[
+    let k1 = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x10,
     ]);
-    let k2 = SipKey::from_bytes(&[
+    let k2 = SipKey::from_bytes([
         0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
         0xef,
     ]);
@@ -1206,13 +1210,534 @@ fn dml_counters_failed_insert_foreign_key_updates_last_insert_rowid_per_sqlite_3
     // OR REPLACE and UPSERT only defer the FK check past OP_Insert when an active unique
     // constraint's winning handler is OR REPLACE or a DO UPDATE that fires an UPDATE trigger
     // or assigns a child FK column or referenced parent key.
-    let cases: &[(String, String, bool, i64, i64, i64)] = &[(String::new(), "INSERT INTO c VALUES(20, 999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT INTO c VALUES(NULL, 999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT INTO c VALUES(10 + 10, 999)".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT UNIQUE REFERENCES p(id))".to_string(), "INSERT INTO c2 VALUES(20, 999)".to_string(), false, 0, 2, 10), ("CREATE TABLE x(id INTEGER PRIMARY KEY, v INT UNIQUE); CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT REFERENCES x(v))".to_string(), "INSERT INTO c2 VALUES(20, 999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT OR ROLLBACK INTO c VALUES(20, 999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT OR FAIL INTO c VALUES(20, 999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT OR IGNORE INTO c VALUES(20, 999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT INTO c VALUES(20, 999) ON CONFLICT DO NOTHING".to_string(), false, 0, 2, 10), (String::new(), "INSERT INTO c VALUES(20, 999) ON CONFLICT(id) DO NOTHING".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(pid INT REFERENCES p(id))".to_string(), "INSERT INTO c2 VALUES(999)".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INT REFERENCES p(id))".to_string(), "INSERT INTO c2 VALUES(20, 999)".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT DEFAULT 999 REFERENCES p(id))".to_string(), "INSERT INTO c2 DEFAULT VALUES".to_string(), false, 0, 2, 10), ("CREATE TABLE s(id INTEGER PRIMARY KEY, pid INT REFERENCES s(id))".to_string(), "INSERT INTO s VALUES(20, 999)".to_string(), false, 0, 2, 10), ("CREATE TABLE s(id INTEGER PRIMARY KEY, pid INT REFERENCES s(id))".to_string(), "INSERT INTO s VALUES(20, 20)".to_string(), true, 1, 3, 20), ("CREATE TRIGGER cd AFTER DELETE ON c BEGIN SELECT 1; END; CREATE TRIGGER pi AFTER INSERT ON p BEGIN SELECT 1; END".to_string(), "INSERT INTO c VALUES(20, 999)".to_string(), false, 0, 2, 10), ("BEGIN; INSERT INTO c VALUES(15, 1)".to_string(), "INSERT INTO c VALUES(20, 999)".to_string(), false, 0, 3, 15), ("CREATE TABLE m(id INTEGER PRIMARY KEY, a INT REFERENCES p(id), b INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)".to_string(), "INSERT INTO m VALUES(20, 999, 1)".to_string(), false, 0, 2, 10), ("CREATE TABLE m(id INTEGER PRIMARY KEY, a INT REFERENCES p(id), b INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)".to_string(), "INSERT INTO m VALUES(20, 1, 999)".to_string(), false, 0, 2, 20), ("PRAGMA defer_foreign_keys=ON".to_string(), "INSERT INTO c VALUES(20, 999)".to_string(), false, 0, 2, 20), (String::new(), "INSERT INTO c VALUES(30, 1), (40, 999)".to_string(), false, 0, 2, 40), (String::new(), "INSERT INTO c VALUES(30, 999), (40, 1)".to_string(), false, 0, 2, 40), (String::new(), "INSERT OR IGNORE INTO c VALUES(10, 1), (20, 999)".to_string(), false, 0, 2, 20), (String::new(), "INSERT INTO c SELECT 20, 999".to_string(), false, 0, 2, 20), (String::new(), "INSERT OR REPLACE INTO c VALUES(20, 999)".to_string(), false, 0, 2, 20), (String::new(), "INSERT INTO c VALUES(20, 999) RETURNING id".to_string(), false, 0, 2, 20), (String::new(), "INSERT INTO c VALUES(20, 999) ON CONFLICT(id) DO UPDATE SET pid=1".to_string(), false, 0, 2, 20), ("CREATE TABLE l(x INT); CREATE TRIGGER bi BEFORE INSERT ON c WHEN 0 BEGIN INSERT INTO l VALUES(1); END".to_string(), "INSERT INTO c VALUES(20, 999)".to_string(), false, 0, 2, 20), ("CREATE TABLE l(x INT); CREATE TRIGGER ai AFTER INSERT ON c WHEN 0 BEGIN INSERT INTO l VALUES(1); END".to_string(), "INSERT INTO c VALUES(20, 999)".to_string(), false, 0, 2, 20), (String::new(), "INSERT OR REPLACE INTO c(pid) VALUES(999)".to_string(), false, 0, 2, 10), (String::new(), "INSERT OR REPLACE INTO c(id, pid) VALUES(NULL, 999)".to_string(), false, 0, 2, 11), ("CREATE TABLE c2(pid INT REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2 VALUES(999)".to_string(), false, 0, 2, 10), ("CREATE INDEX ix ON c(pid)".to_string(), "INSERT OR REPLACE INTO c(pid) VALUES(999)".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2(pid) VALUES(999)".to_string(), false, 0, 2, 1), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT, pid INT REFERENCES p(id)); CREATE UNIQUE INDEX ux ON c2(u) WHERE u > 0".to_string(), "INSERT OR REPLACE INTO c2(pid) VALUES(999)".to_string(), false, 0, 2, 1), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT DEFAULT 999 REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2 DEFAULT VALUES".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT DEFAULT 999 REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2 DEFAULT VALUES".to_string(), false, 0, 2, 1), (String::new(), "INSERT INTO c(pid) VALUES(999) ON CONFLICT(id) DO UPDATE SET pid=1".to_string(), false, 0, 2, 10), (String::new(), "INSERT INTO c(id, pid) VALUES(NULL, 999) ON CONFLICT(id) DO UPDATE SET pid=1".to_string(), false, 0, 2, 11), (String::new(), "INSERT INTO c(pid) VALUES(999) ON CONFLICT DO UPDATE SET pid=1".to_string(), false, 0, 2, 10), (String::new(), "INSERT OR REPLACE INTO c VALUES(20, 999) ON CONFLICT(id) DO NOTHING".to_string(), false, 0, 2, 10), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2(id, u, pid) VALUES(20, 1, 999) ON CONFLICT(id) DO NOTHING".to_string(), false, 0, 2, 20), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2(id, u, pid) VALUES(20, 1, 999) ON CONFLICT(u) DO NOTHING".to_string(), false, 0, 2, 20), ("CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))".to_string(), "INSERT OR REPLACE INTO c2(id, u, pid) VALUES(20, 1, 999) ON CONFLICT DO NOTHING".to_string(), false, 0, 2, 10), (String::new(), "INSERT INTO c(id, pid) VALUES(20, 999) ON CONFLICT(id) DO NOTHING ON CONFLICT DO UPDATE SET pid=1".to_string(), false, 0, 2, 10), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT)".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 10), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT)".to_string(), "INSERT OR REPLACE INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 10), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), u INT UNIQUE, x INT)".to_string(), "INSERT OR REPLACE INTO cx VALUES(20, 999, 5, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 20), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT)".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET id=21".to_string(), false, 0, 2, 10), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TABLE g(cid INT REFERENCES cx(id))".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET id=21".to_string(), false, 0, 2, 20), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TABLE g(cid INT REFERENCES cx(id))".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET rowid=21".to_string(), false, 0, 2, 20), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE OF pid ON cx BEGIN SELECT 1; END".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 10), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE OF X ON cx BEGIN SELECT 1; END".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 20), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE ON cx BEGIN SELECT 1; END".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 20), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE OF id ON cx BEGIN SELECT 1; END".to_string(), "INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET rowid=21".to_string(), false, 0, 2, 10), ("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT, g INT GENERATED ALWAYS AS (x + 1) VIRTUAL REFERENCES p(id))".to_string(), "INSERT INTO cx(id, pid, x) VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1".to_string(), false, 0, 2, 20), ("CREATE TABLE m(id INTEGER PRIMARY KEY, a INT REFERENCES p(id), b INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)".to_string(), "INSERT INTO m VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET b=1".to_string(), false, 0, 2, 20)];
+    let cases: &[(Str, Str, bool, i64, i64, i64)] = &[
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(NULL, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(10 + 10, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT UNIQUE REFERENCES p(id))"),
+            Str::lit("INSERT INTO c2 VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE x(id INTEGER PRIMARY KEY, v INT UNIQUE); CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT REFERENCES x(v))",
+            ),
+            Str::lit("INSERT INTO c2 VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR ROLLBACK INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR FAIL INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR IGNORE INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(20, 999) ON CONFLICT DO NOTHING"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(20, 999) ON CONFLICT(id) DO NOTHING"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE TABLE c2(pid INT REFERENCES p(id))"),
+            Str::lit("INSERT INTO c2 VALUES(999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INT REFERENCES p(id))",
+            ),
+            Str::lit("INSERT INTO c2 VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT DEFAULT 999 REFERENCES p(id))",
+            ),
+            Str::lit("INSERT INTO c2 DEFAULT VALUES"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE TABLE s(id INTEGER PRIMARY KEY, pid INT REFERENCES s(id))"),
+            Str::lit("INSERT INTO s VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE TABLE s(id INTEGER PRIMARY KEY, pid INT REFERENCES s(id))"),
+            Str::lit("INSERT INTO s VALUES(20, 20)"),
+            true,
+            1,
+            3,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TRIGGER cd AFTER DELETE ON c BEGIN SELECT 1; END; CREATE TRIGGER pi AFTER INSERT ON p BEGIN SELECT 1; END",
+            ),
+            Str::lit("INSERT INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("BEGIN; INSERT INTO c VALUES(15, 1)"),
+            Str::lit("INSERT INTO c VALUES(20, 999)"),
+            false,
+            0,
+            3,
+            15,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE m(id INTEGER PRIMARY KEY, a INT REFERENCES p(id), b INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
+            ),
+            Str::lit("INSERT INTO m VALUES(20, 999, 1)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE m(id INTEGER PRIMARY KEY, a INT REFERENCES p(id), b INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
+            ),
+            Str::lit("INSERT INTO m VALUES(20, 1, 999)"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit("PRAGMA defer_foreign_keys=ON"),
+            Str::lit("INSERT INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(30, 1), (40, 999)"),
+            false,
+            0,
+            2,
+            40,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(30, 999), (40, 1)"),
+            false,
+            0,
+            2,
+            40,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR IGNORE INTO c VALUES(10, 1), (20, 999)"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c SELECT 20, 999"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR REPLACE INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(20, 999) RETURNING id"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c VALUES(20, 999) ON CONFLICT(id) DO UPDATE SET pid=1"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE l(x INT); CREATE TRIGGER bi BEFORE INSERT ON c WHEN 0 BEGIN INSERT INTO l VALUES(1); END",
+            ),
+            Str::lit("INSERT INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE l(x INT); CREATE TRIGGER ai AFTER INSERT ON c WHEN 0 BEGIN INSERT INTO l VALUES(1); END",
+            ),
+            Str::lit("INSERT INTO c VALUES(20, 999)"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR REPLACE INTO c(pid) VALUES(999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR REPLACE INTO c(id, pid) VALUES(NULL, 999)"),
+            false,
+            0,
+            2,
+            11,
+        ),
+        (
+            Str::lit("CREATE TABLE c2(pid INT REFERENCES p(id))"),
+            Str::lit("INSERT OR REPLACE INTO c2 VALUES(999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE INDEX ix ON c(pid)"),
+            Str::lit("INSERT OR REPLACE INTO c(pid) VALUES(999)"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))",
+            ),
+            Str::lit("INSERT OR REPLACE INTO c2(pid) VALUES(999)"),
+            false,
+            0,
+            2,
+            1,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT, pid INT REFERENCES p(id)); CREATE UNIQUE INDEX ux ON c2(u) WHERE u > 0",
+            ),
+            Str::lit("INSERT OR REPLACE INTO c2(pid) VALUES(999)"),
+            false,
+            0,
+            2,
+            1,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, pid INT DEFAULT 999 REFERENCES p(id))",
+            ),
+            Str::lit("INSERT OR REPLACE INTO c2 DEFAULT VALUES"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT DEFAULT 999 REFERENCES p(id))",
+            ),
+            Str::lit("INSERT OR REPLACE INTO c2 DEFAULT VALUES"),
+            false,
+            0,
+            2,
+            1,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c(pid) VALUES(999) ON CONFLICT(id) DO UPDATE SET pid=1"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit(
+                "INSERT INTO c(id, pid) VALUES(NULL, 999) ON CONFLICT(id) DO UPDATE SET pid=1",
+            ),
+            false,
+            0,
+            2,
+            11,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT INTO c(pid) VALUES(999) ON CONFLICT DO UPDATE SET pid=1"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit("INSERT OR REPLACE INTO c VALUES(20, 999) ON CONFLICT(id) DO NOTHING"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))",
+            ),
+            Str::lit(
+                "INSERT OR REPLACE INTO c2(id, u, pid) VALUES(20, 1, 999) ON CONFLICT(id) DO NOTHING",
+            ),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))",
+            ),
+            Str::lit(
+                "INSERT OR REPLACE INTO c2(id, u, pid) VALUES(20, 1, 999) ON CONFLICT(u) DO NOTHING",
+            ),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE c2(id INTEGER PRIMARY KEY, u INT UNIQUE, pid INT REFERENCES p(id))",
+            ),
+            Str::lit(
+                "INSERT OR REPLACE INTO c2(id, u, pid) VALUES(20, 1, 999) ON CONFLICT DO NOTHING",
+            ),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::new(),
+            Str::lit(
+                "INSERT INTO c(id, pid) VALUES(20, 999) ON CONFLICT(id) DO NOTHING ON CONFLICT DO UPDATE SET pid=1",
+            ),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT)"),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT)"),
+            Str::lit(
+                "INSERT OR REPLACE INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1",
+            ),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), u INT UNIQUE, x INT)",
+            ),
+            Str::lit(
+                "INSERT OR REPLACE INTO cx VALUES(20, 999, 5, 1) ON CONFLICT(id) DO UPDATE SET x=1",
+            ),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit("CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT)"),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET id=21"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TABLE g(cid INT REFERENCES cx(id))",
+            ),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET id=21"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TABLE g(cid INT REFERENCES cx(id))",
+            ),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET rowid=21"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE OF pid ON cx BEGIN SELECT 1; END",
+            ),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE OF X ON cx BEGIN SELECT 1; END",
+            ),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE ON cx BEGIN SELECT 1; END",
+            ),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1"),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT); CREATE TRIGGER au AFTER UPDATE OF id ON cx BEGIN SELECT 1; END",
+            ),
+            Str::lit("INSERT INTO cx VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET rowid=21"),
+            false,
+            0,
+            2,
+            10,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE cx(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id), x INT, g INT GENERATED ALWAYS AS (x + 1) VIRTUAL REFERENCES p(id))",
+            ),
+            Str::lit(
+                "INSERT INTO cx(id, pid, x) VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET x=1",
+            ),
+            false,
+            0,
+            2,
+            20,
+        ),
+        (
+            Str::lit(
+                "CREATE TABLE m(id INTEGER PRIMARY KEY, a INT REFERENCES p(id), b INT REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)",
+            ),
+            Str::lit("INSERT INTO m VALUES(20, 999, 1) ON CONFLICT(id) DO UPDATE SET b=1"),
+            false,
+            0,
+            2,
+            20,
+        ),
+    ];
     for (extra, stmt, expect_ok, ch, tot, rid) in cases.iter() {
         if extra.is_empty() {
             dc_case(base, stmt, *expect_ok, *ch, *tot, *rid)?;
         } else {
             dc_case(
-                &format!("{base}; {extra}"),
+                &Str::from(format!("{base}; {extra}")),
                 stmt,
                 *expect_ok,
                 *ch,

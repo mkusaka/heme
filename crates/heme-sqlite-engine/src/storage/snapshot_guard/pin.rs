@@ -9,7 +9,7 @@ pub fn guard_pin_sample(
     before: &mut Bytes,
     after: &mut Bytes,
     keep: Option<u32>,
-    name: &Option<String>,
+    name: &Option<Str>,
 ) -> Result<SlotPin, Error> {
     let idx = guard_read_index(fd, maps, before)?;
     let mark = match guard_take_slot(fd, maps, before, idx.published.end, writable, keep, name)? {
@@ -143,7 +143,7 @@ pub fn attach_recover_shm(
         pin_live(
             fd,
             IndexRights::ReadWrite,
-            &Some(p.files.shm_name.to_string()),
+            &Some(p.files.shm_name.to_text()),
         )
     }) {
         Ok(value) => value,

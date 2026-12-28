@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn dt_format_inline_zero_alloc(sample: i64) -> (CompactString, CompactString, CompactString) {
+pub fn dt_format_inline_zero_alloc(sample: i64) -> (Str, Str, Str) {
     let _budget = AllocBudget::new(0);
     let r1 = dt_date_str(sample);
     let r2 = dt_time_str(sample, true);

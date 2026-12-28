@@ -5,9 +5,11 @@ fn rebinding_a_point_query_keeps_owned_rows_and_misses_on_the_same_snapshot() ->
     {
         let _fs = MemRoot::new();
 
-        let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO names VALUES (-1,'negative')".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE names(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO names VALUES (-1,'negative')",
+        );
         for i in 1..501u64 {
-            seed.push_str(&format!(",({i},'name {i}')"));
+            seed.push_str(&Str::from(format!(",({i},'name {i}')")));
         }
         let _ = write_test_script(&seed)?;
         let sql = "SELECT id, label AS name, id*2 AS twice FROM names WHERE ?1=id";
@@ -175,7 +177,9 @@ fn a_repeated_cte_has_independent_relation_ids_merged_names_and_reusable_bytes()
         let _fs = MemRoot::new();
 
         fs::write("/p", &fixture(&FIXTURE_R9))?;
-        let sql = "WITH c(k, i) AS (SELECT a, id FROM d) SELECT k, x.i, y.i FROM c x JOIN c y USING (k) WHERE x.i<y.i ORDER BY 1,2,3".to_string();
+        let sql = Str::lit(
+            "WITH c(k, i) AS (SELECT a, id FROM d) SELECT k, x.i, y.i FROM c x JOIN c y USING (k) WHERE x.i<y.i ORDER BY 1,2,3",
+        );
         assert_eq!(&*r9_sql("/p", &sql)?, "10\t1\t2\n10\t1\t4\n10\t2\t4\n");
         assert_eq!(
             &*r9_sql(
@@ -288,7 +292,9 @@ fn correlation_evaluates_one_key_per_outer_row_and_respects_empty_sets() -> Test
         let _fs = MemRoot::new();
 
         fs::write("/p", &fixture(&FIXTURE_R9))?;
-        let sql = "SELECT x.id,(SELECT count(*) FROM d y WHERE y.a=x.a AND y.id<3),EXISTS(SELECT 1 FROM d y WHERE y.a=x.a AND y.id<3) FROM d x ORDER BY x.id".to_string();
+        let sql = Str::lit(
+            "SELECT x.id,(SELECT count(*) FROM d y WHERE y.a=x.a AND y.id<3),EXISTS(SELECT 1 FROM d y WHERE y.a=x.a AND y.id<3) FROM d x ORDER BY x.id",
+        );
         assert_eq!(
             &*r9_sql("/p", &sql)?,
             "1\t2\t1\n2\t2\t1\n3\t0\t0\n4\t2\t1\n"
@@ -317,7 +323,9 @@ fn compound_operators_compare_storage_classes_without_column_affinity() -> TestR
         let _fs = MemRoot::new();
 
         fs::write("/p", &fixture(&FIXTURE_BASIC))?;
-        let sql = "SELECT typeof(k) FROM (SELECT NULL AS k UNION SELECT NULL UNION SELECT 1 UNION SELECT 1.0 UNION SELECT '1' UNION SELECT x'31')".to_string();
+        let sql = Str::lit(
+            "SELECT typeof(k) FROM (SELECT NULL AS k UNION SELECT NULL UNION SELECT 1 UNION SELECT 1.0 UNION SELECT '1' UNION SELECT x'31')",
+        );
         assert_eq!(&*r9_sql("/p", &sql)?, "null\nreal\ntext\nblob\n");
         assert_eq!(
             &*r9_sql(
@@ -459,9 +467,9 @@ fn numeric_storage_and_comparison_use_the_decimal_terminator_never_binary_trunca
             "1\tinteger\n2\tblob\n3\ttext\n"
         );
         for &scan in ["NOT INDEXED", "INDEXED BY j"].iter() {
-            let sql = format!(
+            let sql = Str::from(format!(
                 "SELECT id,x FROM t {scan} WHERE x=CAST(x'312000' AS TEXT) LIMIT CAST(x'3100' AS TEXT)"
-            );
+            ));
             assert_eq!(&*write_test_script(&sql)?, "1\t1\n");
         }
         assert!(matches!(
@@ -822,14 +830,16 @@ fn a_resident_range_larger_than_the_disk_budget_preserves_the_previous_signed_ro
         let _fs = MemRoot::new();
 
         let pad = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
-        let mut sql = "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT); CREATE INDEX ix ON t(k DESC); INSERT INTO t VALUES(-1,0,'z')".to_string();
+        let mut sql = Str::lit(
+            "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT); CREATE INDEX ix ON t(k DESC); INSERT INTO t VALUES(-1,0,'z')",
+        );
         for i in 0..1400u64 {
             let id = i as i64 - 701;
             if id == -1 {
                 continue;
             }
             let k = i % 4;
-            sql.push_str(&format!(",({id},{k},'{pad}{pad}{pad}{pad}')"));
+            sql.push_str(&Str::from(format!(",({id},{k},'{pad}{pad}{pad}{pad}')")));
         }
         sql.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
         let _ = write_test_script(&sql)?;
@@ -944,11 +954,13 @@ fn count_cells_inside_begin_in_wal_mode_pools_pages_and_stays_exact_across_updat
         let db = Database::open_writer("/cnt", "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        let mut sql =
-            "PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY, b BLOB); BEGIN;"
-                .to_string();
+        let mut sql = Str::lit(
+            "PRAGMA journal_mode=WAL; CREATE TABLE t(k INTEGER PRIMARY KEY, b BLOB); BEGIN;",
+        );
         for i in 0..300u64 {
-            sql.push_str(&format!(" INSERT INTO t VALUES({i}, zeroblob(400));"));
+            sql.push_str(&Str::from(format!(
+                " INSERT INTO t VALUES({i}, zeroblob(400));"
+            )));
         }
         sql.push_str(" COMMIT");
         let _ = db.exec(&sql)?;
@@ -1062,7 +1074,7 @@ fn streaming_json_extract_and_arrows_preserve_validation_escapes_types_json5_and
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE jf(id INTEGER PRIMARY KEY, doc TEXT, p TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE jf(id INTEGER PRIMARY KEY, doc TEXT, p TEXT);");
         ddl.push_str("INSERT INTO jf VALUES(1, '{\"n\":42,\"s\":\"hello_world_swar_16b\",\"obj\": { \"k\" : [ 1 , 2 ] } }', '$.n');");
         ddl.push_str("INSERT INTO jf VALUES(2, '{\"n\":-0,\"s\":\"x\\\"y\\\\z\",\"obj\":[10,20,30]}', '$.s');");
         ddl.push_str("INSERT INTO jf VALUES(3, '{\"n\":9223372036854775807,\"m\":-9223372036854775808,\"o\":9223372036854775808,\"r\":1.5,\"b\":true,\"f\":false,\"z\":null}', '$.o');");
@@ -1185,7 +1197,7 @@ fn streaming_json_extract_and_arrows_preserve_validation_escapes_types_json5_and
             Err(Error::Sql(_))
         ));
         // Nesting limit (250 accepted, 260 rejected).
-        let mut ok_deep = "SELECT json_extract('".to_string();
+        let mut ok_deep = Str::lit("SELECT json_extract('");
         for _ in 0u64..250 {
             ok_deep.push_str("[");
         }
@@ -1195,7 +1207,7 @@ fn streaming_json_extract_and_arrows_preserve_validation_escapes_types_json5_and
         }
         ok_deep.push_str("','$[0]')");
         let _ = write_test_script(&ok_deep)?;
-        let mut too_deep = "SELECT json_extract('".to_string();
+        let mut too_deep = Str::lit("SELECT json_extract('");
         for _ in 0u64..260 {
             too_deep.push_str("[");
         }
@@ -1655,17 +1667,19 @@ pub fn jc_has_cached_probe_index(st: &Statement) -> bool {
 }
 
 pub fn jc_seed_4way(db: &mut Database, n: u64) -> Result<(), Error> {
-    let mut sql = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b INT, c TEXT); CREATE TABLE t2(a INTEGER PRIMARY KEY, b INT, c TEXT); CREATE TABLE t3(a INTEGER PRIMARY KEY, b INT, c TEXT); CREATE TABLE t4(a INTEGER PRIMARY KEY, b INT, c TEXT);".to_string();
+    let mut sql = Str::lit(
+        "CREATE TABLE t1(a INTEGER PRIMARY KEY, b INT, c TEXT); CREATE TABLE t2(a INTEGER PRIMARY KEY, b INT, c TEXT); CREATE TABLE t3(a INTEGER PRIMARY KEY, b INT, c TEXT); CREATE TABLE t4(a INTEGER PRIMARY KEY, b INT, c TEXT);",
+    );
     sql.push_str("CREATE TABLE u1(a INT UNIQUE, b INT, c TEXT); CREATE TABLE u2(a INT UNIQUE, b INT, c TEXT); CREATE TABLE u3(a INT UNIQUE, b INT, c TEXT); CREATE TABLE u4(a INT UNIQUE, b INT, c TEXT);");
     let _ = db.exec(&sql)?;
     for &tbl in ["t1", "t2", "t3", "t4", "u1", "u2", "u3", "u4"].iter() {
-        let mut ins = format!("INSERT INTO {tbl} VALUES");
+        let mut ins = Str::from(format!("INSERT INTO {tbl} VALUES"));
         for i in 1..(n + 1) {
             if i > 1 {
                 ins.push_str(",");
             }
             let b: u64 = ((i + 6) % n) + 1;
-            ins.push_str(&format!("({i},{b},'r{tbl}_{i}')"));
+            ins.push_str(&Str::from(format!("({i},{b},'r{tbl}_{i}')")));
         }
         let _ = db.exec(&ins)?;
     }
@@ -1679,7 +1693,7 @@ pub fn jc_assert_4way_row(rows: &[Vec<OwnedVal>], idx: u64, n: i64, a4: i64, tag
     let a3: i64 = ((a4 + 6) % n) + 1;
     let a2: i64 = ((a3 + 6) % n) + 1;
     let a1: i64 = ((a2 + 6) % n) + 1;
-    let want_c = format!("r{tag}_{a1}");
+    let want_c = Str::from(format!("r{tag}_{a1}"));
     jc_val_eq(&rows[idx as usize][0], &OwnedVal::Int(a1))
         && text_is(&rows[idx as usize][1], want_c.as_bytes())
         && jc_val_eq(&rows[idx as usize][2], &OwnedVal::Int(a4))
@@ -2030,25 +2044,25 @@ fn cached_join_plan_2_way_3_way_left_cross_self_join_without_rowid_using_group_b
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE a(id INTEGER PRIMARY KEY, k INT, s TEXT); CREATE TABLE b(id INTEGER PRIMARY KEY, aid INT, v INT); CREATE TABLE c(id INTEGER PRIMARY KEY, bid INT, w INT); CREATE INDEX idx_a_k ON a(k); CREATE INDEX idx_b_aid ON b(aid); CREATE INDEX idx_c_bid ON c(bid);")?;
-        let mut ia = "INSERT INTO a VALUES".to_string();
-        let mut ib = "INSERT INTO b VALUES".to_string();
-        let mut ic = "INSERT INTO c VALUES".to_string();
+        let mut ia = Str::lit("INSERT INTO a VALUES");
+        let mut ib = Str::lit("INSERT INTO b VALUES");
+        let mut ic = Str::lit("INSERT INTO c VALUES");
         let mut bn: u64 = 0;
         let mut cn: u64 = 0;
         for i in 1..101u64 {
             if i > 1 {
                 ia.push_str(",");
             }
-            ia.push_str(&format!("({i},{},'tag_{i}')", i % 20));
+            ia.push_str(&Str::from(format!("({i},{},'tag_{i}')", i % 20)));
             if i % 2 == 0 {
                 bn += 1;
                 if bn > 1 {
                     ib.push_str(",");
                 }
-                ib.push_str(&format!("({bn},{i},{})", i * 10));
+                ib.push_str(&Str::from(format!("({bn},{i},{})", i * 10)));
                 if i == 4 {
                     bn += 1;
-                    ib.push_str(&format!(",({bn},4,45)"));
+                    ib.push_str(&Str::from(format!(",({bn},4,45)")));
                 }
             }
             if i % 4 == 0 {
@@ -2056,7 +2070,7 @@ fn cached_join_plan_2_way_3_way_left_cross_self_join_without_rowid_using_group_b
                 if cn > 1 {
                     ic.push_str(",");
                 }
-                ic.push_str(&format!("({cn},{i},{})", i * 100));
+                ic.push_str(&Str::from(format!("({cn},{i},{})", i * 100)));
             }
         }
         let _ = db.exec(&ia)?;
@@ -2264,15 +2278,15 @@ fn cached_join_plan_2_way_3_way_left_cross_self_join_without_rowid_using_group_b
         }
         // WITHOUT ROWID join with USING and self-join
         let _ = db.exec("CREATE TABLE wr1(k TEXT PRIMARY KEY, v INT) WITHOUT ROWID; CREATE TABLE wr2(k TEXT PRIMARY KEY, w INT) WITHOUT ROWID;")?;
-        let mut iwr1 = "INSERT INTO wr1 VALUES".to_string();
-        let mut iwr2 = "INSERT INTO wr2 VALUES".to_string();
+        let mut iwr1 = Str::lit("INSERT INTO wr1 VALUES");
+        let mut iwr2 = Str::lit("INSERT INTO wr2 VALUES");
         for i in 1..81u64 {
             if i > 1 {
                 iwr1.push_str(",");
                 iwr2.push_str(",");
             }
-            iwr1.push_str(&format!("('k{i}',{i})"));
-            iwr2.push_str(&format!("('k{i}',{})", i * 3));
+            iwr1.push_str(&Str::from(format!("('k{i}',{i})")));
+            iwr2.push_str(&Str::from(format!("('k{i}',{})", i * 3)));
         }
         let _ = db.exec(&iwr1)?;
         let _ = db.exec(&iwr2)?;
@@ -2405,15 +2419,15 @@ fn cached_join_plan_ddl_invalidation_dml_empty_non_empty_rollback_vacuum_error_r
                 .len() as u64,
                 0
             );
-            let mut ix = "INSERT INTO x VALUES".to_string();
-            let mut iy = "INSERT INTO y VALUES".to_string();
+            let mut ix = Str::lit("INSERT INTO x VALUES");
+            let mut iy = Str::lit("INSERT INTO y VALUES");
             for i in 1..81u64 {
                 if i > 1 {
                     ix.push_str(",");
                     iy.push_str(",");
                 }
-                ix.push_str(&format!("({i},{i})"));
-                iy.push_str(&format!("({i},{i},{})", i * 5));
+                ix.push_str(&Str::from(format!("({i},{i})")));
+                iy.push_str(&Str::from(format!("({i},{i},{})", i * 5)));
             }
             let _ = match db.exec(&ix) {
                 Ok(v) => v,
@@ -2761,15 +2775,15 @@ fn cached_join_plan_ddl_invalidation_dml_empty_non_empty_rollback_vacuum_error_r
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("PRAGMA journal_mode=WAL; CREATE TABLE a(id INTEGER PRIMARY KEY, v INT); CREATE TABLE b(id INTEGER PRIMARY KEY, aid INT, w INT);")?;
-            let mut ia = "INSERT INTO a VALUES".to_string();
-            let mut ib = "INSERT INTO b VALUES".to_string();
+            let mut ia = Str::lit("INSERT INTO a VALUES");
+            let mut ib = Str::lit("INSERT INTO b VALUES");
             for i in 1..71u64 {
                 if i > 1 {
                     ia.push_str(",");
                     ib.push_str(",");
                 }
-                ia.push_str(&format!("({i},{i})"));
-                ib.push_str(&format!("({i},{i},{})", i * 2));
+                ia.push_str(&Str::from(format!("({i},{i})")));
+                ib.push_str(&Str::from(format!("({i},{i},{})", i * 2)));
             }
             let _ = w.exec(&ia)?;
             let _ = w.exec(&ib)?;
@@ -2888,25 +2902,25 @@ fn cached_join_plan_indexed_by_rejects_as_unsupported_and_not_indexed_matches_un
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE t1(id INTEGER PRIMARY KEY, k INT, v TEXT); CREATE TABLE t2(id INTEGER PRIMARY KEY, k INT, v TEXT);")?;
-            let mut i1 = "INSERT INTO t1 VALUES".to_string();
-            let mut i2 = "INSERT INTO t2 VALUES".to_string();
+            let mut i1 = Str::lit("INSERT INTO t1 VALUES");
+            let mut i2 = Str::lit("INSERT INTO t2 VALUES");
             for i in 1..81u64 {
                 if i > 1 {
                     i1.push_str(",");
                     i2.push_str(",");
                 }
                 let k1 = if i % 10 == 0 {
-                    "NULL".to_string()
+                    Str::lit("NULL")
                 } else {
-                    format!("{}", i % 25)
+                    Str::from(format!("{}", i % 25))
                 };
                 let k2 = if i % 15 == 0 {
-                    "NULL".to_string()
+                    Str::lit("NULL")
                 } else {
-                    format!("{}", i % 25)
+                    Str::from(format!("{}", i % 25))
                 };
-                i1.push_str(&format!("({i},{k1},'a{i}')"));
-                i2.push_str(&format!("({i},{k2},'b{i}')"));
+                i1.push_str(&Str::from(format!("({i},{k1},'a{i}')")));
+                i2.push_str(&Str::from(format!("({i},{k2},'b{i}')")));
             }
             let _ = w.exec(&i1)?;
             let _ = w.exec(&i2)?;
@@ -2918,7 +2932,7 @@ fn cached_join_plan_indexed_by_rejects_as_unsupported_and_not_indexed_matches_un
             let db = &mut *db_scope;
             // INDEXED BY on any join source must fail with Error.Unsupported under both fast_paths settings.
             for &fp in ["1", "0"].iter() {
-                let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp};"))?;
+                let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp};")))?;
                 assert!(matches!(
                     prepare_error(
                         db,
@@ -3056,13 +3070,13 @@ fn cached_join_plan_selectivity_inner_params_virtual_abs_overflow_resource_limit
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, x INT);")?;
-            let mut ins = "INSERT INTO t VALUES".to_string();
+            let mut ins = Str::lit("INSERT INTO t VALUES");
             for i in 1..65u64 {
                 if i > 1 {
                     ins.push_str(",");
                 }
                 let xv = if i == 2 { "-9223372036854775808" } else { "1" };
-                ins.push_str(&format!("({i},{xv})"));
+                ins.push_str(&Str::from(format!("({i},{xv})")));
             }
             let _ = w.exec(&ins)?;
             let _ = w.exec("ALTER TABLE t ADD COLUMN g INT AS (abs(x)) VIRTUAL;")?;
@@ -3162,12 +3176,12 @@ fn cached_join_plan_selectivity_inner_params_virtual_abs_overflow_resource_limit
             let mut base: u64 = 1;
             while base <= 5001 {
                 let end = (base + 500).min(5002);
-                let mut ins = "INSERT INTO t VALUES".to_string();
+                let mut ins = Str::lit("INSERT INTO t VALUES");
                 for i in base..end {
                     if i > base {
                         ins.push_str(",");
                     }
-                    ins.push_str(&format!("({i},1)"));
+                    ins.push_str(&Str::from(format!("({i},1)")));
                 }
                 let _ = w.exec(&ins)?;
                 base = end;
@@ -3299,8 +3313,8 @@ fn cached_join_plan_type_switches_multi_index_left_on_param_limit_offset_dml_inv
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("PRAGMA journal_mode=WAL; CREATE TABLE m(id INTEGER PRIMARY KEY, x INT, y INT, u INT UNIQUE, v INT); CREATE TABLE r(id INTEGER PRIMARY KEY, mid INT, tag INT);")?;
-            let mut im = "INSERT INTO m VALUES".to_string();
-            let mut ir = "INSERT INTO r VALUES".to_string();
+            let mut im = Str::lit("INSERT INTO m VALUES");
+            let mut ir = Str::lit("INSERT INTO r VALUES");
             for i in 1..121u64 {
                 if i > 1 {
                     im.push_str(",");
@@ -3308,8 +3322,8 @@ fn cached_join_plan_type_switches_multi_index_left_on_param_limit_offset_dml_inv
                 }
                 let xv: u64 = ((i * 7) % 120) + 1;
                 let yv: u64 = ((i * 13) % 120) + 1;
-                im.push_str(&format!("({i},{xv},{yv},{},{i})", i * 2));
-                ir.push_str(&format!("({i},{i},{})", i * 3));
+                im.push_str(&Str::from(format!("({i},{xv},{yv},{},{i})", i * 2)));
+                ir.push_str(&Str::from(format!("({i},{i},{})", i * 3)));
             }
             let _ = w.exec(&im)?;
             let _ = w.exec(&ir)?;
@@ -3580,15 +3594,15 @@ fn cached_join_plan_type_switches_multi_index_left_on_param_limit_offset_dml_inv
                 let mut base: u64 = 2;
                 while base <= 5000 {
                     let end = (base + 500).min(5001);
-                    let mut im = "INSERT INTO m VALUES".to_string();
-                    let mut ir = "INSERT INTO r VALUES".to_string();
+                    let mut im = Str::lit("INSERT INTO m VALUES");
+                    let mut ir = Str::lit("INSERT INTO r VALUES");
                     for i in base..end {
                         if i > base {
                             im.push_str(",");
                             ir.push_str(",");
                         }
-                        im.push_str(&format!("({i},{i},{i},{},{i})", i * 2));
-                        ir.push_str(&format!("({i},{i},{})", i * 3));
+                        im.push_str(&Str::from(format!("({i},{i},{i},{},{i})", i * 2)));
+                        ir.push_str(&Str::from(format!("({i},{i},{})", i * 3)));
                     }
                     let _ = match db.exec(&im) {
                         Ok(v) => v,
@@ -3680,9 +3694,9 @@ fn cached_join_plan_failing_finish_defers_cache_install_warmed_indexed_probe_rec
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE a(id INTEGER PRIMARY KEY, k INT); CREATE TABLE b(id INTEGER PRIMARY KEY, x INT); CREATE TABLE c(id INTEGER PRIMARY KEY, ak INT, x INT);")?;
-            let mut ia = "INSERT INTO a VALUES".to_string();
-            let mut ib = "INSERT INTO b VALUES".to_string();
-            let mut ic = "INSERT INTO c VALUES".to_string();
+            let mut ia = Str::lit("INSERT INTO a VALUES");
+            let mut ib = Str::lit("INSERT INTO b VALUES");
+            let mut ic = Str::lit("INSERT INTO c VALUES");
             for i in 1..101u64 {
                 if i > 1 {
                     ia.push_str(",");
@@ -3690,13 +3704,13 @@ fn cached_join_plan_failing_finish_defers_cache_install_warmed_indexed_probe_rec
                     ic.push_str(",");
                 }
                 let xv = if i == 2 {
-                    "-9223372036854775808".to_string()
+                    Str::lit("-9223372036854775808")
                 } else {
-                    format!("{i}")
+                    Str::from(format!("{i}"))
                 };
-                ia.push_str(&format!("({i},{i})"));
-                ib.push_str(&format!("({i},{xv})"));
-                ic.push_str(&format!("({i},{i},{xv})"));
+                ia.push_str(&Str::from(format!("({i},{i})")));
+                ib.push_str(&Str::from(format!("({i},{xv})")));
+                ic.push_str(&Str::from(format!("({i},{i},{xv})")));
             }
             let _ = w.exec(&ia)?;
             let _ = w.exec(&ib)?;
@@ -3952,7 +3966,7 @@ fn cached_join_plan_between_null_preserves_baseline_virtual_overflow_and_cached_
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             for &fp in [1u64, 0u64].iter() {
-                let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp};"))?;
+                let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp};")))?;
                 assert!(matches!(
                     db.query("SELECT b.g FROM t a LEFT JOIN t b ON b.x BETWEEN NULL AND 0"),
                     Err(Error::IntegerOverflow)
@@ -4041,7 +4055,7 @@ fn cached_join_plan_between_null_preserves_baseline_virtual_overflow_and_cached_
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             for &fp in [1u64, 0u64].iter() {
-                let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp};"))?;
+                let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp};")))?;
                 let mut st = db.prepare(
                     "SELECT b.g FROM t2 a LEFT JOIN t2 b ON b.x BETWEEN ?1 AND 0 ORDER BY a.id",
                 )?;
@@ -4082,15 +4096,15 @@ fn cached_join_plan_between_null_preserves_baseline_virtual_overflow_and_cached_
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE u(id INTEGER PRIMARY KEY, x INT); CREATE TABLE v(id INTEGER PRIMARY KEY, tag INT);")?;
-            let mut iu = "INSERT INTO u VALUES".to_string();
-            let mut iv = "INSERT INTO v VALUES".to_string();
+            let mut iu = Str::lit("INSERT INTO u VALUES");
+            let mut iv = Str::lit("INSERT INTO v VALUES");
             for i in 1..101u64 {
                 if i > 1 {
                     iu.push_str(",");
                     iv.push_str(",");
                 }
-                iu.push_str(&format!("({i},{i})"));
-                iv.push_str(&format!("({i},{})", i * 2));
+                iu.push_str(&Str::from(format!("({i},{i})")));
+                iv.push_str(&Str::from(format!("({i},{})", i * 2)));
             }
             let _ = w.exec(&iu)?;
             let _ = w.exec(&iv)?;
@@ -4220,8 +4234,8 @@ fn join_probe_fast_leaf_seek_load_local_fast_emit_join_row_overflow_defaults_gen
             let _ = w.exec("CREATE TABLE gen(id INTEGER PRIMARY KEY, x INT, st INT AS (x * 2) STORED, vt INT AS (x + 10) VIRTUAL);")?;
             let _ = w.exec("CREATE TABLE wr(k INT PRIMARY KEY, v TEXT) WITHOUT ROWID;")?;
             let _ = w.exec("CREATE TABLE emp(id INTEGER PRIMARY KEY, x INT);")?;
-            let mut ia = "INSERT INTO a VALUES".to_string();
-            let mut ib = "INSERT INTO b VALUES".to_string();
+            let mut ia = Str::lit("INSERT INTO a VALUES");
+            let mut ib = Str::lit("INSERT INTO b VALUES");
             for i in 1..261u64 {
                 if i > 1 {
                     ia.push_str(",");
@@ -4229,29 +4243,31 @@ fn join_probe_fast_leaf_seek_load_local_fast_emit_join_row_overflow_defaults_gen
                 }
                 let k: u64 = ((i * 7) % 260) + 1;
                 let rv = if i % 5 == 0 {
-                    "1.5".to_string()
+                    Str::lit("1.5")
                 } else if i % 3 == 0 {
-                    "0".to_string()
+                    Str::lit("0")
                 } else if i % 2 == 0 {
-                    "1".to_string()
+                    Str::lit("1")
                 } else {
-                    format!("{i}")
+                    Str::from(format!("{i}"))
                 };
                 let sv = if i % 11 == 0 {
-                    "''".to_string()
+                    Str::lit("''")
                 } else if i % 13 == 0 {
-                    "NULL".to_string()
+                    Str::lit("NULL")
                 } else {
-                    format!("'t{i}'")
+                    Str::from(format!("'t{i}'"))
                 };
                 let bv = if i % 17 == 0 {
-                    "X''".to_string()
+                    Str::lit("X''")
                 } else {
-                    "X'010203'".to_string()
+                    Str::lit("X'010203'")
                 };
-                let pad = "'pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp'".to_string();
-                ia.push_str(&format!("({i},{k},{rv},{sv},{bv},{pad})"));
-                ib.push_str(&format!("({i},{},{rv},'b{i}')", i * 3));
+                let pad = Str::lit(
+                    "'pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp'",
+                );
+                ia.push_str(&Str::from(format!("({i},{k},{rv},{sv},{bv},{pad})")));
+                ib.push_str(&Str::from(format!("({i},{},{rv},'b{i}')", i * 3)));
             }
             let _ = w.exec(&ia)?;
             let _ = w.exec(&ib)?;
@@ -4452,17 +4468,17 @@ fn join_probe_fast_secondary_index_batching_asc_desc_nulls_text_real_nocase_comp
             let _ = w.exec("CREATE TABLE drv(id INTEGER PRIMARY KEY, k INT);")?;
             let _ = w.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, kd INT, u INT UNIQUE, ud INT, kt TEXT, kn TEXT COLLATE NOCASE, kr REAL, km NUMERIC, kp INT, k2 INT);")?;
             let _ = w.exec("CREATE UNIQUE INDEX idx_ud ON t(ud DESC); CREATE INDEX idx_k ON t(k); CREATE INDEX idx_kd ON t(kd DESC); CREATE INDEX idx_kt ON t(kt); CREATE INDEX idx_kn ON t(kn); CREATE INDEX idx_kr ON t(kr); CREATE INDEX idx_km ON t(km); CREATE INDEX idx_comp ON t(k, k2); CREATE INDEX idx_part ON t(kp) WHERE kp > 0;")?;
-            let mut ins = "INSERT INTO t VALUES".to_string();
+            let mut ins = Str::lit("INSERT INTO t VALUES");
             let mut id: u64 = 1;
             for i in 1..221u64 {
                 if id > 1 {
                     ins.push_str(",");
                 }
                 let kv: u64 = i * 10;
-                ins.push_str(&format!(
+                ins.push_str(&Str::from(format!(
                     "({id},{kv},{kv},{id},{id},'{kv}','Ab{kv}',{kv},{kv},{kv},{})",
                     i % 3
-                ));
+                )));
                 id += 1;
             }
             let buckets: [(u64, u64); 5] = [(5001, 1), (5007, 7), (5008, 8), (5009, 9), (5012, 12)];
@@ -4470,25 +4486,29 @@ fn join_probe_fast_secondary_index_batching_asc_desc_nulls_text_real_nocase_comp
                 let (kv, cnt) = buckets[bi as usize];
                 for j in 0..cnt {
                     let kpv: i64 = if j % 2 == 0 { kv as i64 } else { -1 };
-                    ins.push_str(&format!(
+                    ins.push_str(&Str::from(format!(
                         ",({id},{kv},{kv},{id},{id},'{kv}','ab{kv}',{kv},{kv},{kpv},{j})"
-                    ));
+                    )));
                     id += 1;
                 }
             }
-            ins.push_str(&format!(
+            ins.push_str(&Str::from(format!(
                 ",({id},NULL,NULL,NULL,NULL,'42','42',1.0,1.0,-5,0)"
-            ));
+            )));
             id += 1;
-            ins.push_str(&format!(
+            ins.push_str(&Str::from(format!(
                 ",({id},NULL,NULL,NULL,NULL,'abc','ABC',1.5,1.5,42,0)"
-            ));
+            )));
             id += 1;
-            ins.push_str(&format!(",({id},1,1,90001,90001,'1','1',1,1,42,1)"));
+            ins.push_str(&Str::from(format!(
+                ",({id},1,1,90001,90001,'1','1',1,1,42,1)"
+            )));
             id += 1;
-            ins.push_str(&format!(",({id},2,2,90002,90002,'2','2',2.0,2,42,2)"));
+            ins.push_str(&Str::from(format!(
+                ",({id},2,2,90002,90002,'2','2',2.0,2,42,2)"
+            )));
             let _ = w.exec(&ins)?;
-            let mut idrv = "INSERT INTO drv VALUES".to_string();
+            let mut idrv = Str::lit("INSERT INTO drv VALUES");
             let dkeys: [i64; 18] = [
                 -10, 0, 1, 2, 10, 50, 1000, 1500, 2200, 2205, 5000, 5001, 5007, 5008, 5009, 5012,
                 9999, 42,
@@ -4497,7 +4517,7 @@ fn join_probe_fast_secondary_index_batching_asc_desc_nulls_text_real_nocase_comp
                 if i > 0 {
                     idrv.push_str(",");
                 }
-                idrv.push_str(&format!("({},{})", i + 1, dkeys[i as usize]));
+                idrv.push_str(&Str::from(format!("({},{})", i + 1, dkeys[i as usize])));
             }
             idrv.push_str(",(19,NULL)");
             let _ = w.exec(&idrv)?;
@@ -4785,15 +4805,15 @@ fn join_probe_fast_eval_pred_fast_filter_done_left_on_vs_where_limit_offset_dist
             )?;
             // Pad a and b past MIN_INDEX_PROBE_ROWS (64) and add a virtual abs(z) column so
             // ProbeRowid + CachedJoinSteps + filter_done + outer_fast_kind all activate.
-            let mut pa = "INSERT INTO a VALUES".to_string();
-            let mut pb = "INSERT INTO b VALUES".to_string();
+            let mut pa = Str::lit("INSERT INTO a VALUES");
+            let mut pb = Str::lit("INSERT INTO b VALUES");
             for i in 10..210u64 {
                 if i > 10 {
                     pa.push_str(",");
                     pb.push_str(",");
                 }
-                pa.push_str(&format!("({i},{i},{i},'p{i}')"));
-                pb.push_str(&format!("({i},{i},{},{i})", i * 10));
+                pa.push_str(&Str::from(format!("({i},{i},{i},'p{i}')")));
+                pb.push_str(&Str::from(format!("({i},{i},{},{i})", i * 10)));
             }
             let _ = db.exec(&pa)?;
             let _ = db.exec(&pb)?;
@@ -5028,15 +5048,15 @@ pub fn jp_seed_drv(path: &str, t_ddl: &str) -> Result<Vec<u8>, AnyError> {
         let w = Database::open_writer(path, "")?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
-        let _ = w.exec(&format!(
+        let _ = w.exec(&Str::from(format!(
             "{t_ddl}; CREATE TABLE drv(id INTEGER PRIMARY KEY);"
-        ))?;
-        let mut idrv = "INSERT INTO drv VALUES".to_string();
+        )))?;
+        let mut idrv = Str::lit("INSERT INTO drv VALUES");
         for i in 1..101u64 {
             if i > 1 {
                 idrv.push_str(",");
             }
-            idrv.push_str(&format!("({i})"));
+            idrv.push_str(&Str::from(format!("({i})")));
         }
         let _ = w.exec(&idrv)?;
     }
@@ -5116,7 +5136,7 @@ pub fn jp_check_err_want(
     want: Error,
 ) -> Result<(), Error> {
     for &fp in [1u64, 0u64].iter() {
-        let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp};"))?;
+        let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp};")))?;
         let mut st = db.prepare(sql)?;
         let r = jc_run_all(db, &mut st, params);
         let _ = st.reset(db);
@@ -5159,7 +5179,7 @@ pub fn jp_check_two_runs_count0(
     probe_idx_step: u64,
 ) -> Result<(), Error> {
     for &fp in [1u64, 0u64].iter() {
-        let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths = {fp};"))?;
+        let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp};")))?;
         let mut st = db.prepare(sql)?;
         let mut ok = false;
         let r = 'try_58: {
@@ -5200,8 +5220,10 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
     {
         let _fs = MemRoot::new();
 
-        let pad60 = "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp".to_string();
-        let pad100 = "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq".to_string();
+        let pad60 = Str::lit("pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp");
+        let pad100 = Str::lit(
+            "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        );
         // (a) Malformed divider (d - 1) with left leaf [1..d] and right leaf [d+1..100]:
         // consecutive probes for d - 1 and d must miss d (matching reference seek).
         {
@@ -5209,12 +5231,12 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT); CREATE TABLE drv(id INTEGER PRIMARY KEY, k INT);")?;
-            let mut ins = "INSERT INTO t VALUES".to_string();
+            let mut ins = Str::lit("INSERT INTO t VALUES");
             for i in 1..101u64 {
                 if i > 1 {
                     ins.push_str(",");
                 }
-                ins.push_str(&format!("({i},'{pad60}')"));
+                ins.push_str(&Str::from(format!("({i},'{pad60}')")));
             }
             let _ = w.exec(&ins)?;
         }
@@ -5227,10 +5249,10 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
             let w = Database::open_writer("/jpf_m1", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
-            let _ = w.exec(&format!(
+            let _ = w.exec(&Str::from(format!(
                 "INSERT INTO drv VALUES(1, {}), (2, {d1});",
                 d1 - 1
-            ))?;
+            )))?;
         }
         let mut img1 = fs::read("/jpf_m1")?;
         let (div_at, div_old, _) = jp_interior_div_at(&img1, root1, 0)?;
@@ -5296,15 +5318,15 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT); CREATE TABLE drv(id INTEGER PRIMARY KEY, v INT);")?;
-            let mut it = "INSERT INTO t VALUES".to_string();
-            let mut idrv = "INSERT INTO drv VALUES".to_string();
+            let mut it = Str::lit("INSERT INTO t VALUES");
+            let mut idrv = Str::lit("INSERT INTO drv VALUES");
             for i in 1..101u64 {
                 if i > 1 {
                     it.push_str(",");
                     idrv.push_str(",");
                 }
-                it.push_str(&format!("({i},'{pad60}')"));
-                idrv.push_str(&format!("({i},{})", i * 10));
+                it.push_str(&Str::from(format!("({i},'{pad60}')")));
+                idrv.push_str(&Str::from(format!("({i},{})", i * 10)));
             }
             let _ = w.exec(&it)?;
             let _ = w.exec(&idrv)?;
@@ -5334,15 +5356,15 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, r REAL, pad TEXT); CREATE TABLE drv(id INTEGER PRIMARY KEY, v INT);")?;
-            let mut it = "INSERT INTO t VALUES".to_string();
-            let mut idrv = "INSERT INTO drv VALUES".to_string();
+            let mut it = Str::lit("INSERT INTO t VALUES");
+            let mut idrv = Str::lit("INSERT INTO drv VALUES");
             for i in 1..111u64 {
                 if i > 1 {
                     it.push_str(",");
                     idrv.push_str(",");
                 }
-                it.push_str(&format!("({i},0,'{pad100}')"));
-                idrv.push_str(&format!("({i},{})", i * 3));
+                it.push_str(&Str::from(format!("({i},0,'{pad100}')")));
+                idrv.push_str(&Str::from(format!("({i},{})", i * 3)));
             }
             let _ = w.exec(&it)?;
             let _ = w.exec(&idrv)?;
@@ -5355,7 +5377,9 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
             let w = Database::open_writer("/jpf_m2b", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
-            let _ = w.exec(&format!("UPDATE t SET r = 1.5 WHERE id = {mid_row};"))?;
+            let _ = w.exec(&Str::from(format!(
+                "UPDATE t SET r = 1.5 WHERE id = {mid_row};"
+            )))?;
         }
         let mut img2b = fs::read("/jpf_m2b")?;
         let (_, da2_u8, _) = jp_interior_div_at(&img2b, root2b, 0)?;
@@ -5399,14 +5423,14 @@ fn join_probe_fast_malformed_ro_db_parity_leaf_bounds_cross_leaf_order_stale_ind
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE d(id INTEGER PRIMARY KEY, k TEXT, u, n INT); CREATE TABLE l(id INTEGER PRIMARY KEY); CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT, u, n INT);")?;
             let _ = w.exec("INSERT INTO d VALUES(1, 'zqx1', 1193046, 1193046);")?;
-            let mut insl = "INSERT INTO l VALUES(1)".to_string();
+            let mut insl = Str::lit("INSERT INTO l VALUES(1)");
             for i in 2..101u64 {
-                insl.push_str(&format!(",({i})"));
+                insl.push_str(&Str::from(format!(",({i})")));
             }
             let _ = w.exec(&insl)?;
-            let mut ins = "INSERT INTO t VALUES(1, 'zqx1', 1193046, 1193046)".to_string();
+            let mut ins = Str::lit("INSERT INTO t VALUES(1, 'zqx1', 1193046, 1193046)");
             for i in 2..102u64 {
-                ins.push_str(&format!(",({i},'kp{i}',{i},{i})"));
+                ins.push_str(&Str::from(format!(",({i},'kp{i}',{i},{i})")));
             }
             let _ = w.exec(&ins)?;
             let _ = w.exec("CREATE INDEX idx_tk ON t(k); CREATE INDEX idx_tu ON t(u); CREATE INDEX idx_tn ON t(n);")?;
@@ -5814,7 +5838,7 @@ pub fn q_int(db: &mut Database, sql: &str) -> Result<i64, Error> {
     Ok(*n)
 }
 
-pub fn q_text(db: &mut Database, sql: &str) -> Result<String, Error> {
+pub fn q_text(db: &mut Database, sql: &str) -> Result<Str, Error> {
     let r = db.query(sql)?;
     assert!(r.rows.len() == 1 && r.rows[0].vals.len() == 1);
     let OwnedVal::Text(b) = &r.rows[0].vals[0] else {

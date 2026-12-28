@@ -61,9 +61,9 @@ pub enum Fts5AtomKind {
 
 #[derive(Debug)]
 pub struct Fts5Atom {
-    pub raw: String,
+    pub raw: Str,
     pub kind: Fts5AtomKind,
-    pub folded: [String; 3],
+    pub folded: [Str; 3],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -97,219 +97,556 @@ pub enum Fts5DocOp {
 #[derive(Clone, Debug)]
 pub struct Fts5RefDoc {
     pub id: i64,
-    pub col_a: Vec<String>,
-    pub col_b: Vec<String>,
+    pub col_a: Vec<Str>,
+    pub col_b: Vec<Str>,
 }
 
 #[derive(Debug)]
 pub struct Fts5RefPhrase {
-    pub tokens: Vec<String>,
+    pub tokens: Vec<Str>,
     pub prefix: bool,
 }
 
 #[derive(Debug)]
 pub struct Fts5ShadowStats {
-    pub avg_hex: String,
+    pub avg_hex: Str,
     pub seg_count: i64,
     pub doc_count: i64,
 }
 
 // Shared SQL and vector tables
-pub static FTS5_NOTES_SCHEMA_SQL: std::sync::LazyLock<[String; 11]> = std::sync::LazyLock::new(
-    || {
-        ["CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created_ms INTEGER NOT NULL, draft_text TEXT NOT NULL, body_text TEXT NOT NULL, source_tag TEXT NOT NULL, author_name TEXT NOT NULL, read_ms INTEGER NOT NULL, index_ms INTEGER NOT NULL, word_count INTEGER NOT NULL)".to_string(), "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(body_text, source_tag, content='notes', content_rowid='id')".to_string(), "CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN INSERT INTO notes_fts(rowid, body_text, source_tag) VALUES (new.id, new.body_text, new.source_tag); END".to_string(), "CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN INSERT INTO notes_fts(notes_fts, rowid, body_text, source_tag) VALUES('delete', old.id, old.body_text, old.source_tag); END".to_string(), "CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN INSERT INTO notes_fts(notes_fts, rowid, body_text, source_tag) VALUES('delete', old.id, old.body_text, old.source_tag); INSERT INTO notes_fts(rowid, body_text, source_tag) VALUES (new.id, new.body_text, new.source_tag); END".to_string(), "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)".to_string(), "ALTER TABLE notes ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''".to_string(), "ALTER TABLE notes ADD COLUMN attachment_bytes INTEGER NOT NULL DEFAULT 0".to_string(), "ALTER TABLE notes ADD COLUMN prev_body_text TEXT NOT NULL DEFAULT ''".to_string(), "ALTER TABLE notes ADD COLUMN format_ms INTEGER NOT NULL DEFAULT 0".to_string(), "PRAGMA user_version = 2".to_string()]
-    },
-);
-
-pub static FTS5_DDL_ERROR_CASES: std::sync::LazyLock<[(String, Fts5ErrorKind); 18]> =
-    std::sync::LazyLock::new(|| {
-        [("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', tokenize='trigram')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', tokenize='porter trigram')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING rtree(id, x0, x1)".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING fts5(x, contentless_delete=1)".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', contentless_delete=1)".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='', contentless_delete=2)".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', tokenize='unicode61 remove_diacritics 3')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', prefix='2')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING fts5(x UNINDEXED, content='t')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', columnsize=0)".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', detail=none)".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', unknown_opt=1)".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE temp.vt USING fts5(x, content='t')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE d1 USING fts5(x, x, content='t')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE d2 USING fts5(d2, content='t')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE d3 USING fts5(rank, content='t')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE d4 USING fts5(rowid, content='t')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE d5 USING fts5(content='t')".to_string(), Fts5ErrorKind::Sql)]
-    });
-
-pub static FTS5_DIRECT_DML_ERRORS: std::sync::LazyLock<[(String, Fts5ErrorKind); 6]> =
-    std::sync::LazyLock::new(|| {
-        [
-            ("DROP TABLE ft_data".to_string(), Fts5ErrorKind::Unsupported),
-            (
-                "ALTER TABLE ft ADD COLUMN c TEXT".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            (
-                "ALTER TABLE ft_data ADD COLUMN c TEXT".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            (
-                "UPDATE ft SET a = 'x'".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            ("DELETE FROM ft".to_string(), Fts5ErrorKind::Sql),
-            (
-                "INSERT INTO ft(a) VALUES('x') RETURNING a".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-        ]
-    });
-
-pub static FTS5_MATCH_ERROR_CASES: std::sync::LazyLock<[(String, Fts5ErrorKind); 10]> =
-    std::sync::LazyLock::new(|| {
-        [
-            (
-                "SELECT rowid FROM f WHERE f MATCH ''".to_string(),
-                Fts5ErrorKind::Sql,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH '   '".to_string(),
-                Fts5ErrorKind::Sql,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH NULL".to_string(),
-                Fts5ErrorKind::Sql,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH '\"unterminated'".to_string(),
-                Fts5ErrorKind::Sql,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH '*'".to_string(),
-                Fts5ErrorKind::Sql,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH 'a OR b'".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH 'a NOT b'".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH 'NEAR(a b)'".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            (
-                "SELECT rowid FROM f WHERE NOT (f MATCH 'a')".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-            (
-                "SELECT rowid FROM f WHERE f MATCH 'a' OR f MATCH 'b'".to_string(),
-                Fts5ErrorKind::Unsupported,
-            ),
-        ]
-    });
-
-pub static FTS5_LOCK_ERROR_CASES: std::sync::LazyLock<[(String, Fts5ErrorKind); 15]> =
-    std::sync::LazyLock::new(|| {
-        [("CREATE VIRTUAL TABLE rank USING fts5(x, content='t')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE RANK USING fts5(x, content='t')".to_string(), Fts5ErrorKind::Sql), ("CREATE VIRTUAL TABLE bt1 USING fts5(x, content='t', tokenize='unicode61 \"remove_diacritics\" 1')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE VIRTUAL TABLE bt2 USING fts5(x, content='t', tokenize='unicode61 remove_diacritics \"1\"')".to_string(), Fts5ErrorKind::Unsupported), ("CREATE INDEX ix_sh ON f_docsize(sz)".to_string(), Fts5ErrorKind::Unsupported), ("CREATE TRIGGER tr_sh AFTER INSERT ON f_docsize BEGIN SELECT 1; END".to_string(), Fts5ErrorKind::Unsupported), ("CREATE TABLE bad_fk(id INTEGER REFERENCES f_data(id))".to_string(), Fts5ErrorKind::Unsupported), ("DELETE FROM f_data WHERE id = 10".to_string(), Fts5ErrorKind::Unsupported), ("UPDATE f_config SET v = 5 WHERE k = 'version'".to_string(), Fts5ErrorKind::Unsupported), ("INSERT INTO f_docsize VALUES(99, X'0000')".to_string(), Fts5ErrorKind::Unsupported), ("INSERT INTO f(f, rank) VALUES('pgsz', 16)".to_string(), Fts5ErrorKind::Sql), ("INSERT INTO f(f, rank) VALUES('pgsz', 70000)".to_string(), Fts5ErrorKind::Sql), ("CREATE TABLE g(x TEXT, y GENERATED ALWAYS AS (x MATCH 'foo'))".to_string(), Fts5ErrorKind::Unsupported), ("CREATE INDEX ix_m ON t(a) WHERE a MATCH 'foo'".to_string(), Fts5ErrorKind::Unsupported), ("UPDATE t SET b = 'x' WHERE a MATCH 'foo'".to_string(), Fts5ErrorKind::Unsupported)]
-    });
-
-pub static FTS5_CONFLICT_ERROR_SQL: std::sync::LazyLock<[String; 6]> =
-    std::sync::LazyLock::new(|| {
-        [
-            "INSERT OR IGNORE INTO ft(rowid, body) VALUES(1, 'gamma')".to_string(),
-            "INSERT OR REPLACE INTO ft(rowid, body) VALUES(1, 'gamma')".to_string(),
-            "REPLACE INTO ft(rowid, body) VALUES(2, 'gamma')".to_string(),
-            "INSERT OR ABORT INTO ft(rowid, body) VALUES(2, 'gamma')".to_string(),
-            "INSERT OR FAIL INTO ft(rowid, body) VALUES(2, 'gamma')".to_string(),
-            "INSERT OR ROLLBACK INTO ft(rowid, body) VALUES(2, 'gamma')".to_string(),
-        ]
-    });
-
-pub static FTS5_DRIFT_SLICE_CASES: std::sync::LazyLock<[(String, u32, String); 14]> =
-    std::sync::LazyLock::new(|| {
-        [("SELECT body FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid ASC LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT body FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid DESC LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT * FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT foff.* FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT a.* FROM foff AS a WHERE foff MATCH 'alpha' ORDER BY rowid DESC LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT * FROM foff WHERE foff MATCH 'alpha' AND rowid = 2".to_string(), 0, "alpha 2".to_string()), ("SELECT *, (SELECT 1) FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT rowid AS rid, * FROM foff WHERE foff MATCH 'alpha' ORDER BY rid LIMIT 1 OFFSET 1".to_string(), 1, "alpha 2".to_string()), ("SELECT rowid AS rid, * FROM foff WHERE foff MATCH 'alpha' ORDER BY rid DESC LIMIT 1 OFFSET 1".to_string(), 1, "alpha 2".to_string()), ("SELECT rowid, * FROM foff WHERE foff MATCH 'alpha' ORDER BY 1 LIMIT 1 OFFSET 1".to_string(), 1, "alpha 2".to_string()), ("SELECT *, rowid FROM foff WHERE foff MATCH 'alpha' ORDER BY 2 DESC LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT * FROM foff WHERE foff MATCH 'alpha' AND EXISTS (SELECT 1) ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT * FROM foff WHERE foff MATCH 'alpha' AND NOT EXISTS (SELECT 1 WHERE 0) ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string()), ("SELECT * FROM foff WHERE foff MATCH 'alpha' AND (SELECT 1) ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), 0, "alpha 2".to_string())]
-    });
-
-pub static FTS5_DRIFT_EMPTY_SQL: std::sync::LazyLock<[String; 4]> = std::sync::LazyLock::new(
-    || {
-        ["SELECT body FROM foff WHERE foff MATCH 'alpha' AND EXISTS (SELECT 1 WHERE 0) ORDER BY rowid LIMIT 1 OFFSET 1".to_string(), "SELECT body FROM foff WHERE foff MATCH 'alpha' AND NOT EXISTS (SELECT 1) ORDER BY rowid LIMIT 1".to_string(), "SELECT body FROM foff WHERE foff MATCH 'alpha' AND (SELECT 0) ORDER BY rowid LIMIT 1".to_string(), "SELECT body FROM foff WHERE foff MATCH 'alpha' AND NOT (SELECT NULL) ORDER BY rowid LIMIT 1".to_string()]
-    },
-);
-
-pub static FTS5_ALIAS_ORDER_CASES: std::sync::LazyLock<[(String, u32, String); 7]> =
-    std::sync::LazyLock::new(|| {
-        [("SELECT body AS rowid FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid LIMIT 1".to_string(), 0, "alpha a".to_string()), ("SELECT body AS oid FROM fal WHERE fal MATCH 'alpha' ORDER BY oid LIMIT 1".to_string(), 0, "alpha a".to_string()), ("SELECT body AS rowid FROM fal WHERE fal MATCH 'alpha' ORDER BY fal.rowid LIMIT 1".to_string(), 0, "alpha z".to_string()), ("SELECT body AS rowid FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid DESC LIMIT 1 OFFSET 1".to_string(), 0, "alpha a".to_string()), ("SELECT body AS rowid, * FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid LIMIT 1".to_string(), 0, "alpha a".to_string()), ("SELECT * FROM fal WHERE fal MATCH 'alpha' ORDER BY 1 LIMIT 1".to_string(), 0, "alpha a".to_string()), ("SELECT (SELECT 1) AS rowid, body FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid, body LIMIT 1".to_string(), 1, "alpha a".to_string())]
-    });
-
-pub static FTS5_RHS_SHADOW_SQL: std::sync::LazyLock<[String; 8]> = std::sync::LazyLock::new(|| {
+pub static FTS5_NOTES_SCHEMA_SQL: std::sync::LazyLock<[Str; 11]> = std::sync::LazyLock::new(|| {
     [
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH rowid)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH _rowid_)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH oid)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH rank)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH '1' || rank)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH f2.rowid)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH f2.rank)".to_string(),
-        "UPDATE qs SET n = (SELECT count(*) FROM f2 qs WHERE qs.f2 MATCH qs.rowid)".to_string(),
+        Str::lit(
+            "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, created_ms INTEGER NOT NULL, draft_text TEXT NOT NULL, body_text TEXT NOT NULL, source_tag TEXT NOT NULL, author_name TEXT NOT NULL, read_ms INTEGER NOT NULL, index_ms INTEGER NOT NULL, word_count INTEGER NOT NULL)",
+        ),
+        Str::lit(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(body_text, source_tag, content='notes', content_rowid='id')",
+        ),
+        Str::lit(
+            "CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN INSERT INTO notes_fts(rowid, body_text, source_tag) VALUES (new.id, new.body_text, new.source_tag); END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN INSERT INTO notes_fts(notes_fts, rowid, body_text, source_tag) VALUES('delete', old.id, old.body_text, old.source_tag); END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN INSERT INTO notes_fts(notes_fts, rowid, body_text, source_tag) VALUES('delete', old.id, old.body_text, old.source_tag); INSERT INTO notes_fts(rowid, body_text, source_tag) VALUES (new.id, new.body_text, new.source_tag); END",
+        ),
+        Str::lit("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"),
+        Str::lit("ALTER TABLE notes ADD COLUMN attachment_path TEXT NOT NULL DEFAULT ''"),
+        Str::lit("ALTER TABLE notes ADD COLUMN attachment_bytes INTEGER NOT NULL DEFAULT 0"),
+        Str::lit("ALTER TABLE notes ADD COLUMN prev_body_text TEXT NOT NULL DEFAULT ''"),
+        Str::lit("ALTER TABLE notes ADD COLUMN format_ms INTEGER NOT NULL DEFAULT 0"),
+        Str::lit("PRAGMA user_version = 2"),
     ]
 });
 
-pub static FTS5_REAL_ROWID_CASES: std::sync::LazyLock<[(String, i64); 6]> =
+pub static FTS5_DDL_ERROR_CASES: std::sync::LazyLock<[(Str, Fts5ErrorKind); 18]> =
     std::sync::LazyLock::new(|| {
         [
-            ("SELECT rowid FROM df WHERE rowid = 1.0".to_string(), 1),
-            ("SELECT rowid FROM df WHERE rowid IS 1.0".to_string(), 1),
-            ("SELECT rowid FROM df WHERE rowid = '1.0'".to_string(), 1),
-            ("SELECT rowid FROM df WHERE rowid = '1e0'".to_string(), 1),
-            ("SELECT rowid FROM df WHERE rowid = -0.0".to_string(), 0),
             (
-                "SELECT rowid FROM df WHERE rowid = -9223372036854775808.0".to_string(),
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', tokenize='trigram')"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit(
+                    "CREATE VIRTUAL TABLE vt USING fts5(x, content='t', tokenize='porter trigram')",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING rtree(id, x0, x1)"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, contentless_delete=1)"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit(
+                    "CREATE VIRTUAL TABLE vt USING fts5(x, content='t', contentless_delete=1)",
+                ),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, content='', contentless_delete=2)"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit(
+                    "CREATE VIRTUAL TABLE vt USING fts5(x, content='t', tokenize='unicode61 remove_diacritics 3')",
+                ),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', prefix='2')"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x UNINDEXED, content='t')"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', columnsize=0)"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', detail=none)"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE vt USING fts5(x, content='t', unknown_opt=1)"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE temp.vt USING fts5(x, content='t')"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE d1 USING fts5(x, x, content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE d2 USING fts5(d2, content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE d3 USING fts5(rank, content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE d4 USING fts5(rowid, content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE d5 USING fts5(content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+        ]
+    });
+
+pub static FTS5_DIRECT_DML_ERRORS: std::sync::LazyLock<[(Str, Fts5ErrorKind); 6]> =
+    std::sync::LazyLock::new(|| {
+        [
+            (Str::lit("DROP TABLE ft_data"), Fts5ErrorKind::Unsupported),
+            (
+                Str::lit("ALTER TABLE ft ADD COLUMN c TEXT"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("ALTER TABLE ft_data ADD COLUMN c TEXT"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("UPDATE ft SET a = 'x'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (Str::lit("DELETE FROM ft"), Fts5ErrorKind::Sql),
+            (
+                Str::lit("INSERT INTO ft(a) VALUES('x') RETURNING a"),
+                Fts5ErrorKind::Unsupported,
+            ),
+        ]
+    });
+
+pub static FTS5_MATCH_ERROR_CASES: std::sync::LazyLock<[(Str, Fts5ErrorKind); 10]> =
+    std::sync::LazyLock::new(|| {
+        [
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH ''"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH '   '"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH NULL"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH '\"unterminated'"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH '*'"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH 'a OR b'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH 'a NOT b'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH 'NEAR(a b)'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE NOT (f MATCH 'a')"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("SELECT rowid FROM f WHERE f MATCH 'a' OR f MATCH 'b'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+        ]
+    });
+
+pub static FTS5_LOCK_ERROR_CASES: std::sync::LazyLock<[(Str, Fts5ErrorKind); 15]> =
+    std::sync::LazyLock::new(|| {
+        [
+            (
+                Str::lit("CREATE VIRTUAL TABLE rank USING fts5(x, content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE VIRTUAL TABLE RANK USING fts5(x, content='t')"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit(
+                    "CREATE VIRTUAL TABLE bt1 USING fts5(x, content='t', tokenize='unicode61 \"remove_diacritics\" 1')",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit(
+                    "CREATE VIRTUAL TABLE bt2 USING fts5(x, content='t', tokenize='unicode61 remove_diacritics \"1\"')",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE INDEX ix_sh ON f_docsize(sz)"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE TRIGGER tr_sh AFTER INSERT ON f_docsize BEGIN SELECT 1; END"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE TABLE bad_fk(id INTEGER REFERENCES f_data(id))"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("DELETE FROM f_data WHERE id = 10"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("UPDATE f_config SET v = 5 WHERE k = 'version'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("INSERT INTO f_docsize VALUES(99, X'0000')"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("INSERT INTO f(f, rank) VALUES('pgsz', 16)"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("INSERT INTO f(f, rank) VALUES('pgsz', 70000)"),
+                Fts5ErrorKind::Sql,
+            ),
+            (
+                Str::lit("CREATE TABLE g(x TEXT, y GENERATED ALWAYS AS (x MATCH 'foo'))"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("CREATE INDEX ix_m ON t(a) WHERE a MATCH 'foo'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("UPDATE t SET b = 'x' WHERE a MATCH 'foo'"),
+                Fts5ErrorKind::Unsupported,
+            ),
+        ]
+    });
+
+pub static FTS5_CONFLICT_ERROR_SQL: std::sync::LazyLock<[Str; 6]> =
+    std::sync::LazyLock::new(|| {
+        [
+            Str::lit("INSERT OR IGNORE INTO ft(rowid, body) VALUES(1, 'gamma')"),
+            Str::lit("INSERT OR REPLACE INTO ft(rowid, body) VALUES(1, 'gamma')"),
+            Str::lit("REPLACE INTO ft(rowid, body) VALUES(2, 'gamma')"),
+            Str::lit("INSERT OR ABORT INTO ft(rowid, body) VALUES(2, 'gamma')"),
+            Str::lit("INSERT OR FAIL INTO ft(rowid, body) VALUES(2, 'gamma')"),
+            Str::lit("INSERT OR ROLLBACK INTO ft(rowid, body) VALUES(2, 'gamma')"),
+        ]
+    });
+
+pub static FTS5_DRIFT_SLICE_CASES: std::sync::LazyLock<[(Str, u32, Str); 14]> =
+    std::sync::LazyLock::new(|| {
+        [
+            (
+                Str::lit(
+                    "SELECT body FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid ASC LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT body FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid DESC LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT * FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT foff.* FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT a.* FROM foff AS a WHERE foff MATCH 'alpha' ORDER BY rowid DESC LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit("SELECT * FROM foff WHERE foff MATCH 'alpha' AND rowid = 2"),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT *, (SELECT 1) FROM foff WHERE foff MATCH 'alpha' ORDER BY rowid LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid AS rid, * FROM foff WHERE foff MATCH 'alpha' ORDER BY rid LIMIT 1 OFFSET 1",
+                ),
+                1,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid AS rid, * FROM foff WHERE foff MATCH 'alpha' ORDER BY rid DESC LIMIT 1 OFFSET 1",
+                ),
+                1,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid, * FROM foff WHERE foff MATCH 'alpha' ORDER BY 1 LIMIT 1 OFFSET 1",
+                ),
+                1,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT *, rowid FROM foff WHERE foff MATCH 'alpha' ORDER BY 2 DESC LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT * FROM foff WHERE foff MATCH 'alpha' AND EXISTS (SELECT 1) ORDER BY rowid LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT * FROM foff WHERE foff MATCH 'alpha' AND NOT EXISTS (SELECT 1 WHERE 0) ORDER BY rowid LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+            (
+                Str::lit(
+                    "SELECT * FROM foff WHERE foff MATCH 'alpha' AND (SELECT 1) ORDER BY rowid LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha 2"),
+            ),
+        ]
+    });
+
+pub static FTS5_DRIFT_EMPTY_SQL: std::sync::LazyLock<[Str; 4]> = std::sync::LazyLock::new(|| {
+    [
+        Str::lit(
+            "SELECT body FROM foff WHERE foff MATCH 'alpha' AND EXISTS (SELECT 1 WHERE 0) ORDER BY rowid LIMIT 1 OFFSET 1",
+        ),
+        Str::lit(
+            "SELECT body FROM foff WHERE foff MATCH 'alpha' AND NOT EXISTS (SELECT 1) ORDER BY rowid LIMIT 1",
+        ),
+        Str::lit(
+            "SELECT body FROM foff WHERE foff MATCH 'alpha' AND (SELECT 0) ORDER BY rowid LIMIT 1",
+        ),
+        Str::lit(
+            "SELECT body FROM foff WHERE foff MATCH 'alpha' AND NOT (SELECT NULL) ORDER BY rowid LIMIT 1",
+        ),
+    ]
+});
+
+pub static FTS5_ALIAS_ORDER_CASES: std::sync::LazyLock<[(Str, u32, Str); 7]> =
+    std::sync::LazyLock::new(|| {
+        [
+            (
+                Str::lit(
+                    "SELECT body AS rowid FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid LIMIT 1",
+                ),
+                0,
+                Str::lit("alpha a"),
+            ),
+            (
+                Str::lit(
+                    "SELECT body AS oid FROM fal WHERE fal MATCH 'alpha' ORDER BY oid LIMIT 1",
+                ),
+                0,
+                Str::lit("alpha a"),
+            ),
+            (
+                Str::lit(
+                    "SELECT body AS rowid FROM fal WHERE fal MATCH 'alpha' ORDER BY fal.rowid LIMIT 1",
+                ),
+                0,
+                Str::lit("alpha z"),
+            ),
+            (
+                Str::lit(
+                    "SELECT body AS rowid FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid DESC LIMIT 1 OFFSET 1",
+                ),
+                0,
+                Str::lit("alpha a"),
+            ),
+            (
+                Str::lit(
+                    "SELECT body AS rowid, * FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid LIMIT 1",
+                ),
+                0,
+                Str::lit("alpha a"),
+            ),
+            (
+                Str::lit("SELECT * FROM fal WHERE fal MATCH 'alpha' ORDER BY 1 LIMIT 1"),
+                0,
+                Str::lit("alpha a"),
+            ),
+            (
+                Str::lit(
+                    "SELECT (SELECT 1) AS rowid, body FROM fal WHERE fal MATCH 'alpha' ORDER BY rowid, body LIMIT 1",
+                ),
+                1,
+                Str::lit("alpha a"),
+            ),
+        ]
+    });
+
+pub static FTS5_RHS_SHADOW_SQL: std::sync::LazyLock<[Str; 8]> = std::sync::LazyLock::new(|| {
+    [
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH rowid)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH _rowid_)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH oid)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH rank)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH '1' || rank)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH f2.rowid)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 WHERE f2 MATCH f2.rank)"),
+        Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f2 qs WHERE qs.f2 MATCH qs.rowid)"),
+    ]
+});
+
+pub static FTS5_REAL_ROWID_CASES: std::sync::LazyLock<[(Str, i64); 6]> =
+    std::sync::LazyLock::new(|| {
+        [
+            (Str::lit("SELECT rowid FROM df WHERE rowid = 1.0"), 1),
+            (Str::lit("SELECT rowid FROM df WHERE rowid IS 1.0"), 1),
+            (Str::lit("SELECT rowid FROM df WHERE rowid = '1.0'"), 1),
+            (Str::lit("SELECT rowid FROM df WHERE rowid = '1e0'"), 1),
+            (Str::lit("SELECT rowid FROM df WHERE rowid = -0.0"), 0),
+            (
+                Str::lit("SELECT rowid FROM df WHERE rowid = -9223372036854775808.0"),
                 i64::MIN,
             ),
         ]
     });
 
-pub static FTS5_BAD_TRIGGER_SQL: std::sync::LazyLock<[String; 6]> = std::sync::LazyLock::new(
-    || {
-        ["CREATE TRIGGER tr_param AFTER INSERT ON t WHEN EXISTS (SELECT ?1) BEGIN SELECT 1; END".to_string(), "CREATE TRIGGER tr_bad_del AFTER INSERT ON t BEGIN DELETE FROM log WHERE tag = (SELECT FROM); END".to_string(), "CREATE TRIGGER tr_bad_union AFTER INSERT ON t WHEN EXISTS (SELECT 1 UNION SELECT 1 FROM (SELECT FROM)) BEGIN SELECT 1; END".to_string(), "CREATE TRIGGER tr_bad_deep AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM (SELECT 1 FROM (SELECT ?1))) BEGIN SELECT 1; END".to_string(), "CREATE TRIGGER tr_bad_cte AFTER INSERT ON t BEGIN DELETE FROM log WHERE tag = (WITH c AS (SELECT 1 FROM (SELECT ?1)) SELECT 1 FROM c); END".to_string(), "CREATE TRIGGER tr_bad_expr AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM (SELECT 1 FROM (SELECT 1 + ))) BEGIN SELECT 1; END".to_string()]
-    },
-);
+pub static FTS5_BAD_TRIGGER_SQL: std::sync::LazyLock<[Str; 6]> = std::sync::LazyLock::new(|| {
+    [
+        Str::lit(
+            "CREATE TRIGGER tr_param AFTER INSERT ON t WHEN EXISTS (SELECT ?1) BEGIN SELECT 1; END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER tr_bad_del AFTER INSERT ON t BEGIN DELETE FROM log WHERE tag = (SELECT FROM); END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER tr_bad_union AFTER INSERT ON t WHEN EXISTS (SELECT 1 UNION SELECT 1 FROM (SELECT FROM)) BEGIN SELECT 1; END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER tr_bad_deep AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM (SELECT 1 FROM (SELECT ?1))) BEGIN SELECT 1; END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER tr_bad_cte AFTER INSERT ON t BEGIN DELETE FROM log WHERE tag = (WITH c AS (SELECT 1 FROM (SELECT ?1)) SELECT 1 FROM c); END",
+        ),
+        Str::lit(
+            "CREATE TRIGGER tr_bad_expr AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM (SELECT 1 FROM (SELECT 1 + ))) BEGIN SELECT 1; END",
+        ),
+    ]
+});
 
-pub static FTS5_OUTER_SCOPE_CASES: std::sync::LazyLock<[(String, u64, u64, Fts5Outcome); 8]> =
+pub static FTS5_OUTER_SCOPE_CASES: std::sync::LazyLock<[(Str, u64, u64, Fts5Outcome); 8]> =
     std::sync::LazyLock::new(|| {
         [
             (
-                "SELECT 1 WHERE NEW.a = 1".to_string(),
+                Str::lit("SELECT 1 WHERE NEW.a = 1"),
                 4,
                 0,
                 Fts5Outcome::Fits,
             ),
             (
-                "SELECT 1 WHERE NEW.a = 1".to_string(),
+                Str::lit("SELECT 1 WHERE NEW.a = 1"),
                 4,
                 1,
                 Fts5Outcome::OverLimit,
             ),
             (
-                "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NEW.a = 1)".to_string(),
+                Str::lit("SELECT 1 WHERE EXISTS (SELECT 1 WHERE NEW.a = 1)"),
                 5,
                 1,
                 Fts5Outcome::OverLimit,
             ),
             (
-                "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NEW.a = 1)".to_string(),
+                Str::lit("SELECT 1 WHERE EXISTS (SELECT 1 WHERE NEW.a = 1)"),
                 5,
                 0,
                 Fts5Outcome::Fits,
             ),
             (
-                "SELECT 1 FROM (SELECT 1 WHERE NEW.a = 1)".to_string(),
+                Str::lit("SELECT 1 FROM (SELECT 1 WHERE NEW.a = 1)"),
                 5,
                 1,
                 Fts5Outcome::OverLimit,
             ),
             (
-                "SELECT 1 UNION ALL SELECT 2 WHERE NEW.a = 1".to_string(),
+                Str::lit("SELECT 1 UNION ALL SELECT 2 WHERE NEW.a = 1"),
                 5,
                 1,
                 Fts5Outcome::OverLimit,
             ),
             (
-                "WITH c AS (SELECT 1 AS v WHERE NEW.a = 1) SELECT v FROM c".to_string(),
+                Str::lit("WITH c AS (SELECT 1 AS v WHERE NEW.a = 1) SELECT v FROM c"),
                 5,
                 1,
                 Fts5Outcome::OverLimit,
             ),
             (
-                "WITH c AS (SELECT 1 AS v WHERE NEW.a = 1) SELECT v FROM c".to_string(),
+                Str::lit("WITH c AS (SELECT 1 AS v WHERE NEW.a = 1) SELECT v FROM c"),
                 5,
                 0,
                 Fts5Outcome::Fits,
@@ -317,9 +654,59 @@ pub static FTS5_OUTER_SCOPE_CASES: std::sync::LazyLock<[(String, u64, u64, Fts5O
         ]
     });
 
-pub static FTS5_TRIGGER_DELETE_ERRORS: std::sync::LazyLock<[(String, String, Fts5ErrorKind); 7]> =
+pub static FTS5_TRIGGER_DELETE_ERRORS: std::sync::LazyLock<[(Str, Str, Fts5ErrorKind); 7]> =
     std::sync::LazyLock::new(|| {
-        [("tr_del_corr".to_string(), "CREATE TRIGGER tr_del_corr AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 WHERE del_tgt.x = 1); END".to_string(), Fts5ErrorKind::Unsupported), ("tr_del_corr_new".to_string(), "CREATE TRIGGER tr_del_corr_new AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 WHERE del_tgt.x = NEW.x); END".to_string(), Fts5ErrorKind::Unsupported), ("tr_del_corr_fts".to_string(), "CREATE TRIGGER tr_del_corr_fts AFTER INSERT ON t_r5 BEGIN DELETE FROM del_fts WHERE EXISTS (SELECT 1 WHERE del_fts.x = 1); END".to_string(), Fts5ErrorKind::Unsupported), ("tr_del_corr_tbl_new".to_string(), "CREATE TRIGGER tr_del_corr_tbl_new AFTER INSERT ON t_r5 BEGIN DELETE FROM \"new\" WHERE EXISTS (SELECT 1 WHERE new.z = 1); END".to_string(), Fts5ErrorKind::Unsupported), ("tr_del_bad_ref".to_string(), "CREATE TRIGGER tr_del_bad_ref AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 WHERE no_such_tbl.x = 1); END".to_string(), Fts5ErrorKind::NotFound), ("tr_del_nested_bad".to_string(), "CREATE TRIGGER tr_del_nested_bad AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 FROM u_cn AS a WHERE EXISTS (SELECT 1 FROM u_ce AS b WHERE b.x = a.x) AND no_such_tbl.x = 1); END".to_string(), Fts5ErrorKind::NotFound), ("tr_del_corr_sql".to_string(), "CREATE TRIGGER tr_del_corr_sql AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT del_tgt.x UNION ALL SELECT 1 ORDER BY 3); END".to_string(), Fts5ErrorKind::Sql)]
+        [
+            (
+                Str::lit("tr_del_corr"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_corr AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 WHERE del_tgt.x = 1); END",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("tr_del_corr_new"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_corr_new AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 WHERE del_tgt.x = NEW.x); END",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("tr_del_corr_fts"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_corr_fts AFTER INSERT ON t_r5 BEGIN DELETE FROM del_fts WHERE EXISTS (SELECT 1 WHERE del_fts.x = 1); END",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("tr_del_corr_tbl_new"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_corr_tbl_new AFTER INSERT ON t_r5 BEGIN DELETE FROM \"new\" WHERE EXISTS (SELECT 1 WHERE new.z = 1); END",
+                ),
+                Fts5ErrorKind::Unsupported,
+            ),
+            (
+                Str::lit("tr_del_bad_ref"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_bad_ref AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 WHERE no_such_tbl.x = 1); END",
+                ),
+                Fts5ErrorKind::NotFound,
+            ),
+            (
+                Str::lit("tr_del_nested_bad"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_nested_bad AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT 1 FROM u_cn AS a WHERE EXISTS (SELECT 1 FROM u_ce AS b WHERE b.x = a.x) AND no_such_tbl.x = 1); END",
+                ),
+                Fts5ErrorKind::NotFound,
+            ),
+            (
+                Str::lit("tr_del_corr_sql"),
+                Str::lit(
+                    "CREATE TRIGGER tr_del_corr_sql AFTER INSERT ON t_r5 BEGIN DELETE FROM del_tgt WHERE EXISTS (SELECT del_tgt.x UNION ALL SELECT 1 ORDER BY 3); END",
+                ),
+                Fts5ErrorKind::Sql,
+            ),
+        ]
     });
 
 pub const FTS5_TOMB_BAD_SHAPES: [(u64, u8); 9] = [
@@ -334,116 +721,116 @@ pub const FTS5_TOMB_BAD_SHAPES: [(u64, u8); 9] = [
     (20, 8),
 ];
 
-pub static FTS5_PORTER_VECTORS: std::sync::LazyLock<[(String, String); 99]> =
+pub static FTS5_PORTER_VECTORS: std::sync::LazyLock<[(Str, Str); 99]> =
     std::sync::LazyLock::new(|| {
         [
-            ("caresses".to_string(), "caress".to_string()),
-            ("ponies".to_string(), "poni".to_string()),
-            ("ties".to_string(), "ti".to_string()),
-            ("caress".to_string(), "caress".to_string()),
-            ("cats".to_string(), "cat".to_string()),
-            ("feed".to_string(), "feed".to_string()),
-            ("agreed".to_string(), "agre".to_string()),
-            ("plastered".to_string(), "plaster".to_string()),
-            ("bled".to_string(), "bled".to_string()),
-            ("motoring".to_string(), "motor".to_string()),
-            ("sing".to_string(), "sing".to_string()),
-            ("conflated".to_string(), "conflat".to_string()),
-            ("troubled".to_string(), "troubl".to_string()),
-            ("sized".to_string(), "size".to_string()),
-            ("hopping".to_string(), "hop".to_string()),
-            ("tanned".to_string(), "tan".to_string()),
-            ("falling".to_string(), "fall".to_string()),
-            ("hissing".to_string(), "hiss".to_string()),
-            ("fizzed".to_string(), "fizz".to_string()),
-            ("failing".to_string(), "fail".to_string()),
-            ("filing".to_string(), "file".to_string()),
-            ("happy".to_string(), "happi".to_string()),
-            ("sky".to_string(), "sky".to_string()),
-            ("relational".to_string(), "relat".to_string()),
-            ("conditional".to_string(), "condit".to_string()),
-            ("rational".to_string(), "ration".to_string()),
-            ("valenci".to_string(), "valenc".to_string()),
-            ("hesitanci".to_string(), "hesit".to_string()),
-            ("digitizer".to_string(), "digit".to_string()),
-            ("conformabli".to_string(), "conform".to_string()),
-            ("radicalli".to_string(), "radic".to_string()),
-            ("differentli".to_string(), "differ".to_string()),
-            ("vileli".to_string(), "vile".to_string()),
-            ("analogousli".to_string(), "analog".to_string()),
-            ("vietnamization".to_string(), "vietnam".to_string()),
-            ("predication".to_string(), "predic".to_string()),
-            ("operator".to_string(), "oper".to_string()),
-            ("feudalism".to_string(), "feudal".to_string()),
-            ("decisiveness".to_string(), "decis".to_string()),
-            ("hopefulness".to_string(), "hope".to_string()),
-            ("callousness".to_string(), "callous".to_string()),
-            ("formaliti".to_string(), "formal".to_string()),
-            ("sensitiviti".to_string(), "sensit".to_string()),
-            ("sensibiliti".to_string(), "sensibl".to_string()),
-            ("triplicate".to_string(), "triplic".to_string()),
-            ("formative".to_string(), "form".to_string()),
-            ("formalize".to_string(), "formal".to_string()),
-            ("electriciti".to_string(), "electr".to_string()),
-            ("electrical".to_string(), "electr".to_string()),
-            ("hopeful".to_string(), "hope".to_string()),
-            ("goodness".to_string(), "good".to_string()),
-            ("revival".to_string(), "reviv".to_string()),
-            ("allowance".to_string(), "allow".to_string()),
-            ("inference".to_string(), "infer".to_string()),
-            ("airliner".to_string(), "airlin".to_string()),
-            ("gyroscopic".to_string(), "gyroscop".to_string()),
-            ("adjustable".to_string(), "adjust".to_string()),
-            ("defensible".to_string(), "defens".to_string()),
-            ("irritant".to_string(), "irrit".to_string()),
-            ("replacement".to_string(), "replac".to_string()),
-            ("adjustment".to_string(), "adjust".to_string()),
-            ("dependent".to_string(), "depend".to_string()),
-            ("adoption".to_string(), "adopt".to_string()),
-            ("homologou".to_string(), "homolog".to_string()),
-            ("communism".to_string(), "commun".to_string()),
-            ("activate".to_string(), "activ".to_string()),
-            ("angulariti".to_string(), "angular".to_string()),
-            ("homologous".to_string(), "homolog".to_string()),
-            ("effective".to_string(), "effect".to_string()),
-            ("bowdlerize".to_string(), "bowdler".to_string()),
-            ("probate".to_string(), "probat".to_string()),
-            ("rate".to_string(), "rate".to_string()),
-            ("cease".to_string(), "ceas".to_string()),
-            ("controll".to_string(), "control".to_string()),
-            ("roll".to_string(), "roll".to_string()),
-            ("a".to_string(), "a".to_string()),
-            ("ab".to_string(), "ab".to_string()),
-            ("aed".to_string(), "a".to_string()),
-            ("ing".to_string(), "ing".to_string()),
-            ("ed".to_string(), "ed".to_string()),
-            ("running".to_string(), "run".to_string()),
-            ("runner".to_string(), "runner".to_string()),
-            ("runs".to_string(), "run".to_string()),
-            ("café".to_string(), "cafe".to_string()),
-            ("naïve".to_string(), "naiv".to_string()),
-            ("résumé".to_string(), "resum".to_string()),
-            ("ǖǘǚǜ".to_string(), "uuuu".to_string()),
-            ("ǟ".to_string(), "a".to_string()),
-            ("ǭ".to_string(), "o".to_string()),
-            ("ǻ".to_string(), "a".to_string()),
-            ("ȫ".to_string(), "o".to_string()),
-            ("ế".to_string(), "e".to_string()),
-            ("ệ".to_string(), "e".to_string()),
-            ("ở".to_string(), "o".to_string()),
-            ("ự".to_string(), "u".to_string()),
-            ("ᾄ".to_string(), "ᾄ".to_string()),
+            (Str::lit("caresses"), Str::lit("caress")),
+            (Str::lit("ponies"), Str::lit("poni")),
+            (Str::lit("ties"), Str::lit("ti")),
+            (Str::lit("caress"), Str::lit("caress")),
+            (Str::lit("cats"), Str::lit("cat")),
+            (Str::lit("feed"), Str::lit("feed")),
+            (Str::lit("agreed"), Str::lit("agre")),
+            (Str::lit("plastered"), Str::lit("plaster")),
+            (Str::lit("bled"), Str::lit("bled")),
+            (Str::lit("motoring"), Str::lit("motor")),
+            (Str::lit("sing"), Str::lit("sing")),
+            (Str::lit("conflated"), Str::lit("conflat")),
+            (Str::lit("troubled"), Str::lit("troubl")),
+            (Str::lit("sized"), Str::lit("size")),
+            (Str::lit("hopping"), Str::lit("hop")),
+            (Str::lit("tanned"), Str::lit("tan")),
+            (Str::lit("falling"), Str::lit("fall")),
+            (Str::lit("hissing"), Str::lit("hiss")),
+            (Str::lit("fizzed"), Str::lit("fizz")),
+            (Str::lit("failing"), Str::lit("fail")),
+            (Str::lit("filing"), Str::lit("file")),
+            (Str::lit("happy"), Str::lit("happi")),
+            (Str::lit("sky"), Str::lit("sky")),
+            (Str::lit("relational"), Str::lit("relat")),
+            (Str::lit("conditional"), Str::lit("condit")),
+            (Str::lit("rational"), Str::lit("ration")),
+            (Str::lit("valenci"), Str::lit("valenc")),
+            (Str::lit("hesitanci"), Str::lit("hesit")),
+            (Str::lit("digitizer"), Str::lit("digit")),
+            (Str::lit("conformabli"), Str::lit("conform")),
+            (Str::lit("radicalli"), Str::lit("radic")),
+            (Str::lit("differentli"), Str::lit("differ")),
+            (Str::lit("vileli"), Str::lit("vile")),
+            (Str::lit("analogousli"), Str::lit("analog")),
+            (Str::lit("vietnamization"), Str::lit("vietnam")),
+            (Str::lit("predication"), Str::lit("predic")),
+            (Str::lit("operator"), Str::lit("oper")),
+            (Str::lit("feudalism"), Str::lit("feudal")),
+            (Str::lit("decisiveness"), Str::lit("decis")),
+            (Str::lit("hopefulness"), Str::lit("hope")),
+            (Str::lit("callousness"), Str::lit("callous")),
+            (Str::lit("formaliti"), Str::lit("formal")),
+            (Str::lit("sensitiviti"), Str::lit("sensit")),
+            (Str::lit("sensibiliti"), Str::lit("sensibl")),
+            (Str::lit("triplicate"), Str::lit("triplic")),
+            (Str::lit("formative"), Str::lit("form")),
+            (Str::lit("formalize"), Str::lit("formal")),
+            (Str::lit("electriciti"), Str::lit("electr")),
+            (Str::lit("electrical"), Str::lit("electr")),
+            (Str::lit("hopeful"), Str::lit("hope")),
+            (Str::lit("goodness"), Str::lit("good")),
+            (Str::lit("revival"), Str::lit("reviv")),
+            (Str::lit("allowance"), Str::lit("allow")),
+            (Str::lit("inference"), Str::lit("infer")),
+            (Str::lit("airliner"), Str::lit("airlin")),
+            (Str::lit("gyroscopic"), Str::lit("gyroscop")),
+            (Str::lit("adjustable"), Str::lit("adjust")),
+            (Str::lit("defensible"), Str::lit("defens")),
+            (Str::lit("irritant"), Str::lit("irrit")),
+            (Str::lit("replacement"), Str::lit("replac")),
+            (Str::lit("adjustment"), Str::lit("adjust")),
+            (Str::lit("dependent"), Str::lit("depend")),
+            (Str::lit("adoption"), Str::lit("adopt")),
+            (Str::lit("homologou"), Str::lit("homolog")),
+            (Str::lit("communism"), Str::lit("commun")),
+            (Str::lit("activate"), Str::lit("activ")),
+            (Str::lit("angulariti"), Str::lit("angular")),
+            (Str::lit("homologous"), Str::lit("homolog")),
+            (Str::lit("effective"), Str::lit("effect")),
+            (Str::lit("bowdlerize"), Str::lit("bowdler")),
+            (Str::lit("probate"), Str::lit("probat")),
+            (Str::lit("rate"), Str::lit("rate")),
+            (Str::lit("cease"), Str::lit("ceas")),
+            (Str::lit("controll"), Str::lit("control")),
+            (Str::lit("roll"), Str::lit("roll")),
+            (Str::lit("a"), Str::lit("a")),
+            (Str::lit("ab"), Str::lit("ab")),
+            (Str::lit("aed"), Str::lit("a")),
+            (Str::lit("ing"), Str::lit("ing")),
+            (Str::lit("ed"), Str::lit("ed")),
+            (Str::lit("running"), Str::lit("run")),
+            (Str::lit("runner"), Str::lit("runner")),
+            (Str::lit("runs"), Str::lit("run")),
+            (Str::lit("café"), Str::lit("cafe")),
+            (Str::lit("naïve"), Str::lit("naiv")),
+            (Str::lit("résumé"), Str::lit("resum")),
+            (Str::lit("ǖǘǚǜ"), Str::lit("uuuu")),
+            (Str::lit("ǟ"), Str::lit("a")),
+            (Str::lit("ǭ"), Str::lit("o")),
+            (Str::lit("ǻ"), Str::lit("a")),
+            (Str::lit("ȫ"), Str::lit("o")),
+            (Str::lit("ế"), Str::lit("e")),
+            (Str::lit("ệ"), Str::lit("e")),
+            (Str::lit("ở"), Str::lit("o")),
+            (Str::lit("ự"), Str::lit("u")),
+            (Str::lit("ᾄ"), Str::lit("ᾄ")),
             (
-                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaas".to_string(),
-                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaas".to_string(),
+                Str::lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaas"),
+                Str::lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaas"),
             ),
             (
-                "runningaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
-                "runningaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+                Str::lit("runningaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+                Str::lit("runningaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             ),
             (
-                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxes".to_string(),
-                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxe".to_string(),
+                Str::lit("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxes"),
+                Str::lit("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxe"),
             ),
         ]
     });
@@ -463,16 +850,16 @@ pub const FTS5_VARINT_BOUNDARIES: [u64; 10] = [
 
 pub const FTS5_EDGE_ROWIDS: [i64; 10] = [i64::MIN, -5, -1, 0, 1, 2, 3, 4, 5_000_000_000, i64::MAX];
 
-pub static FTS5_VOCAB: std::sync::LazyLock<[String; 8]> = std::sync::LazyLock::new(|| {
+pub static FTS5_VOCAB: std::sync::LazyLock<[Str; 8]> = std::sync::LazyLock::new(|| {
     [
-        "alpha".to_string(),
-        "alpine".to_string(),
-        "beta".to_string(),
-        "gamma".to_string(),
-        "delta".to_string(),
-        "and".to_string(),
-        "or".to_string(),
-        "near".to_string(),
+        Str::lit("alpha"),
+        Str::lit("alpine"),
+        Str::lit("beta"),
+        Str::lit("gamma"),
+        Str::lit("delta"),
+        Str::lit("and"),
+        Str::lit("or"),
+        Str::lit("near"),
     ]
 });
 
@@ -496,62 +883,61 @@ pub const FTS5_DOC_OPS: [Fts5DocOp; 4] = [
     Fts5DocOp::Savepoint,
 ];
 
-pub static FTS5_PORTER_SUFFIXES: std::sync::LazyLock<[String; 12]> =
-    std::sync::LazyLock::new(|| {
-        [
-            "sses".to_string(),
-            "ies".to_string(),
-            "ss".to_string(),
-            "s".to_string(),
-            "eed".to_string(),
-            "ed".to_string(),
-            "ing".to_string(),
-            "y".to_string(),
-            "ational".to_string(),
-            "ness".to_string(),
-            "ment".to_string(),
-            "ll".to_string(),
-        ]
-    });
+pub static FTS5_PORTER_SUFFIXES: std::sync::LazyLock<[Str; 12]> = std::sync::LazyLock::new(|| {
+    [
+        Str::lit("sses"),
+        Str::lit("ies"),
+        Str::lit("ss"),
+        Str::lit("s"),
+        Str::lit("eed"),
+        Str::lit("ed"),
+        Str::lit("ing"),
+        Str::lit("y"),
+        Str::lit("ational"),
+        Str::lit("ness"),
+        Str::lit("ment"),
+        Str::lit("ll"),
+    ]
+});
 
 // SQLite FTS5 Porter step 1a vectors including bare suffixes (stock sqlite3 3.45.1:
 // sses -> sse, ies -> ie, asses -> ass, ties -> ti).
-pub static FTS5_PORTER_STEP1A_CASES: std::sync::LazyLock<[(String, String); 20]> =
+pub static FTS5_PORTER_STEP1A_CASES: std::sync::LazyLock<[(Str, Str); 20]> =
     std::sync::LazyLock::new(|| {
         [
-            (String::new(), String::new()),
-            ("a".to_string(), "a".to_string()),
-            ("s".to_string(), "s".to_string()),
-            ("ss".to_string(), "ss".to_string()),
-            ("es".to_string(), "e".to_string()),
-            ("as".to_string(), "a".to_string()),
-            ("ies".to_string(), "ie".to_string()),
-            ("ses".to_string(), "se".to_string()),
-            ("yes".to_string(), "ye".to_string()),
-            ("sses".to_string(), "sse".to_string()),
-            ("ases".to_string(), "ase".to_string()),
-            ("ties".to_string(), "ti".to_string()),
-            ("asses".to_string(), "ass".to_string()),
-            ("cases".to_string(), "case".to_string()),
-            ("pastes".to_string(), "paste".to_string()),
-            ("caresses".to_string(), "caress".to_string()),
-            ("ponies".to_string(), "poni".to_string()),
-            ("caress".to_string(), "caress".to_string()),
-            ("cats".to_string(), "cat".to_string()),
-            ("boxes".to_string(), "boxe".to_string()),
+            (Str::new(), Str::new()),
+            (Str::lit("a"), Str::lit("a")),
+            (Str::lit("s"), Str::lit("s")),
+            (Str::lit("ss"), Str::lit("ss")),
+            (Str::lit("es"), Str::lit("e")),
+            (Str::lit("as"), Str::lit("a")),
+            (Str::lit("ies"), Str::lit("ie")),
+            (Str::lit("ses"), Str::lit("se")),
+            (Str::lit("yes"), Str::lit("ye")),
+            (Str::lit("sses"), Str::lit("sse")),
+            (Str::lit("ases"), Str::lit("ase")),
+            (Str::lit("ties"), Str::lit("ti")),
+            (Str::lit("asses"), Str::lit("ass")),
+            (Str::lit("cases"), Str::lit("case")),
+            (Str::lit("pastes"), Str::lit("paste")),
+            (Str::lit("caresses"), Str::lit("caress")),
+            (Str::lit("ponies"), Str::lit("poni")),
+            (Str::lit("caress"), Str::lit("caress")),
+            (Str::lit("cats"), Str::lit("cat")),
+            (Str::lit("boxes"), Str::lit("boxe")),
         ]
     });
 
 // Unambiguous step 1a suffix drops after a non-empty stem ending in FTS5_PORTER_STEP1A_STEM_TAILS.
-pub static FTS5_PORTER_STEP1A_SUFFIXES: std::sync::LazyLock<[(String, u64); 6]> =
+pub static FTS5_PORTER_STEP1A_SUFFIXES: std::sync::LazyLock<[(Str, u64); 6]> =
     std::sync::LazyLock::new(|| {
         [
-            ("sses".to_string(), 2),
-            ("ies".to_string(), 2),
-            ("es".to_string(), 1),
-            ("ss".to_string(), 0),
-            ("s".to_string(), 1),
-            ("t".to_string(), 0),
+            (Str::lit("sses"), 2),
+            (Str::lit("ies"), 2),
+            (Str::lit("es"), 1),
+            (Str::lit("ss"), 0),
+            (Str::lit("s"), 1),
+            (Str::lit("t"), 0),
         ]
     });
 
@@ -560,109 +946,109 @@ pub const FTS5_PORTER_STEP1A_STEM_TAILS: &str = "acdgkmnprt";
 pub static FTS5_ATOMS: std::sync::LazyLock<[Fts5Atom; 14]> = std::sync::LazyLock::new(|| {
     [
         Fts5Atom {
-            raw: "a".to_string(),
+            raw: Str::lit("a"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["a".to_string(), "a".to_string(), "a".to_string()],
+            folded: [Str::lit("a"), Str::lit("a"), Str::lit("a")],
         },
         Fts5Atom {
-            raw: "Z".to_string(),
+            raw: Str::lit("Z"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["z".to_string(), "z".to_string(), "z".to_string()],
+            folded: [Str::lit("z"), Str::lit("z"), Str::lit("z")],
         },
         Fts5Atom {
-            raw: "7".to_string(),
+            raw: Str::lit("7"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["7".to_string(), "7".to_string(), "7".to_string()],
+            folded: [Str::lit("7"), Str::lit("7"), Str::lit("7")],
         },
         Fts5Atom {
-            raw: "é".to_string(),
+            raw: Str::lit("é"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["é".to_string(), "e".to_string(), "e".to_string()],
+            folded: [Str::lit("é"), Str::lit("e"), Str::lit("e")],
         },
         Fts5Atom {
-            raw: "É".to_string(),
+            raw: Str::lit("É"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["é".to_string(), "e".to_string(), "e".to_string()],
+            folded: [Str::lit("é"), Str::lit("e"), Str::lit("e")],
         },
         Fts5Atom {
-            raw: "Ï".to_string(),
+            raw: Str::lit("Ï"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["ï".to_string(), "i".to_string(), "i".to_string()],
+            folded: [Str::lit("ï"), Str::lit("i"), Str::lit("i")],
         },
         Fts5Atom {
-            raw: "ǖ".to_string(),
+            raw: Str::lit("ǖ"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["ǖ".to_string(), "ǖ".to_string(), "u".to_string()],
+            folded: [Str::lit("ǖ"), Str::lit("ǖ"), Str::lit("u")],
         },
         Fts5Atom {
-            raw: "ế".to_string(),
+            raw: Str::lit("ế"),
             kind: Fts5AtomKind::TokenChar,
-            folded: ["ế".to_string(), "ế".to_string(), "e".to_string()],
+            folded: [Str::lit("ế"), Str::lit("ế"), Str::lit("e")],
         },
         Fts5Atom {
-            raw: " ".to_string(),
+            raw: Str::lit(" "),
             kind: Fts5AtomKind::Separator,
-            folded: [String::new(), String::new(), String::new()],
+            folded: [Str::new(), Str::new(), Str::new()],
         },
         Fts5Atom {
-            raw: "_".to_string(),
+            raw: Str::lit("_"),
             kind: Fts5AtomKind::Separator,
-            folded: [String::new(), String::new(), String::new()],
+            folded: [Str::new(), Str::new(), Str::new()],
         },
         Fts5Atom {
-            raw: "-".to_string(),
+            raw: Str::lit("-"),
             kind: Fts5AtomKind::Separator,
-            folded: [String::new(), String::new(), String::new()],
+            folded: [Str::new(), Str::new(), Str::new()],
         },
         Fts5Atom {
-            raw: "\u{0300}".to_string(),
+            raw: Str::lit("\u{0300}"),
             kind: Fts5AtomKind::Diacritic,
-            folded: ["\u{0300}".to_string(), String::new(), String::new()],
+            folded: [Str::lit("\u{0300}"), Str::new(), Str::new()],
         },
         Fts5Atom {
-            raw: "\u{0301}".to_string(),
+            raw: Str::lit("\u{0301}"),
             kind: Fts5AtomKind::Diacritic,
-            folded: ["\u{0301}".to_string(), String::new(), String::new()],
+            folded: [Str::lit("\u{0301}"), Str::new(), Str::new()],
         },
         Fts5Atom {
-            raw: "\u{0331}".to_string(),
+            raw: Str::lit("\u{0331}"),
             kind: Fts5AtomKind::Diacritic,
-            folded: ["\u{0331}".to_string(), String::new(), String::new()],
+            folded: [Str::lit("\u{0331}"), Str::new(), Str::new()],
         },
     ]
 });
 
-pub static FTS5_UNSUPPORTED_MATCH_QUERIES: std::sync::LazyLock<[String; 11]> =
+pub static FTS5_UNSUPPORTED_MATCH_QUERIES: std::sync::LazyLock<[Str; 11]> =
     std::sync::LazyLock::new(|| {
         [
-            "alpha OR beta".to_string(),
-            "alpha NOT beta".to_string(),
-            "NEAR".to_string(),
-            "(alpha)".to_string(),
-            "alpha)".to_string(),
-            "{a}".to_string(),
-            "alpha}".to_string(),
-            "^alpha".to_string(),
-            "a:alpha".to_string(),
-            "alpha + beta".to_string(),
-            "-alpha".to_string(),
+            Str::lit("alpha OR beta"),
+            Str::lit("alpha NOT beta"),
+            Str::lit("NEAR"),
+            Str::lit("(alpha)"),
+            Str::lit("alpha)"),
+            Str::lit("{a}"),
+            Str::lit("alpha}"),
+            Str::lit("^alpha"),
+            Str::lit("a:alpha"),
+            Str::lit("alpha + beta"),
+            Str::lit("-alpha"),
         ]
     });
 
-pub static FTS5_MALFORMED_MATCH_QUERIES: std::sync::LazyLock<[String; 11]> =
+pub static FTS5_MALFORMED_MATCH_QUERIES: std::sync::LazyLock<[Str; 11]> =
     std::sync::LazyLock::new(|| {
         [
-            String::new(),
-            "   ".to_string(),
-            "\"unterminated".to_string(),
-            "AND".to_string(),
-            "AND alpha".to_string(),
-            "alpha AND".to_string(),
-            "alpha AND AND beta".to_string(),
-            "AND*".to_string(),
-            "OR*".to_string(),
-            "NOT*".to_string(),
-            "alpha ! beta".to_string(),
+            Str::new(),
+            Str::lit("   "),
+            Str::lit("\"unterminated"),
+            Str::lit("AND"),
+            Str::lit("AND alpha"),
+            Str::lit("alpha AND"),
+            Str::lit("alpha AND AND beta"),
+            Str::lit("AND*"),
+            Str::lit("OR*"),
+            Str::lit("NOT*"),
+            Str::lit("alpha ! beta"),
         ]
     });
 
@@ -727,9 +1113,9 @@ pub fn fts_t_str_at(
     sql: &str,
     row_idx: u64,
     col_idx: u32,
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     let mut st = db.prepare(sql)?;
-    let mut out = String::new();
+    let mut out = Str::new();
     let mut found = false;
     let mut r: u64 = 0;
     let res = 'try_2: {
@@ -745,9 +1131,9 @@ pub fn fts_t_str_at(
                             Err(e) => break 'try_2 Err(e),
                         } {
                             OwnedVal::Text(b) => bytes_to_str(b).unwrap_or_default(),
-                            OwnedVal::Int(n) => format!("{n}"),
-                            OwnedVal::Null => "<NULL>".to_string(),
-                            _ => "<OTHER>".to_string(),
+                            OwnedVal::Int(n) => Str::from(format!("{n}")),
+                            OwnedVal::Null => Str::lit("<NULL>"),
+                            _ => Str::lit("<OTHER>"),
                         };
                         found = true;
                         break;
@@ -774,14 +1160,14 @@ pub fn fts_t_rows_eq(got: &[i64], want: &[i64]) -> bool {
 }
 
 // Local SQL, assertion, and stock sqlite3 helpers
-pub fn fts5_exec_all(db: &mut Database, stmts: &[String]) -> Result<(), Error> {
+pub fn fts5_exec_all(db: &mut Database, stmts: &[Str]) -> Result<(), Error> {
     for sql in stmts.iter() {
         fts_t_exec(db, sql)?;
     }
     Ok(())
 }
 
-pub fn fts5_stock_raw(db: &str, sql: &str) -> Result<String, Error> {
+pub fn fts5_stock_raw(db: &str, sql: &str) -> Result<Str, Error> {
     let mut cmd = command("/usr/bin/env");
     for &word in [
         "sqlite3",
@@ -830,23 +1216,26 @@ pub fn fts5_read_shadow_stats(db: &mut Database, table: &str) -> Result<Fts5Shad
     Ok(Fts5ShadowStats {
         avg_hex: fts_t_str_at(
             db,
-            &format!("SELECT hex(block) FROM {table}_data WHERE id = 1"),
+            &Str::from(format!("SELECT hex(block) FROM {table}_data WHERE id = 1")),
             0,
             0,
         )?,
         seg_count: b10e_read_i64(
             db,
-            &format!("SELECT count(*) FROM {table}_data WHERE id > 10"),
+            &Str::from(format!("SELECT count(*) FROM {table}_data WHERE id > 10")),
         )?,
-        doc_count: b10e_read_i64(db, &format!("SELECT count(*) FROM {table}_docsize"))?,
+        doc_count: b10e_read_i64(
+            db,
+            &Str::from(format!("SELECT count(*) FROM {table}_docsize")),
+        )?,
     })
 }
 
-pub fn fts5_build_cte_trigger(name: &str, event: &str, first_cte: &str, tail: &str) -> String {
-    let mut sql = String::with_capacity(4096);
-    sql.push_str(&format!(
+pub fn fts5_build_cte_trigger(name: &str, event: &str, first_cte: &str, tail: &str) -> Str {
+    let mut sql = Str::with_capacity(4096);
+    sql.push_str(&Str::from(format!(
         "CREATE TRIGGER {name} AFTER {event} ON t_r5 WHEN EXISTS (WITH "
-    ));
+    )));
     for ci in 1..=FTS5_CTE_CAP_COUNT {
         if ci > 1 {
             sql.push_str(",");
@@ -854,7 +1243,7 @@ pub fn fts5_build_cte_trigger(name: &str, event: &str, first_cte: &str, tail: &s
         if ci == 1 {
             sql.push_str(first_cte);
         } else {
-            sql.push_str(&format!("c{ci} AS (SELECT 1)"));
+            sql.push_str(&Str::from(format!("c{ci} AS (SELECT 1)")));
         }
     }
     sql.push_str(tail);
@@ -878,39 +1267,45 @@ pub fn fts5_prefixed_token(word: &str) -> Vec<u8> {
 
 pub fn assert_fts5_token_eq(tok: &[u8], want: &str) {
     if tok.is_empty() {
-        panic!("{}", format!("expected prefixed token '{want}', got empty"));
+        panic!(
+            "{}",
+            Str::from(format!("expected prefixed token '{want}', got empty"))
+        );
         return;
     }
     assert!(
         tok[0] == FTS_TERM_PREFIX,
         "{}",
-        format!(
+        Str::from(format!(
             "token prefix for '{want}': got {}, want {FTS_TERM_PREFIX}",
             tok[0]
-        )
+        ))
     );
     match bytes_to_str(&tok[1..tok.len()]) {
         Ok(got) => assert!(
             got == *want,
             "{}",
-            format!("token mismatch: got '{got}', want '{want}'")
+            Str::from(format!("token mismatch: got '{got}', want '{want}'"))
         ),
-        Err(_) => panic!("{}", format!("token for '{want}' is not valid UTF-8")),
+        Err(_) => panic!(
+            "{}",
+            Str::from(format!("token for '{want}' is not valid UTF-8"))
+        ),
     }
 }
 
 pub fn assert_fts5_error(db: &mut Database, sql: &str, want: Fts5ErrorKind) {
     match db.exec(sql) {
-        Ok(_) => panic!("{}", format!("expected {want:?}, got Ok: {sql}")),
+        Ok(_) => panic!("{}", Str::from(format!("expected {want:?}, got Ok: {sql}"))),
         Err(err) => assert!(
             want.matches(err),
             "{}",
-            format!("expected {want:?}, got {err:?}: {sql}")
+            Str::from(format!("expected {want:?}, got {err:?}: {sql}"))
         ),
     }
 }
 
-pub fn assert_fts5_error_cases(db: &mut Database, cases: &[(String, Fts5ErrorKind)]) {
+pub fn assert_fts5_error_cases(db: &mut Database, cases: &[(Str, Fts5ErrorKind)]) {
     for (sql, want) in cases.iter() {
         assert_fts5_error(db, sql, *want);
     }
@@ -925,20 +1320,23 @@ pub fn assert_fts5_trigger_error(
 ) -> Result<(), Error> {
     fts_t_exec(db, create_sql)?;
     assert_fts5_error(db, fire_sql, want);
-    fts_t_exec(db, &format!("DROP TRIGGER {name}"))
+    fts_t_exec(db, &Str::from(format!("DROP TRIGGER {name}")))
 }
 
 pub fn assert_fts5_prepare_unsupported(db: &mut Database, sql: &str) -> Result<(), Error> {
     match db.prepare(sql) {
         Ok(st) => {
             checked_finish(st, db)?;
-            panic!("{}", format!("expected Unsupported prepare, got Ok: {sql}"))
+            panic!(
+                "{}",
+                Str::from(format!("expected Unsupported prepare, got Ok: {sql}"))
+            )
         }
         Err(err) => {
             assert!(
                 matches!(err, Error::Unsupported),
                 "{}",
-                format!("expected Unsupported, got {err:?}: {sql}")
+                Str::from(format!("expected Unsupported, got {err:?}: {sql}"))
             );
             Ok(())
         }
@@ -949,12 +1347,15 @@ pub fn assert_fts5_open_writer_error(path: &str, dir: &str, want: Fts5ErrorKind)
     match Database::open_writer(path, dir) {
         Ok(w) => {
             Database::close(w);
-            panic!("{}", format!("expected {want:?} opening {path}, got Ok"))
+            panic!(
+                "{}",
+                Str::from(format!("expected {want:?} opening {path}, got Ok"))
+            )
         }
         Err(err) => assert!(
             want.matches(err),
             "{}",
-            format!("expected {want:?} opening {path}, got {err:?}")
+            Str::from(format!("expected {want:?} opening {path}, got {err:?}"))
         ),
     }
 }
@@ -968,29 +1369,29 @@ pub fn assert_fts5_rows_eq(label: &str, got: &[i64], want: &[i64]) {
         if got[i as usize] != want[i as usize] {
             panic!(
                 "{}",
-                format!(
+                Str::from(format!(
                     "{label}: got len {}, want len {}, first mismatch at {i}: got {}, want {}",
                     got.len() as u64,
                     want.len() as u64,
                     got[i as usize],
                     want[i as usize]
-                )
+                ))
             );
             return;
         }
     }
     let detail = if got.len() > want.len() {
-        format!("extra got {}", got[limit as usize])
+        Str::from(format!("extra got {}", got[limit as usize]))
     } else {
-        format!("missing want {}", want[limit as usize])
+        Str::from(format!("missing want {}", want[limit as usize]))
     };
     panic!(
         "{}",
-        format!(
+        Str::from(format!(
             "{label}: got len {}, want len {}, {detail} at {limit}",
             got.len() as u64,
             want.len() as u64
-        )
+        ))
     )
 }
 
@@ -1001,7 +1402,7 @@ pub fn assert_fts5_ids(
     want: &[i64],
 ) -> Result<(), Error> {
     let got = fts_t_ids(db, sql, params)?;
-    assert_fts5_rows_eq(&format!("rowid mismatch for {sql}"), &got, want);
+    assert_fts5_rows_eq(&Str::from(format!("rowid mismatch for {sql}")), &got, want);
     Ok(())
 }
 
@@ -1012,17 +1413,19 @@ pub fn assert_fts5_match_ids(
     want: &[i64],
 ) -> Result<(), Error> {
     let got = fts_t_ids(db, sql, &[OwnedVal::text(query)])?;
-    assert_fts5_rows_eq(&format!("MATCH '{query}' mismatch"), &got, want);
+    assert_fts5_rows_eq(&Str::from(format!("MATCH '{query}' mismatch")), &got, want);
     Ok(())
 }
 
-pub fn assert_fts5_cells(db: &mut Database, cases: &[(String, u32, String)]) -> Result<(), Error> {
+pub fn assert_fts5_cells(db: &mut Database, cases: &[(Str, u32, Str)]) -> Result<(), Error> {
     for (sql, col, want) in cases.iter() {
         let got = fts_t_str_at(db, sql, 0, *col)?;
         assert!(
             got == *want,
             "{}",
-            format!("cell mismatch for {sql}: got '{got}', want '{want}'")
+            Str::from(format!(
+                "cell mismatch for {sql}: got '{got}', want '{want}'"
+            ))
         );
     }
     Ok(())
@@ -1031,14 +1434,17 @@ pub fn assert_fts5_cells(db: &mut Database, cases: &[(String, u32, String)]) -> 
 pub fn assert_fts5_tag_counts(
     db: &mut Database,
     table: &str,
-    cases: &[(String, u64)],
+    cases: &[(Str, u64)],
 ) -> Result<(), Error> {
     for (tag, want) in cases.iter() {
-        let got = fts5_row_count(db, &format!("SELECT tag FROM {table} WHERE tag = '{tag}'"))?;
+        let got = fts5_row_count(
+            db,
+            &Str::from(format!("SELECT tag FROM {table} WHERE tag = '{tag}'")),
+        )?;
         assert!(
             got == *want,
             "{}",
-            format!("{table} tag '{tag}': got {got}, want {want}")
+            Str::from(format!("{table} tag '{tag}': got {got}, want {want}"))
         );
     }
     Ok(())
@@ -1079,27 +1485,23 @@ pub fn assert_fts5_stock_eq(path: &str, sql: &str, want: &str) -> Result<(), Err
     assert!(
         got == want,
         "{}",
-        format!("stock sqlite3 '{sql}': got '{got}', want '{want}'")
+        Str::from(format!("stock sqlite3 '{sql}': got '{got}', want '{want}'"))
     );
     Ok(())
 }
 
-pub fn assert_fts5_tokens(
-    tokenizer: FtsTokenizer,
-    input: &str,
-    want: &[String],
-) -> Result<(), Error> {
+pub fn assert_fts5_tokens(tokenizer: FtsTokenizer, input: &str, want: &[Str]) -> Result<(), Error> {
     let mut out: Vec<Vec<u8>> = Vec::new();
     let mut retained: u64 = 0;
     fts_tokenize_with(tokenizer, input.as_bytes(), &mut out, &mut retained)?;
     assert!(
         out.len() == want.len(),
         "{}",
-        format!(
+        Str::from(format!(
             "token count for '{input}': got {}, want {}",
             out.len() as u64,
             want.len() as u64
-        )
+        ))
     );
     for i in 0..want.len() as u64 {
         assert_fts5_token_eq(&out[i as usize], &want[i as usize]);
@@ -1167,11 +1569,15 @@ pub fn assert_fts5_outer_scope_case(
         &mut out,
     );
     match outcome {
-        Fts5Outcome::Fits => assert!(matches!(res, Ok(_)), "{}", format!("expected Ok for {sql}")),
+        Fts5Outcome::Fits => assert!(
+            matches!(res, Ok(_)),
+            "{}",
+            Str::from(format!("expected Ok for {sql}"))
+        ),
         Fts5Outcome::OverLimit => assert!(
             matches!(res, Err(Error::ResourceLimit)),
             "{}",
-            format!("expected ResourceLimit for {sql}")
+            Str::from(format!("expected ResourceLimit for {sql}"))
         ),
     }
     assert_eq!(env.retained, retained);
@@ -1258,9 +1664,9 @@ pub fn ref_fts5_varint_len(v: u64) -> u64 {
     9
 }
 
-pub fn ref_fts5_tokenize(indices: &[u64], mode: u8) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut cur = String::new();
+pub fn ref_fts5_tokenize(indices: &[u64], mode: u8) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    let mut cur = Str::new();
     for &idx in indices.iter() {
         let atom = &(*FTS5_ATOMS)[idx as usize];
         match atom.kind {
@@ -1268,7 +1674,7 @@ pub fn ref_fts5_tokenize(indices: &[u64], mode: u8) -> Vec<String> {
             Fts5AtomKind::Separator => {
                 if !cur.is_empty() {
                     out.push(cur);
-                    cur = String::new();
+                    cur = Str::new();
                 }
             }
             Fts5AtomKind::Diacritic => {
@@ -1305,11 +1711,7 @@ pub fn ref_fts5_porter_measure(buf: [u8; 64], n: u64) -> u64 {
     measure
 }
 
-pub fn ref_fts5_column_has_phrase(
-    words: &[String],
-    phrase: &[String],
-    kind: Fts5MatchKind,
-) -> bool {
+pub fn ref_fts5_column_has_phrase(words: &[Str], phrase: &[Str], kind: Fts5MatchKind) -> bool {
     if phrase.is_empty() || words.len() < phrase.len() {
         return false;
     }
@@ -1319,7 +1721,7 @@ pub fn ref_fts5_column_has_phrase(
         for k in 0..phrase.len() as u64 {
             let is_last = k + 1 == phrase.len() as u64;
             let ok = if is_last && matches!(kind, Fts5MatchKind::Prefix) {
-                words[(start + k) as usize].starts_with(&phrase[k as usize])
+                words[(start + k) as usize].starts_with(&*phrase[k as usize])
             } else {
                 words[(start + k) as usize] == phrase[k as usize]
             };
@@ -1337,7 +1739,7 @@ pub fn ref_fts5_column_has_phrase(
 
 pub fn ref_fts5_doc_matches(
     doc: &Fts5RefDoc,
-    phrase: &[String],
+    phrase: &[Str],
     kind: Fts5MatchKind,
     scope: Fts5ColumnScope,
 ) -> bool {
@@ -1352,7 +1754,7 @@ pub fn ref_fts5_doc_matches(
 
 pub fn ref_fts5_match_ids(
     docs: &[Fts5RefDoc],
-    phrase: &[String],
+    phrase: &[Str],
     kind: Fts5MatchKind,
     scope: Fts5ColumnScope,
 ) -> Vec<i64> {
@@ -1367,8 +1769,8 @@ pub fn ref_fts5_match_ids(
 }
 
 pub fn ref_fts5_match_both_ids(docs: &[Fts5RefDoc], first: &str, second: &str) -> Vec<i64> {
-    let p1 = [first.to_string()];
-    let p2 = [second.to_string()];
+    let p1 = [first.to_text()];
+    let p2 = [second.to_text()];
     let mut out: Vec<i64> = Vec::new();
     for doc in docs.iter() {
         if ref_fts5_doc_matches(doc, &p1, Fts5MatchKind::Exact, Fts5ColumnScope::All)
@@ -1388,17 +1790,17 @@ pub fn ref_fts5_all_ids(docs: &[Fts5RefDoc]) -> Vec<i64> {
 }
 
 // Seeded generators
-pub fn fts5_pick_words(t: &mut Tape, min_len: u64, max_len: u64) -> (Vec<String>, String) {
+pub fn fts5_pick_words(t: &mut Tape, min_len: u64, max_len: u64) -> (Vec<Str>, Str) {
     let count = t.uint_span(min_len, max_len);
     let mut words = Vec::with_capacity(count as usize);
-    let mut text = String::new();
+    let mut text = Str::new();
     for i in 0..count {
         let word = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
         if i > 0 {
             text.push_str(" ");
         }
         text.push_str(word);
-        words.push(word.to_string());
+        words.push(word.to_text());
     }
     (words, text)
 }
@@ -1652,7 +2054,7 @@ fn fts5_fts_guard_missing_skips_out_of_bounds_table_ids() -> TestResult {
         not_null: false,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
         is_json_tvf_val: false,
     });
@@ -1672,7 +2074,7 @@ fn fts5_fts_guard_missing_skips_out_of_bounds_table_ids() -> TestResult {
         not_null: false,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
         is_json_tvf_val: false,
     });
@@ -1744,7 +2146,7 @@ fn fts5_porter_stemmer_and_unicode61_remove_diacritics_0_1_2_parity() -> TestRes
         remove_diacritics: 2,
     };
     for (input, want) in (*FTS5_PORTER_VECTORS).iter() {
-        assert_fts5_tokens(porter_rd2, input, &[want.to_string()])?;
+        assert_fts5_tokens(porter_rd2, input, &[want.to_text()])?;
     }
     for (input, want) in (*FTS5_PORTER_STEP1A_CASES).iter() {
         let mut buf = [0; 64];
@@ -1755,7 +2157,9 @@ fn fts5_porter_stemmer_and_unicode61_remove_diacritics_0_1_2_parity() -> TestRes
         assert!(
             got_len == want.len() as u64,
             "{}",
-            format!("step1a '{input}': got len {got_len}, want '{want}'")
+            Str::from(format!(
+                "step1a '{input}': got len {got_len}, want '{want}'"
+            ))
         );
         assert!(&input[..got_len as usize] == want);
     }
@@ -1767,10 +2171,10 @@ fn fts5_porter_stemmer_and_unicode61_remove_diacritics_0_1_2_parity() -> TestRes
         rd0,
         "Café NAÏVE ǖ É",
         &[
-            "café".to_string(),
-            "naïve".to_string(),
-            "ǖ".to_string(),
-            "é".to_string(),
+            Str::lit("café"),
+            Str::lit("naïve"),
+            Str::lit("ǖ"),
+            Str::lit("é"),
         ],
     )?;
     assert_fts5_tokens(
@@ -1779,16 +2183,16 @@ fn fts5_porter_stemmer_and_unicode61_remove_diacritics_0_1_2_parity() -> TestRes
             porter: false,
         },
         "Café ǖ",
-        &["cafe".to_string(), "ǖ".to_string()],
+        &[Str::lit("cafe"), Str::lit("ǖ")],
     )?;
     // remove_diacritics 0 drops leading and standalone combining marks while keeping mid-token ones.
     assert_fts5_tokens(rd0, "\u{0300}\u{0301}", &[])?;
     assert_fts5_tokens(
         rd0,
         "\u{0300}a \u{0301}bc",
-        &["a".to_string(), "bc".to_string()],
+        &[Str::lit("a"), Str::lit("bc")],
     )?;
-    assert_fts5_tokens(rd0, "a\u{0300}b", &["a\u{0300}b".to_string()])?;
+    assert_fts5_tokens(rd0, "a\u{0300}b", &[Str::lit("a\u{0300}b")])?;
     Ok(())
 }
 
@@ -1811,7 +2215,7 @@ fn seeded_fts5_varint_boundaries_and_poslist_decoding_match_reference() -> TestR
             assert!(
                 n == want_len,
                 "{}",
-                format!("varint len for {v}: got {n}, want {want_len}")
+                Str::from(format!("varint len for {v}: got {n}, want {want_len}"))
             );
             let mut encoded = Vec::with_capacity((n + 2) as usize);
             encoded.push(0x55);
@@ -1986,7 +2390,7 @@ fn seeded_fts5_unicode61_tokenizer_and_diacritic_modes_match_reference() -> Test
                     indices.push(t.pick((*FTS5_ATOMS).len() as u64));
                 }
             }
-            let mut raw = String::new();
+            let mut raw = Str::new();
             for &idx in indices.iter() {
                 raw.push_str(&(*FTS5_ATOMS)[idx as usize].raw);
             }
@@ -2001,11 +2405,11 @@ fn seeded_fts5_unicode61_tokenizer_and_diacritic_modes_match_reference() -> Test
             assert!(
                 out.len() == want.len(),
                 "{}",
-                format!(
+                Str::from(format!(
                     "mode {mode} len: got {}, want {}",
                     out.len() as u64,
                     want.len() as u64
-                )
+                ))
             );
             let mut want_ret: u64 = 0;
             for i in 0..want.len() as u64 {
@@ -2048,7 +2452,7 @@ fn seeded_fts5_porter_stemmer_preserves_prefix_bounds_and_measure_invariants() -
         let suffix_count = (*FTS5_PORTER_SUFFIXES).len() as u64;
         let digits_trial = suffix_count + 2;
         for trial in 0u64..40 {
-            let mut word = String::new();
+            let mut word = Str::new();
             if trial < suffix_count {
                 let stem_len = t.uint_span(2, 8);
                 for _ in 0..stem_len {
@@ -2056,15 +2460,21 @@ fn seeded_fts5_porter_stemmer_preserves_prefix_bounds_and_measure_invariants() -
                 }
                 word.push_str(&(*FTS5_PORTER_SUFFIXES)[trial as usize]);
             } else if trial == suffix_count {
-                word = format!("{}es", "x".repeat((FTS_PORTER_MAX_TOKEN - 2) as usize));
+                word = Str::from(format!(
+                    "{}es",
+                    "x".repeat((FTS_PORTER_MAX_TOKEN - 2) as usize)
+                ));
             } else if trial == suffix_count + 1 {
-                word = format!("{}es", "x".repeat((FTS_PORTER_MAX_TOKEN - 1) as usize));
+                word = Str::from(format!(
+                    "{}es",
+                    "x".repeat((FTS_PORTER_MAX_TOKEN - 1) as usize)
+                ));
             } else if trial == digits_trial {
-                word = "0123456789".to_string();
+                word = Str::lit("0123456789");
             } else if trial == suffix_count + 3 {
-                word = "a".to_string();
+                word = Str::lit("a");
             } else if trial == suffix_count + 4 {
-                word = "ab".to_string();
+                word = Str::lit("ab");
             } else {
                 let len = t.uint_span(3, 20);
                 for _ in 0..len {
@@ -2096,7 +2506,7 @@ fn seeded_fts5_porter_stemmer_preserves_prefix_bounds_and_measure_invariants() -
                 assert!(fts_porter_m_eq1(buf, word.len() as u64) == (m == 1));
                 assert!(fts_porter_m_gt1(buf, word.len() as u64) == (m > 1));
                 // Random ASCII casing folds to the exact same stem through fts_tokenize_with.
-                let mut mixed = String::new();
+                let mut mixed = Str::new();
                 for i in 0..word.len() as u64 {
                     let b = word.as_bytes()[i as usize];
                     let c = if t.bool() { b - 32 } else { b };
@@ -2146,7 +2556,7 @@ fn seeded_fts5_match_query_parser_matches_reference_grammar() -> TestResult {
             } else {
                 t.uint_span(1, 3)
             };
-            let mut raw = String::new();
+            let mut raw = Str::new();
             let mut want: Vec<Fts5RefPhrase> = Vec::new();
             let mut want_empty = false;
             for gi in 0..n_groups {
@@ -2191,20 +2601,20 @@ fn seeded_fts5_match_query_parser_matches_reference_grammar() -> TestResult {
                             [t.pick(FTS5_NONEMPTY_QUERY_ITEMS.len() as u64) as usize]
                     };
                     let prefix = if trial == 1 && i == 0 { true } else { t.bool() };
-                    let mut toks: Vec<String> = Vec::new();
+                    let mut toks: Vec<Str> = Vec::new();
                     match item {
                         Fts5QueryItem::Word => {
                             let w = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
                             raw.push_str(w);
-                            toks.push(w.to_string());
+                            toks.push(w.to_text());
                         }
                         Fts5QueryItem::QuotedPair => {
                             let w1 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
                             let w2 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
                             let sep = if t.bool() { " " } else { "\"\"_" };
-                            raw.push_str(&format!("\"{w1}{sep}{w2}\""));
-                            toks.push(w1.to_string());
-                            toks.push(w2.to_string());
+                            raw.push_str(&Str::from(format!("\"{w1}{sep}{w2}\"")));
+                            toks.push(w1.to_text());
+                            toks.push(w2.to_text());
                         }
                         Fts5QueryItem::Empty => {
                             raw.push_str(if t.bool() { "\"\"" } else { "\"_\"" })
@@ -2212,9 +2622,9 @@ fn seeded_fts5_match_query_parser_matches_reference_grammar() -> TestResult {
                         Fts5QueryItem::JoinedPair => {
                             let w1 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
                             let w2 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
-                            raw.push_str(&format!("{w1}_{w2}"));
-                            toks.push(w1.to_string());
-                            toks.push(w2.to_string());
+                            raw.push_str(&Str::from(format!("{w1}_{w2}")));
+                            toks.push(w1.to_text());
+                            toks.push(w2.to_text());
                         }
                     }
                     if prefix {
@@ -2237,12 +2647,12 @@ fn seeded_fts5_match_query_parser_matches_reference_grammar() -> TestResult {
             assert!(
                 got_empty == want_empty,
                 "{}",
-                format!("empty flag for '{raw}'")
+                Str::from(format!("empty flag for '{raw}'"))
             );
             assert!(
                 got.len() == want.len(),
                 "{}",
-                format!("phrase count for '{raw}'")
+                Str::from(format!("phrase count for '{raw}'"))
             );
             for i in 0..want.len() as u64 {
                 assert!(got[i as usize].prefix == want[i as usize].prefix);
@@ -2274,7 +2684,25 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
             let db = Database::open_memory_rw()?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            fts5_exec_all(db, &["CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(), "CREATE VIRTUAL TABLE f USING fts5(a, b, content='docs', content_rowid='id')".to_string(), "INSERT INTO f(f, rank) VALUES('pgsz', 64)".to_string(), "CREATE TRIGGER ai AFTER INSERT ON docs BEGIN INSERT INTO f(rowid, a, b) VALUES(new.id, new.a, new.b); END".to_string(), "CREATE TRIGGER ad AFTER DELETE ON docs BEGIN INSERT INTO f(f, rowid, a, b) VALUES('delete', old.id, old.a, old.b); END".to_string(), "CREATE TRIGGER au AFTER UPDATE ON docs BEGIN INSERT INTO f(f, rowid, a, b) VALUES('delete', old.id, old.a, old.b); INSERT INTO f(rowid, a, b) VALUES(new.id, new.a, new.b); END".to_string()])?;
+            fts5_exec_all(
+                db,
+                &[
+                    Str::lit("CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)"),
+                    Str::lit(
+                        "CREATE VIRTUAL TABLE f USING fts5(a, b, content='docs', content_rowid='id')",
+                    ),
+                    Str::lit("INSERT INTO f(f, rank) VALUES('pgsz', 64)"),
+                    Str::lit(
+                        "CREATE TRIGGER ai AFTER INSERT ON docs BEGIN INSERT INTO f(rowid, a, b) VALUES(new.id, new.a, new.b); END",
+                    ),
+                    Str::lit(
+                        "CREATE TRIGGER ad AFTER DELETE ON docs BEGIN INSERT INTO f(f, rowid, a, b) VALUES('delete', old.id, old.a, old.b); END",
+                    ),
+                    Str::lit(
+                        "CREATE TRIGGER au AFTER UPDATE ON docs BEGIN INSERT INTO f(f, rowid, a, b) VALUES('delete', old.id, old.a, old.b); INSERT INTO f(rowid, a, b) VALUES(new.id, new.a, new.b); END",
+                    ),
+                ],
+            )?;
             let mut model: Vec<Fts5RefDoc> = Vec::new();
             let q_all = "SELECT rowid FROM f WHERE f MATCH ?1 ORDER BY rowid";
             let q_a = "SELECT rowid FROM f WHERE a MATCH ?1 ORDER BY rowid";
@@ -2334,7 +2762,7 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
                         let snap = model.clone();
                         let id = (100 + trial) as i64;
                         let (wa, ta) = fts5_pick_words(&mut t, 1, 2);
-                        let probe = wa[0].to_string();
+                        let probe = wa[0].to_text();
                         fts_t_exec(db, "SAVEPOINT sp")?;
                         let _ = db.exec_params(
                             "INSERT INTO docs VALUES(?1, ?2, '')",
@@ -2351,7 +2779,7 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
                             &probe,
                             &ref_fts5_match_ids(
                                 &model,
-                                &[probe.to_string()],
+                                &[probe.to_text()],
                                 Fts5MatchKind::Exact,
                                 Fts5ColumnScope::All,
                             ),
@@ -2365,8 +2793,8 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
                 }
                 let w1 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
                 let w2 = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
-                let p1 = [w1.to_string()];
-                let p12 = [w1.to_string(), w2.to_string()];
+                let p1 = [w1.to_text()];
+                let p12 = [w1.to_text(), w2.to_text()];
                 assert_fts5_match_ids(
                     db,
                     q_all,
@@ -2385,7 +2813,7 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
                     "alp*",
                     &ref_fts5_match_ids(
                         &model,
-                        &["alp".to_string()],
+                        &[Str::lit("alp")],
                         Fts5MatchKind::Prefix,
                         Fts5ColumnScope::All,
                     ),
@@ -2393,13 +2821,13 @@ fn seeded_fts5_external_content_dml_match_and_savepoints_match_oracle() -> TestR
                 assert_fts5_match_ids(
                     db,
                     q_all,
-                    &format!("\"{w1} {w2}\""),
+                    &Str::from(format!("\"{w1} {w2}\"")),
                     &ref_fts5_match_ids(&model, &p12, Fts5MatchKind::Exact, Fts5ColumnScope::All),
                 )?;
                 assert_fts5_match_ids(
                     db,
                     q_all,
-                    &format!("{w1} AND {w2}"),
+                    &Str::from(format!("{w1} AND {w2}")),
                     &ref_fts5_match_both_ids(&model, w1, w2),
                 )?;
             }
@@ -2422,9 +2850,10 @@ fn seeded_fts5_contentless_delete_tombstones_and_savepoints_match_oracle() -> Te
             fts5_exec_all(
                 db,
                 &[
-                    "CREATE VIRTUAL TABLE s USING fts5(a, b, content='', contentless_delete=1)"
-                        .to_string(),
-                    "INSERT INTO s(s, rank) VALUES('pgsz', 64)".to_string(),
+                    Str::lit(
+                        "CREATE VIRTUAL TABLE s USING fts5(a, b, content='', contentless_delete=1)",
+                    ),
+                    Str::lit("INSERT INTO s(s, rank) VALUES('pgsz', 64)"),
                 ],
             )?;
             let mut model: Vec<Fts5RefDoc> = Vec::new();
@@ -2447,7 +2876,7 @@ fn seeded_fts5_contentless_delete_tombstones_and_savepoints_match_oracle() -> Te
                     assert!(!model[0].col_a.is_empty());
                     let snap = model.clone();
                     let victim = model[0].id;
-                    let probe = model[0].col_a[0].to_string();
+                    let probe = model[0].col_a[0].to_text();
                     fts_t_exec(db, "SAVEPOINT sp")?;
                     let _ =
                         db.exec_params("DELETE FROM s WHERE rowid = ?1", &[OwnedVal::Int(victim)])?;
@@ -2464,7 +2893,7 @@ fn seeded_fts5_contentless_delete_tombstones_and_savepoints_match_oracle() -> Te
                         &probe,
                         &ref_fts5_match_ids(
                             &model,
-                            &[probe.to_string()],
+                            &[probe.to_text()],
                             Fts5MatchKind::Exact,
                             Fts5ColumnScope::All,
                         ),
@@ -2502,7 +2931,7 @@ fn seeded_fts5_contentless_delete_tombstones_and_savepoints_match_oracle() -> Te
                     }
                 }
                 let w = &(*FTS5_VOCAB)[t.pick((*FTS5_VOCAB).len() as u64) as usize];
-                let pw = [w.to_string()];
+                let pw = [w.to_text()];
                 assert_fts5_match_ids(
                     db,
                     q_all,
@@ -2564,14 +2993,11 @@ fn fts5_ddl_validation_collisions_introspection_and_unsupported_forms() -> TestR
             db,
             &[
                 (
-                    "CREATE VIRTUAL TABLE pre USING fts5(x, content='base')".to_string(),
+                    Str::lit("CREATE VIRTUAL TABLE pre USING fts5(x, content='base')"),
                     Fts5ErrorKind::Sql,
                 ),
-                ("CREATE INDEX ft ON base(x)".to_string(), Fts5ErrorKind::Sql),
-                (
-                    "CREATE INDEX ix_ft ON ft(a)".to_string(),
-                    Fts5ErrorKind::Sql,
-                ),
+                (Str::lit("CREATE INDEX ft ON base(x)"), Fts5ErrorKind::Sql),
+                (Str::lit("CREATE INDEX ix_ft ON ft(a)"), Fts5ErrorKind::Sql),
             ],
         );
         // Shadow table protection and unsupported direct DML on virtual tables.
@@ -2630,15 +3056,15 @@ fn fts5_notes_schema_alter_add_column_with_triggers_and_trigger_sync() -> TestRe
             db,
             &[
                 (
-                    "ALTER TABLE notes RENAME TO notes2".to_string(),
+                    Str::lit("ALTER TABLE notes RENAME TO notes2"),
                     Fts5ErrorKind::Unsupported,
                 ),
                 (
-                    "ALTER TABLE notes DROP COLUMN format_ms".to_string(),
+                    Str::lit("ALTER TABLE notes DROP COLUMN format_ms"),
                     Fts5ErrorKind::Unsupported,
                 ),
                 (
-                    "ALTER TABLE notes RENAME COLUMN format_ms TO fm".to_string(),
+                    Str::lit("ALTER TABLE notes RENAME COLUMN format_ms TO fm"),
                     Fts5ErrorKind::Unsupported,
                 ),
             ],
@@ -2787,7 +3213,19 @@ fn fts5_match_syntax_phrase_prefix_unicode61_and_error_parity() -> TestResult {
         let db = Database::open_writer("/fts_match.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        fts5_exec_all(db, &["CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(), "CREATE VIRTUAL TABLE f USING fts5(a, b, content='docs', content_rowid='id')".to_string(), "INSERT INTO docs VALUES(1, 'foo_bar baz', 'app1'), (2, 'foo_bartender', 'app2'), (3, 'foo qux bar', 'app3'), (4, 'café NAÏVE Straße', '日本'), (5, 'cafe\u{0301} naive', '東京タワー'), (6, 'Привет мир 한국어', 'foobar'), (7, 'apple apricot', 'fruit')".to_string(), "INSERT INTO f(rowid, a, b) SELECT id, a, b FROM docs".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE docs(id INTEGER PRIMARY KEY, a TEXT, b TEXT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE f USING fts5(a, b, content='docs', content_rowid='id')",
+                ),
+                Str::lit(
+                    "INSERT INTO docs VALUES(1, 'foo_bar baz', 'app1'), (2, 'foo_bartender', 'app2'), (3, 'foo qux bar', 'app3'), (4, 'café NAÏVE Straße', '日本'), (5, 'cafe\u{0301} naive', '東京タワー'), (6, 'Привет мир 한국어', 'foobar'), (7, 'apple apricot', 'fruit')",
+                ),
+                Str::lit("INSERT INTO f(rowid, a, b) SELECT id, a, b FROM docs"),
+            ],
+        )?;
         let q = "SELECT rowid FROM f WHERE f MATCH ?1 ORDER BY rowid";
         // Phrase prefix across separator `_` must be adjacent in the same column.
         assert_fts5_match_ids(db, q, "\"foo_bar\"*", &[1, 2])?;
@@ -2893,7 +3331,18 @@ fn fts5_match_syntax_phrase_prefix_unicode61_and_error_parity() -> TestResult {
             Fts5ErrorKind::Unsupported,
         );
         // Non-rowid-alias content_rowid.
-        fts5_exec_all(db, &["CREATE TABLE ext(k INT, body TEXT); INSERT INTO ext VALUES(100, 'zebra'), (200, 'yak');".to_string(), "CREATE VIRTUAL TABLE fext USING fts5(body, content='ext', content_rowid='k')".to_string(), "INSERT INTO fext(rowid, body) SELECT k, body FROM ext".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE ext(k INT, body TEXT); INSERT INTO ext VALUES(100, 'zebra'), (200, 'yak');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE fext USING fts5(body, content='ext', content_rowid='k')",
+                ),
+                Str::lit("INSERT INTO fext(rowid, body) SELECT k, body FROM ext"),
+            ],
+        )?;
         assert_fts5_ids(
             db,
             "SELECT rowid FROM fext WHERE fext MATCH 'zebra'",
@@ -2920,9 +3369,10 @@ fn fts5_rollback_savepoints_empty_docs_extreme_rowids_memory_and_compaction() ->
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(),
-                "CREATE VIRTUAL TABLE ft USING fts5(a, b, content='t', content_rowid='id')"
-                    .to_string(),
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE ft USING fts5(a, b, content='t', content_rowid='id')",
+                ),
             ],
         )?;
         // Delete on empty index fails Corrupt (matching SQLite); omitted rowid is a no-op.
@@ -2951,11 +3401,11 @@ fn fts5_rollback_savepoints_empty_docs_extreme_rowids_memory_and_compaction() ->
         fts5_exec_all(
             db,
             &[
-                "BEGIN".to_string(),
-                "INSERT INTO ft(rowid, a, b) VALUES(10, 'alpha', 'one')".to_string(),
-                "SAVEPOINT sp1".to_string(),
-                "INSERT INTO ft(rowid, a, b) VALUES(11, 'beta', 'two')".to_string(),
-                "INSERT INTO ft(ft, rowid, a, b) VALUES('delete', 10, 'alpha', 'one')".to_string(),
+                Str::lit("BEGIN"),
+                Str::lit("INSERT INTO ft(rowid, a, b) VALUES(10, 'alpha', 'one')"),
+                Str::lit("SAVEPOINT sp1"),
+                Str::lit("INSERT INTO ft(rowid, a, b) VALUES(11, 'beta', 'two')"),
+                Str::lit("INSERT INTO ft(ft, rowid, a, b) VALUES('delete', 10, 'alpha', 'one')"),
             ],
         )?;
         assert_fts5_ids(db, "SELECT rowid FROM ft WHERE ft MATCH 'alpha'", &[], &[])?;
@@ -2994,7 +3444,7 @@ fn fts5_rollback_savepoints_empty_docs_extreme_rowids_memory_and_compaction() ->
         )?;
         for r in 1u64..=40 {
             let rid = r as i64;
-            let text = format!("shared item_{r} tag{r}");
+            let text = Str::from(format!("shared item_{r} tag{r}"));
             let _ = db.exec_params(
                 "INSERT INTO f2(rowid, a) VALUES(?1, ?2)",
                 &[OwnedVal::Int(rid), OwnedVal::text(&text)],
@@ -3054,9 +3504,10 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(),
-                "CREATE VIRTUAL TABLE f USING fts5(a, b, content='t', content_rowid='id')"
-                    .to_string(),
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE f USING fts5(a, b, content='t', content_rowid='id')",
+                ),
             ],
         )?;
         assert_fts5_error_cases(db, &(*FTS5_LOCK_ERROR_CASES));
@@ -3067,11 +3518,15 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
         fts_t_exec(db, "DROP TABLE gt1")?;
         fts_t_exec(
             db,
-            &format!("INSERT INTO f(f, rank) VALUES('pgsz', {FTS_MIN_PGSZ})"),
+            &Str::from(format!(
+                "INSERT INTO f(f, rank) VALUES('pgsz', {FTS_MIN_PGSZ})"
+            )),
         )?;
         fts_t_exec(
             db,
-            &format!("INSERT INTO f(f, rank) VALUES('pgsz', {FTS_DEFAULT_PGSZ})"),
+            &Str::from(format!(
+                "INSERT INTO f(f, rank) VALUES('pgsz', {FTS_DEFAULT_PGSZ})"
+            )),
         )?;
         fts_t_exec(db, "CREATE TABLE u(x TEXT); CREATE TABLE v(y TEXT);")?;
         assert_fts5_prepare_unsupported(
@@ -3084,12 +3539,12 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
             "INSERT INTO t VALUES(1, 'foo bar', 'x'), (2, 'baz qux', 'y')",
         )?;
         fts_t_exec(db, "INSERT INTO f(rowid, a, b) SELECT id, a, b FROM t")?;
-        let empty_conj: [(String, i64); 5] = [
-            ("foo \"\"".to_string(), 1),
-            ("foo \"_\"*".to_string(), 1),
-            ("foo AND \"\"".to_string(), 0),
-            ("\"\" AND foo".to_string(), 0),
-            ("foo AND \"_\"*".to_string(), 0),
+        let empty_conj: [(Str, i64); 5] = [
+            (Str::lit("foo \"\""), 1),
+            (Str::lit("foo \"_\"*"), 1),
+            (Str::lit("foo AND \"\""), 0),
+            (Str::lit("\"\" AND foo"), 0),
+            (Str::lit("foo AND \"_\"*"), 0),
         ];
         for (query, want) in empty_conj.iter() {
             assert_fts5_match_ids(
@@ -3099,14 +3554,52 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
                 &[*want],
             )?;
         }
-        assert_fts5_error_cases(db, &[("SELECT rowid FROM f WHERE f MATCH 'AND*'".to_string(), Fts5ErrorKind::Sql), ("SELECT rowid FROM f WHERE f MATCH 'OR*'".to_string(), Fts5ErrorKind::Sql), ("SELECT rowid FROM f WHERE f MATCH 'NOT*'".to_string(), Fts5ErrorKind::Sql), ("WITH d(a) AS (VALUES('foo')) SELECT x.rowid FROM f x JOIN d ON 1 WHERE a MATCH 'foo'".to_string(), Fts5ErrorKind::Ambiguous), ("SELECT x.rowid FROM f x JOIN f y ON x.rowid = y.rowid AND f MATCH 'foo'".to_string(), Fts5ErrorKind::Ambiguous), ("SELECT rowid FROM f WHERE f MATCH (SELECT 'foo')".to_string(), Fts5ErrorKind::Unsupported), ("SELECT rowid FROM f WHERE f MATCH coalesce((SELECT a FROM t WHERE t.id = f.rowid LIMIT 1), 'foo')".to_string(), Fts5ErrorKind::Unsupported)]);
+        assert_fts5_error_cases(
+            db,
+            &[
+                (
+                    Str::lit("SELECT rowid FROM f WHERE f MATCH 'AND*'"),
+                    Fts5ErrorKind::Sql,
+                ),
+                (
+                    Str::lit("SELECT rowid FROM f WHERE f MATCH 'OR*'"),
+                    Fts5ErrorKind::Sql,
+                ),
+                (
+                    Str::lit("SELECT rowid FROM f WHERE f MATCH 'NOT*'"),
+                    Fts5ErrorKind::Sql,
+                ),
+                (
+                    Str::lit(
+                        "WITH d(a) AS (VALUES('foo')) SELECT x.rowid FROM f x JOIN d ON 1 WHERE a MATCH 'foo'",
+                    ),
+                    Fts5ErrorKind::Ambiguous,
+                ),
+                (
+                    Str::lit(
+                        "SELECT x.rowid FROM f x JOIN f y ON x.rowid = y.rowid AND f MATCH 'foo'",
+                    ),
+                    Fts5ErrorKind::Ambiguous,
+                ),
+                (
+                    Str::lit("SELECT rowid FROM f WHERE f MATCH (SELECT 'foo')"),
+                    Fts5ErrorKind::Unsupported,
+                ),
+                (
+                    Str::lit(
+                        "SELECT rowid FROM f WHERE f MATCH coalesce((SELECT a FROM t WHERE t.id = f.rowid LIMIT 1), 'foo')",
+                    ),
+                    Fts5ErrorKind::Unsupported,
+                ),
+            ],
+        );
         // Correlated DML subquery with outer MATCH RHS resolves per row.
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE qs(id INTEGER PRIMARY KEY, term TEXT, n INT)".to_string(),
-                "INSERT INTO qs VALUES(1, 'foo', -1), (2, 'none', -1), (3, 'baz', -1)".to_string(),
-                "UPDATE qs SET n = (SELECT count(*) FROM f WHERE f MATCH qs.term)".to_string(),
+                Str::lit("CREATE TABLE qs(id INTEGER PRIMARY KEY, term TEXT, n INT)"),
+                Str::lit("INSERT INTO qs VALUES(1, 'foo', -1), (2, 'none', -1), (3, 'baz', -1)"),
+                Str::lit("UPDATE qs SET n = (SELECT count(*) FROM f WHERE f MATCH qs.term)"),
             ],
         )?;
         assert_fts5_ids(db, "SELECT n FROM qs ORDER BY id", &[], &[1, 0, 1])?;
@@ -3125,35 +3618,47 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE dr(rowid INTEGER, x TEXT); INSERT INTO dr VALUES(12, 'hello');"
-                    .to_string(),
-                "CREATE VIRTUAL TABLE fdr USING fts5(x, content='dr')".to_string(),
-                "INSERT INTO fdr(rowid, x) VALUES(12, 'hello')".to_string(),
-                "CREATE TABLE tk(k TEXT, x TEXT); INSERT INTO tk VALUES('27', 'world');"
-                    .to_string(),
-                "CREATE VIRTUAL TABLE ftk USING fts5(x, content='tk', content_rowid='k')"
-                    .to_string(),
-                "INSERT INTO ftk(rowid, x) VALUES(27, 'world')".to_string(),
+                Str::lit(
+                    "CREATE TABLE dr(rowid INTEGER, x TEXT); INSERT INTO dr VALUES(12, 'hello');",
+                ),
+                Str::lit("CREATE VIRTUAL TABLE fdr USING fts5(x, content='dr')"),
+                Str::lit("INSERT INTO fdr(rowid, x) VALUES(12, 'hello')"),
+                Str::lit("CREATE TABLE tk(k TEXT, x TEXT); INSERT INTO tk VALUES('27', 'world');"),
+                Str::lit("CREATE VIRTUAL TABLE ftk USING fts5(x, content='tk', content_rowid='k')"),
+                Str::lit("INSERT INTO ftk(rowid, x) VALUES(27, 'world')"),
             ],
         )?;
         assert_fts5_cells(
             db,
             &[
-                ("SELECT rowid, x FROM fdr".to_string(), 0, "12".to_string()),
+                (Str::lit("SELECT rowid, x FROM fdr"), 0, Str::lit("12")),
                 (
-                    "SELECT rowid, x FROM fdr WHERE fdr MATCH 'hello'".to_string(),
+                    Str::lit("SELECT rowid, x FROM fdr WHERE fdr MATCH 'hello'"),
                     1,
-                    "hello".to_string(),
+                    Str::lit("hello"),
                 ),
                 (
-                    "SELECT rowid, x FROM ftk WHERE ftk MATCH 'world'".to_string(),
+                    Str::lit("SELECT rowid, x FROM ftk WHERE ftk MATCH 'world'"),
                     1,
-                    "world".to_string(),
+                    Str::lit("world"),
                 ),
             ],
         )?;
         // Trigger-internal changes()/last_insert_rowid() and top-level delete last_insert_rowid() == 0.
-        fts5_exec_all(db, &["CREATE TABLE src(id INTEGER PRIMARY KEY, x TEXT)".to_string(), "CREATE TABLE log(c INT, r INT)".to_string(), "CREATE VIRTUAL TABLE fsrc USING fts5(x, content='src', content_rowid='id')".to_string(), "CREATE TRIGGER src_ai AFTER INSERT ON src BEGIN INSERT INTO fsrc(rowid, x) VALUES(new.id + 10, new.x); INSERT INTO log VALUES(changes(), last_insert_rowid()); END".to_string(), "INSERT INTO src VALUES(5, 'please')".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE src(id INTEGER PRIMARY KEY, x TEXT)"),
+                Str::lit("CREATE TABLE log(c INT, r INT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE fsrc USING fts5(x, content='src', content_rowid='id')",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER src_ai AFTER INSERT ON src BEGIN INSERT INTO fsrc(rowid, x) VALUES(new.id + 10, new.x); INSERT INTO log VALUES(changes(), last_insert_rowid()); END",
+                ),
+                Str::lit("INSERT INTO src VALUES(5, 'please')"),
+            ],
+        )?;
         assert_eq!(db.changes(), 1);
         assert_eq!(db.last_insert_rowid(), 5);
         assert_eq!(&*fts_t_str_at(db, "SELECT c, r FROM log", 0, 0)?, "1");
@@ -3168,12 +3673,12 @@ fn fts5_shadow_locks_tokenize_quoting_match_grammar_subqueries_counters_and_toke
         let big = "a".repeat(FTS_MAX_TOKEN_BYTES as usize);
         let _ = db.exec_params(
             "INSERT INTO f(rowid, a, b) VALUES(99, ?1, '')",
-            &[OwnedVal::text(&format!("{big}b"))],
+            &[OwnedVal::text(&Str::from(format!("{big}b")))],
         )?;
         assert_fts5_match_ids(
             db,
             "SELECT rowid FROM f WHERE f MATCH ?1",
-            &format!("{big}c"),
+            &Str::from(format!("{big}c")),
             &[99],
         )?;
         Ok(())
@@ -3189,7 +3694,19 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // Missing external-content row fails Corrupt only when a declared column of the drifted row is read.
-        fts5_exec_all(db, &["CREATE TABLE d(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO d VALUES(1, 'alpha'), (2, 'alpha');".to_string(), "CREATE VIRTUAL TABLE f USING fts5(body, content='d', content_rowid='id')".to_string(), "INSERT INTO f(rowid, body) VALUES(1, 'alpha'), (2, 'alpha')".to_string(), "DELETE FROM d WHERE id = 2".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE d(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO d VALUES(1, 'alpha'), (2, 'alpha');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE f USING fts5(body, content='d', content_rowid='id')",
+                ),
+                Str::lit("INSERT INTO f(rowid, body) VALUES(1, 'alpha'), (2, 'alpha')"),
+                Str::lit("DELETE FROM d WHERE id = 2"),
+            ],
+        )?;
         assert_fts5_ids(
             db,
             "SELECT rowid FROM f WHERE f MATCH 'alpha' ORDER BY rowid",
@@ -3204,16 +3721,17 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             db,
             &[
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha'".to_string(),
+                    Str::lit("SELECT rowid, body FROM f WHERE f MATCH 'alpha'"),
                     Fts5ErrorKind::Corrupt,
                 ),
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid = 2".to_string(),
+                    Str::lit("SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid = 2"),
                     Fts5ErrorKind::Corrupt,
                 ),
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' ORDER BY rowid DESC LIMIT 1"
-                        .to_string(),
+                    Str::lit(
+                        "SELECT rowid, body FROM f WHERE f MATCH 'alpha' ORDER BY rowid DESC LIMIT 1",
+                    ),
                     Fts5ErrorKind::Corrupt,
                 ),
             ],
@@ -3222,31 +3740,33 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             db,
             &[
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid = 1".to_string(),
+                    Str::lit("SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid = 1"),
                     1,
-                    "alpha".to_string(),
+                    Str::lit("alpha"),
                 ),
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid < 2".to_string(),
+                    Str::lit("SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid < 2"),
                     1,
-                    "alpha".to_string(),
+                    Str::lit("alpha"),
                 ),
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid != 2".to_string(),
+                    Str::lit("SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid != 2"),
                     1,
-                    "alpha".to_string(),
+                    Str::lit("alpha"),
                 ),
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid IN (1, 99)"
-                        .to_string(),
+                    Str::lit(
+                        "SELECT rowid, body FROM f WHERE f MATCH 'alpha' AND rowid IN (1, 99)",
+                    ),
                     1,
-                    "alpha".to_string(),
+                    Str::lit("alpha"),
                 ),
                 (
-                    "SELECT rowid, body FROM f WHERE f MATCH 'alpha' ORDER BY rowid LIMIT 1"
-                        .to_string(),
+                    Str::lit(
+                        "SELECT rowid, body FROM f WHERE f MATCH 'alpha' ORDER BY rowid LIMIT 1",
+                    ),
                     1,
-                    "alpha".to_string(),
+                    Str::lit("alpha"),
                 ),
             ],
         )?;
@@ -3269,7 +3789,21 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             &[],
         )?;
         // Ordered LIMIT/OFFSET, wildcards, aliases, ordinals, and folded uncorrelated predicates skip drifted rows.
-        fts5_exec_all(db, &["CREATE TABLE doff(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO doff VALUES(1, 'alpha 1'), (2, 'alpha 2'), (3, 'alpha 3');".to_string(), "CREATE VIRTUAL TABLE foff USING fts5(body, content='doff', content_rowid='id')".to_string(), "INSERT INTO foff(rowid, body) VALUES(1, 'alpha 1'), (2, 'alpha 2'), (3, 'alpha 3')".to_string(), "DELETE FROM doff WHERE id IN (1, 3)".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE doff(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO doff VALUES(1, 'alpha 1'), (2, 'alpha 2'), (3, 'alpha 3');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE foff USING fts5(body, content='doff', content_rowid='id')",
+                ),
+                Str::lit(
+                    "INSERT INTO foff(rowid, body) VALUES(1, 'alpha 1'), (2, 'alpha 2'), (3, 'alpha 3')",
+                ),
+                Str::lit("DELETE FROM doff WHERE id IN (1, 3)"),
+            ],
+        )?;
         assert_fts5_cells(db, &(*FTS5_DRIFT_SLICE_CASES))?;
         for sql in (*FTS5_DRIFT_EMPTY_SQL).iter() {
             assert_fts5_ids(db, sql, &[], &[])?;
@@ -3389,11 +3923,22 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             }
         }
         // ORDER BY bare name shadowed by a SELECT alias sorts by the alias, not physical rowid.
-        fts5_exec_all(db, &["CREATE TABLE dal(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO dal VALUES(1, 'alpha z'), (2, 'alpha a');".to_string(), "CREATE VIRTUAL TABLE fal USING fts5(body, content='dal', content_rowid='id')".to_string(), "INSERT INTO fal(rowid, body) VALUES(1, 'alpha z'), (2, 'alpha a')".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE dal(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO dal VALUES(1, 'alpha z'), (2, 'alpha a');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE fal USING fts5(body, content='dal', content_rowid='id')",
+                ),
+                Str::lit("INSERT INTO fal(rowid, body) VALUES(1, 'alpha z'), (2, 'alpha a')"),
+            ],
+        )?;
         assert_fts5_cells(db, &(*FTS5_ALIAS_ORDER_CASES))?;
         // Repeated large bound ?1 in rowid IN list does not duplicate bytes into FtsSourcePlan.
         let big_in_val = "x".repeat(65_536);
-        let mut in_sql = String::with_capacity(1024);
+        let mut in_sql = Str::with_capacity(1024);
         in_sql.push_str("SELECT rowid FROM fal WHERE fal MATCH 'alpha' AND rowid IN (");
         for in_i in 0u64..64 {
             if in_i > 0 {
@@ -3409,7 +3954,7 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
         for i in 0..prefix.len() as u64 {
             big_q[i as usize] = prefix.as_bytes()[i as usize];
         }
-        let mut m_sql = String::with_capacity(2048);
+        let mut m_sql = Str::with_capacity(2048);
         m_sql.push_str("SELECT rowid FROM fal WHERE ");
         for mi in 0u64..64 {
             if mi > 0 {
@@ -3473,15 +4018,15 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             db,
             &[
                 (
-                    "SELECT rowid FROM f WHERE f MATCH 'alpha' AND body IS NULL".to_string(),
+                    Str::lit("SELECT rowid FROM f WHERE f MATCH 'alpha' AND body IS NULL"),
                     Fts5ErrorKind::Corrupt,
                 ),
                 (
-                    "SELECT rowid FROM f WHERE f MATCH 'alpha' AND body = 'nope'".to_string(),
+                    Str::lit("SELECT rowid FROM f WHERE f MATCH 'alpha' AND body = 'nope'"),
                     Fts5ErrorKind::Corrupt,
                 ),
                 (
-                    "SELECT count(body) FROM f WHERE f MATCH 'alpha' LIMIT 1".to_string(),
+                    Str::lit("SELECT count(body) FROM f WHERE f MATCH 'alpha' LIMIT 1"),
                     Fts5ErrorKind::Corrupt,
                 ),
             ],
@@ -3531,31 +4076,58 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             Fts5ErrorKind::Corrupt,
         );
         // Non-rowid-alias content_rowid: full scan filters like BETWEEN i64.MIN AND i64.MAX; MATCH respects affinity/collation.
-        fts5_exec_all(db, &["CREATE TABLE cb(k BLOB, body TEXT); INSERT INTO cb VALUES(NULL, 'hello'), ('abc', 'hello'), (X'01', 'hello'), (2.0, 'r2'), (2.5, 'r25'), ('4', 't4'), (5, 'i5');".to_string(), "CREATE VIRTUAL TABLE fb USING fts5(body, content='cb', content_rowid='k')".to_string(), "INSERT INTO fb(rowid, body) VALUES(2, 'hello'), (4, 'hello'), (5, 'hello')".to_string(), "CREATE TABLE ct(k TEXT, body TEXT); INSERT INTO ct VALUES(NULL, 'x'), ('abc', 'x'), ('-1', 'x'), ('99', 'x'), ('4', 't4'), ('04', 't04'), (2.0, 'r2');".to_string(), "CREATE VIRTUAL TABLE ft USING fts5(body, content='ct', content_rowid='k')".to_string(), "INSERT INTO ft(rowid, body) VALUES(2, 'hello'), (4, 'hello')".to_string(), "CREATE TABLE cr(k TEXT COLLATE RTRIM, body TEXT); INSERT INTO cr VALUES('4  ', 'four');".to_string(), "CREATE VIRTUAL TABLE fr USING fts5(body, content='cr', content_rowid='k')".to_string(), "INSERT INTO fr(rowid, body) VALUES(4, 'hello')".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE cb(k BLOB, body TEXT); INSERT INTO cb VALUES(NULL, 'hello'), ('abc', 'hello'), (X'01', 'hello'), (2.0, 'r2'), (2.5, 'r25'), ('4', 't4'), (5, 'i5');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE fb USING fts5(body, content='cb', content_rowid='k')",
+                ),
+                Str::lit(
+                    "INSERT INTO fb(rowid, body) VALUES(2, 'hello'), (4, 'hello'), (5, 'hello')",
+                ),
+                Str::lit(
+                    "CREATE TABLE ct(k TEXT, body TEXT); INSERT INTO ct VALUES(NULL, 'x'), ('abc', 'x'), ('-1', 'x'), ('99', 'x'), ('4', 't4'), ('04', 't04'), (2.0, 'r2');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE ft USING fts5(body, content='ct', content_rowid='k')",
+                ),
+                Str::lit("INSERT INTO ft(rowid, body) VALUES(2, 'hello'), (4, 'hello')"),
+                Str::lit(
+                    "CREATE TABLE cr(k TEXT COLLATE RTRIM, body TEXT); INSERT INTO cr VALUES('4  ', 'four');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE fr USING fts5(body, content='cr', content_rowid='k')",
+                ),
+                Str::lit("INSERT INTO fr(rowid, body) VALUES(4, 'hello')"),
+            ],
+        )?;
         assert_fts5_ids(db, "SELECT rowid FROM fb ORDER BY rowid", &[], &[2, 2, 5])?;
         assert_fts5_ids(db, "SELECT rowid FROM ft ORDER BY rowid", &[], &[2, 4, 4])?;
         assert_fts5_cells(
             db,
             &[
                 (
-                    "SELECT body FROM fb WHERE fb MATCH 'hello' AND rowid = 2".to_string(),
+                    Str::lit("SELECT body FROM fb WHERE fb MATCH 'hello' AND rowid = 2"),
                     0,
-                    "r2".to_string(),
+                    Str::lit("r2"),
                 ),
                 (
-                    "SELECT body FROM fb WHERE fb MATCH 'hello' AND rowid = 5".to_string(),
+                    Str::lit("SELECT body FROM fb WHERE fb MATCH 'hello' AND rowid = 5"),
                     0,
-                    "i5".to_string(),
+                    Str::lit("i5"),
                 ),
                 (
-                    "SELECT body FROM ft WHERE ft MATCH 'hello' AND rowid = 4".to_string(),
+                    Str::lit("SELECT body FROM ft WHERE ft MATCH 'hello' AND rowid = 4"),
                     0,
-                    "t4".to_string(),
+                    Str::lit("t4"),
                 ),
                 (
-                    "SELECT body FROM fr WHERE fr MATCH 'hello' AND rowid = 4".to_string(),
+                    Str::lit("SELECT body FROM fr WHERE fr MATCH 'hello' AND rowid = 4"),
                     0,
-                    "four".to_string(),
+                    Str::lit("four"),
                 ),
             ],
         )?;
@@ -3570,7 +4142,21 @@ fn fts5_drift_corrupt_laziness_content_rowid_affinity_and_rhs_rowid_shadowing() 
             Fts5ErrorKind::Corrupt,
         );
         // Implicit rowid/_rowid_/oid and hidden rank shadow outer columns on MATCH RHS.
-        fts5_exec_all(db, &["CREATE TABLE d2(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO d2 VALUES(1, '1'), (2, '2');".to_string(), "CREATE VIRTUAL TABLE f2 USING fts5(body, content='d2', content_rowid='id')".to_string(), "INSERT INTO f2(rowid, body) VALUES(1, '1'), (2, '2')".to_string(), "CREATE TABLE qs(n INT, rank TEXT, q TEXT); INSERT INTO qs VALUES(0, '2', '1');".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE d2(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO d2 VALUES(1, '1'), (2, '2');",
+                ),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE f2 USING fts5(body, content='d2', content_rowid='id')",
+                ),
+                Str::lit("INSERT INTO f2(rowid, body) VALUES(1, '1'), (2, '2')"),
+                Str::lit(
+                    "CREATE TABLE qs(n INT, rank TEXT, q TEXT); INSERT INTO qs VALUES(0, '2', '1');",
+                ),
+            ],
+        )?;
         for sql in (*FTS5_RHS_SHADOW_SQL).iter() {
             assert_fts5_error(db, sql, Fts5ErrorKind::Unsupported);
         }
@@ -3600,11 +4186,12 @@ fn fts5_deleting_missing_or_already_deleted_rowid_fails_corrupt_without_mutating
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(),
-                "CREATE VIRTUAL TABLE ft USING fts5(a, b, content='t', content_rowid='id')"
-                    .to_string(),
-                "INSERT INTO ft(rowid, a, b) VALUES(1, 'hello world', 'one')".to_string(),
-                "INSERT INTO ft(rowid, a, b) VALUES(2, 'foo bar', 'two')".to_string(),
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE ft USING fts5(a, b, content='t', content_rowid='id')",
+                ),
+                Str::lit("INSERT INTO ft(rowid, a, b) VALUES(1, 'hello world', 'one')"),
+                Str::lit("INSERT INTO ft(rowid, a, b) VALUES(2, 'foo bar', 'two')"),
             ],
         )?;
         let stats0 = fts5_read_shadow_stats(db, "ft")?;
@@ -3656,11 +4243,12 @@ fn fts5_duplicate_rowid_insert_fails_constraint_and_conflict_clauses_fail_unsupp
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE t(id INTEGER PRIMARY KEY, body TEXT)".to_string(),
-                "CREATE VIRTUAL TABLE ft USING fts5(body, content='t', content_rowid='id')"
-                    .to_string(),
-                "INSERT INTO t VALUES(1, 'alpha beta')".to_string(),
-                "INSERT INTO ft(rowid, body) VALUES(1, 'alpha beta')".to_string(),
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, body TEXT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE ft USING fts5(body, content='t', content_rowid='id')",
+                ),
+                Str::lit("INSERT INTO t VALUES(1, 'alpha beta')"),
+                Str::lit("INSERT INTO ft(rowid, body) VALUES(1, 'alpha beta')"),
             ],
         )?;
         let stats0 = fts5_read_shadow_stats(db, "ft")?;
@@ -3732,13 +4320,13 @@ fn fts5_duplicate_rowid_insert_fails_constraint_and_conflict_clauses_fail_unsupp
         fts5_exec_all(
             db,
             &[
-                "DROP TRIGGER t_au".to_string(),
-                "UPDATE t SET body = 'alpha beta' WHERE id = 1".to_string(),
-                "INSERT INTO ft(ft, rowid, body) VALUES('delete', 1, 'alpha upd')".to_string(),
-                "INSERT INTO ft(rowid, body) VALUES(1, 'alpha beta')".to_string(),
-                "INSERT INTO ft(ft, rowid, body) VALUES('delete', 1, 'alpha beta')".to_string(),
-                "UPDATE t SET body = 'gamma delta' WHERE id = 1".to_string(),
-                "INSERT INTO ft(rowid, body) VALUES(1, 'gamma delta')".to_string(),
+                Str::lit("DROP TRIGGER t_au"),
+                Str::lit("UPDATE t SET body = 'alpha beta' WHERE id = 1"),
+                Str::lit("INSERT INTO ft(ft, rowid, body) VALUES('delete', 1, 'alpha upd')"),
+                Str::lit("INSERT INTO ft(rowid, body) VALUES(1, 'alpha beta')"),
+                Str::lit("INSERT INTO ft(ft, rowid, body) VALUES('delete', 1, 'alpha beta')"),
+                Str::lit("UPDATE t SET body = 'gamma delta' WHERE id = 1"),
+                Str::lit("INSERT INTO ft(rowid, body) VALUES(1, 'gamma delta')"),
             ],
         )?;
         assert_eq!(b10e_read_i64(db, "SELECT count(*) FROM ft_docsize")?, 1);
@@ -3897,9 +4485,9 @@ fn fts5_contentless_delete_1_v2_tombstones_edge_rowids_rehash_compaction_and_sub
         fts5_exec_all(
             db,
             &[
-                "INSERT INTO s(rowid, a, b) VALUES (1, 'running cats', 'café')".to_string(),
-                "INSERT INTO s(rowid, a, b) VALUES (2, '', '')".to_string(),
-                "INSERT INTO s(rowid, a, b) VALUES (3, 'dogs', 'ǖ')".to_string(),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (1, 'running cats', 'café')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (2, '', '')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (3, 'dogs', 'ǖ')"),
             ],
         )?;
         assert_fts5_ids(db, "SELECT rowid FROM s WHERE s MATCH 'run'", &[], &[1])?;
@@ -3929,29 +4517,32 @@ fn fts5_contentless_delete_1_v2_tombstones_edge_rowids_rehash_compaction_and_sub
         fts5_exec_all(
             db,
             &[
-                "INSERT INTO s(rowid, a, b) VALUES (0, 'zero', '')".to_string(),
-                "INSERT INTO s(rowid, a, b) VALUES (-5, 'negative', '')".to_string(),
-                "INSERT INTO s(rowid, a, b) VALUES (5000000000, 'huge', '')".to_string(),
-                "DELETE FROM s WHERE rowid = 0".to_string(),
-                "DELETE FROM s WHERE rowid = -5".to_string(),
-                "DELETE FROM s WHERE rowid = 5000000000".to_string(),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (0, 'zero', '')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (-5, 'negative', '')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (5000000000, 'huge', '')"),
+                Str::lit("DELETE FROM s WHERE rowid = 0"),
+                Str::lit("DELETE FROM s WHERE rowid = -5"),
+                Str::lit("DELETE FROM s WHERE rowid = 5000000000"),
             ],
         )?;
         for &term in ["zero", "negat", "huge"].iter() {
             assert_eq!(
-                fts5_row_count(db, &format!("SELECT rowid FROM s WHERE s MATCH '{term}'"))?,
+                fts5_row_count(
+                    db,
+                    &Str::from(format!("SELECT rowid FROM s WHERE s MATCH '{term}'"))
+                )?,
                 0
             );
         }
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE doc(id INTEGER PRIMARY KEY, sid TEXT)".to_string(),
-                "INSERT INTO doc VALUES (10, 'd10'), (11, 'd11')".to_string(),
-                "INSERT INTO s(rowid, a, b) VALUES (10, 'subqten', ''), (11, 'subqeleven', '')"
-                    .to_string(),
-                "DELETE FROM s WHERE rowid = (SELECT id FROM doc WHERE sid = 'missing')"
-                    .to_string(),
+                Str::lit("CREATE TABLE doc(id INTEGER PRIMARY KEY, sid TEXT)"),
+                Str::lit("INSERT INTO doc VALUES (10, 'd10'), (11, 'd11')"),
+                Str::lit(
+                    "INSERT INTO s(rowid, a, b) VALUES (10, 'subqten', ''), (11, 'subqeleven', '')",
+                ),
+                Str::lit("DELETE FROM s WHERE rowid = (SELECT id FROM doc WHERE sid = 'missing')"),
             ],
         )?;
         assert_eq!(b10e_read_i64(db, "SELECT changes()")?, 0);
@@ -3985,16 +4576,20 @@ fn fts5_contentless_delete_1_v2_tombstones_edge_rowids_rehash_compaction_and_sub
         for i in 100u64..140 {
             fts_t_exec(
                 db,
-                &format!("INSERT INTO s(rowid, a, b) VALUES ({i}, 'commonitem tok{i}', 'v')"),
+                &Str::from(format!(
+                    "INSERT INTO s(rowid, a, b) VALUES ({i}, 'commonitem tok{i}', 'v')"
+                )),
             )?;
         }
         for j in 100u64..130 {
-            fts_t_exec(db, &format!("DELETE FROM s WHERE rowid = {j}"))?;
+            fts_t_exec(db, &Str::from(format!("DELETE FROM s WHERE rowid = {j}")))?;
         }
         for k in 140u64..160 {
             fts_t_exec(
                 db,
-                &format!("INSERT INTO s(rowid, a, b) VALUES ({k}, 'commonitem tok{k}', 'v')"),
+                &Str::from(format!(
+                    "INSERT INTO s(rowid, a, b) VALUES ({k}, 'commonitem tok{k}', 'v')"
+                )),
             )?;
         }
         assert_eq!(
@@ -4028,7 +4623,30 @@ fn fts5_trigger_when_exists_and_delete_from_fts_with_new_old_subqueries() -> Tes
         let db = Database::open_writer("/fts_trig.db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        fts5_exec_all(db, &["CREATE TABLE parent(id TEXT PRIMARY KEY, ready INT NOT NULL)".to_string(), "CREATE TABLE child(id TEXT PRIMARY KEY, pid TEXT NOT NULL, body TEXT NOT NULL)".to_string(), "CREATE TABLE doc(id INTEGER PRIMARY KEY, sid TEXT NOT NULL UNIQUE)".to_string(), "CREATE VIRTUAL TABLE idx USING fts5(body, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2')".to_string(), "CREATE TRIGGER ch_ai AFTER INSERT ON child WHEN EXISTS (SELECT 1 FROM parent AS p WHERE p.id = NEW.pid AND p.ready = 1) BEGIN DELETE FROM idx WHERE rowid = (SELECT id FROM doc WHERE sid = NEW.id); DELETE FROM doc WHERE sid = NEW.id; INSERT INTO doc(sid) VALUES (NEW.id); INSERT INTO idx(rowid, body) SELECT id, NEW.body FROM doc WHERE sid = NEW.id; END".to_string(), "CREATE TRIGGER ch_au AFTER UPDATE OF body ON child WHEN EXISTS (SELECT 1 FROM parent AS p WHERE p.id = NEW.pid AND p.ready = 1) BEGIN DELETE FROM idx WHERE rowid = (SELECT id FROM doc WHERE sid = NEW.id); DELETE FROM doc WHERE sid = NEW.id; INSERT INTO doc(sid) VALUES (NEW.id); INSERT INTO idx(rowid, body) SELECT id, NEW.body FROM doc WHERE sid = NEW.id; END".to_string(), "CREATE TRIGGER ch_ad AFTER DELETE ON child WHEN EXISTS (SELECT 1 FROM parent AS p WHERE p.id = OLD.pid) BEGIN DELETE FROM idx WHERE rowid = (SELECT id FROM doc WHERE sid = OLD.id); DELETE FROM doc WHERE sid = OLD.id; END".to_string(), "INSERT INTO parent VALUES ('p0', 0), ('p1', 1)".to_string(), "INSERT INTO child VALUES ('c0', 'p0', 'ignored')".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE parent(id TEXT PRIMARY KEY, ready INT NOT NULL)"),
+                Str::lit(
+                    "CREATE TABLE child(id TEXT PRIMARY KEY, pid TEXT NOT NULL, body TEXT NOT NULL)",
+                ),
+                Str::lit("CREATE TABLE doc(id INTEGER PRIMARY KEY, sid TEXT NOT NULL UNIQUE)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE idx USING fts5(body, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2')",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER ch_ai AFTER INSERT ON child WHEN EXISTS (SELECT 1 FROM parent AS p WHERE p.id = NEW.pid AND p.ready = 1) BEGIN DELETE FROM idx WHERE rowid = (SELECT id FROM doc WHERE sid = NEW.id); DELETE FROM doc WHERE sid = NEW.id; INSERT INTO doc(sid) VALUES (NEW.id); INSERT INTO idx(rowid, body) SELECT id, NEW.body FROM doc WHERE sid = NEW.id; END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER ch_au AFTER UPDATE OF body ON child WHEN EXISTS (SELECT 1 FROM parent AS p WHERE p.id = NEW.pid AND p.ready = 1) BEGIN DELETE FROM idx WHERE rowid = (SELECT id FROM doc WHERE sid = NEW.id); DELETE FROM doc WHERE sid = NEW.id; INSERT INTO doc(sid) VALUES (NEW.id); INSERT INTO idx(rowid, body) SELECT id, NEW.body FROM doc WHERE sid = NEW.id; END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER ch_ad AFTER DELETE ON child WHEN EXISTS (SELECT 1 FROM parent AS p WHERE p.id = OLD.pid) BEGIN DELETE FROM idx WHERE rowid = (SELECT id FROM doc WHERE sid = OLD.id); DELETE FROM doc WHERE sid = OLD.id; END",
+                ),
+                Str::lit("INSERT INTO parent VALUES ('p0', 0), ('p1', 1)"),
+                Str::lit("INSERT INTO child VALUES ('c0', 'p0', 'ignored')"),
+            ],
+        )?;
         assert_eq!(
             fts5_row_count(db, "SELECT rowid FROM idx WHERE idx MATCH 'ignor'")?,
             0
@@ -4041,7 +4659,7 @@ fn fts5_trigger_when_exists_and_delete_from_fts_with_new_old_subqueries() -> Tes
             assert_eq!(
                 fts5_row_count(
                     db,
-                    &format!("SELECT rowid FROM idx WHERE idx MATCH '{term}'")
+                    &Str::from(format!("SELECT rowid FROM idx WHERE idx MATCH '{term}'"))
                 )?,
                 1
             );
@@ -4114,16 +4732,17 @@ fn fts5_real_rowid_bounds_hidden_column_delete_and_non_external_content_rowid() 
             db,
             &[
                 (
-                    "CREATE VIRTUAL TABLE bad_cr1 USING fts5(x, content_rowid='c0')".to_string(),
+                    Str::lit("CREATE VIRTUAL TABLE bad_cr1 USING fts5(x, content_rowid='c0')"),
                     Fts5ErrorKind::Unsupported,
                 ),
                 (
-                    "CREATE VIRTUAL TABLE bad_cr2 USING fts5(x, content='', content_rowid='c0')"
-                        .to_string(),
+                    Str::lit(
+                        "CREATE VIRTUAL TABLE bad_cr2 USING fts5(x, content='', content_rowid='c0')",
+                    ),
                     Fts5ErrorKind::Unsupported,
                 ),
                 (
-                    "CREATE VIRTUAL TABLE bad_cr3 USING fts5(x, content_rowid='')".to_string(),
+                    Str::lit("CREATE VIRTUAL TABLE bad_cr3 USING fts5(x, content_rowid='')"),
                     Fts5ErrorKind::Unsupported,
                 ),
             ],
@@ -4151,7 +4770,28 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
         let db = &mut *db_scope;
         // Trigger subqueries require explicit NEW./OLD. qualifier, reject main.new.*,
         // and use Affinity.None for non-rowid columns (Affinity.Integer for INTEGER PRIMARY KEY).
-        fts5_exec_all(db, &["CREATE TABLE t(id INTEGER PRIMARY KEY, n INT, s TEXT, r REAL, b INT)".to_string(), "CREATE TABLE u(x INT)".to_string(), "CREATE TABLE log(tag TEXT)".to_string(), "INSERT INTO u VALUES (1)".to_string(), "CREATE TRIGGER tr_aff_n AFTER INSERT ON t WHEN EXISTS (SELECT 1 WHERE NEW.n = '1') BEGIN INSERT INTO log VALUES ('bad_n'); END".to_string(), "CREATE TRIGGER tr_aff_s AFTER INSERT ON t WHEN EXISTS (SELECT 1 WHERE NEW.s = 1) BEGIN INSERT INTO log VALUES ('bad_s'); END".to_string(), "CREATE TRIGGER tr_aff_id AFTER INSERT ON t WHEN EXISTS (SELECT 1 WHERE NEW.id = '7') BEGIN INSERT INTO log VALUES ('ok_id'); END".to_string(), "CREATE TRIGGER tr_alias AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM u AS old WHERE old.x = NEW.n) BEGIN INSERT INTO log VALUES ('ok_alias'); END".to_string(), "INSERT INTO t VALUES (7, 1, '1', 1, 2)".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, n INT, s TEXT, r REAL, b INT)"),
+                Str::lit("CREATE TABLE u(x INT)"),
+                Str::lit("CREATE TABLE log(tag TEXT)"),
+                Str::lit("INSERT INTO u VALUES (1)"),
+                Str::lit(
+                    "CREATE TRIGGER tr_aff_n AFTER INSERT ON t WHEN EXISTS (SELECT 1 WHERE NEW.n = '1') BEGIN INSERT INTO log VALUES ('bad_n'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_aff_s AFTER INSERT ON t WHEN EXISTS (SELECT 1 WHERE NEW.s = 1) BEGIN INSERT INTO log VALUES ('bad_s'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_aff_id AFTER INSERT ON t WHEN EXISTS (SELECT 1 WHERE NEW.id = '7') BEGIN INSERT INTO log VALUES ('ok_id'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_alias AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM u AS old WHERE old.x = NEW.n) BEGIN INSERT INTO log VALUES ('ok_alias'); END",
+                ),
+                Str::lit("INSERT INTO t VALUES (7, 1, '1', 1, 2)"),
+            ],
+        )?;
         assert_eq!(
             fts5_row_count(db, "SELECT tag FROM log WHERE tag LIKE 'bad%'")?,
             0
@@ -4159,7 +4799,7 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
         assert_fts5_tag_counts(
             db,
             "log",
-            &[("ok_id".to_string(), 1), ("ok_alias".to_string(), 1)],
+            &[(Str::lit("ok_id"), 1), (Str::lit("ok_alias"), 1)],
         )?;
         // REAL promotion for OLD.r stored as integer.
         fts_t_exec(
@@ -4167,7 +4807,7 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             "CREATE TRIGGER tr_real AFTER DELETE ON t WHEN EXISTS (SELECT 1 WHERE typeof(OLD.r) = 'real') BEGIN INSERT INTO log VALUES ('ok_real'); END",
         )?;
         fts_t_exec(db, "DELETE FROM t WHERE id = 7")?;
-        assert_fts5_tag_counts(db, "log", &[("ok_real".to_string(), 1)])?;
+        assert_fts5_tag_counts(db, "log", &[(Str::lit("ok_real"), 1)])?;
         // Unqualified owner column and main.new.* fail closed, never silently binding to NEW.
         assert_fts5_trigger_error(
             db,
@@ -4188,16 +4828,37 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             assert_fts5_error(db, sql, Fts5ErrorKind::Any);
         }
         // Aliased/unused CTE named `new`, column-level alias shadowing, AFTER UPDATE shadowing, and nested EXISTS.
-        fts5_exec_all(db, &["CREATE TRIGGER tr_cte_new AFTER INSERT ON t WHEN EXISTS (WITH new AS (SELECT 1 AS k) SELECT 1 FROM new AS c WHERE c.k = NEW.n) BEGIN INSERT INTO log VALUES ('cte_new'); END".to_string(), "CREATE TRIGGER tr_cte_unused AFTER INSERT ON t WHEN EXISTS (WITH new AS (SELECT 1 AS k) SELECT 1 WHERE NEW.n = 1) BEGIN INSERT INTO log VALUES ('cte_unused'); END".to_string(), "CREATE TRIGGER tr_col_fall AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM u AS new WHERE new.n = 1 AND new.x = 1) BEGIN INSERT INTO log VALUES ('col_fall'); END".to_string(), "CREATE TRIGGER tr_nested_rowid AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM u WHERE NEW.n = 1 AND EXISTS (SELECT 1 WHERE NEW.n = 1)) BEGIN INSERT INTO log VALUES ('nested_rowid'); END".to_string(), "CREATE TRIGGER tr_upd_alias AFTER UPDATE ON t WHEN EXISTS (SELECT 1 FROM u AS old WHERE old.x = NEW.n) BEGIN INSERT INTO log VALUES ('upd_alias'); END".to_string(), "INSERT INTO t VALUES (10, 1, 'a', 1.0, 2)".to_string(), "UPDATE t SET b = 3 WHERE id = 10".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TRIGGER tr_cte_new AFTER INSERT ON t WHEN EXISTS (WITH new AS (SELECT 1 AS k) SELECT 1 FROM new AS c WHERE c.k = NEW.n) BEGIN INSERT INTO log VALUES ('cte_new'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_cte_unused AFTER INSERT ON t WHEN EXISTS (WITH new AS (SELECT 1 AS k) SELECT 1 WHERE NEW.n = 1) BEGIN INSERT INTO log VALUES ('cte_unused'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_col_fall AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM u AS new WHERE new.n = 1 AND new.x = 1) BEGIN INSERT INTO log VALUES ('col_fall'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_nested_rowid AFTER INSERT ON t WHEN EXISTS (SELECT 1 FROM u WHERE NEW.n = 1 AND EXISTS (SELECT 1 WHERE NEW.n = 1)) BEGIN INSERT INTO log VALUES ('nested_rowid'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_upd_alias AFTER UPDATE ON t WHEN EXISTS (SELECT 1 FROM u AS old WHERE old.x = NEW.n) BEGIN INSERT INTO log VALUES ('upd_alias'); END",
+                ),
+                Str::lit("INSERT INTO t VALUES (10, 1, 'a', 1.0, 2)"),
+                Str::lit("UPDATE t SET b = 3 WHERE id = 10"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log",
             &[
-                ("cte_new".to_string(), 1),
-                ("cte_unused".to_string(), 1),
-                ("col_fall".to_string(), 1),
-                ("nested_rowid".to_string(), 1),
-                ("upd_alias".to_string(), 1),
+                (Str::lit("cte_new"), 1),
+                (Str::lit("cte_unused"), 1),
+                (Str::lit("col_fall"), 1),
+                (Str::lit("nested_rowid"), 1),
+                (Str::lit("upd_alias"), 1),
             ],
         )?;
         fts_t_exec(
@@ -4212,18 +4873,49 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             Fts5ErrorKind::NotFound,
         )?;
         // Nested trigger NEW./OLD. binds before enclosing AS new/AS old aliases (matching SQLite resolve.c).
-        fts5_exec_all(db, &["CREATE TABLE u_sh(x INT); INSERT INTO u_sh VALUES (10);".to_string(), "CREATE TABLE u_sh2(x INT); INSERT INTO u_sh2 VALUES (20);".to_string(), "CREATE TABLE t_sh(id INT, x INT, n INT);".to_string(), "CREATE TABLE log_sh(tag TEXT);".to_string(), "CREATE TRIGGER tr_sh_ok AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE (SELECT new.x) = 999) BEGIN INSERT INTO log_sh VALUES ('ok'); END".to_string(), "CREATE TRIGGER tr_sh_no AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE (SELECT new.x) = 10) BEGIN INSERT INTO log_sh VALUES ('bad'); END".to_string(), "CREATE TRIGGER tr_sh_in AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE EXISTS (SELECT 1 FROM u_sh2 AS new WHERE new.x = 20)) BEGIN INSERT INTO log_sh VALUES ('in'); END".to_string(), "CREATE TRIGGER tr_sh_fall AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE EXISTS (SELECT 1 WHERE new.n = 7)) BEGIN INSERT INTO log_sh VALUES ('fall'); END".to_string(), "CREATE TRIGGER tr_sh_u2 AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE EXISTS (SELECT 1 FROM u_sh2 WHERE new.x = 999)) BEGIN INSERT INTO log_sh VALUES ('u2'); END".to_string(), "CREATE TRIGGER tr_sh_upd AFTER UPDATE ON t_sh WHEN EXISTS (SELECT 1 FROM (SELECT NEW.n AS a) AS old WHERE old.a = 8) BEGIN INSERT INTO log_sh VALUES ('upd'); END".to_string(), "CREATE TRIGGER tr_sh_upd_cte AFTER UPDATE ON t_sh WHEN EXISTS (WITH old AS (SELECT NEW.n AS a) SELECT 1 FROM old WHERE old.a = 8) BEGIN INSERT INTO log_sh VALUES ('upd_cte'); END".to_string(), "INSERT INTO t_sh VALUES (1, 999, 7)".to_string(), "UPDATE t_sh SET n = 8 WHERE id = 1".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE u_sh(x INT); INSERT INTO u_sh VALUES (10);"),
+                Str::lit("CREATE TABLE u_sh2(x INT); INSERT INTO u_sh2 VALUES (20);"),
+                Str::lit("CREATE TABLE t_sh(id INT, x INT, n INT);"),
+                Str::lit("CREATE TABLE log_sh(tag TEXT);"),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_ok AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE (SELECT new.x) = 999) BEGIN INSERT INTO log_sh VALUES ('ok'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_no AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE (SELECT new.x) = 10) BEGIN INSERT INTO log_sh VALUES ('bad'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_in AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE EXISTS (SELECT 1 FROM u_sh2 AS new WHERE new.x = 20)) BEGIN INSERT INTO log_sh VALUES ('in'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_fall AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE EXISTS (SELECT 1 WHERE new.n = 7)) BEGIN INSERT INTO log_sh VALUES ('fall'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_u2 AFTER INSERT ON t_sh WHEN EXISTS (SELECT 1 FROM u_sh AS new WHERE EXISTS (SELECT 1 FROM u_sh2 WHERE new.x = 999)) BEGIN INSERT INTO log_sh VALUES ('u2'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_upd AFTER UPDATE ON t_sh WHEN EXISTS (SELECT 1 FROM (SELECT NEW.n AS a) AS old WHERE old.a = 8) BEGIN INSERT INTO log_sh VALUES ('upd'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sh_upd_cte AFTER UPDATE ON t_sh WHEN EXISTS (WITH old AS (SELECT NEW.n AS a) SELECT 1 FROM old WHERE old.a = 8) BEGIN INSERT INTO log_sh VALUES ('upd_cte'); END",
+                ),
+                Str::lit("INSERT INTO t_sh VALUES (1, 999, 7)"),
+                Str::lit("UPDATE t_sh SET n = 8 WHERE id = 1"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log_sh",
             &[
-                ("ok".to_string(), 1),
-                ("bad".to_string(), 0),
-                ("in".to_string(), 1),
-                ("fall".to_string(), 1),
-                ("u2".to_string(), 1),
-                ("upd".to_string(), 1),
-                ("upd_cte".to_string(), 1),
+                (Str::lit("ok"), 1),
+                (Str::lit("bad"), 0),
+                (Str::lit("in"), 1),
+                (Str::lit("fall"), 1),
+                (Str::lit("u2"), 1),
+                (Str::lit("upd"), 1),
+                (Str::lit("upd_cte"), 1),
             ],
         )?;
         // Decorrelated v.x = new.x inside u_sh AS new fails closed (Unsupported), never binding to u_sh.x.
@@ -4235,7 +4927,7 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             Fts5ErrorKind::Unsupported,
         )?;
         // Shared 128-statement cap across sibling WHEN subqueries.
-        let mut many_when = String::with_capacity(3072);
+        let mut many_when = Str::with_capacity(3072);
         many_when.push_str("CREATE TRIGGER tr_many AFTER INSERT ON t_sh WHEN ");
         for wi in 0..=FTS5_STATEMENT_CAP {
             if wi > 0 {
@@ -4249,10 +4941,11 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE u_truth(\"true\" INT, x INT); INSERT INTO u_truth VALUES (0, 1);"
-                    .to_string(),
-                "CREATE TABLE t_r4(x INT);".to_string(),
-                "CREATE TABLE log_r4(tag TEXT);".to_string(),
+                Str::lit(
+                    "CREATE TABLE u_truth(\"true\" INT, x INT); INSERT INTO u_truth VALUES (0, 1);",
+                ),
+                Str::lit("CREATE TABLE t_r4(x INT);"),
+                Str::lit("CREATE TABLE log_r4(tag TEXT);"),
             ],
         )?;
         assert_fts5_trigger_error(
@@ -4270,19 +4963,54 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             Fts5ErrorKind::Unsupported,
         )?;
         // Trigger NEW./OLD. rowid beats implicit local rowid; explicit local rowid wins.
-        fts5_exec_all(db, &["CREATE TABLE u_imp(x INT); INSERT INTO u_imp(rowid, x) VALUES (90, 2);".to_string(), "CREATE TABLE u_ipk(id INTEGER PRIMARY KEY, x INT); INSERT INTO u_ipk VALUES (90, 2);".to_string(), "CREATE TABLE u_exp(rowid INT, x INT); INSERT INTO u_exp VALUES (90, 2);".to_string(), "CREATE TRIGGER tr_imp_new AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new WHERE new.rowid = 77 AND new.x = 2) BEGIN INSERT INTO log_r4 VALUES ('imp_new'); END".to_string(), "CREATE TRIGGER tr_imp_u AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new WHERE new.rowid = 90) BEGIN INSERT INTO log_r4 VALUES ('imp_u'); END".to_string(), "CREATE TRIGGER tr_imp_oid AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new WHERE new.oid = 77 AND new._rowid_ = 77) BEGIN INSERT INTO log_r4 VALUES ('imp_oid'); END".to_string(), "CREATE TRIGGER tr_ipk_new AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_ipk AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('ipk_new'); END".to_string(), "CREATE TRIGGER tr_exp_u AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_exp AS new WHERE new.rowid = 90 AND new._rowid_ = 77) BEGIN INSERT INTO log_r4 VALUES ('exp_u'); END".to_string(), "CREATE TRIGGER tr_exp_new AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_exp AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('exp_new'); END".to_string(), "CREATE TRIGGER tr_dup_imp AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new, u_imp AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('dup_imp'); END".to_string(), "CREATE TRIGGER tr_imp_old AFTER DELETE ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS old WHERE old.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('imp_old'); END".to_string(), "INSERT INTO t_r4(rowid, x) VALUES (77, 4);".to_string(), "DELETE FROM t_r4;".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE u_imp(x INT); INSERT INTO u_imp(rowid, x) VALUES (90, 2);"),
+                Str::lit(
+                    "CREATE TABLE u_ipk(id INTEGER PRIMARY KEY, x INT); INSERT INTO u_ipk VALUES (90, 2);",
+                ),
+                Str::lit("CREATE TABLE u_exp(rowid INT, x INT); INSERT INTO u_exp VALUES (90, 2);"),
+                Str::lit(
+                    "CREATE TRIGGER tr_imp_new AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new WHERE new.rowid = 77 AND new.x = 2) BEGIN INSERT INTO log_r4 VALUES ('imp_new'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_imp_u AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new WHERE new.rowid = 90) BEGIN INSERT INTO log_r4 VALUES ('imp_u'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_imp_oid AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new WHERE new.oid = 77 AND new._rowid_ = 77) BEGIN INSERT INTO log_r4 VALUES ('imp_oid'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_ipk_new AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_ipk AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('ipk_new'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_exp_u AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_exp AS new WHERE new.rowid = 90 AND new._rowid_ = 77) BEGIN INSERT INTO log_r4 VALUES ('exp_u'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_exp_new AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_exp AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('exp_new'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_dup_imp AFTER INSERT ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS new, u_imp AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('dup_imp'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_imp_old AFTER DELETE ON t_r4 WHEN EXISTS (SELECT 1 FROM u_imp AS old WHERE old.rowid = 77) BEGIN INSERT INTO log_r4 VALUES ('imp_old'); END",
+                ),
+                Str::lit("INSERT INTO t_r4(rowid, x) VALUES (77, 4);"),
+                Str::lit("DELETE FROM t_r4;"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log_r4",
             &[
-                ("imp_new".to_string(), 1),
-                ("imp_u".to_string(), 0),
-                ("imp_oid".to_string(), 1),
-                ("ipk_new".to_string(), 1),
-                ("exp_u".to_string(), 1),
-                ("exp_new".to_string(), 0),
-                ("dup_imp".to_string(), 1),
-                ("imp_old".to_string(), 1),
+                (Str::lit("imp_new"), 1),
+                (Str::lit("imp_u"), 0),
+                (Str::lit("imp_oid"), 1),
+                (Str::lit("ipk_new"), 1),
+                (Str::lit("exp_u"), 1),
+                (Str::lit("exp_new"), 0),
+                (Str::lit("dup_imp"), 1),
+                (Str::lit("imp_old"), 1),
             ],
         )?;
         // WITHOUT ROWID trigger target + local implicit rowid reports Ambiguous (matching SQLite).
@@ -4344,7 +5072,7 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             Ok(Some(_))
         ));
         let outer_1m = OuterScope {
-            name: "new".to_string(),
+            name: Str::lit("new"),
             cols: sel_tbl.cols.clone(),
             vals: vec![
                 OwnedVal::Int(1),
@@ -4374,15 +5102,39 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             )?;
         }
         // Compound ORDER BY ignores implicit local rowid for NEW./OLD., keeping main.new.rowid local.
-        fts5_exec_all(db, &["CREATE TABLE u_ca(y INT); INSERT INTO u_ca(rowid, y) VALUES (1, 999);".to_string(), "CREATE TABLE u_ce(x INT, rowid INT); INSERT INTO u_ce VALUES (500, 2);".to_string(), "CREATE TABLE u_cn(x INT); INSERT INTO u_cn VALUES (500);".to_string(), "CREATE TABLE t_r5(x INT);".to_string(), "CREATE TABLE log_r5(tag TEXT);".to_string(), "CREATE TRIGGER tr_cmp_exp AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT rowid AS a, y AS b FROM u_ca AS new UNION ALL SELECT x, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 2 BEGIN INSERT INTO log_r5 VALUES ('cmp_exp'); END".to_string(), "CREATE TRIGGER tr_cmp_main AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT rowid AS a, y AS b FROM u_ca AS new WHERE new.x = 4 UNION ALL SELECT x, rowid FROM u_ce AS new ORDER BY main.new.rowid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('cmp_main'); END".to_string(), "CREATE VIRTUAL TABLE ft_r5 USING fts5(body);".to_string(), "INSERT INTO ft_r5(rowid, body) VALUES (90, '77');".to_string(), "CREATE TRIGGER tr_fts_rid AFTER INSERT ON t_r5 WHEN EXISTS (SELECT 1 FROM ft_r5 AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r5 VALUES ('fts_rid'); END".to_string(), "CREATE TRIGGER tr_fts_match AFTER INSERT ON t_r5 WHEN EXISTS (SELECT 1 FROM ft_r5 AS new WHERE new.body MATCH new.rowid) BEGIN INSERT INTO log_r5 VALUES ('fts_match'); END".to_string(), "INSERT INTO t_r5(rowid, x) VALUES (77, 4);".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE TABLE u_ca(y INT); INSERT INTO u_ca(rowid, y) VALUES (1, 999);"),
+                Str::lit("CREATE TABLE u_ce(x INT, rowid INT); INSERT INTO u_ce VALUES (500, 2);"),
+                Str::lit("CREATE TABLE u_cn(x INT); INSERT INTO u_cn VALUES (500);"),
+                Str::lit("CREATE TABLE t_r5(x INT);"),
+                Str::lit("CREATE TABLE log_r5(tag TEXT);"),
+                Str::lit(
+                    "CREATE TRIGGER tr_cmp_exp AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT rowid AS a, y AS b FROM u_ca AS new UNION ALL SELECT x, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 2 BEGIN INSERT INTO log_r5 VALUES ('cmp_exp'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_cmp_main AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT rowid AS a, y AS b FROM u_ca AS new WHERE new.x = 4 UNION ALL SELECT x, rowid FROM u_ce AS new ORDER BY main.new.rowid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('cmp_main'); END",
+                ),
+                Str::lit("CREATE VIRTUAL TABLE ft_r5 USING fts5(body);"),
+                Str::lit("INSERT INTO ft_r5(rowid, body) VALUES (90, '77');"),
+                Str::lit(
+                    "CREATE TRIGGER tr_fts_rid AFTER INSERT ON t_r5 WHEN EXISTS (SELECT 1 FROM ft_r5 AS new WHERE new.rowid = 77) BEGIN INSERT INTO log_r5 VALUES ('fts_rid'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_fts_match AFTER INSERT ON t_r5 WHEN EXISTS (SELECT 1 FROM ft_r5 AS new WHERE new.body MATCH new.rowid) BEGIN INSERT INTO log_r5 VALUES ('fts_match'); END",
+                ),
+                Str::lit("INSERT INTO t_r5(rowid, x) VALUES (77, 4);"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log_r5",
             &[
-                ("cmp_exp".to_string(), 1),
-                ("cmp_main".to_string(), 1),
-                ("fts_rid".to_string(), 1),
-                ("fts_match".to_string(), 1),
+                (Str::lit("cmp_exp"), 1),
+                (Str::lit("cmp_main"), 1),
+                (Str::lit("fts_rid"), 1),
+                (Str::lit("fts_match"), 1),
             ],
         )?;
         assert_fts5_trigger_error(
@@ -4393,38 +5145,101 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             Fts5ErrorKind::Any,
         )?;
         // Trigger-bound arm projections match before later arms; LEFT JOIN MATCH keeps in_main = true.
-        fts5_exec_all(db, &["CREATE TRIGGER tr_cmp_trig_rid AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.rowid AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('trig_rid'); END".to_string(), "CREATE TRIGGER tr_cmp_trig_oid AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.rowid AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.oid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('trig_oid'); END".to_string(), "CREATE TRIGGER tr_cmp_trig_x AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.x AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('trig_x'); END".to_string(), "CREATE TRIGGER tr_cmp_trig_upd AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT x AS a, rowid AS b FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('trig_upd'); END".to_string(), "CREATE TABLE lh_r6(k INT); INSERT INTO lh_r6 VALUES (1), (90);".to_string(), "CREATE TRIGGER tr_lj_fts AFTER INSERT ON t_r5 WHEN (SELECT count(*) FROM lh_r6 LEFT JOIN ft_r5 AS new ON lh_r6.k = 90 WHERE new.body MATCH new.rowid) = 1 BEGIN INSERT INTO log_r5 VALUES ('lj_fts'); END".to_string(), "INSERT INTO t_r5(rowid, x) VALUES (76, 4);".to_string(), "UPDATE t_r5 SET x = 9 WHERE rowid = 76;".to_string()])?;
-        assert_fts5_tag_counts(
+        fts5_exec_all(
             db,
-            "log_r5",
             &[
-                ("trig_rid".to_string(), 1),
-                ("trig_oid".to_string(), 1),
-                ("trig_x".to_string(), 1),
-                ("trig_upd".to_string(), 1),
+                Str::lit(
+                    "CREATE TRIGGER tr_cmp_trig_rid AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.rowid AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('trig_rid'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_cmp_trig_oid AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.rowid AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.oid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('trig_oid'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_cmp_trig_x AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.x AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('trig_x'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_cmp_trig_upd AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT x AS a, rowid AS b FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('trig_upd'); END",
+                ),
+                Str::lit("CREATE TABLE lh_r6(k INT); INSERT INTO lh_r6 VALUES (1), (90);"),
+                Str::lit(
+                    "CREATE TRIGGER tr_lj_fts AFTER INSERT ON t_r5 WHEN (SELECT count(*) FROM lh_r6 LEFT JOIN ft_r5 AS new ON lh_r6.k = 90 WHERE new.body MATCH new.rowid) = 1 BEGIN INSERT INTO log_r5 VALUES ('lj_fts'); END",
+                ),
+                Str::lit("INSERT INTO t_r5(rowid, x) VALUES (76, 4);"),
+                Str::lit("UPDATE t_r5 SET x = 9 WHERE rowid = 76;"),
             ],
         )?;
-        fts5_exec_all(db, &["DELETE FROM t_r5 WHERE rowid = 77;".to_string(), "INSERT INTO t_r5(rowid, x) VALUES (77, 4);".to_string(), "CREATE TABLE t_ipk_r6(id INTEGER PRIMARY KEY, x INT);".to_string(), "CREATE TRIGGER tr_ipk_r6 AFTER INSERT ON t_ipk_r6 WHEN (SELECT b FROM (SELECT new.id AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('ipk_r6'); END".to_string(), "INSERT INTO t_ipk_r6 VALUES (77, 4);".to_string(), "CREATE TRIGGER tr_lj_wr AFTER INSERT ON t_wr WHEN (SELECT count(*) FROM lh_r6 LEFT JOIN ft_r5 AS new ON lh_r6.k = 90 WHERE new.body MATCH '77' AND new.x = 4) = 1 BEGIN INSERT INTO log_r5 VALUES ('lj_wr'); END".to_string(), "INSERT INTO t_wr VALUES (4);".to_string()])?;
         assert_fts5_tag_counts(
             db,
             "log_r5",
             &[
-                ("lj_fts".to_string(), 1),
-                ("ipk_r6".to_string(), 1),
-                ("lj_wr".to_string(), 1),
+                (Str::lit("trig_rid"), 1),
+                (Str::lit("trig_oid"), 1),
+                (Str::lit("trig_x"), 1),
+                (Str::lit("trig_upd"), 1),
+            ],
+        )?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("DELETE FROM t_r5 WHERE rowid = 77;"),
+                Str::lit("INSERT INTO t_r5(rowid, x) VALUES (77, 4);"),
+                Str::lit("CREATE TABLE t_ipk_r6(id INTEGER PRIMARY KEY, x INT);"),
+                Str::lit(
+                    "CREATE TRIGGER tr_ipk_r6 AFTER INSERT ON t_ipk_r6 WHEN (SELECT b FROM (SELECT new.id AS a, y AS b FROM u_ca AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('ipk_r6'); END",
+                ),
+                Str::lit("INSERT INTO t_ipk_r6 VALUES (77, 4);"),
+                Str::lit(
+                    "CREATE TRIGGER tr_lj_wr AFTER INSERT ON t_wr WHEN (SELECT count(*) FROM lh_r6 LEFT JOIN ft_r5 AS new ON lh_r6.k = 90 WHERE new.body MATCH '77' AND new.x = 4) = 1 BEGIN INSERT INTO log_r5 VALUES ('lj_wr'); END",
+                ),
+                Str::lit("INSERT INTO t_wr VALUES (4);"),
+            ],
+        )?;
+        assert_fts5_tag_counts(
+            db,
+            "log_r5",
+            &[
+                (Str::lit("lj_fts"), 1),
+                (Str::lit("ipk_r6"), 1),
+                (Str::lit("lj_wr"), 1),
             ],
         )?;
         // Ambiguous explicit local columns skip the arm; first-arm multi-row VALUES matches rows 1+.
-        fts5_exec_all(db, &["CREATE TABLE u_ce2_r7(rowid INT, z INT); INSERT INTO u_ce2_r7 VALUES (3, 888);".to_string(), "CREATE TRIGGER tr_amb_oid AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.oid AS a, 999 AS b FROM u_ce AS new, u_ce2_r7 AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 2 BEGIN INSERT INTO log_r5 VALUES ('amb_oid'); END".to_string(), "CREATE TRIGGER tr_amb_ipk AFTER INSERT ON t_ipk_r6 WHEN (SELECT b FROM (SELECT new.id AS a, 999 AS b FROM u_ce AS new, u_ce2_r7 AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 2 BEGIN INSERT INTO log_r5 VALUES ('amb_ipk'); END".to_string(), "CREATE TRIGGER tr_val_r7a AFTER INSERT ON t_r5 WHEN (SELECT column2 FROM (VALUES (1, 999), (new.x, 888) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('val_r7a'); END".to_string(), "CREATE TRIGGER tr_val_r7b AFTER INSERT ON t_r5 WHEN (SELECT column2 FROM (VALUES (1000, 999), (new.x, 888) UNION ALL SELECT 500, 2 ORDER BY new.x LIMIT 1)) = 888 BEGIN INSERT INTO log_r5 VALUES ('val_r7b'); END".to_string(), "CREATE TRIGGER tr_upd_mix_r7 AFTER UPDATE ON t_r5 WHEN (SELECT a FROM (SELECT x AS a, rowid AS b FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('upd_mix'); END".to_string(), "DELETE FROM t_r5 WHERE rowid = 75;".to_string(), "INSERT INTO t_r5(rowid, x) VALUES (75, 4);".to_string(), "UPDATE t_r5 SET x = 11 WHERE rowid = 75;".to_string(), "INSERT INTO t_ipk_r6 VALUES (75, 4);".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TABLE u_ce2_r7(rowid INT, z INT); INSERT INTO u_ce2_r7 VALUES (3, 888);",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_amb_oid AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT new.oid AS a, 999 AS b FROM u_ce AS new, u_ce2_r7 AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 2 BEGIN INSERT INTO log_r5 VALUES ('amb_oid'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_amb_ipk AFTER INSERT ON t_ipk_r6 WHEN (SELECT b FROM (SELECT new.id AS a, 999 AS b FROM u_ce AS new, u_ce2_r7 AS new UNION ALL SELECT 500, rowid FROM u_ce AS new ORDER BY new.rowid LIMIT 1)) = 2 BEGIN INSERT INTO log_r5 VALUES ('amb_ipk'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_val_r7a AFTER INSERT ON t_r5 WHEN (SELECT column2 FROM (VALUES (1, 999), (new.x, 888) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 999 BEGIN INSERT INTO log_r5 VALUES ('val_r7a'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_val_r7b AFTER INSERT ON t_r5 WHEN (SELECT column2 FROM (VALUES (1000, 999), (new.x, 888) UNION ALL SELECT 500, 2 ORDER BY new.x LIMIT 1)) = 888 BEGIN INSERT INTO log_r5 VALUES ('val_r7b'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_upd_mix_r7 AFTER UPDATE ON t_r5 WHEN (SELECT a FROM (SELECT x AS a, rowid AS b FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('upd_mix'); END",
+                ),
+                Str::lit("DELETE FROM t_r5 WHERE rowid = 75;"),
+                Str::lit("INSERT INTO t_r5(rowid, x) VALUES (75, 4);"),
+                Str::lit("UPDATE t_r5 SET x = 11 WHERE rowid = 75;"),
+                Str::lit("INSERT INTO t_ipk_r6 VALUES (75, 4);"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log_r5",
             &[
-                ("amb_oid".to_string(), 1),
-                ("amb_ipk".to_string(), 1),
-                ("val_r7a".to_string(), 1),
-                ("val_r7b".to_string(), 1),
-                ("upd_mix".to_string(), 1),
+                (Str::lit("amb_oid"), 1),
+                (Str::lit("amb_ipk"), 1),
+                (Str::lit("val_r7a"), 1),
+                (Str::lit("val_r7b"), 1),
+                (Str::lit("upd_mix"), 1),
             ],
         )?;
         assert_fts5_trigger_error(
@@ -4470,16 +5285,37 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
         )?;
         // Non-first multi-row VALUES arms wrap as derived subqueries; single-row VALUES stays unwrapped.
         // Star projections (new.* and single-source *) resolve new.rowid locally in mixed-arm AFTER UPDATE.
-        fts5_exec_all(db, &["CREATE TRIGGER tr_mv_r8a AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT 1000 AS a, 999 AS b UNION ALL VALUES (1, 888), (new.x, 777) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('mv_r8a'); END".to_string(), "CREATE TRIGGER tr_mv_r8b AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT 1000 AS a, 999 AS b UNION ALL VALUES (new.x, 888), (1, 777) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('mv_r8b'); END".to_string(), "CREATE TRIGGER tr_sv_r8 AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT 1000 AS a, 999 AS b UNION ALL VALUES (new.x, 888) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 888 BEGIN INSERT INTO log_r5 VALUES ('sv_r8'); END".to_string(), "CREATE TRIGGER tr_star_q_r8 AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT new.* FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('star_q'); END".to_string(), "CREATE TRIGGER tr_star_u_r8 AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT * FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('star_u'); END".to_string(), "INSERT INTO t_r5(rowid, x) VALUES (72, 4);".to_string(), "UPDATE t_r5 SET x = 14 WHERE rowid = 72;".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TRIGGER tr_mv_r8a AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT 1000 AS a, 999 AS b UNION ALL VALUES (1, 888), (new.x, 777) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('mv_r8a'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_mv_r8b AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT 1000 AS a, 999 AS b UNION ALL VALUES (new.x, 888), (1, 777) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('mv_r8b'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_sv_r8 AFTER INSERT ON t_r5 WHEN (SELECT b FROM (SELECT 1000 AS a, 999 AS b UNION ALL VALUES (new.x, 888) UNION ALL SELECT 500, x FROM u_ce AS new ORDER BY new.x LIMIT 1)) = 888 BEGIN INSERT INTO log_r5 VALUES ('sv_r8'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_star_q_r8 AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT new.* FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('star_q'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_star_u_r8 AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT * FROM u_ce AS new UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('star_u'); END",
+                ),
+                Str::lit("INSERT INTO t_r5(rowid, x) VALUES (72, 4);"),
+                Str::lit("UPDATE t_r5 SET x = 14 WHERE rowid = 72;"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log_r5",
             &[
-                ("mv_r8a".to_string(), 1),
-                ("mv_r8b".to_string(), 1),
-                ("sv_r8".to_string(), 1),
-                ("star_q".to_string(), 1),
-                ("star_u".to_string(), 1),
+                (Str::lit("mv_r8a"), 1),
+                (Str::lit("mv_r8b"), 1),
+                (Str::lit("sv_r8"), 1),
+                (Str::lit("star_q"), 1),
+                (Str::lit("star_u"), 1),
             ],
         )?;
         assert_fts5_trigger_error(
@@ -4490,25 +5326,47 @@ fn fts5_trigger_subquery_affinity_new_old_scope_retained_limits_and_compound_ord
             Fts5ErrorKind::NotFound,
         )?;
         // Multi-source unqualified * shadows new.rowid only when explicit, unambiguous, and not omitted by USING.
-        fts5_exec_all(db, &["CREATE TRIGGER tr_star_multi AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT * FROM u_ce AS new, u_cn UNION ALL SELECT OLD.x, y, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('star_multi'); END".to_string(), "UPDATE t_r5 SET x = 15 WHERE rowid = 72;".to_string(), "DROP TRIGGER tr_star_multi".to_string()])?;
-        assert_fts5_tag_counts(db, "log_r5", &[("star_multi".to_string(), 1)])?;
-        for (name, create_sql, fire_sql, want) in [("tr_star_multi_amb".to_string(), "CREATE TRIGGER tr_star_multi_amb AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT * FROM u_ce AS new, u_ce2_r7 AS new UNION ALL SELECT OLD.x, y, rowid, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END".to_string(), "UPDATE t_r5 SET x = 16 WHERE rowid = 72;".to_string(), Fts5ErrorKind::Unsupported), ("tr_star_multi_imp".to_string(), "CREATE TRIGGER tr_star_multi_imp AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT * FROM u_ca AS new, u_cn UNION ALL SELECT OLD.x, rowid FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END".to_string(), "UPDATE t_r5 SET x = 17 WHERE rowid = 72;".to_string(), Fts5ErrorKind::Unsupported), ("tr_star_using_upd".to_string(), "CREATE TRIGGER tr_star_using_upd AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT * FROM u_ce2_r7 JOIN u_ce AS new USING (rowid) UNION ALL SELECT rowid, y, OLD.x FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END".to_string(), "UPDATE t_r5 SET x = 18 WHERE rowid = 72;".to_string(), Fts5ErrorKind::Unsupported), ("tr_star_using_ins".to_string(), "CREATE TRIGGER tr_star_using_ins AFTER INSERT ON t_r5 WHEN EXISTS (SELECT * FROM u_ce2_r7 JOIN u_ce AS new USING (rowid) UNION ALL SELECT rowid, y, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END".to_string(), "INSERT INTO t_r5(rowid, x) VALUES (69, 4);".to_string(), Fts5ErrorKind::NotFound)].iter() {
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TRIGGER tr_star_multi AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT * FROM u_ce AS new, u_cn UNION ALL SELECT OLD.x, y, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 500 BEGIN INSERT INTO log_r5 VALUES ('star_multi'); END",
+                ),
+                Str::lit("UPDATE t_r5 SET x = 15 WHERE rowid = 72;"),
+                Str::lit("DROP TRIGGER tr_star_multi"),
+            ],
+        )?;
+        assert_fts5_tag_counts(db, "log_r5", &[(Str::lit("star_multi"), 1)])?;
+        for (name, create_sql, fire_sql, want) in [(Str::lit("tr_star_multi_amb"), Str::lit("CREATE TRIGGER tr_star_multi_amb AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT * FROM u_ce AS new, u_ce2_r7 AS new UNION ALL SELECT OLD.x, y, rowid, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END"), Str::lit("UPDATE t_r5 SET x = 16 WHERE rowid = 72;"), Fts5ErrorKind::Unsupported), (Str::lit("tr_star_multi_imp"), Str::lit("CREATE TRIGGER tr_star_multi_imp AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT * FROM u_ca AS new, u_cn UNION ALL SELECT OLD.x, rowid FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END"), Str::lit("UPDATE t_r5 SET x = 17 WHERE rowid = 72;"), Fts5ErrorKind::Unsupported), (Str::lit("tr_star_using_upd"), Str::lit("CREATE TRIGGER tr_star_using_upd AFTER UPDATE ON t_r5 WHEN EXISTS (SELECT * FROM u_ce2_r7 JOIN u_ce AS new USING (rowid) UNION ALL SELECT rowid, y, OLD.x FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END"), Str::lit("UPDATE t_r5 SET x = 18 WHERE rowid = 72;"), Fts5ErrorKind::Unsupported), (Str::lit("tr_star_using_ins"), Str::lit("CREATE TRIGGER tr_star_using_ins AFTER INSERT ON t_r5 WHEN EXISTS (SELECT * FROM u_ce2_r7 JOIN u_ce AS new USING (rowid) UNION ALL SELECT rowid, y, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1) BEGIN INSERT INTO log_r5 VALUES ('bad'); END"), Str::lit("INSERT INTO t_r5(rowid, x) VALUES (69, 4);"), Fts5ErrorKind::NotFound)].iter() {
 assert_fts5_trigger_error(db, name, create_sql, fire_sql, *want)?;
 }
-        fts5_exec_all(db, &["CREATE TRIGGER tr_star_using_qual AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT new.* FROM u_ce2_r7 JOIN u_ce AS new USING (rowid) UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 15 BEGIN INSERT INTO log_r5 VALUES ('using_qual'); END".to_string(), "CREATE TRIGGER tr_star_using_left AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT * FROM u_ce AS new JOIN u_ce2_r7 USING (rowid) UNION ALL SELECT OLD.x, y, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 15 BEGIN INSERT INTO log_r5 VALUES ('using_left'); END".to_string(), "UPDATE t_r5 SET x = 19 WHERE rowid = 72;".to_string(), "DROP TRIGGER tr_star_using_qual".to_string(), "DROP TRIGGER tr_star_using_left".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE TRIGGER tr_star_using_qual AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT new.* FROM u_ce2_r7 JOIN u_ce AS new USING (rowid) UNION ALL SELECT OLD.x, y FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 15 BEGIN INSERT INTO log_r5 VALUES ('using_qual'); END",
+                ),
+                Str::lit(
+                    "CREATE TRIGGER tr_star_using_left AFTER UPDATE ON t_r5 WHEN (SELECT x FROM (SELECT * FROM u_ce AS new JOIN u_ce2_r7 USING (rowid) UNION ALL SELECT OLD.x, y, 0 FROM u_ca AS new ORDER BY new.rowid LIMIT 1)) = 15 BEGIN INSERT INTO log_r5 VALUES ('using_left'); END",
+                ),
+                Str::lit("UPDATE t_r5 SET x = 19 WHERE rowid = 72;"),
+                Str::lit("DROP TRIGGER tr_star_using_qual"),
+                Str::lit("DROP TRIGGER tr_star_using_left"),
+            ],
+        )?;
         assert_fts5_tag_counts(
             db,
             "log_r5",
-            &[("using_qual".to_string(), 1), ("using_left".to_string(), 1)],
+            &[(Str::lit("using_qual"), 1), (Str::lit("using_left"), 1)],
         )?;
         // Trigger DELETE subqueries correlated to the target fail Unsupported; missing tables stay NotFound;
         // invalid ORDER BY ordinal propagates Sql instead of being masked as NotFound.
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE del_tgt(x INT);".to_string(),
-                "CREATE TABLE \"new\"(z INT);".to_string(),
-                "CREATE VIRTUAL TABLE del_fts USING fts5(x);".to_string(),
+                Str::lit("CREATE TABLE del_tgt(x INT);"),
+                Str::lit("CREATE TABLE \"new\"(z INT);"),
+                Str::lit("CREATE VIRTUAL TABLE del_fts USING fts5(x);"),
             ],
         )?;
         for (name, create_sql, want) in (*FTS5_TRIGGER_DELETE_ERRORS).iter() {
@@ -4535,7 +5393,7 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     // Direction A: bsqlite writes (triggers, compaction, pgsz=64, multi-page poslist, Unicode) -> sqlite3 checks.
-    let path_a = format!("{dir}/a.db");
+    let path_a = Str::from(format!("{dir}/a.db"));
     {
         let db = Database::open_writer(&path_a, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -4547,11 +5405,11 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
         )?;
         for i in 1u64..=25 {
             let txt = if i == 10 {
-                format!("café NAÏVE 東京 item_{i}")
+                Str::from(format!("café NAÏVE 東京 item_{i}"))
             } else if i == 15 {
-                format!("{}enddup", "dup ".repeat(70))
+                Str::from(format!("{}enddup", "dup ".repeat(70)))
             } else {
-                format!("hello world entry{i} common")
+                Str::from(format!("hello world entry{i} common"))
             };
             let _ = db.exec_params("INSERT INTO notes (created_ms, draft_text, body_text, source_tag, author_name, read_ms, index_ms, word_count) VALUES (?1, '', ?2, 'org.example.notes', 'm', 1, 1, 4)", &[OwnedVal::Int((i * 10) as i64), OwnedVal::text(&txt)])?;
             if i % 5 == 0 && i != 10 && i != 15 {
@@ -4592,8 +5450,8 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
         "3",
     )?;
     // Direction B: stock sqlite3 creates a mid-merge DB with pgsz=64 -> bsqlite reads and mutates -> sqlite3 checks.
-    let path_b = format!("{dir}/b.db");
-    let mut setup_b = String::with_capacity(4096);
+    let path_b = Str::from(format!("{dir}/b.db"));
+    let mut setup_b = Str::with_capacity(4096);
     setup_b.push_str("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT);\n");
     setup_b
         .push_str("CREATE VIRTUAL TABLE ft USING fts5(a, b, content='t', content_rowid='id');\n");
@@ -4606,9 +5464,9 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
         setup_b.push_str("BEGIN;\n");
         for k in 1u64..=30 {
             let rid = (s_i - 1) * 30 + k;
-            setup_b.push_str(&format!(
+            setup_b.push_str(&Str::from(format!(
                 "INSERT INTO t VALUES({rid}, 'alpha tok_{rid} common café w{k}', 'bundle');\n"
-            ));
+            )));
         }
         setup_b.push_str("COMMIT;\n");
     }
@@ -4647,7 +5505,7 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
                 "INSERT INTO t VALUES(?1, ?2, 'bundle')",
                 &[
                     OwnedVal::Int(j as i64),
-                    OwnedVal::text(&format!("fresh common row{j}")),
+                    OwnedVal::text(&Str::from(format!("fresh common row{j}"))),
                 ],
             )?;
         }
@@ -4684,7 +5542,18 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
         let db = Database::open_writer(&path_a, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        fts5_exec_all(db, &["DELETE FROM notes".to_string(), "INSERT INTO notes (id, created_ms, draft_text, body_text, source_tag, author_name, read_ms, index_ms, word_count) VALUES (9000000000, 1, '', 'phoenix reborn', 'org.example.notes', 'm', 1, 1, 2)".to_string(), "INSERT INTO notes (id, created_ms, draft_text, body_text, source_tag, author_name, read_ms, index_ms, word_count) VALUES (-50, 2, '', 'phoenix negative', 'org.example.notes', 'm', 1, 1, 2)".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("DELETE FROM notes"),
+                Str::lit(
+                    "INSERT INTO notes (id, created_ms, draft_text, body_text, source_tag, author_name, read_ms, index_ms, word_count) VALUES (9000000000, 1, '', 'phoenix reborn', 'org.example.notes', 'm', 1, 1, 2)",
+                ),
+                Str::lit(
+                    "INSERT INTO notes (id, created_ms, draft_text, body_text, source_tag, author_name, read_ms, index_ms, word_count) VALUES (-50, 2, '', 'phoenix negative', 'org.example.notes', 'm', 1, 1, 2)",
+                ),
+            ],
+        )?;
     }
     assert_fts5_stock_eq(
         &path_a,
@@ -4697,7 +5566,7 @@ fn fts5_bidirectional_stock_sqlite3_interop_and_integrity_check() -> TestResult 
         "2",
     )?;
     // Direction C: unsupported FTS5 option (prefix) stays readable on read-only open, rejected on writer open.
-    let path_c = format!("{dir}/c.db");
+    let path_c = Str::from(format!("{dir}/c.db"));
     let _ = b8_stock(
         &path_c,
         "CREATE TABLE plain(x INT); INSERT INTO plain VALUES(42); CREATE VIRTUAL TABLE vt USING fts5(x, prefix='2'); INSERT INTO vt VALUES('hi');",
@@ -4723,7 +5592,7 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     // Stock SQLite AFTER UPDATE trigger produces combined delete bit + live poslist.
-    let p_upd = format!("{dir}/upd.db");
+    let p_upd = Str::from(format!("{dir}/upd.db"));
     let _ = b8_stock(
         &p_upd,
         "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT); CREATE VIRTUAL TABLE f USING fts5(a, b, content='t', content_rowid='id'); CREATE TRIGGER ai AFTER INSERT ON t BEGIN INSERT INTO f(rowid,a,b) VALUES(new.id,new.a,new.b); END; CREATE TRIGGER ad AFTER DELETE ON t BEGIN INSERT INTO f(f,rowid,a,b) VALUES('delete',old.id,old.a,old.b); END; CREATE TRIGGER au AFTER UPDATE ON t BEGIN INSERT INTO f(f,rowid,a,b) VALUES('delete',old.id,old.a,old.b); INSERT INTO f(rowid,a,b) VALUES(new.id,new.a,new.b); END; INSERT INTO t VALUES(1, 'foo bar keep', 'meta1'), (2, 'alpha beta', 'meta2'); UPDATE t SET a = 'foo baz keep' WHERE id = 1; UPDATE t SET b = 'meta2b' WHERE id = 2;",
@@ -4743,7 +5612,7 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
                 "INSERT INTO t VALUES(?1, ?2, 'm')",
                 &[
                     OwnedVal::Int(k as i64),
-                    OwnedVal::text(&format!("filler_{k} keep")),
+                    OwnedVal::text(&Str::from(format!("filler_{k} keep"))),
                 ],
             )?;
         }
@@ -4768,7 +5637,7 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
         "1",
     )?;
     // Multi-page poslist with 2-byte varint gaps (pos delta = 150) and pgsz = 32.
-    let p_var = format!("{dir}/var.db");
+    let p_var = Str::from(format!("{dir}/var.db"));
     {
         let db = Database::open_writer(&p_var, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -4776,22 +5645,23 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)".to_string(),
-                "CREATE VIRTUAL TABLE f USING fts5(a, b, content='t', content_rowid='id')"
-                    .to_string(),
-                "INSERT INTO f(f, rank) VALUES('pgsz', 32)".to_string(),
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, b TEXT)"),
+                Str::lit(
+                    "CREATE VIRTUAL TABLE f USING fts5(a, b, content='t', content_rowid='id')",
+                ),
+                Str::lit("INSERT INTO f(f, rank) VALUES('pgsz', 32)"),
             ],
         )?;
-        let mut txt = String::with_capacity(8192);
+        let mut txt = Str::with_capacity(8192);
         for wi in 0u64..2000 {
             if wi > 0 {
                 txt.push_str(" ");
             }
             txt.push_str(
                 &(if wi % 150 == 0 {
-                    "hit".to_string()
+                    Str::lit("hit")
                 } else {
-                    format!("w{wi}")
+                    Str::from(format!("w{wi}"))
                 }),
             );
         }
@@ -4809,7 +5679,7 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
     assert_fts5_stock_eq(&p_var, "SELECT rowid FROM f WHERE f MATCH 'b : hit';", "1")?;
     assert_fts5_stock_eq(&p_var, "SELECT rowid FROM f WHERE f MATCH 'a : hit';", "1")?;
     // Invalid UTF-8 (0xB5 -> U+03BC) matches stock sqlite3 tokenization.
-    let p_u8 = format!("{dir}/u8.db");
+    let p_u8 = Str::from(format!("{dir}/u8.db"));
     {
         let db = Database::open_writer(&p_u8, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -4817,10 +5687,10 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
         fts5_exec_all(
             db,
             &[
-                "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT)".to_string(),
-                "CREATE VIRTUAL TABLE f USING fts5(x, content='t', content_rowid='id')".to_string(),
-                "INSERT INTO t VALUES(1, CAST(X'B5' AS TEXT))".to_string(),
-                "INSERT INTO f(rowid, x) SELECT id, x FROM t".to_string(),
+                Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT)"),
+                Str::lit("CREATE VIRTUAL TABLE f USING fts5(x, content='t', content_rowid='id')"),
+                Str::lit("INSERT INTO t VALUES(1, CAST(X'B5' AS TEXT))"),
+                Str::lit("INSERT INTO f(rowid, x) SELECT id, x FROM t"),
             ],
         )?;
     }
@@ -4830,19 +5700,19 @@ fn fts5_stock_update_merged_delete_poslist_varint_safe_split_invalid_utf_8_and_c
         "1",
     )?;
     // Writer rejects existing secondary index, trigger, and FK on shadow tables, and crafted PK order.
-    let p_ix = format!("{dir}/ix.db");
+    let p_ix = Str::from(format!("{dir}/ix.db"));
     let _ = fts5_stock_raw(
         &p_ix,
         "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); CREATE INDEX extra ON f_docsize(sz);",
     )?;
     assert_fts5_open_writer_error(&p_ix, dir, Fts5ErrorKind::Unsupported);
-    for (file, sql, want) in [("tr.db".to_string(), "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); CREATE TRIGGER extra AFTER INSERT ON f_docsize BEGIN SELECT 1; END;".to_string(), Fts5ErrorKind::Unsupported), ("fk.db".to_string(), "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); CREATE TABLE child(id INTEGER REFERENCES f_data(id));".to_string(), Fts5ErrorKind::Unsupported), ("pk.db".to_string(), "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); PRAGMA writable_schema=ON; UPDATE sqlite_schema SET sql='CREATE TABLE f_idx(segid, term, pgno, PRIMARY KEY(term, segid)) WITHOUT ROWID' WHERE name='f_idx'; PRAGMA writable_schema=OFF;".to_string(), Fts5ErrorKind::Corrupt)].iter() {
-let path = format!("{dir}/{file}");
+    for (file, sql, want) in [(Str::lit("tr.db"), Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); CREATE TRIGGER extra AFTER INSERT ON f_docsize BEGIN SELECT 1; END;"), Fts5ErrorKind::Unsupported), (Str::lit("fk.db"), Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); CREATE TABLE child(id INTEGER REFERENCES f_data(id));"), Fts5ErrorKind::Unsupported), (Str::lit("pk.db"), Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); PRAGMA writable_schema=ON; UPDATE sqlite_schema SET sql='CREATE TABLE f_idx(segid, term, pgno, PRIMARY KEY(term, segid)) WITHOUT ROWID' WHERE name='f_idx'; PRAGMA writable_schema=OFF;"), Fts5ErrorKind::Corrupt)].iter() {
+let path = Str::from(format!("{dir}/{file}"));
 let _ = fts5_stock_raw(&path, sql)?;
 assert_fts5_open_writer_error(&path, dir, *want);
 }
     // Crafted leaf page where term varint crosses szLeaf fails Corrupt without trapping.
-    let p_bad = format!("{dir}/bad.db");
+    let p_bad = Str::from(format!("{dir}/bad.db"));
     let _ = fts5_stock_raw(
         &p_bad,
         "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t'); INSERT INTO f(rowid, x) VALUES(1, 'hello'); UPDATE f_data SET block = X'0000000a00000000008109' WHERE id = (1<<37)|1;",
@@ -4869,8 +5739,8 @@ fn fts5_partial_merge_output_preservation_and_averages_n_row_overflow() -> TestR
     let dir = tmp.path();
     // State [(n_merge=16, n_seg=16), (n_merge=0, n_seg=16)]: level 1's last segment is the
     // active output of level 0's partial merge and must not be compacted.
-    let p_pm = format!("{dir}/pm.db");
-    let mut setup = String::with_capacity(32_768);
+    let p_pm = Str::from(format!("{dir}/pm.db"));
+    let mut setup = Str::with_capacity(32_768);
     setup.push_str("CREATE TABLE d(id INTEGER PRIMARY KEY, b TEXT);\n");
     setup.push_str("CREATE VIRTUAL TABLE f USING fts5(b, content='d', content_rowid='id');\n");
     setup.push_str("INSERT INTO f(f, rank) VALUES('pgsz', 64);\n");
@@ -4880,23 +5750,23 @@ fn fts5_partial_merge_output_preservation_and_averages_n_row_overflow() -> TestR
     let mut rid: u64 = 1;
     for g in 0u64..15 {
         for j in 0u64..16 {
-            setup.push_str(&format!(
+            setup.push_str(&Str::from(format!(
                 "INSERT INTO d VALUES({rid}, 'g{g}w{j} common{g}');\n"
-            ));
-            setup.push_str(&format!(
+            )));
+            setup.push_str(&Str::from(format!(
                 "INSERT INTO f(rowid, b) VALUES({rid}, 'g{g}w{j} common{g}');\n"
-            ));
+            )));
             rid += 1;
         }
         setup.push_str("INSERT INTO f(f, rank) VALUES('merge', 1000);\n");
     }
     for j0 in 0u64..16 {
-        setup.push_str(&format!(
+        setup.push_str(&Str::from(format!(
             "INSERT INTO d VALUES({rid}, 'a{j0} b{j0} c{j0}');\n"
-        ));
-        setup.push_str(&format!(
+        )));
+        setup.push_str(&Str::from(format!(
             "INSERT INTO f(rowid, b) VALUES({rid}, 'a{j0} b{j0} c{j0}');\n"
-        ));
+        )));
         rid += 1;
     }
     setup.push_str("INSERT INTO f(f, rank) VALUES('merge', 1);\n");
@@ -4921,7 +5791,7 @@ fn fts5_partial_merge_output_preservation_and_averages_n_row_overflow() -> TestR
         "ok",
     )?;
     // Corrupt structure record with n_merge > 0 and empty lvl + 1 fails Corrupt.
-    let p_bad_st = format!("{dir}/bad_st.db");
+    let p_bad_st = Str::from(format!("{dir}/bad_st.db"));
     let _ = fts5_stock_raw(
         &p_bad_st,
         "CREATE TABLE d(id INTEGER PRIMARY KEY, b TEXT); CREATE VIRTUAL TABLE f USING fts5(b, content='d', content_rowid='id'); INSERT INTO f(rowid, b) VALUES(1, 'x'); UPDATE f_data SET block = X'0000000202010101010101010000' WHERE id = 10;",
@@ -4937,7 +5807,7 @@ fn fts5_partial_merge_output_preservation_and_averages_n_row_overflow() -> TestR
         );
     }
     // Crafted averages blob with n_row = u64.MAX fails Corrupt (including via trigger); n_row = i64.MAX fails Full.
-    let p_ov = format!("{dir}/ov.db");
+    let p_ov = Str::from(format!("{dir}/ov.db"));
     let _ = fts5_stock_raw(
         &p_ov,
         "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t', content_rowid='id'); CREATE TRIGGER ai AFTER INSERT ON t BEGIN INSERT INTO f(rowid, x) VALUES(new.id, new.x); END; INSERT INTO t VALUES(1, 'one'); UPDATE f_data SET block = X'FFFFFFFFFFFFFFFFFF01' WHERE id = 1;",
@@ -4959,7 +5829,7 @@ fn fts5_partial_merge_output_preservation_and_averages_n_row_overflow() -> TestR
             Fts5ErrorKind::Corrupt,
         );
     }
-    let p_full = format!("{dir}/full.db");
+    let p_full = Str::from(format!("{dir}/full.db"));
     let _ = fts5_stock_raw(
         &p_full,
         "CREATE TABLE t(id INTEGER PRIMARY KEY, x TEXT); CREATE VIRTUAL TABLE f USING fts5(x, content='t', content_rowid='id'); INSERT INTO f(rowid, x) VALUES(1, 'one'); UPDATE f_data SET block = X'BFFFFFFFFFFFFFFFFF01' WHERE id = 1;",
@@ -4993,22 +5863,49 @@ fn fts5_bidirectional_stock_sqlite3_interop_for_contentless_delete_1_and_default
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path_a = format!("{dir}/cd_a.db");
+    let path_a = Str::from(format!("{dir}/cd_a.db"));
     {
         let db = Database::open_writer(&path_a, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        fts5_exec_all(db, &["CREATE VIRTUAL TABLE s USING fts5(a, b, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2')".to_string(), "INSERT INTO s(rowid, a, b) VALUES (1, 'running cats', 'café')".to_string(), "INSERT INTO s(rowid, a, b) VALUES (0, 'zero', '')".to_string(), "INSERT INTO s(rowid, a, b) VALUES (-5, 'negative', '')".to_string(), "INSERT INTO s(rowid, a, b) VALUES (5000000000, 'huge', '')".to_string(), "DELETE FROM s WHERE rowid = 1".to_string(), "DELETE FROM s WHERE rowid = 0".to_string(), "DELETE FROM s WHERE rowid = -5".to_string(), "DELETE FROM s WHERE rowid = 5000000000".to_string(), "INSERT INTO s(rowid, a, b) VALUES (1, 'phoenix', 'ǖ')".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit(
+                    "CREATE VIRTUAL TABLE s USING fts5(a, b, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2')",
+                ),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (1, 'running cats', 'café')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (0, 'zero', '')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (-5, 'negative', '')"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (5000000000, 'huge', '')"),
+                Str::lit("DELETE FROM s WHERE rowid = 1"),
+                Str::lit("DELETE FROM s WHERE rowid = 0"),
+                Str::lit("DELETE FROM s WHERE rowid = -5"),
+                Str::lit("DELETE FROM s WHERE rowid = 5000000000"),
+                Str::lit("INSERT INTO s(rowid, a, b) VALUES (1, 'phoenix', 'ǖ')"),
+            ],
+        )?;
         for i in 10u64..35 {
             fts_t_exec(
                 db,
-                &format!("INSERT INTO s(rowid, a, b) VALUES ({i}, 'batchword w{i}', 'x')"),
+                &Str::from(format!(
+                    "INSERT INTO s(rowid, a, b) VALUES ({i}, 'batchword w{i}', 'x')"
+                )),
             )?;
         }
         for j in 10u64..25 {
-            fts_t_exec(db, &format!("DELETE FROM s WHERE rowid = {j}"))?;
+            fts_t_exec(db, &Str::from(format!("DELETE FROM s WHERE rowid = {j}")))?;
         }
-        fts5_exec_all(db, &["CREATE VIRTUAL TABLE d USING fts5(a, b, tokenize='porter')".to_string(), "INSERT INTO d(rowid, a, b) VALUES (1, 'jumping frogs', 'pond'), (2, 'sleeping dogs', 'yard')".to_string(), "DELETE FROM d WHERE rowid = 1".to_string()])?;
+        fts5_exec_all(
+            db,
+            &[
+                Str::lit("CREATE VIRTUAL TABLE d USING fts5(a, b, tokenize='porter')"),
+                Str::lit(
+                    "INSERT INTO d(rowid, a, b) VALUES (1, 'jumping frogs', 'pond'), (2, 'sleeping dogs', 'yard')",
+                ),
+                Str::lit("DELETE FROM d WHERE rowid = 1"),
+            ],
+        )?;
     }
     assert_fts5_stock_eq(
         &path_a,
@@ -5017,35 +5914,35 @@ fn fts5_bidirectional_stock_sqlite3_interop_for_contentless_delete_1_and_default
     )?;
     for (sql, want) in [
         (
-            "SELECT rowid FROM s WHERE s MATCH 'phoenix';".to_string(),
-            "1".to_string(),
+            Str::lit("SELECT rowid FROM s WHERE s MATCH 'phoenix';"),
+            Str::lit("1"),
         ),
         (
-            "SELECT count(*) FROM s WHERE s MATCH 'run';".to_string(),
-            "0".to_string(),
+            Str::lit("SELECT count(*) FROM s WHERE s MATCH 'run';"),
+            Str::lit("0"),
         ),
         (
-            "SELECT count(*) FROM s WHERE s MATCH 'zero';".to_string(),
-            "0".to_string(),
+            Str::lit("SELECT count(*) FROM s WHERE s MATCH 'zero';"),
+            Str::lit("0"),
         ),
         (
-            "SELECT count(*) FROM s WHERE s MATCH 'huge';".to_string(),
-            "0".to_string(),
+            Str::lit("SELECT count(*) FROM s WHERE s MATCH 'huge';"),
+            Str::lit("0"),
         ),
         (
-            "SELECT count(*) FROM s WHERE s MATCH 'batchword';".to_string(),
-            "10".to_string(),
+            Str::lit("SELECT count(*) FROM s WHERE s MATCH 'batchword';"),
+            Str::lit("10"),
         ),
         (
-            "SELECT a FROM d WHERE d MATCH 'sleep';".to_string(),
-            "sleeping dogs".to_string(),
+            Str::lit("SELECT a FROM d WHERE d MATCH 'sleep';"),
+            Str::lit("sleeping dogs"),
         ),
     ]
     .iter()
     {
         assert_fts5_stock_eq(&path_a, sql, want)?;
     }
-    let path_b = format!("{dir}/cd_b.db");
+    let path_b = Str::from(format!("{dir}/cd_b.db"));
     let _ = b8_stock(
         &path_b,
         "CREATE VIRTUAL TABLE s USING fts5(a, b, content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2'); INSERT INTO s(rowid, a, b) VALUES (1, 'alpha', 'one'), (2, 'beta', 'two'), (0, 'zero', ''), (6000000000, 'big', ''); DELETE FROM s WHERE rowid IN (0, 2, 6000000000); INSERT INTO s(rowid, a, b) VALUES (2, 'reborn', 'three');",
@@ -5057,7 +5954,10 @@ fn fts5_bidirectional_stock_sqlite3_interop_for_contentless_delete_1_and_default
         assert_fts5_ids(db, "SELECT rowid FROM s WHERE s MATCH 'alpha'", &[], &[1])?;
         for &term in ["beta", "zero", "big"].iter() {
             assert_eq!(
-                fts5_row_count(db, &format!("SELECT rowid FROM s WHERE s MATCH '{term}'"))?,
+                fts5_row_count(
+                    db,
+                    &Str::from(format!("SELECT rowid FROM s WHERE s MATCH '{term}'"))
+                )?,
                 0
             );
         }
@@ -5072,15 +5972,15 @@ fn fts5_bidirectional_stock_sqlite3_interop_for_contentless_delete_1_and_default
     )?;
     assert_fts5_stock_eq(&path_b, "SELECT rowid FROM s ORDER BY rowid;", "2\n3")?;
     // Deleting 25 nonzero rowids from a single 40-row segment with pgsz=64 forces tombstone rehash to >= 3 pages.
-    let path_r = format!("{dir}/cd_rehash.db");
-    let mut setup_r = String::with_capacity(4096);
+    let path_r = Str::from(format!("{dir}/cd_rehash.db"));
+    let mut setup_r = Str::with_capacity(4096);
     setup_r.push_str("CREATE VIRTUAL TABLE r USING fts5(a, content='', contentless_delete=1);\n");
     setup_r.push_str("INSERT INTO r(r, rank) VALUES('pgsz', 64);\n");
     setup_r.push_str("BEGIN;\n");
     for ri in 1u64..=40 {
-        setup_r.push_str(&format!(
+        setup_r.push_str(&Str::from(format!(
             "INSERT INTO r(rowid, a) VALUES({ri}, 'rehashword rk{ri}');\n"
-        ));
+        )));
     }
     setup_r.push_str("COMMIT;\n");
     let _ = b8_stock(&path_r, &setup_r)?;
@@ -5089,12 +5989,14 @@ fn fts5_bidirectional_stock_sqlite3_interop_for_contentless_delete_1_and_default
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         for di in 1u64..=25 {
-            fts_t_exec(db, &format!("DELETE FROM r WHERE rowid = {di}"))?;
+            fts_t_exec(db, &Str::from(format!("DELETE FROM r WHERE rowid = {di}")))?;
         }
         assert!(
             b10e_read_i64(
                 db,
-                &format!("SELECT count(*) FROM r_data WHERE id >= {FTS5_TOMB_ROWID_BASE}")
+                &Str::from(format!(
+                    "SELECT count(*) FROM r_data WHERE id >= {FTS5_TOMB_ROWID_BASE}"
+                ))
             )? >= 3
         );
         assert_eq!(
@@ -5118,7 +6020,7 @@ fn fts5_bidirectional_stock_sqlite3_interop_for_contentless_delete_1_and_default
         "15",
     )?;
     // V2 max_origin = i64.MAX - 1 allows one final INSERT at i64.MAX, then returns Full (not Corrupt).
-    let path_o = format!("{dir}/cd_orig_max.db");
+    let path_o = Str::from(format!("{dir}/cd_orig_max.db"));
     let _ = fts5_stock_raw(
         &path_o,
         "CREATE VIRTUAL TABLE o USING fts5(a, content='', contentless_delete=1); INSERT INTO o(rowid, a) VALUES (1, 'initial'); UPDATE o_data SET block = X'00000001FF0000010101010001010101BFFFFFFFFFFFFFFFFEBFFFFFFFFFFFFFFFFE000001' WHERE id = 10; UPDATE o_docsize SET origin = 9223372036854775806 WHERE id = 1;",

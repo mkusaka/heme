@@ -72,9 +72,14 @@ pub fn build_lookup_rows_with_keys(
                 &mut bytes,
             )?;
         }
-        if let Some(slot) = index.positions.index_of(&bytes).ok_or(NotFound).ok() {
+        if let Some(slot) = index
+            .positions
+            .index_of_slice_opt(&bytes)
+            .ok_or(NotFound {})
+            .ok()
+        {
             charge(retained, 16)?;
-            let id = index.positions.values_view()[slot as usize];
+            let id = index.positions.values[slot as usize];
             index.runs[id as usize].push(at);
         } else {
             charge(retained, bytes.len() as u64 + 112)?;

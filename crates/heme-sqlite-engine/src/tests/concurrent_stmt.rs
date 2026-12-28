@@ -90,7 +90,7 @@ pub fn cs_run_nested(fast: bool) -> Result<(), Error> {
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
     let flag = if fast { "1" } else { "0" };
-    let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, grp INT, v TEXT); INSERT INTO t VALUES(1,1,'a'),(2,1,'b'),(3,2,'c'),(4,2,'d'),(5,3,'e');"))?;
+    let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, grp INT, v TEXT); INSERT INTO t VALUES(1,1,'a'),(2,1,'b'),(3,2,'c'),(4,2,'d'),(5,3,'e');")))?;
     let mut outer = db.prepare("SELECT k, grp, v FROM t ORDER BY k")?;
     let mut inner = match db.prepare("SELECT k, v FROM t WHERE grp = ?1 ORDER BY k DESC") {
         Ok(s) => s,
@@ -870,8 +870,8 @@ fn concurrent_wal_read_mark_stays_pinned_across_sibling_finish_local_commit_fail
     }
 }
 
-pub fn cs_pad(tag: &str) -> String {
-    let mut s = tag.to_string();
+pub fn cs_pad(tag: &str) -> Str {
+    let mut s = tag.to_text();
     for _ in 0u64..40 {
         s.push_str("abcde");
     }
@@ -890,7 +890,7 @@ fn concurrent_autocommit_select_interleaved_with_insert_update_delete_on_differe
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let flag = if fast { "1" } else { "0" };
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t1(k INTEGER PRIMARY KEY, v TEXT); CREATE TABLE t2(k INTEGER PRIMARY KEY, v TEXT);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t1(k INTEGER PRIMARY KEY, v TEXT); CREATE TABLE t2(k INTEGER PRIMARY KEY, v TEXT);")))?;
             let _ = db.exec("INSERT INTO t1 VALUES(1,'a'),(2,'b'),(3,'c'),(4,'d'),(5,'e'),(6,'f'),(7,'g'),(8,'h'),(9,'i'),(10,'j');")?;
             // 1) Read t1 while writing t2 via prepared statement and db.exec.
             let mut scan = db.prepare("SELECT k, v FROM t1 ORDER BY k")?;
@@ -1102,9 +1102,12 @@ fn concurrent_secondary_index_scan_repositions_cleanly_across_same_table_deletes
             let db = Database::open_writer(path, "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA page_size=512; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, score INT, pad TEXT); CREATE INDEX ix_score ON t(score);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA page_size=512; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, score INT, pad TEXT); CREATE INDEX ix_score ON t(score);")))?;
             for i in 1u64..15 {
-                let _ = db.exec(&format!("INSERT INTO t VALUES({i}, {}, 'init')", i * 10))?;
+                let _ = db.exec(&Str::from(format!(
+                    "INSERT INTO t VALUES({i}, {}, 'init')",
+                    i * 10
+                )))?;
             }
             let mut scan =
                 db.prepare("SELECT k, score FROM t INDEXED BY ix_score WHERE score >= 10")?;
@@ -1126,11 +1129,11 @@ fn concurrent_secondary_index_scan_repositions_cleanly_across_same_table_deletes
                     Err(e) => break 'try_7 Err(e),
                 };
                 for i in 100u64..160 {
-                    let _ = match db.exec(&format!(
+                    let _ = match db.exec(&Str::from(format!(
                         "INSERT INTO t VALUES({i}, {}, '{}')",
                         i * 10,
                         cs_pad("idx")
-                    )) {
+                    ))) {
                         Ok(v) => v,
                         Err(e) => break 'try_7 Err(e),
                     };
@@ -1503,7 +1506,7 @@ fn concurrent_insert_returning_interleaves_with_select_and_blocks_a_second_concu
             let db = Database::open_writer(path, "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES(1,10),(2,20);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES(1,10),(2,20);")))?;
             let mut sel = db.prepare("SELECT k, v FROM t ORDER BY k")?;
             let mut w1 = match db.prepare("INSERT INTO t VALUES(3,30),(4,40) RETURNING k, v") {
                 Ok(s) => s,
@@ -2094,12 +2097,12 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let flag = if fast { "1" } else { "0" };
-            let _ = db.exec(&format!("PRAGMA page_size=512; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, big TEXT, body TEXT); CREATE INDEX ix_big ON t(big);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA page_size=512; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, big TEXT, body TEXT); CREATE INDEX ix_big ON t(big);")))?;
             let p_a = cs_pad("k01_");
             let p_b = cs_pad("k02_");
             let p_c = cs_pad("k03_");
             let body = cs_pad("bdy_");
-            let _ = db.exec(&format!("INSERT INTO t VALUES(1,'{p_a}','{body}'),(2,'{p_b}','{body}'),(3,'{p_c}','{body}');"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO t VALUES(1,'{p_a}','{body}'),(2,'{p_b}','{body}'),(3,'{p_c}','{body}');")))?;
             let mut scan =
                 db.prepare("SELECT k, big, body FROM t INDEXED BY ix_big WHERE big >= 'k00'")?;
             let run: Result<(), Error> = 'try_19: {
@@ -2116,8 +2119,10 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
                 // Split and mutate the index while parked on an overflowing index entry
                 // whose base-table row also overflowed into c.buf.bytes.
                 for i in 10u64..26 {
-                    let tag = cs_pad(&format!("z{i}_"));
-                    let _ = match db.exec(&format!("INSERT INTO t VALUES({i},'{tag}','{body}')")) {
+                    let tag = cs_pad(&Str::from(format!("z{i}_")));
+                    let _ = match db.exec(&Str::from(format!(
+                        "INSERT INTO t VALUES({i},'{tag}','{body}')"
+                    ))) {
                         Ok(v) => v,
                         Err(e) => break 'try_19 Err(e),
                     };
@@ -2162,9 +2167,9 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
             let db = &mut *db_scope;
             let _ = db.exec("PRAGMA page_size=512; CREATE TABLE wr(k TEXT PRIMARY KEY, pad TEXT) WITHOUT ROWID;")?;
             let pad = cs_pad("w_");
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO wr VALUES('a1','{pad}'),('a2','{pad}'),('a3','{pad}');"
-            ))?;
+            )))?;
             let mut scan = db.prepare("SELECT k FROM wr")?;
             let run: Result<(), Error> = 'try_20: {
                 assert!(
@@ -2178,7 +2183,9 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
                         })
                 );
                 for i in 10u64..26 {
-                    let _ = match db.exec(&format!("INSERT INTO wr VALUES('z{i}','{pad}')")) {
+                    let _ = match db
+                        .exec(&Str::from(format!("INSERT INTO wr VALUES('z{i}','{pad}')")))
+                    {
                         Ok(v) => v,
                         Err(e) => break 'try_20 Err(e),
                     };
@@ -2293,7 +2300,7 @@ fn concurrent_fast_paths_parity_on_insert_past_the_last_row_of_a_single_leaf() -
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let flag = if fast { "1" } else { "0" };
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1,'a'),(2,'b');"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1,'a'),(2,'b');")))?;
             let mut s = db.prepare("SELECT k, v FROM t WHERE k >= 1 ORDER BY k")?;
             let mut rows: Vec<i64> = Vec::new();
             let run: Result<(), Error> = 'try_21: {
@@ -2435,10 +2442,10 @@ fn concurrent_implicit_rollback_after_ddl_fails_active_cursors_busy_instead_of_r
                 };
                 // 1) DROP + CREATE (freelist root reuse): scratch must never read victim's restored rows.
                 {
-                    let db = Database::open_writer(&format!("/cs_ddl_dc_{idx}"), "/")?;
+                    let db = Database::open_writer(&Str::from(format!("/cs_ddl_dc_{idx}")), "/")?;
                     let mut db_scope = Scoped::new(db, Database::close);
                     let db = &mut *db_scope;
-                    let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE victim(k INTEGER PRIMARY KEY, secret TEXT); INSERT INTO victim VALUES(1,'s1'),(2,'s2'),(3,'s3'); CREATE TABLE guard(k INTEGER PRIMARY KEY); INSERT INTO guard VALUES(1); CREATE TRIGGER tr_g BEFORE INSERT ON guard WHEN NEW.k < 0 BEGIN SELECT RAISE(ROLLBACK, 'rb'); END;"))?;
+                    let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE victim(k INTEGER PRIMARY KEY, secret TEXT); INSERT INTO victim VALUES(1,'s1'),(2,'s2'),(3,'s3'); CREATE TABLE guard(k INTEGER PRIMARY KEY); INSERT INTO guard VALUES(1); CREATE TRIGGER tr_g BEFORE INSERT ON guard WHEN NEW.k < 0 BEGIN SELECT RAISE(ROLLBACK, 'rb'); END;")))?;
                     let _ = db.exec("BEGIN; DROP TABLE victim; CREATE TABLE scratch(k INTEGER PRIMARY KEY, label TEXT); INSERT INTO scratch VALUES(1,'a'),(2,'b'),(3,'c');")?;
                     let mut s = db.prepare("SELECT k, label FROM scratch ORDER BY k")?;
                     let run: Result<(), Error> = 'try_22: {
@@ -2488,10 +2495,10 @@ fn concurrent_implicit_rollback_after_ddl_fails_active_cursors_busy_instead_of_r
                 }
                 // 2) CREATE only (extended file root vanishes on rollback) + two concurrent readers.
                 {
-                    let db = Database::open_writer(&format!("/cs_ddl_c_{idx}"), "/")?;
+                    let db = Database::open_writer(&Str::from(format!("/cs_ddl_c_{idx}")), "/")?;
                     let mut db_scope = Scoped::new(db, Database::close);
                     let db = &mut *db_scope;
-                    let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE guard(k INTEGER PRIMARY KEY); INSERT INTO guard VALUES(1); CREATE TRIGGER tr_g BEFORE INSERT ON guard WHEN NEW.k < 0 BEGIN SELECT RAISE(ROLLBACK, 'rb'); END;"))?;
+                    let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE guard(k INTEGER PRIMARY KEY); INSERT INTO guard VALUES(1); CREATE TRIGGER tr_g BEFORE INSERT ON guard WHEN NEW.k < 0 BEGIN SELECT RAISE(ROLLBACK, 'rb'); END;")))?;
                     let _ = db.exec("BEGIN; CREATE TABLE scratch(k INTEGER PRIMARY KEY, label TEXT); INSERT INTO scratch VALUES(1,'a'),(2,'b');")?;
                     let mut s1 = db.prepare("SELECT k, label FROM scratch ORDER BY k")?;
                     let mut s2 =
@@ -2545,11 +2552,11 @@ fn concurrent_implicit_rollback_after_ddl_fails_active_cursors_busy_instead_of_r
                 }
                 // 3) ALTER TABLE ADD COLUMN DEFAULT rolled back must not emit phantom defaults.
                 {
-                    let db = Database::open_writer(&format!("/cs_ddl_a_{idx}"), "/")?;
+                    let db = Database::open_writer(&Str::from(format!("/cs_ddl_a_{idx}")), "/")?;
                     let mut db_scope = Scoped::new(db, Database::close);
                     let db = &mut *db_scope;
                     // ALTER TABLE rejects schemas with existing triggers, so install tr_g after ALTER.
-                    let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE guard(k INTEGER PRIMARY KEY); INSERT INTO guard VALUES(1);"))?;
+                    let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v TEXT); INSERT INTO t VALUES(1,'x'),(2,'y'); CREATE TABLE guard(k INTEGER PRIMARY KEY); INSERT INTO guard VALUES(1);")))?;
                     let _ = db.exec("BEGIN; ALTER TABLE t ADD COLUMN z INT NOT NULL DEFAULT 7;")?;
                     if use_trigger {
                         let _ = db.exec("CREATE TRIGGER tr_g BEFORE INSERT ON guard WHEN NEW.k < 0 BEGIN SELECT RAISE(ROLLBACK, 'rb'); END;")?;

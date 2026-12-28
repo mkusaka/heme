@@ -1270,7 +1270,7 @@ fn fast_insert_reports_a_transient_read_error_in_its_descent_and_leaves_the_tran
                 for k in 1u64..30 {
                     let _ = match connection_int(
                         db,
-                        &format!("SELECT v FROM z WHERE id = {}", k * 100),
+                        &Str::from(format!("SELECT v FROM z WHERE id = {}", k * 100)),
                     ) {
                         Ok(v) => v,
                         Err(e) => break 'try_16 Err(e),

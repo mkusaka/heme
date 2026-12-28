@@ -32,9 +32,9 @@ fn local_ownership_an_overflow_chain_in_another_table_s_index_claims_every_page(
         let _fs = MemRoot::new();
 
         let body = mem_repeat_str(1000, b'x');
-        let sql = format!(
+        let sql = Str::from(format!(
             "PRAGMA page_size=512; BEGIN; CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT); INSERT INTO t VALUES(1,'old'); CREATE TABLE b(k TEXT); CREATE INDEX by_k ON b(k); INSERT INTO b VALUES('{body}'); COMMIT"
-        );
+        ));
         let _ = write_test_script(&sql)?;
         let mut image = fs::read("/db")?;
         let root = &(&image)[1536..2048];
@@ -58,7 +58,10 @@ fn local_ownership_a_secondary_child_cannot_also_be_a_primary_leaf() -> TestResu
     {
         let _fs = MemRoot::new();
 
-        let _ = write_test_script(&format!("{}; PRAGMA journal_mode=DELETE", edit_seed(144)))?;
+        let _ = write_test_script(&Str::from(format!(
+            "{}; PRAGMA journal_mode=DELETE",
+            edit_seed(144)
+        )))?;
         let mut image = fs::read("/db")?;
         assert!(image[512] == PAGE_INTERIOR_TABLE && image[1024] == PAGE_INTERIOR_INDEX);
         let last = be32(&image, 512 + 8)?;
@@ -227,9 +230,9 @@ fn local_ownership_trailing_leaf_index_cell_overflow_cannot_alias_the_target_lea
         let _fs = MemRoot::new();
 
         let body = mem_repeat_str(1000, b'y');
-        let sql = format!(
+        let sql = Str::from(format!(
             "PRAGMA page_size=512; BEGIN; CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT); INSERT INTO t VALUES(1,'old'); CREATE TABLE b(k TEXT); CREATE INDEX by_k ON b(k); INSERT INTO b VALUES('a'); INSERT INTO b VALUES('b'); INSERT INTO b VALUES('{body}'); COMMIT"
-        );
+        ));
         let _ = write_test_script(&sql)?;
         let mut image = fs::read("/db")?;
         let root = &(&image)[1536..2048];

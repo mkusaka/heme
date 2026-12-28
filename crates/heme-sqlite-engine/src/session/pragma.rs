@@ -26,15 +26,15 @@ pub enum PragmaOp {
     RecursiveTriggers,
     SetRecursiveTriggers(bool),
     ForeignKeyCheck,
-    ForeignKeyCheckTable(String),
-    ForeignKeyList(Option<String>),
+    ForeignKeyCheckTable(Str),
+    ForeignKeyList(Option<Str>),
     CacheSize,
     SetCacheSize(i64),
-    TableInfo(Option<String>),
-    TableXInfo(Option<String>),
-    IndexList(Option<String>),
-    IndexInfo(Option<String>),
-    IndexXInfo(Option<String>),
+    TableInfo(Option<Str>),
+    TableXInfo(Option<Str>),
+    IndexList(Option<Str>),
+    IndexInfo(Option<Str>),
+    IndexXInfo(Option<Str>),
     DatabaseList,
     BusyTimeout,
     SetBusyTimeout(i64),
@@ -241,25 +241,25 @@ pub fn parse_pragma_inner(sql: &[u8]) -> Result<PragmaOp, Error> {
         return Ok(PragmaOp::SetDeferForeignKeys(on));
     }
     if !signed && name_eq(&name, "foreign_key_check") {
-        return Ok(PragmaOp::ForeignKeyCheckTable(text.into()));
+        return Ok(PragmaOp::ForeignKeyCheckTable(text));
     }
     if !signed && name_eq(&name, "foreign_key_list") {
-        return Ok(PragmaOp::ForeignKeyList(Some(text.into())));
+        return Ok(PragmaOp::ForeignKeyList(Some(text)));
     }
     if !signed && name_eq(&name, "table_info") {
-        return Ok(PragmaOp::TableInfo(Some(text.into())));
+        return Ok(PragmaOp::TableInfo(Some(text)));
     }
     if !signed && name_eq(&name, "table_xinfo") {
-        return Ok(PragmaOp::TableXInfo(Some(text.into())));
+        return Ok(PragmaOp::TableXInfo(Some(text)));
     }
     if !signed && name_eq(&name, "index_list") {
-        return Ok(PragmaOp::IndexList(Some(text.into())));
+        return Ok(PragmaOp::IndexList(Some(text)));
     }
     if !signed && name_eq(&name, "index_info") {
-        return Ok(PragmaOp::IndexInfo(Some(text.into())));
+        return Ok(PragmaOp::IndexInfo(Some(text)));
     }
     if !signed && name_eq(&name, "index_xinfo") {
-        return Ok(PragmaOp::IndexXInfo(Some(text.into())));
+        return Ok(PragmaOp::IndexXInfo(Some(text)));
     }
     if name_eq(&name, "journal_mode") {
         if name_eq(&text, "wal") {
@@ -488,7 +488,7 @@ pub fn pragma_number(text: &str, negative: bool, at: u64) -> Result<i64, Error> 
     {
         let word = match parse_u64_radix(&text[2..text.len()], 16) {
             Ok(v) => v,
-            Err(ParseError::Overflow) => return Ok(0),
+            Err(OneOf2::B(_)) => return Ok(0),
             Err(_) => return Err(Error::Sql(at)),
         };
         if negative || word > 0x7fff_ffff {
@@ -497,13 +497,13 @@ pub fn pragma_number(text: &str, negative: bool, at: u64) -> Result<i64, Error> 
         return Ok(word as i64);
     }
     let arg = if negative {
-        format!("-{text}")
+        heme_rt::text(&[&"-", &text])
     } else {
-        text.to_string()
+        text.to_text()
     };
     let n = match parse_i64(&arg) {
         Ok(v) => v,
-        Err(ParseError::Overflow) => return Ok(0),
+        Err(OneOf2::B(_)) => return Ok(0),
         Err(_) => return Err(Error::Sql(at)),
     };
     if n < -2_147_483_648 || n > 2_147_483_647 {
@@ -535,92 +535,90 @@ pub fn settings(mode: MainMode) -> Settings {
 }
 
 /// Metadata is available before step, including on a read-only connection.
-pub fn pragma_labels(op: &PragmaOp) -> Vec<String> {
+pub fn pragma_labels(op: &PragmaOp) -> Vec<Str> {
     match op {
-        PragmaOp::JournalMode | PragmaOp::SetJournalMode(_) => vec!["journal_mode".to_string()],
-        PragmaOp::Synchronous => vec!["synchronous".to_string()],
+        PragmaOp::JournalMode | PragmaOp::SetJournalMode(_) => vec![Str::lit("journal_mode")],
+        PragmaOp::Synchronous => vec![Str::lit("synchronous")],
         PragmaOp::WalAutocheckpoint | PragmaOp::SetWalAutocheckpoint(_) => {
-            vec!["wal_autocheckpoint".to_string()]
+            vec![Str::lit("wal_autocheckpoint")]
         }
-        PragmaOp::WalCheckpoint(_) => vec![
-            "busy".to_string(),
-            "log".to_string(),
-            "checkpointed".to_string(),
-        ],
-        PragmaOp::PageSize => vec!["page_size".to_string()],
-        PragmaOp::PageCount => vec!["page_count".to_string()],
-        PragmaOp::FreelistCount => vec!["freelist_count".to_string()],
-        PragmaOp::SchemaVersion => vec!["schema_version".to_string()],
-        PragmaOp::UserVersion => vec!["user_version".to_string()],
-        PragmaOp::ApplicationId => vec!["application_id".to_string()],
-        PragmaOp::Encoding => vec!["encoding".to_string()],
-        PragmaOp::ForeignKeys => vec!["foreign_keys".to_string()],
-        PragmaOp::DeferForeignKeys => vec!["defer_foreign_keys".to_string()],
-        PragmaOp::RecursiveTriggers => vec!["recursive_triggers".to_string()],
+        PragmaOp::WalCheckpoint(_) => {
+            vec![Str::lit("busy"), Str::lit("log"), Str::lit("checkpointed")]
+        }
+        PragmaOp::PageSize => vec![Str::lit("page_size")],
+        PragmaOp::PageCount => vec![Str::lit("page_count")],
+        PragmaOp::FreelistCount => vec![Str::lit("freelist_count")],
+        PragmaOp::SchemaVersion => vec![Str::lit("schema_version")],
+        PragmaOp::UserVersion => vec![Str::lit("user_version")],
+        PragmaOp::ApplicationId => vec![Str::lit("application_id")],
+        PragmaOp::Encoding => vec![Str::lit("encoding")],
+        PragmaOp::ForeignKeys => vec![Str::lit("foreign_keys")],
+        PragmaOp::DeferForeignKeys => vec![Str::lit("defer_foreign_keys")],
+        PragmaOp::RecursiveTriggers => vec![Str::lit("recursive_triggers")],
         PragmaOp::SetForeignKeys(_)
         | PragmaOp::SetDeferForeignKeys(_)
         | PragmaOp::SetRecursiveTriggers(_) => Vec::new(),
         PragmaOp::ForeignKeyCheck | PragmaOp::ForeignKeyCheckTable(_) => vec![
-            "table".to_string(),
-            "rowid".to_string(),
-            "parent".to_string(),
-            "fkid".to_string(),
+            Str::lit("table"),
+            Str::lit("rowid"),
+            Str::lit("parent"),
+            Str::lit("fkid"),
         ],
         PragmaOp::ForeignKeyList(_) => vec![
-            "id".to_string(),
-            "seq".to_string(),
-            "table".to_string(),
-            "from".to_string(),
-            "to".to_string(),
-            "on_update".to_string(),
-            "on_delete".to_string(),
-            "match".to_string(),
+            Str::lit("id"),
+            Str::lit("seq"),
+            Str::lit("table"),
+            Str::lit("from"),
+            Str::lit("to"),
+            Str::lit("on_update"),
+            Str::lit("on_delete"),
+            Str::lit("match"),
         ],
-        PragmaOp::CacheSize => vec!["cache_size".to_string()],
+        PragmaOp::CacheSize => vec![Str::lit("cache_size")],
         PragmaOp::TableInfo(_) => vec![
-            "cid".to_string(),
-            "name".to_string(),
-            "type".to_string(),
-            "notnull".to_string(),
-            "dflt_value".to_string(),
-            "pk".to_string(),
+            Str::lit("cid"),
+            Str::lit("name"),
+            Str::lit("type"),
+            Str::lit("notnull"),
+            Str::lit("dflt_value"),
+            Str::lit("pk"),
         ],
         PragmaOp::TableXInfo(_) => vec![
-            "cid".to_string(),
-            "name".to_string(),
-            "type".to_string(),
-            "notnull".to_string(),
-            "dflt_value".to_string(),
-            "pk".to_string(),
-            "hidden".to_string(),
+            Str::lit("cid"),
+            Str::lit("name"),
+            Str::lit("type"),
+            Str::lit("notnull"),
+            Str::lit("dflt_value"),
+            Str::lit("pk"),
+            Str::lit("hidden"),
         ],
         PragmaOp::IndexList(_) => vec![
-            "seq".to_string(),
-            "name".to_string(),
-            "unique".to_string(),
-            "origin".to_string(),
-            "partial".to_string(),
+            Str::lit("seq"),
+            Str::lit("name"),
+            Str::lit("unique"),
+            Str::lit("origin"),
+            Str::lit("partial"),
         ],
-        PragmaOp::IndexInfo(_) => vec!["seqno".to_string(), "cid".to_string(), "name".to_string()],
+        PragmaOp::IndexInfo(_) => vec![Str::lit("seqno"), Str::lit("cid"), Str::lit("name")],
         PragmaOp::IndexXInfo(_) => vec![
-            "seqno".to_string(),
-            "cid".to_string(),
-            "name".to_string(),
-            "desc".to_string(),
-            "coll".to_string(),
-            "key".to_string(),
+            Str::lit("seqno"),
+            Str::lit("cid"),
+            Str::lit("name"),
+            Str::lit("desc"),
+            Str::lit("coll"),
+            Str::lit("key"),
         ],
-        PragmaOp::DatabaseList => vec!["seq".to_string(), "name".to_string(), "file".to_string()],
-        PragmaOp::BusyTimeout | PragmaOp::SetBusyTimeout(_) => vec!["timeout".to_string()],
-        PragmaOp::IntegrityCheck => vec!["integrity_check".to_string()],
-        PragmaOp::LockingMode | PragmaOp::SetLockingMode(_) => vec!["locking_mode".to_string()],
-        PragmaOp::Fullfsync => vec!["fullfsync".to_string()],
-        PragmaOp::TempStore => vec!["temp_store".to_string()],
-        PragmaOp::MmapSize => vec!["mmap_size".to_string()],
-        PragmaOp::Threads => vec!["threads".to_string()],
-        PragmaOp::TrustedSchema => vec!["trusted_schema".to_string()],
+        PragmaOp::DatabaseList => vec![Str::lit("seq"), Str::lit("name"), Str::lit("file")],
+        PragmaOp::BusyTimeout | PragmaOp::SetBusyTimeout(_) => vec![Str::lit("timeout")],
+        PragmaOp::IntegrityCheck => vec![Str::lit("integrity_check")],
+        PragmaOp::LockingMode | PragmaOp::SetLockingMode(_) => vec![Str::lit("locking_mode")],
+        PragmaOp::Fullfsync => vec![Str::lit("fullfsync")],
+        PragmaOp::TempStore => vec![Str::lit("temp_store")],
+        PragmaOp::MmapSize => vec![Str::lit("mmap_size")],
+        PragmaOp::Threads => vec![Str::lit("threads")],
+        PragmaOp::TrustedSchema => vec![Str::lit("trusted_schema")],
         PragmaOp::BsqliteFastPaths | PragmaOp::SetBsqliteFastPaths(_) => {
-            vec!["bsqlite_fast_paths".to_string()]
+            vec![Str::lit("bsqlite_fast_paths")]
         }
         PragmaOp::SetSynchronous(_)
         | PragmaOp::SetUserVersion(_)
@@ -637,7 +635,7 @@ pub fn pragma_columns(op: &PragmaOp) -> Vec<ColSpec> {
     let mut cols: Vec<ColSpec> = Vec::new();
     for name in pragma_labels(op).iter() {
         cols.push(result_column(
-            CompactString::from(name),
+            Str::from(name),
             Affinity::None,
             Collation::Binary,
             cols.len() as u64,

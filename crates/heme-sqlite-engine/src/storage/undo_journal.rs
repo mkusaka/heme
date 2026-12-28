@@ -791,7 +791,7 @@ pub fn uj_retire_journal(
         }
     }
     // The name and descriptor must still identify one singly linked journal.
-    let path = format!("{}-journal", p.files.path);
+    let path = heme_rt::text(&[&p.files.path, &"-journal"]);
     check_name(&path, journal, LinkPolicy::Single)?;
     fs::remove(&path).map_err(|e| io_to_err(&e))?;
     if sync_dir {
@@ -1203,7 +1203,7 @@ pub fn uj_ensure_main(p: &mut Pager) -> Result<(), Error> {
     }
     p.lease.guard = Guard::Private;
     p.main_lock = MainLock::Exclusive;
-    if regular_stat(&format!("{path}-shm"))?.is_some() {
+    if regular_stat(&heme_rt::text(&[&path, &"-shm"]))?.is_some() {
         return Err(Error::Busy);
     }
     guard_verify_names(&p.files, LinkPolicy::Single)?;
@@ -1237,14 +1237,14 @@ pub fn uj_prepare_journal(p: &mut Pager) -> Result<(), Error> {
         if opt.is_some() {
             return Err(Error::Busy);
         }
-        let path = format!("{}-journal", p.files.path);
+        let path = heme_rt::text(&[&p.files.path, &"-journal"]);
         check_name(&path, journal, LinkPolicy::Single)?;
         fs::remove(&path).map_err(|e| io_to_err(&e))?;
         sync_parent(&path)?;
         close_slot(&mut p.files.journal);
     }
     p.files.journal = Some(create_exclusive_file(
-        &format!("{}-journal", p.files.path),
+        &heme_rt::text(&[&p.files.path, &"-journal"]),
         LinkPolicy::Single,
     )?);
     Ok(())
@@ -1572,7 +1572,7 @@ pub fn arm_undo(p: &mut Pager, batch: &Sealed, sync: SyncPolicy) -> Result<(), E
     uj_write_ref(journal, 0, &UJ_ARMED_MAGIC)?;
     if !matches!(sync, SyncPolicy::Off) {
         uj_sync_ref(journal)?;
-        sync_parent(&format!("{}-journal", p.files.path))?;
+        sync_parent(&heme_rt::text(&[&p.files.path, &"-journal"]))?;
     };
     Ok(())
 }

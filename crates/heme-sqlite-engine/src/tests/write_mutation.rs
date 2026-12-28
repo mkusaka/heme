@@ -1,7 +1,7 @@
 use super::*;
 
 // Expected TSV is stock SQLite 3.55.0 or the frozen transaction suite.
-pub fn mt_run(dir: &str, sql: &str) -> Result<String, Error> {
+pub fn mt_run(dir: &str, sql: &str) -> Result<Str, Error> {
     ss_t_run(dir, sql)
 }
 
@@ -249,7 +249,7 @@ fn mutation_insert_select_into_without_rowid_in_wal_mode() -> TestResult {
 // Leave both trees structurally valid and change only the secondary. This
 // isolates the mutation proof from the writer's page-ownership admission.
 pub fn mt_break(dir: &str, k: i64, id: i64, replacement: Option<(i64, i64)>) -> Result<(), Error> {
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     begin(&mut s.pager, Transaction::Auto)?;
@@ -316,7 +316,7 @@ fn mutation_p07_zero_bound_still_seeks_wrong_and_missing_primary_fail_before_fal
             ""
         );
         {
-            let s = write_session(&format!("{dir}/db"), dir)?;
+            let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
             let mut s_scope = Scoped::new(s, close_session);
             let s = &mut *s_scope;
             assert!(mt_bound(s, 1, 99) == Some(0));
@@ -343,7 +343,10 @@ fn mutation_p07_zero_bound_still_seeks_wrong_and_missing_primary_fail_before_fal
         }
         let k = if id == 99 { 99i64 } else { 10 };
         assert!(matches!(
-            mt_fails(dir, &format!("DELETE FROM t WHERE k={k} RETURNING id"))?,
+            mt_fails(
+                dir,
+                &Str::from(format!("DELETE FROM t WHERE k={k} RETURNING id"))
+            )?,
             Error::Corrupt
         ));
         assert_eq!(ss_t_out(dir)?, 0);
@@ -365,9 +368,9 @@ fn mutation_p07_missing_ordinary_and_unique_keys_defeat_both_ignore_and_replace(
         assert_eq!(
             &*mt_run(
                 dir,
-                &format!(
+                &Str::from(format!(
                     "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INT); CREATE {unique} INDEX ix ON t(k); INSERT INTO t VALUES(1,1),(6,6),(7,7)"
-                )
+                ))
             )?,
             "wal\n"
         );
@@ -390,7 +393,7 @@ fn mutation_p07_missing_ordinary_and_unique_keys_defeat_both_ignore_and_replace(
                 assert!(matches!(
                     mt_fails(
                         dir,
-                        &format!("INSERT OR {mode} INTO t VALUES(8,6) RETURNING id")
+                        &Str::from(format!("INSERT OR {mode} INTO t VALUES(8,6) RETURNING id"))
                     )?,
                     Error::Corrupt
                 ));
@@ -411,11 +414,11 @@ fn mutation_p07_serial_7_integral_real_survives_lookup_and_is_removed_from_both_
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     fs::write(
-        &format!("{dir}/db"),
+        &Str::from(format!("{dir}/db")),
         &cluster_seed(ClusterCase::SerialSeven),
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         assert!(matches!(mt_bound(s, 1, 1), None));
@@ -445,7 +448,7 @@ fn mutation_p07_pre_alter_short_fields_use_7_and_explicit_null_stays_null() -> T
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    fs::write(&format!("{dir}/db"), &default_rows()?)?;
+    fs::write(&Str::from(format!("{dir}/db")), &default_rows()?)?;
     let sql = "BEGIN; INSERT INTO t(id) VALUES(5); DELETE FROM t WHERE k=7 RETURNING id; SELECT id,k FROM t ORDER BY id; COMMIT";
     assert_eq!(&*mt_run(dir, sql)?, "1\n2\n5\n3\t\n4\t16391\n");
     assert_eq!(
@@ -468,7 +471,7 @@ fn mutation_p07_class_evidence_forks_once_ignore_victims_nonintegers_and_rollbac
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -478,14 +481,16 @@ fn mutation_p07_class_evidence_forks_once_ignore_victims_nonintegers_and_rollbac
         let _ = execute_one(s, "BEGIN", false, &mut out)?;
         let _ = execute_one(
             s,
-            &format!("INSERT OR IGNORE INTO t VALUES(1,{value},0) RETURNING id"),
+            &Str::from(format!(
+                "INSERT OR IGNORE INTO t VALUES(1,{value},0) RETURNING id"
+            )),
             false,
             &mut out,
         )?;
         assert!(out.buf.is_empty() && matches!(s.facts.current, ClassWork::Same));
         let _ = execute_one(
             s,
-            &format!("UPDATE t SET k={value},v=8 WHERE id=1"),
+            &Str::from(format!("UPDATE t SET k={value},v=8 WHERE id=1")),
             false,
             &mut out,
         )?;
@@ -559,7 +564,12 @@ fn mutation_values_cache_never_replays_tuples_check_null_defaults_old_rhs_and_al
 pub fn mt_requests(s: &mut Session, sql: &str) -> Result<u64, Error> {
     let mut out = Output::memory();
     let before = s.pager.requests;
-    let result = execute_one(s, &format!("{sql} RETURNING id"), false, &mut out)?;
+    let result = execute_one(
+        s,
+        &Str::from(format!("{sql} RETURNING id")),
+        false,
+        &mut out,
+    )?;
     if result.rows != 1 || result.peak_rows != 1 {
         return Err(Error::Corrupt);
     }
@@ -574,7 +584,7 @@ fn mutation_disjoint_update_has_zero_extra_probes_and_no_secondary_version() -> 
     let dir = tmp.path();
     let seed = "CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT COLLATE NOCASE UNIQUE,v INT); CREATE TABLE u(id INTEGER PRIMARY KEY,k TEXT,v INT); INSERT INTO t VALUES(1,'A',2); INSERT INTO u VALUES(1,'A',2)";
     assert_eq!(&*mt_run(dir, seed)?, "");
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     begin(&mut s.pager, Transaction::Explicit)?;
@@ -625,13 +635,13 @@ fn mutation_statement_spool_resets_on_success_and_error_and_retains_only_the_pri
     assert_eq!(
         &*mt_run(
             dir,
-            &format!(
+            &Str::from(format!(
                 "CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT); INSERT INTO t VALUES(1,'{wide}'),(2,'small')"
-            )
+            ))
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -710,11 +720,11 @@ fn mutation_p07_verified_equality_consumes_promoted_entries_loose_bounds_and_dis
         if i > 1 {
             sql.push(b',');
         }
-        sql.extend_from_slice(format!("({i},7,'v{i}')").as_bytes());
+        sql.extend_from_slice(Str::from(format!("({i},7,'v{i}')")).as_bytes());
     }
     sql.extend_from_slice(b"; CREATE INDEX ix ON t(k); CREATE UNIQUE INDEX ux ON t(v)");
     assert_eq!(&*mt_run(dir, &bytes_to_str(&sql)?)?, "");
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -769,7 +779,7 @@ fn mutation_p07_accepted_integral_real_disables_only_its_column_even_when_numeri
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     begin(&mut s.pager, Transaction::Explicit)?;
@@ -864,22 +874,22 @@ fn mutation_ascending_runs_flush_before_conflicts_overflow_savepoint_undo_and_a_
         )?,
         ""
     );
-    let mut batch = "INSERT INTO t VALUES".to_string();
+    let mut batch = Str::lit("INSERT INTO t VALUES");
     for i in 1u64..1201 {
         if i != 1 {
             batch.push_str(",");
         }
-        batch.push_str(&format!("({i},{i},'a''longish string')"));
+        batch.push_str(&Str::from(format!("({i},{i},'a''longish string')")));
     }
     assert!(matches!(
-        mt_fails(dir, &format!("{batch},(1199,0,'duplicate')"))?,
+        mt_fails(dir, &Str::from(format!("{batch},(1199,0,'duplicate')")))?,
         Error::Constraint
     ));
     assert_eq!(&*mt_run(dir, "SELECT count(*) FROM t")?, "0\n");
     let wide = bytes_to_str(&tt_text(3, 9000))?;
-    let sql = format!(
+    let sql = Str::from(format!(
         "BEGIN; {batch}; SAVEPOINT s; INSERT OR REPLACE INTO t VALUES(1201,1,'one'),(1201,2,'two'),(NULL,3,'{wide}'),(7,4,'four'),(NULL,5,'five'); SELECT count(*),sum(v) FROM t; SELECT id,length(s) FROM t WHERE id=1202; ROLLBACK TO s; RELEASE s; COMMIT"
-    );
+    ));
     assert_eq!(&*mt_run(dir, &sql)?, "1203\t720607\n1202\t9000\n");
     assert_eq!(
         &*mt_run(
@@ -926,7 +936,7 @@ fn mutation_statement_rollback_isolates_a_failed_row_in_begin_and_auto() -> Test
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -1004,7 +1014,7 @@ fn mutation_failed_insert_returning_leaves_caller_output_untouched_in_begin_and_
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -1054,10 +1064,13 @@ fn mutation_successful_returning_spill_survives_statement_staging() -> TestResul
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let wide = bytes_to_str(&tt_text(0, 68000))?;
-    let sql = format!(
+    let sql = Str::from(format!(
         "CREATE TABLE t(id INTEGER PRIMARY KEY, s TEXT); INSERT INTO t VALUES(1,'{wide}'),(2,'{wide}') RETURNING id,s"
+    ));
+    assert_eq!(
+        &*mt_run(dir, &sql)?,
+        &*Str::from(format!("1\t{wide}\n2\t{wide}\n"))
     );
-    assert_eq!(&*mt_run(dir, &sql)?, &*format!("1\t{wide}\n2\t{wide}\n"));
     assert_eq!(
         &*mt_run(dir, "SELECT count(*),sum(length(s)) FROM t")?,
         "2\t136000\n"
@@ -1075,7 +1088,7 @@ fn mutation_returning_over_the_caller_budget_aborts_before_commit() -> TestResul
         &*mt_run(dir, "CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT)")?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -1122,12 +1135,12 @@ fn mutation_returning_replays_adjacent_identical_spill_blocks() -> TestResult {
     // One row plus its newline is exactly FLUSH_AT, so four equal rows
     // stage as one spilled block with a repeat span, not four reads.
     let wide = bytes_to_str(&tt_text(0, 65535))?;
-    let sql = format!(
+    let sql = Str::from(format!(
         "CREATE TABLE t(s TEXT); INSERT INTO t VALUES('{wide}'),('{wide}'),('{wide}'),('{wide}') RETURNING s"
-    );
+    ));
     assert_eq!(
         &*mt_run(dir, &sql)?,
-        &*format!("{wide}\n{wide}\n{wide}\n{wide}\n")
+        &*Str::from(format!("{wide}\n{wide}\n{wide}\n{wide}\n"))
     );
     assert_eq!(
         &*mt_run(dir, "SELECT count(*),sum(length(s)) FROM t")?,
@@ -1136,11 +1149,11 @@ fn mutation_returning_replays_adjacent_identical_spill_blocks() -> TestResult {
     Ok(())
 }
 
-pub fn mt_exec(s: &mut Session, sql: &str) -> Result<String, Error> {
+pub fn mt_exec(s: &mut Session, sql: &str) -> Result<Str, Error> {
     let mut out = Output::memory();
     let result: Result<_, Error> = (|| {
         let _ = execute_one(s, sql, false, &mut out)?;
-        Ok(bytes_to_str(&out.buf).unwrap_or_default().to_string())
+        Ok(bytes_to_str(&out.buf).unwrap_or_default().to_text())
     })();
     out.release();
     result
@@ -1172,12 +1185,15 @@ fn mutation_unique_certification_stays_exact_across_5000_inserts_upserts_autoinc
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let _ = mt_exec(s, "BEGIN")?;
     for i in 0i64..5000 {
-        let _ = mt_exec(s, &format!("INSERT INTO t VALUES({i}, 'k{i}', {i})"))?;
+        let _ = mt_exec(
+            s,
+            &Str::from(format!("INSERT INTO t VALUES({i}, 'k{i}', {i})")),
+        )?;
         if i == 0 || i == 1 || i == 4999 {
             assert!(mt_cov_exact(s, 0));
         }
@@ -1208,9 +1224,9 @@ fn mutation_unique_certification_stays_exact_across_5000_inserts_upserts_autoinc
     for i in 2500i64..7500 {
         let _ = mt_exec(
             s,
-            &format!(
+            &Str::from(format!(
                 "INSERT INTO t VALUES(100000 + {i}, 'k{i}', {i}) ON CONFLICT(k) DO UPDATE SET v = excluded.v + 1"
-            ),
+            )),
         )?;
     }
     assert!(mt_cov_exact(s, 0));
@@ -1221,7 +1237,7 @@ fn mutation_unique_certification_stays_exact_across_5000_inserts_upserts_autoinc
     assert!(mt_cov_exact(s, 0));
     // AUTOINCREMENT updates sqlite_sequence without dropping secondary certification.
     for i in 0i64..200 {
-        let _ = mt_exec(s, &format!("INSERT INTO a(k) VALUES('a{i}')"))?;
+        let _ = mt_exec(s, &Str::from(format!("INSERT INTO a(k) VALUES('a{i}')")))?;
     }
     assert!(mt_cov_exact(s, 1));
     // COMMIT rekeys exact certificates cleanly across the epoch bump.
@@ -1251,16 +1267,16 @@ fn mutation_unique_certification_rekeys_across_wal_autocommit_and_invalidates_on
         "wal\n"
     );
     // Reopen as SharedWriter and verify autocommit keeps coverage exact without full scans.
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     for i in 1i64..250 {
-        let _ = mt_exec(s, &format!("INSERT INTO t VALUES({i}, {i})"))?;
+        let _ = mt_exec(s, &Str::from(format!("INSERT INTO t VALUES({i}, {i})")))?;
         assert!(mt_cov_exact(s, 0));
     }
     let req_before = s.pager.requests;
     for i in 250i64..300 {
-        let _ = mt_exec(s, &format!("INSERT INTO t VALUES({i}, {i})"))?;
+        let _ = mt_exec(s, &Str::from(format!("INSERT INTO t VALUES({i}, {i})")))?;
     }
     assert!(s.pager.requests - req_before < 4000);
     // Partial UNIQUE index: duplicates allowed when predicate is false, rejected when true.
@@ -1303,7 +1319,7 @@ fn mutation_unique_certification_rekeys_across_wal_autocommit_and_invalidates_on
     let _ = mt_exec(s, "INSERT INTO t VALUES(301, 301)")?;
     assert!(mt_cov_exact(s, 0));
     {
-        let s2 = write_session(&format!("{dir}/db"), dir)?;
+        let s2 = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s2_scope = Scoped::new(s2, close_session);
         let s2 = &mut *s2_scope;
         let _ = mt_exec(s2, "INSERT INTO t VALUES(302, 302)")?;
@@ -1343,16 +1359,16 @@ fn mutation_bare_vacuum_and_vacuum_main_compact_and_clear_coverage() -> TestResu
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let _ = mt_exec(s, "BEGIN")?;
     for i in 1i64..400 {
         let _ = mt_exec(
             s,
-            &format!(
+            &Str::from(format!(
                 "INSERT INTO t VALUES({i}, {i}, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef')"
-            ),
+            )),
         )?;
     }
     let _ = mt_exec(s, "COMMIT")?;
@@ -1480,7 +1496,7 @@ pub fn mt_stock_alter_real_db() -> Vec<u8> {
 }
 
 pub fn mt_set_ix_raw(dir: &str, old_vals: &[OwnedVal], new_hex: &str) -> Result<(), Error> {
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     begin(&mut s.pager, Transaction::Auto)?;
@@ -1527,7 +1543,7 @@ fn mutation_stock_sqlite_3_55_0_compact_real_index_certification_accepts_valid_a
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     // 1. STORED generated REAL UNIQUE with stock SQLite 3.55.0 compact record 03010902.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_stored_real_db())?;
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES(3)")?, "");
     assert!(matches!(
@@ -1540,7 +1556,7 @@ fn mutation_stock_sqlite_3_55_0_compact_real_index_certification_accepts_valid_a
         "2\t2.0\treal\n3\t3.0\treal\n"
     );
     // 2. Pre-ALTER short row with REAL DEFAULT 2 and stock SQLite 3.55.0 index record 03010902.
-    fs::write(&format!("{dir}/db"), &mt_stock_alter_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_alter_real_db())?;
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k, r) VALUES(2, 3)")?, "");
     assert!(matches!(
@@ -1584,7 +1600,7 @@ fn mutation_stock_sqlite_3_55_0_compact_real_index_certification_accepts_valid_a
     {
         let mut db = mt_stock_stored_real_db();
         mt_set_p3_idx(&mut db, bad);
-        fs::write(&format!("{dir}/db"), &db)?;
+        fs::write(&Str::from(format!("{dir}/db")), &db)?;
         assert!(matches!(
             mt_fails(dir, "INSERT INTO t(k) VALUES(3)")?,
             Error::Corrupt
@@ -1593,7 +1609,7 @@ fn mutation_stock_sqlite_3_55_0_compact_real_index_certification_accepts_valid_a
     // Same wrong-value check on the stock ALTER fixture.
     let mut adb = mt_stock_alter_real_db();
     mt_set_p3_idx(&mut adb, "03010903");
-    fs::write(&format!("{dir}/db"), &adb)?;
+    fs::write(&Str::from(format!("{dir}/db")), &adb)?;
     assert!(matches!(
         mt_fails(dir, "INSERT INTO t(k, r) VALUES(2, 3)")?,
         Error::Corrupt
@@ -1686,7 +1702,7 @@ fn mutation_stock_sqlite_3_55_0_compact_real_index_certification_accepts_valid_a
         )?,
         ""
     );
-    let s = write_session(&format!("{d4}/db"), d4)?;
+    let s = write_session(&Str::from(format!("{d4}/db")), d4)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let Some(cat) = &s.catalog else {
@@ -2032,7 +2048,7 @@ pub fn mt_stock_stored_virtual_db() -> Vec<u8> {
 }
 
 pub fn mt_try_certify(dir: &str) -> Result<bool, Error> {
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let Some(cat) = &s.catalog else {
@@ -2075,7 +2091,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     // 1. Stale STORED REAL (table physical r=3.0, index r=2.0) is rejected without Exact coverage.
     let mut sr_bad = mt_stock_stored_real_db();
     sr_bad[1023] = 0x03;
-    fs::write(&format!("{dir}/db"), &sr_bad)?;
+    fs::write(&Str::from(format!("{dir}/db")), &sr_bad)?;
     assert!(!mt_try_certify(dir)?);
     assert!(mt_run(dir, "PRAGMA integrity_check")? != "ok\n");
     assert!(matches!(
@@ -2102,7 +2118,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     let mut sr_same = mt_stock_stored_real_db();
     sr_same[1023] = 0x03;
     sr_same[1535] = 0x03;
-    fs::write(&format!("{dir}/db"), &sr_same)?;
+    fs::write(&Str::from(format!("{dir}/db")), &sr_same)?;
     assert!(mt_try_certify(dir)?);
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert!(matches!(
@@ -2111,7 +2127,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     ));
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES(2)")?, "");
     // 2. Valid unflipped STORED REAL (byte 1023 == 0x02) still certifies.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_stored_real_db())?;
     assert!(mt_try_certify(dir)?);
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES(3)")?, "");
@@ -2120,7 +2136,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
         Error::Constraint
     ));
     // 3. STORED INTEGER: valid certifies; stale physical i=3 vs index i=2 fails Corrupt.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_int_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_stored_int_db())?;
     assert!(mt_try_certify(dir)?);
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES(3)")?, "");
     assert!(matches!(
@@ -2129,7 +2145,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     ));
     let mut si_bad = mt_stock_stored_int_db();
     si_bad[1023] = 0x03;
-    fs::write(&format!("{dir}/db"), &si_bad)?;
+    fs::write(&Str::from(format!("{dir}/db")), &si_bad)?;
     assert!(!mt_try_certify(dir)?);
     assert!(mt_run(dir, "PRAGMA integrity_check")? != "ok\n");
     assert!(matches!(
@@ -2147,7 +2163,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
         } else {
             mt_stock_stored_int_min_db()
         };
-        fs::write(&format!("{dir}/db"), &db)?;
+        fs::write(&Str::from(format!("{dir}/db")), &db)?;
         assert!(mt_try_certify(dir)?);
         assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
         assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES('1')")?, "");
@@ -2164,14 +2180,14 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     }
     let mut sn_bad = mt_stock_stored_num_min_db();
     sn_bad[1023] = 0x01;
-    fs::write(&format!("{dir}/db"), &sn_bad)?;
+    fs::write(&Str::from(format!("{dir}/db")), &sn_bad)?;
     assert!(!mt_try_certify(dir)?);
     assert!(matches!(
         mt_fails(dir, "INSERT INTO t(k) VALUES('1')")?,
         Error::Corrupt
     ));
     // 5. VIRTUAL generated UNIQUE column: matching certifies; stale index fails Corrupt.
-    fs::write(&format!("{dir}/db"), &mt_stock_virtual_int_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_virtual_int_db())?;
     assert!(mt_try_certify(dir)?);
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES(3)")?, "");
@@ -2181,7 +2197,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     ));
     let mut vi_bad = mt_stock_virtual_int_db();
     vi_bad[1535] = 0x04;
-    fs::write(&format!("{dir}/db"), &vi_bad)?;
+    fs::write(&Str::from(format!("{dir}/db")), &vi_bad)?;
     assert!(!mt_try_certify(dir)?);
     assert!(mt_run(dir, "PRAGMA integrity_check")? != "ok\n");
     assert!(matches!(
@@ -2189,12 +2205,15 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
         Error::Corrupt
     ));
     // 6. VIRTUAL depending on STORED reads the physical STORED value.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_virtual_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_virtual_db(),
+    )?;
     assert!(mt_try_certify(dir)?);
     assert_eq!(&*mt_run(dir, "INSERT INTO t(k) VALUES(3)")?, "");
     let mut sv_bad = mt_stock_stored_virtual_db();
     sv_bad[1023] = 0x05;
-    fs::write(&format!("{dir}/db"), &sv_bad)?;
+    fs::write(&Str::from(format!("{dir}/db")), &sv_bad)?;
     assert!(!mt_try_certify(dir)?);
     assert!(matches!(
         mt_fails(dir, "INSERT INTO t(k) VALUES(3)")?,
@@ -2203,7 +2222,7 @@ fn mutation_certification_preserves_physical_stored_columns_and_evaluates_virtua
     let mut sv_ok = mt_stock_stored_virtual_db();
     sv_ok[1023] = 0x05;
     sv_ok[1535] = 0x0f;
-    fs::write(&format!("{dir}/db"), &sv_ok)?;
+    fs::write(&Str::from(format!("{dir}/db")), &sv_ok)?;
     assert!(mt_try_certify(dir)?);
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert!(matches!(
@@ -2309,9 +2328,12 @@ fn mutation_unrelated_update_maintains_indexes_and_coverage_on_recomputed_genera
     // 1. UPDATE on unrelated column a recomputes STORED r from INTEGER to REAL,
     //    flipping VIRTUAL v from 'integer' to 'real'. The UNIQUE index on v stays
     //    in sync and rejects a subsequent '1.5' insert in the same transaction.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_typeof_virtual_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_typeof_virtual_db(),
+    )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         {
@@ -2347,9 +2369,12 @@ fn mutation_unrelated_update_maintains_indexes_and_coverage_on_recomputed_genera
         "1\n"
     );
     // 2. Inserting '1.5' before UPDATE catches the UNIQUE conflict during UPDATE.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_typeof_virtual_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_typeof_virtual_db(),
+    )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "BEGIN")?;
@@ -2372,9 +2397,12 @@ fn mutation_unrelated_update_maintains_indexes_and_coverage_on_recomputed_genera
     );
     // 3. Partial UNIQUE index whose WHERE predicate reads generated v (indexing b)
     //    is maintained on unrelated UPDATE; an index on plain b stays skipped.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_typeof_partial_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_typeof_partial_db(),
+    )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "CREATE INDEX ib ON t(b)")?;
@@ -2407,9 +2435,12 @@ fn mutation_unrelated_update_maintains_indexes_and_coverage_on_recomputed_genera
         "1\n"
     );
     // Partial UNIQUE conflict already present before UPDATE.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_typeof_partial_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_typeof_partial_db(),
+    )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "BEGIN")?;
@@ -2430,9 +2461,12 @@ fn mutation_unrelated_update_maintains_indexes_and_coverage_on_recomputed_genera
         "1\tinteger\tinteger\t0\t7\n2\treal\treal\t0\t7\n"
     );
     // 4. UPSERT DO UPDATE SET a = 1 keeps v's UNIQUE index in sync in both orders.
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_typeof_upsert_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_typeof_upsert_db(),
+    )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "BEGIN")?;
@@ -2454,9 +2488,12 @@ fn mutation_unrelated_update_maintains_indexes_and_coverage_on_recomputed_genera
         &*mt_run(dir, "SELECT id, typeof(r), v, a FROM t ORDER BY id")?,
         "1\treal\treal\t1\n2\ttext\ttext\t0\n"
     );
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_typeof_upsert_db())?;
+    fs::write(
+        &Str::from(format!("{dir}/db")),
+        &mt_stock_stored_typeof_upsert_db(),
+    )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "BEGIN")?;
@@ -2509,15 +2546,23 @@ pub fn mt_check_pred_parity(
     )?;
     let _ = mt_run(
         dir,
-        &format!("INSERT INTO ti VALUES {seed}; INSERT INTO tu VALUES {seed}"),
+        &Str::from(format!(
+            "INSERT INTO ti VALUES {seed}; INSERT INTO tu VALUES {seed}"
+        )),
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "BEGIN")?;
-        let _ = mt_exec(s, &format!("UPDATE ti SET {update_set} WHERE {where_sql}"))?;
-        let _ = mt_exec(s, &format!("UPDATE tu SET {update_set} WHERE {where_sql}"))?;
+        let _ = mt_exec(
+            s,
+            &Str::from(format!("UPDATE ti SET {update_set} WHERE {where_sql}")),
+        )?;
+        let _ = mt_exec(
+            s,
+            &Str::from(format!("UPDATE tu SET {update_set} WHERE {where_sql}")),
+        )?;
         let _ = mt_exec(s, "COMMIT")?;
     }
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
@@ -2526,17 +2571,17 @@ pub fn mt_check_pred_parity(
     assert_eq!(&*got_u, &*exp_u);
     let _ = mt_run(
         dir,
-        &format!(
+        &Str::from(format!(
             "DELETE FROM ti; DELETE FROM tu; INSERT INTO ti VALUES {seed}; INSERT INTO tu VALUES {seed}"
-        ),
+        )),
     )?;
     {
-        let sd = write_session(&format!("{dir}/db"), dir)?;
+        let sd = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut sd_scope = Scoped::new(sd, close_session);
         let sd = &mut *sd_scope;
         let _ = mt_exec(sd, "BEGIN")?;
-        let _ = mt_exec(sd, &format!("DELETE FROM ti WHERE {where_sql}"))?;
-        let _ = mt_exec(sd, &format!("DELETE FROM tu WHERE {where_sql}"))?;
+        let _ = mt_exec(sd, &Str::from(format!("DELETE FROM ti WHERE {where_sql}")))?;
+        let _ = mt_exec(sd, &Str::from(format!("DELETE FROM tu WHERE {where_sql}")))?;
         let _ = mt_exec(sd, "COMMIT")?;
     }
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
@@ -2625,7 +2670,7 @@ fn mutation_indexed_range_empty_int64_bounds_and_mixed_storage_classes() -> Test
         "DROP TABLE IF EXISTS ti; CREATE TABLE ti(id INTEGER PRIMARY KEY, b INTEGER, c TEXT); CREATE INDEX ib ON ti(b); INSERT INTO ti VALUES(1,NULL,''),(2,-1e30,''),(3,5,''),(4,10,''),(5,10.5,''),(6,15,''),(7,20,''),(8,1e30,''),(9,'abc',''),(10,x'01','')",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         begin(&mut s.pager, Transaction::Explicit)?;
@@ -2867,7 +2912,7 @@ fn mutation_indexed_range_prepared_parameters_and_bound_types() -> TestResult {
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     {
-        let db = Database::open_writer(&format!("{dir}/db"), dir)?;
+        let db = Database::open_writer(&Str::from(format!("{dir}/db")), dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, b INTEGER, c TEXT); CREATE INDEX tb ON t(b); INSERT INTO t VALUES(1,NULL,''),(2,5,''),(3,10,''),(4,10.5,''),(5,15,''),(6,19.5,''),(7,20,''),(8,25,''),(9,'abc','')")?;
@@ -3025,7 +3070,7 @@ fn mutation_indexed_range_proof_gate_coverage_lifecycle_and_corrupt_index_reject
         "CREATE TABLE t(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, u INT, c TEXT); CREATE INDEX ia ON t(a); CREATE INDEX ib ON t(b); CREATE INDEX ib_desc ON t(b DESC); CREATE INDEX ib_part ON t(b) WHERE u > 0; CREATE TABLE sn(id INTEGER PRIMARY KEY, b INTEGER COLLATE NOCASE); CREATE INDEX isn ON sn(b COLLATE NOCASE); INSERT INTO t VALUES(1,1,10,1,'x'),(2,2,15,0,'x'),(3,3,20,1,'x'),(4,4,99,1,'x'); INSERT INTO sn VALUES(1,10),(2,20)",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         // Fail-closed before certification: range stays Primary, bare equality stays Bounded.
@@ -3163,7 +3208,7 @@ fn mutation_indexed_range_proof_gate_coverage_lifecycle_and_corrupt_index_reject
         "CREATE TABLE only_desc(id INTEGER PRIMARY KEY, b INTEGER); CREATE INDEX iod ON only_desc(b DESC); CREATE TABLE only_part(id INTEGER PRIMARY KEY, b INTEGER, u INT); CREATE INDEX iop ON only_part(b) WHERE u > 0; INSERT INTO only_desc VALUES(1,10); INSERT INTO only_part VALUES(1,10,1)",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         begin(&mut s.pager, Transaction::Explicit)?;
@@ -3215,14 +3260,16 @@ fn mutation_indexed_range_proof_gate_coverage_lifecycle_and_corrupt_index_reject
             bulk.push(b',');
         }
         bulk.extend_from_slice(
-            format!("({i},{i},'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef')")
-                .as_bytes(),
+            Str::from(format!(
+                "({i},{i},'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef')"
+            ))
+            .as_bytes(),
         );
     }
     bulk.extend_from_slice(b"; INSERT INTO big_u SELECT * FROM big");
     let _ = mt_run(dir2, &bytes_to_str(&bulk)?)?;
     {
-        let s = write_session(&format!("{dir2}/db"), dir2)?;
+        let s = write_session(&Str::from(format!("{dir2}/db")), dir2)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "BEGIN")?;
@@ -3249,7 +3296,7 @@ fn mutation_indexed_range_proof_gate_coverage_lifecycle_and_corrupt_index_reject
             "CREATE TABLE c(id INTEGER PRIMARY KEY, b INTEGER, v INT); CREATE INDEX ic ON c(b); INSERT INTO c VALUES(10,10,1),(15,15,1),(20,20,1),(99,99,1)",
         )?;
         if rollback_dynamic_supported() {
-            let s = write_session(&format!("{dc}/db"), dc)?;
+            let s = write_session(&Str::from(format!("{dc}/db")), dc)?;
             let mut s_scope = Scoped::new(s, close_session);
             let s = &mut *s_scope;
             let _ = mt_exec(s, "UPDATE c SET v=2 WHERE b BETWEEN 10 AND 10")?;
@@ -3303,7 +3350,7 @@ fn mutation_indexed_range_handles_writer_admitted_numeric_text_primary_narrowing
         "CREATE TABLE ti(id INTEGER PRIMARY KEY, b INTEGER, c TEXT); CREATE INDEX ib ON ti(b); INSERT INTO ti VALUES(1,5,''),(2,10,''),(3,12,''),(4,15,''),(5,25,'')",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         begin(&mut s.pager, Transaction::Explicit)?;
@@ -3364,7 +3411,7 @@ fn mutation_indexed_range_handles_writer_admitted_numeric_text_primary_narrowing
         "text\t12\n"
     );
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         assert_eq!(
@@ -3412,7 +3459,7 @@ fn mutation_indexed_range_handles_writer_admitted_numeric_text_primary_narrowing
         "CREATE TABLE p(id INTEGER PRIMARY KEY, b INTEGER, v INTEGER); CREATE INDEX ipb ON p(b); INSERT INTO p VALUES(1,10,1),(2,15,-9223372036854775808)",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let p_slot = 1u64;
@@ -3452,7 +3499,7 @@ fn mutation_indexed_range_handles_writer_admitted_numeric_text_primary_narrowing
         "CREATE TABLE pw(k INTEGER PRIMARY KEY, b INTEGER, v INTEGER) WITHOUT ROWID; CREATE INDEX ipwb ON pw(b); INSERT INTO pw VALUES(1,10,1),(2,15,-9223372036854775808)",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let pw_slot = 2u64;
@@ -3498,7 +3545,7 @@ fn mutation_indexed_range_handles_writer_admitted_numeric_text_primary_narrowing
 }
 
 pub fn mt_insert_raw(dir: &str, table: &str, row: WriteRow) -> Result<(), Error> {
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     begin(&mut s.pager, Transaction::Explicit)?;
@@ -3568,7 +3615,7 @@ fn mutation_without_rowid_primary_key_lookup_guards_affinity_coerced_storage() -
         "integer\t99\ntext\t12\n"
     );
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         assert_eq!(
@@ -3595,7 +3642,7 @@ fn mutation_without_rowid_primary_key_lookup_guards_affinity_coerced_storage() -
         },
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "UPDATE pw SET v = v WHERE b BETWEEN 200 AND 300")?;
@@ -3634,7 +3681,7 @@ fn mutation_without_rowid_primary_key_lookup_guards_affinity_coerced_storage() -
         },
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "UPDATE pw SET v = v WHERE b BETWEEN 200 AND 300")?;
@@ -3835,24 +3882,24 @@ fn mutation_without_rowid_primary_key_lookup_guards_affinity_coerced_storage() -
 #[test]
 fn mutation_without_rowid_single_descent_hint_across_splits_conflicts_indexes_triggers_collations_and_overflow()
 -> TestResult {
-    let mut snap1 = String::new();
-    let mut snap0 = String::new();
+    let mut snap1 = Str::new();
+    let mut snap0 = Str::new();
     for &fp in [1i64, 0i64].iter() {
         let tmp = TempDir::with_prefix("w9-wr-hint")?;
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let setup = format!(
+        let setup = Str::from(format!(
             "PRAGMA page_size=512; PRAGMA cache_size=4; PRAGMA journal_mode=WAL; PRAGMA bsqlite_fast_paths={fp}; CREATE TABLE wr(k TEXT PRIMARY KEY, u INT UNIQUE, g INT, pad TEXT) WITHOUT ROWID; CREATE INDEX ix_wr_g ON wr(g);"
-        );
+        ));
         let _ = mt_run(dir, &setup)?;
         {
-            let db = Database::open_writer(&format!("{dir}/db"), dir)?;
+            let db = Database::open_writer(&Str::from(format!("{dir}/db")), dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "PRAGMA cache_size=4; PRAGMA bsqlite_fast_paths={fp}; BEGIN"
-            ))?;
+            )))?;
             let mut st = db.prepare("INSERT INTO wr(k, u, g, pad) VALUES(?1, ?2, ?3, ?4)")?;
             let run = 'try_5: {
                 for step in 0i64..320 {
@@ -4017,7 +4064,7 @@ fn mutation_ddl_preserves_table_class_counts_across_create_table_and_create_inde
     let dir = tmp.path();
     let _ = mt_run(dir, "CREATE TABLE seed(x)")?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "CREATE TABLE t(id INTEGER PRIMARY KEY, k INT, s TEXT)")?;
@@ -4059,7 +4106,7 @@ fn mutation_ddl_preserves_table_class_counts_across_create_table_and_create_inde
         "CREATE TABLE p(id INTEGER PRIMARY KEY, k INT, s TEXT); INSERT INTO p VALUES(1,10,'a'),(2,20,'b'),(3,30,'c')",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         let _ = mt_exec(s, "CREATE INDEX ip ON p(k)")?;
@@ -4074,7 +4121,7 @@ fn mutation_ddl_preserves_table_class_counts_across_create_table_and_create_inde
         "CREATE TABLE r(id INTEGER PRIMARY KEY, k INT, s TEXT); CREATE INDEX ir ON r(k); INSERT INTO r VALUES(1,10,'a'),(2,20,'b')",
     )?;
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         assert!(matches!(
@@ -4106,7 +4153,7 @@ fn mutation_ddl_preserves_table_class_counts_across_create_table_and_create_inde
     // autocommit DROP clears committed evidence and CREATE recounts the fresh empty table;
     // inside a transaction DROP leaves current evidence Unavailable across CREATE.
     {
-        let s = write_session(&format!("{dir}/db"), dir)?;
+        let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         assert!(matches!(
@@ -4144,26 +4191,26 @@ fn mutation_mu_edit_remove_certified_and_mu_require_accept_compact_integral_real
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     // 1. UPDATE and DELETE on stock SQLite 3.55.0 STORED REAL fixture (compact 03010902 for 2.0, rowid 1).
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_stored_real_db())?;
     assert_eq!(&*mt_run(dir, "UPDATE t SET k = 5 WHERE k = 2")?, "");
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(
         &*mt_run(dir, "SELECT k, r, typeof(r) FROM t")?,
         "5\t5.0\treal\n"
     );
-    fs::write(&format!("{dir}/db"), &mt_stock_stored_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_stored_real_db())?;
     assert_eq!(&*mt_run(dir, "DELETE FROM t WHERE k = 2")?, "");
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(&*mt_run(dir, "SELECT count(*) FROM t")?, "0\n");
     // 2. UPDATE and DELETE on stock SQLite 3.55.0 pre-ALTER short row with REAL DEFAULT 2.
-    fs::write(&format!("{dir}/db"), &mt_stock_alter_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_alter_real_db())?;
     assert_eq!(&*mt_run(dir, "UPDATE t SET r = 4.0 WHERE k = 1")?, "");
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(
         &*mt_run(dir, "SELECT k, r, typeof(r) FROM t")?,
         "1\t4.0\treal\n"
     );
-    fs::write(&format!("{dir}/db"), &mt_stock_alter_real_db())?;
+    fs::write(&Str::from(format!("{dir}/db")), &mt_stock_alter_real_db())?;
     assert_eq!(&*mt_run(dir, "DELETE FROM t WHERE k = 1")?, "");
     assert_eq!(&*mt_run(dir, "PRAGMA integrity_check")?, "ok\n");
     assert_eq!(&*mt_run(dir, "SELECT count(*) FROM t")?, "0\n");
@@ -4196,7 +4243,7 @@ fn mutation_mu_edit_remove_certified_and_mu_require_accept_compact_integral_real
         "0401010103ff03",
     )?;
     {
-        let s = write_session(&format!("{d2}/db"), d2)?;
+        let s = write_session(&Str::from(format!("{d2}/db")), d2)?;
         let mut s_scope = Scoped::new(s, close_session);
         let s = &mut *s_scope;
         s.facts.current = ClassWork::Unavailable;
@@ -4217,7 +4264,7 @@ fn mutation_mu_edit_remove_certified_and_mu_require_accept_compact_integral_real
     for &bad in ["0306090000000000000002", "03010902ff"].iter() {
         let mut db = mt_stock_stored_real_db();
         mt_set_p3_idx(&mut db, bad);
-        fs::write(&format!("{dir}/db"), &db)?;
+        fs::write(&Str::from(format!("{dir}/db")), &db)?;
         assert!(matches!(
             mt_fails(dir, "DELETE FROM t WHERE k = 2")?,
             Error::Corrupt
@@ -4459,7 +4506,7 @@ fn mutation_partial_key_delete_and_update_use_composite_without_rowid_pk_and_com
     let mut tmp2_scope = Scoped::new(tmp2, TempDir::close_quiet);
     let tmp2 = &mut *tmp2_scope;
     let dir2 = tmp2.path();
-    let db = Database::open_rw(&format!("{dir2}/p.db"))?;
+    let db = Database::open_rw(&Str::from(format!("{dir2}/p.db")))?;
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
     let _ = db.exec("    PRAGMA page_size = 512;
@@ -4552,7 +4599,7 @@ fn mutation_two_column_indexed_update_and_delete_seek_both_columns_across_truste
     //    proving two-column equality seeks BOTH (f, m) rather than scanning all f = 1 rows,
     //    including on the very first untrusted open_rw UPDATE/DELETE and deferred subquery DML.
     {
-        let seed = Database::open_rw(&format!("{dir}/dml.db"))?;
+        let seed = Database::open_rw(&Str::from(format!("{dir}/dml.db")))?;
         let mut seed_scope = Scoped::new(seed, Database::close);
         let seed = &mut *seed_scope;
         let _ = seed.exec("    PRAGMA page_size = 512;
@@ -4587,7 +4634,7 @@ fn mutation_two_column_indexed_update_and_delete_seek_both_columns_across_truste
     // Fresh untrusted open_rw: first literal UPDATE (bypassing FastUpdateScan), parameterized UPDATE,
     // literal DELETE, miss DELETE, and deferred subquery UPDATE/DELETE all run in O(log N) page requests.
     {
-        let udb = Database::open_rw(&format!("{dir}/dml.db"))?;
+        let udb = Database::open_rw(&Str::from(format!("{dir}/dml.db")))?;
         let mut udb_scope = Scoped::new(udb, Database::close);
         let udb = &mut *udb_scope;
         let _ = udb.exec("BEGIN IMMEDIATE")?;
@@ -4622,7 +4669,7 @@ fn mutation_two_column_indexed_update_and_delete_seek_both_columns_across_truste
     }
     // Trusted open_rw_trusted: literal UPDATE, DELETE, and deferred subquery UPDATE/DELETE all seek (f, m) directly.
     {
-        let tdb = Database::open_rw_trusted(&format!("{dir}/dml.db"))?;
+        let tdb = Database::open_rw_trusted(&Str::from(format!("{dir}/dml.db")))?;
         let mut tdb_scope = Scoped::new(tdb, Database::close);
         let tdb = &mut *tdb_scope;
         let _ = tdb.exec("BEGIN IMMEDIATE")?;
@@ -5169,7 +5216,7 @@ fn mutation_update_as_alias_issue_1161_open_rw_repro_on_scratch_db() -> TestResu
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let db = Database::open_rw(&format!("{dir}/t.db"))?;
+    let db = Database::open_rw(&Str::from(format!("{dir}/t.db")))?;
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
     let _ = db.exec("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, x INTEGER)")?;
@@ -5391,9 +5438,9 @@ fn multi_table_dml_keeps_single_row_writes_in_delta_and_matches_full_admitted_hi
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         for i in 0u64..16 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "CREATE TABLE m_{i}(id INTEGER PRIMARY KEY, k1 INTEGER, k2 INTEGER, v TEXT)"
-            ))?;
+            )))?;
         }
         assert_eq!(db.session.facts.committed.len() as u64, 32);
         // Run 200 autocommit INSERTs + 50 UPDATEs + 50 DELETEs against m_0 while 30 other
@@ -5480,7 +5527,7 @@ fn expression_defaults_issue_1824_open_rw_reopen_and_unrelated_table_writes() ->
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/expr.db");
+    let path = Str::from(format!("{dir}/expr.db"));
     {
         let db = Database::open_rw(&path)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -5687,7 +5734,7 @@ fn open_rw_defers_0_arg_1_arg_and_2_arg_unsupported_expression_defaults_per_colu
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/udf.db");
+    let path = Str::from(format!("{dir}/udf.db"));
     {
         let db = Database::open_rw(&path)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -5767,25 +5814,27 @@ fn open_rw_defers_0_arg_1_arg_and_2_arg_unsupported_expression_defaults_per_colu
         Err(Error::Unsupported)
     ));
     for &tbl in ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"].iter() {
-        let _ = db.exec(&format!(
+        let _ = db.exec(&Str::from(format!(
             "INSERT INTO {tbl}(id, tok) VALUES (1, 'explicit')"
-        ))?;
-        let _ = db.exec(&format!("UPDATE {tbl} SET tok = 'updated' WHERE id = 1"))?;
+        )))?;
+        let _ = db.exec(&Str::from(format!(
+            "UPDATE {tbl} SET tok = 'updated' WHERE id = 1"
+        )))?;
         assert!(matches!(
-            db.exec(&format!("INSERT INTO {tbl}(id) VALUES (2)")),
+            db.exec(&Str::from(format!("INSERT INTO {tbl}(id) VALUES (2)"))),
             Err(Error::Unsupported)
         ));
         assert!(matches!(
-            db.exec(&format!("INSERT INTO {tbl} DEFAULT VALUES")),
+            db.exec(&Str::from(format!("INSERT INTO {tbl} DEFAULT VALUES"))),
             Err(Error::Unsupported)
         ));
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM {tbl}"))?,
+            connection_int(db, &Str::from(format!("SELECT count(*) FROM {tbl}")))?,
             1
         );
-        let _ = db.exec(&format!("DELETE FROM {tbl} WHERE id = 1"))?;
+        let _ = db.exec(&Str::from(format!("DELETE FROM {tbl} WHERE id = 1")))?;
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM {tbl}"))?,
+            connection_int(db, &Str::from(format!("SELECT count(*) FROM {tbl}")))?,
             0
         );
     }
@@ -5803,7 +5852,7 @@ fn open_rw_defers_0_arg_1_arg_and_2_arg_unsupported_expression_defaults_per_colu
         1
     );
     // Malformed stored DEFAULT (1 + ) fails open_rw with Corrupt rather than silently admitting.
-    let bad_path = format!("{dir}/malformed.db");
+    let bad_path = Str::from(format!("{dir}/malformed.db"));
     {
         let bdb = Database::open_rw(&bad_path)?;
         let mut bdb_scope = Scoped::new(bdb, Database::close);
@@ -5965,7 +6014,7 @@ fn short_physical_rows_missing_an_expression_default_column_fail_closed_with_uns
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/short.db");
+    let path = Str::from(format!("{dir}/short.db"));
     {
         let db = Database::open_rw(&path)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -6021,9 +6070,11 @@ fn delete_and_update_seek_on_constant_computed_keys_and_keep_volatile_or_non_con
             let db = &mut *db_scope;
             let _ = db.exec("PRAGMA page_size=512; CREATE TABLE d(k TEXT PRIMARY KEY, v TEXT); CREATE TABLE wr(a TEXT, b INTEGER, v TEXT, PRIMARY KEY(a, b)) WITHOUT ROWID; CREATE TABLE di(id INTEGER PRIMARY KEY, n INTEGER, v TEXT); CREATE INDEX ix_di_n ON di(n); CREATE TABLE nc(k TEXT PRIMARY KEY COLLATE NOCASE, v TEXT); BEGIN;")?;
             for i in 0u64..400 {
-                let _ = db.exec(&format!("INSERT INTO d VALUES('k{i}', 'v');"))?;
-                let _ = db.exec(&format!("INSERT INTO wr VALUES('p{i}', {i}, 'v');"))?;
-                let _ = db.exec(&format!("INSERT INTO di VALUES({i}, {i}, 'v');"))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO d VALUES('k{i}', 'v');")))?;
+                let _ = db.exec(&Str::from(format!(
+                    "INSERT INTO wr VALUES('p{i}', {i}, 'v');"
+                )))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO di VALUES({i}, {i}, 'v');")))?;
             }
             let _ = db.exec("INSERT INTO nc VALUES('k1', 'v'), ('k2', 'v'); COMMIT;")?;
         }
@@ -6433,9 +6484,9 @@ fn rollback_keeps_committed_index_coverage_and_drops_uncommitted_coverage() -> T
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE items(key TEXT PRIMARY KEY, n INTEGER NOT NULL, body BLOB NOT NULL); CREATE INDEX ix_n ON items(n); BEGIN")?;
         for i in 0u64..600 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO items VALUES('k{i}', {i}, zeroblob(400))"
-            ))?;
+            )))?;
         }
         let _ = db.exec("COMMIT")?;
         // Clear coverage to compare a cold-certification write against post-ROLLBACK writes.

@@ -13,7 +13,7 @@ pub const TRACE_PATH: &str = "/@trace";
 #[derive(Debug)]
 pub struct TraceState {
     pub sim: SimFs,
-    pub names: Vec<String>,
+    pub names: Vec<Str>,
     pub log: Bytes,
 }
 
@@ -51,17 +51,17 @@ pub fn trace_begin(s: &mut TraceState, op: &SimOp) -> bool {
             s.log.extend_from_slice("write ".as_bytes());
             trace_fd(s, *fd);
             s.log
-                .extend_from_slice(format!(" {at} {}", bytes.len() as u64).as_bytes());
+                .extend_from_slice(Str::from(format!(" {at} {}", bytes.len() as u64)).as_bytes());
         }
         SimOp::WriteFd { fd, bytes } => {
             s.log.extend_from_slice("write ".as_bytes());
             trace_fd(s, *fd);
             s.log
-                .extend_from_slice(format!(" - {}", bytes.len() as u64).as_bytes());
+                .extend_from_slice(Str::from(format!(" - {}", bytes.len() as u64)).as_bytes());
         }
-        SimOp::Write { path, bytes } => s
-            .log
-            .extend_from_slice(format!("replace {path} {}", bytes.len() as u64).as_bytes()),
+        SimOp::Write { path, bytes } => s.log.extend_from_slice(
+            Str::from(format!("replace {path} {}", bytes.len() as u64)).as_bytes(),
+        ),
         SimOp::Sync(fd) => {
             s.log.extend_from_slice("sync ".as_bytes());
             trace_fd(s, *fd);
@@ -69,12 +69,15 @@ pub fn trace_begin(s: &mut TraceState, op: &SimOp) -> bool {
         SimOp::Truncate { fd, len } => {
             s.log.extend_from_slice("trunc ".as_bytes());
             trace_fd(s, *fd);
-            s.log.extend_from_slice(format!(" {len}").as_bytes());
+            s.log
+                .extend_from_slice(Str::from(format!(" {len}")).as_bytes());
         }
-        SimOp::Remove(path) => s.log.extend_from_slice(format!("remove {path}").as_bytes()),
+        SimOp::Remove(path) => s
+            .log
+            .extend_from_slice(Str::from(format!("remove {path}")).as_bytes()),
         SimOp::Rename { from, to } => s
             .log
-            .extend_from_slice(format!("rename {from} {to}").as_bytes()),
+            .extend_from_slice(Str::from(format!("rename {from} {to}")).as_bytes()),
         _ => return false,
     }
     true
@@ -91,8 +94,8 @@ pub fn trace_run(s: &mut TraceState, op: &SimOp) -> Result<SimOut, IoError> {
     let mark = s.log.len() as u64;
     let durable = trace_begin(s, op);
     let opened = match op {
-        SimOp::Open { path, how } => path.to_string(),
-        _ => String::new(),
+        SimOp::Open { path, how } => path.to_text(),
+        _ => Str::new(),
     };
     let got = match sim_fs_run(&mut s.sim, op) {
         Ok(v) => v,
@@ -115,7 +118,7 @@ pub fn trace_run(s: &mut TraceState, op: &SimOp) -> Result<SimOut, IoError> {
         && *raw >= 0
     {
         while (s.names.len() as u64) <= *raw as u64 {
-            s.names.push(String::new());
+            s.names.push(Str::new());
         }
         s.names[*raw as u64 as usize] = opened;
     }
@@ -199,9 +202,9 @@ impl Disk for TraceDisk {
 }
 
 /// The durable events since the trace began, one per line.
-pub fn trace_lines() -> Result<Vec<String>, Error> {
+pub fn trace_lines() -> Result<Vec<Str>, Error> {
     let raw = fs::read(TRACE_PATH).map_err(|e| io_to_err(&e))?;
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<Str> = Vec::new();
     let mut start = 0u64;
     for i in 0..raw.len() as u64 {
         if raw[i as usize] == 10 {

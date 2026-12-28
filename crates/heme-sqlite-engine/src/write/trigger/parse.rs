@@ -9,12 +9,12 @@ pub struct TriggerRule {
     pub target: ObjectRef,
     pub verb: RowVerb,
     pub timing: FireAt,
-    pub update_of: Vec<String>,
-    pub guard: String,
-    pub body: Vec<String>,
-    pub name: String,
-    pub owner: String,
-    pub definition: String,
+    pub update_of: Vec<Str>,
+    pub guard: Str,
+    pub body: Vec<Str>,
+    pub name: Str,
+    pub owner: Str,
+    pub definition: Str,
 }
 
 /// A semicolon inside BEGIN ends a command. Only a command boundary
@@ -128,7 +128,7 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
         let _ = d.accept("BEFORE");
         FireAt::Before
     };
-    let mut update_of: Vec<String> = Vec::new();
+    let mut update_of: Vec<Str> = Vec::new();
     let verb = if d.accept("INSERT") {
         RowVerb::Insert
     } else if d.accept("DELETE") {
@@ -140,7 +140,7 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
                 if update_of.len() >= 2000 {
                     return Err(Error::ResourceLimit);
                 }
-                update_of.push(span_text(sql.as_bytes(), d.take_name()?).into());
+                update_of.push(span_text(sql.as_bytes(), d.take_name()?));
                 if !d.punct(b',') {
                     break;
                 }
@@ -155,7 +155,7 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
         d.expect("EACH")?;
         d.expect("ROW")?;
     }
-    let mut guard = String::new();
+    let mut guard = Str::new();
     if d.accept("WHEN") {
         let start = d.peek().off;
         let end = trigger_when_end(sql.as_bytes(), start)?;
@@ -183,7 +183,7 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
         guard = ddl_slice(sql.as_bytes(), start, d.at)?;
     }
     d.expect("BEGIN")?;
-    let mut body: Vec<String> = Vec::new();
+    let mut body: Vec<Str> = Vec::new();
     loop {
         if body.len() >= 128 {
             return Err(Error::ResourceLimit);
@@ -218,8 +218,8 @@ pub fn trigger_header(sql: &str, id: ObjectRef, target: ObjectRef) -> Result<Tri
         update_of,
         guard,
         body,
-        name: name.into(),
-        owner: owner.into(),
+        name,
+        owner,
         definition,
     })
 }
@@ -268,7 +268,7 @@ pub fn plan_trigger(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<Sch
         }
         delta.edits.push(LineEdit::Insert(SchemaLine {
             id: rule.line,
-            kind: "trigger".to_string(),
+            kind: Str::lit("trigger"),
             name: rule.name,
             owner: rule.owner,
             root: 0,
@@ -367,8 +367,8 @@ pub struct RaiseSpec {
 #[derive(Debug)]
 pub struct TriggerSyntax {
     pub verb: TriggerVerb,
-    pub table: String,
-    pub fields: Vec<String>,
+    pub table: Str,
+    pub fields: Vec<Str>,
     pub mode: Option<ConflictPolicy>,
     pub arena: Query,
     pub action: Option<RaiseSpec>,
@@ -430,7 +430,7 @@ pub fn raise_syntax(p: &mut Parser<'_>) -> Result<TriggerSyntax, Error> {
             expr,
             alias: None,
             is_star: false,
-            label: String::new(),
+            label: Str::new(),
         });
         q.projected = q.exprs.len() as u64;
         parse_sources(p, &mut q)?;
@@ -463,7 +463,7 @@ pub fn raise_syntax(p: &mut Parser<'_>) -> Result<TriggerSyntax, Error> {
         verb: TriggerVerb::Raise,
         arena: q,
         action: Some(action),
-        table: String::new(),
+        table: Str::new(),
         fields: Vec::new(),
         mode: None,
     })
@@ -517,11 +517,11 @@ pub fn trigger_syntax(sql: &str, syntax: SyntaxUse) -> Result<TriggerSyntax, Err
     if verb == TriggerVerb::Insert {
         p.expect("INTO")?;
     }
-    let table = if select { String::new() } else { p.ident()? };
+    let table = if select { Str::new() } else { p.ident()? };
     if p.punct(b'.') {
         return Err(Error::Sql(p.peek().off));
     }
-    let mut fields: Vec<String> = Vec::new();
+    let mut fields: Vec<Str> = Vec::new();
     let mut q = empty_query();
     if verb == TriggerVerb::Insert || select {
         if !select && p.punct(b'(') {
@@ -560,7 +560,7 @@ pub fn trigger_syntax(sql: &str, syntax: SyntaxUse) -> Result<TriggerSyntax, Err
                     expr,
                     alias: None,
                     is_star: false,
-                    label: String::new(),
+                    label: Str::new(),
                 });
                 if !p.punct(b',') {
                     break;
@@ -582,7 +582,7 @@ pub fn trigger_syntax(sql: &str, syntax: SyntaxUse) -> Result<TriggerSyntax, Err
     }
     Ok(TriggerSyntax {
         verb,
-        table: table.to_string(),
+        table: table.to_text(),
         fields,
         mode,
         arena: q,

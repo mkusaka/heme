@@ -1,13 +1,16 @@
 //! What the upstream tests use from Blood's `std.test` and `std.sys.MemFs`.
 
+use super::ToText;
 use super::fs::IoError;
 use super::fs::{FileKind, Stat};
 pub use super::layers::*;
 pub use super::sim::*;
-pub use super::tape::*;
+use heme_rt::Str;
+pub use heme_rt::Tape;
 pub use heme_rt::hash::mix64;
 pub use heme_rt::sim::disk;
 pub use heme_rt::sys::stdio::capture_control as stdout;
+pub use heme_rt::testing::property;
 pub use std::cell::RefCell;
 pub use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub type AnyError = Box<dyn std::error::Error>;
 pub type TestResult = Result<(), AnyError>;
 
-fn fresh_dir(prefix: &str) -> String {
+fn fresh_dir(prefix: &str) -> Str {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     // The real path: a symlinked temporary directory would hide sidecar names.
     let base = std::env::temp_dir()
@@ -23,9 +26,18 @@ fn fresh_dir(prefix: &str) -> String {
         .expect("a temporary directory");
     loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = base.join(format!("heme-engine-{prefix}-{}-{n}", std::process::id()));
+        let dir = base.join(Str::from(format!(
+            "heme-engine-{prefix}-{}-{n}",
+            std::process::id()
+        )));
         match std::fs::create_dir(&dir) {
-            Ok(()) => return dir.into_os_string().into_string().expect("a UTF-8 path"),
+            Ok(()) => {
+                return dir
+                    .into_os_string()
+                    .into_string()
+                    .expect("a UTF-8 path")
+                    .into();
+            }
             // A killed process with the same number left its directory behind.
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => panic!("create a fresh test directory: {e}"),
@@ -35,7 +47,7 @@ fn fresh_dir(prefix: &str) -> String {
 
 /// A directory removed with its contents when the test ends.
 #[derive(Debug)]
-pub struct TempDir(String);
+pub struct TempDir(Str);
 
 impl TempDir {
     pub fn with_prefix(prefix: &str) -> Result<Self, IoError> {
@@ -77,26 +89,26 @@ pub enum Exit {
 /// A child process to run and capture.
 #[derive(Clone, Debug)]
 pub struct Command {
-    pub program: String,
-    pub args: Vec<String>,
+    pub program: Str,
+    pub args: Vec<Str>,
 }
 
 #[derive(Debug)]
 pub struct ProcOutput {
     pub status: Exit,
-    pub stdout: String,
-    pub stderr: String,
+    pub stdout: Str,
+    pub stderr: Str,
 }
 
 pub fn command(program: &str) -> Command {
     Command {
-        program: program.to_string(),
+        program: program.to_text(),
         args: Vec::new(),
     }
 }
 
 pub fn arg(c: &mut Command, a: &str) {
-    c.args.push(a.to_string());
+    c.args.push(a.to_text());
 }
 
 /// Run the program and wait for it, and only for it.
@@ -105,8 +117,11 @@ pub fn run_command(c: &Command) -> Result<ProcOutput, IoError> {
     // Files, not pipes: a child left running in the background would keep a
     // pipe open, and Blood waits only for the program itself.
     let dir = TempDir(fresh_dir("run"));
-    let file = |name: &str| std::fs::File::create(format!("{}/{name}", dir.0));
-    let (out, err) = (format!("{}/out", dir.0), format!("{}/err", dir.0));
+    let file = |name: &str| std::fs::File::create(Str::from(format!("{}/{name}", dir.0)));
+    let (out, err) = (
+        Str::from(format!("{}/out", dir.0)),
+        Str::from(format!("{}/err", dir.0)),
+    );
     let status = file("out")
         .and_then(|o| Ok((o, file("err")?)))
         .and_then(|(o, e)| {
@@ -126,17 +141,17 @@ pub fn run_command(c: &Command) -> Result<ProcOutput, IoError> {
         |p: &str| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).into_owned();
     Ok(ProcOutput {
         status,
-        stdout: text(&out),
-        stderr: text(&err),
+        stdout: text(&out).into(),
+        stderr: text(&err).into(),
     })
 }
 
 /// The environment, except that a test's `TMPDIR` is a directory of its own.
-pub fn env_var(name: &str) -> Option<String> {
+pub fn env_var(name: &str) -> Option<Str> {
     if name == "TMPDIR" {
         Some(fresh_dir("env"))
     } else {
-        std::env::var(name).ok()
+        std::env::var(name).ok().map(Str::from)
     }
 }
 
@@ -159,8 +174,8 @@ impl FsLayer for EmptyFs {
 
 pub use heme_rt::hash::wyhash;
 
-pub fn parse_u64_text(s: &str) -> Result<u64, super::ParseError> {
-    s.parse().map_err(|_| super::ParseError::Malformed)
+pub fn parse_u64_text(s: &str) -> Result<u64, super::Malformed> {
+    s.parse().map_err(|_| super::Malformed { at: 0 })
 }
 
 pub fn remove_tree(path: &str) -> Result<(), IoError> {
@@ -172,8 +187,8 @@ pub fn set_file_mode(fd: super::fs::Fd, mode: u32) -> Result<(), IoError> {
 }
 
 /// The path with every link followed.
-pub fn real_name(path: &str) -> Result<String, IoError> {
-    heme_rt::sys::fs::resolve(path).map(|p| p.to_string())
+pub fn real_name(path: &str) -> Result<Str, IoError> {
+    heme_rt::sys::fs::resolve(path).map(|p| p.to_text())
 }
 
 pub use heme_rt::testing::{AllocBudget, Counting, heap_allocs};

@@ -77,7 +77,7 @@ fn orm_pragma_foreign_key_list_and_database_list_and_busy_timeout() -> TestResul
     );
     assert_eq!(
         &*ss_t_run(dir, "PRAGMA database_list")?,
-        &*format!("0\tmain\t{dir}/db\n")
+        &*Str::from(format!("0\tmain\t{dir}/db\n"))
     );
     assert_eq!(
         &*ss_t_run(dir, "PRAGMA busy_timeout=250; PRAGMA busy_timeout")?,
@@ -403,7 +403,7 @@ fn orm_pragma_headers_and_typed_columns() -> TestResult {
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let db = Database::open_writer(&format!("{dir}/db"), "")?;
+    let db = Database::open_writer(&Str::from(format!("{dir}/db")), "")?;
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
     let _ = db.exec("CREATE TABLE p(id INTEGER PRIMARY KEY); CREATE TABLE c(a INT REFERENCES p(id), b TEXT AS (a || 'x') VIRTUAL); CREATE INDEX ic ON c(a) WHERE a > 0")?;
@@ -801,15 +801,17 @@ fn orm_partial_indexes_reindex_many_rows() -> TestResult {
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let mut sql =
-        "PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT);"
-            .to_string();
+    let mut sql = Str::lit(
+        "PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v TEXT);",
+    );
     let mut i: u64 = 0;
     while i < 180 {
-        sql = format!("{sql}INSERT INTO t VALUES({i},{i},'row-{i}');");
+        sql = Str::from(format!("{sql}INSERT INTO t VALUES({i},{i},'row-{i}');"));
         i += 1;
     }
-    sql = format!("{sql} CREATE INDEX ik ON t(k); CREATE UNIQUE INDEX iv ON t(v) WHERE k % 2 = 0;");
+    sql = Str::from(format!(
+        "{sql} CREATE INDEX ik ON t(k); CREATE UNIQUE INDEX iv ON t(v) WHERE k % 2 = 0;"
+    ));
     assert_eq!(&*ss_t_run(dir, &sql)?, "");
     assert_eq!(
         &*ss_t_run(
@@ -1372,13 +1374,15 @@ fn orm_blocker_regressions_partial_lookup_and_generated_reads() -> TestResult {
         )?,
         "1\t9\n2\t9\n"
     );
-    let mut sql = "CREATE TABLE ov(id INTEGER PRIMARY KEY, a TEXT, v INT AS (length(a)) VIRTUAL); INSERT INTO ov VALUES(1,'".to_string();
+    let mut sql = Str::lit(
+        "CREATE TABLE ov(id INTEGER PRIMARY KEY, a TEXT, v INT AS (length(a)) VIRTUAL); INSERT INTO ov VALUES(1,'",
+    );
     let mut i: u64 = 0;
     while i < 5000 {
-        sql = format!("{sql}x");
+        sql = Str::from(format!("{sql}x"));
         i += 1;
     }
-    sql = format!("{sql}'); SELECT v FROM ov");
+    sql = Str::from(format!("{sql}'); SELECT v FROM ov"));
     assert_eq!(&*ss_t_run(dir, &sql)?, "5000\n");
     assert_eq!(
         &*ss_t_run(
@@ -1728,7 +1732,7 @@ fn orm_blocker_regressions_introspection_fallbacks_and_views() -> TestResult {
         visibility: Visibility::Visible,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
         is_json_tvf_val: false,
     };
@@ -1748,14 +1752,14 @@ fn orm_blocker_regressions_introspection_fallbacks_and_views() -> TestResult {
         visibility: Visibility::Visible,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
         is_json_tvf_val: false,
     };
     let t = Table {
-        name: "t".to_string(),
+        name: Str::lit("t"),
         root: 2,
-        sql: "CREATE TABLE t(a INT NOT NULL, b INT COLLATE UNKNOWN_COLL)".to_string(),
+        sql: Str::lit("CREATE TABLE t(a INT NOT NULL, b INT COLLATE UNKNOWN_COLL)"),
         cols: vec![c1, c2],
         rowid_alias: None,
         without_rowid: false,

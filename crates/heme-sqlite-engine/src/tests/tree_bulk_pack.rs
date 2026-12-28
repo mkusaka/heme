@@ -190,7 +190,7 @@ pub fn rec_int(payload: &[u8], i: u64) -> Result<i64, Error> {
     }
 }
 
-pub fn rec_text(payload: &[u8], i: u64) -> Result<String, Error> {
+pub fn rec_text(payload: &[u8], i: u64) -> Result<Str, Error> {
     let mut rec = Rec {
         types: Vec::new(),
         offs: Vec::new(),

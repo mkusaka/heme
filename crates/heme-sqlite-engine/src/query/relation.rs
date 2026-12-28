@@ -80,10 +80,10 @@ pub fn relation_names(cols: &mut Vec<ColSpec>, hash_key: SipKey) {
     let mut seen = SecureMap::with_key(hash_key);
     for i in 0..cols.len() as u64 {
         if is_truth_name(&cols[i as usize].name) {
-            cols[i as usize].name = compact_str::format_compact!("column{}", i + 1);
+            cols[i as usize].name = heme_rt::text(&[&"column", &(i + 1)]);
         }
         let folded = cols[i as usize].name.as_str().to_ascii_lowercase();
-        if seen.contains(&folded) {
+        if seen.contains_str(&folded) {
             let mut end = folded.len() as u64;
             while end > 0 && is_digit(folded.as_bytes()[(end - 1) as usize]) {
                 end -= 1;
@@ -94,29 +94,29 @@ pub fn relation_names(cols: &mut Vec<ColSpec>, hash_key: SipKey) {
                 end = folded.len() as u64;
             }
             let base = &folded[..end as usize];
-            let mut n: u64 = seen.get_cloned(base).unwrap_or(1);
-            while seen.contains(&format!("{base}:{n}")) {
+            let mut n: u64 = seen.get_cloned_str(base).unwrap_or(1);
+            while seen.contains(&heme_rt::text(&[&base, &":", &n])) {
                 n += 1;
             }
-            seen.insert(format!("{base}:{n}"), 1);
-            if seen.contains(base) {
-                seen.insert(base.to_string(), n + 1);
+            seen.insert(heme_rt::text(&[&base, &":", &n]), 1);
+            if seen.contains_str(base) {
+                seen.insert(base.to_text(), n + 1);
             }
             let spelling = &cols[i as usize].name[..end as usize];
-            cols[i as usize].name = compact_str::format_compact!("{spelling}:{n}");
+            cols[i as usize].name = heme_rt::text(&[&spelling, &":", &n]);
         } else {
-            seen.insert(folded, 1);
+            seen.insert(folded.into(), 1);
         }
     }
 }
 
-pub fn name_relation(rel: &mut Relation, names: &[String], hash_key: SipKey) -> Result<(), Error> {
+pub fn name_relation(rel: &mut Relation, names: &[Str], hash_key: SipKey) -> Result<(), Error> {
     if !names.is_empty() {
         if names.len() != rel.cols.len() {
             return Err(Error::Unsupported);
         }
         for i in 0..rel.cols.len() as u64 {
-            rel.cols[i as usize].name = CompactString::from(&*names[i as usize]);
+            rel.cols[i as usize].name = Str::from(&*names[i as usize]);
         }
     }
     relation_names(&mut rel.cols, hash_key);
@@ -1107,9 +1107,9 @@ pub fn prepare_nested_mode(
 pub fn raw_source(name: &str, rowid: bool) -> Query {
     let mut q = empty_query();
     q.sources.push(Source {
-        name: name.to_string(),
+        name: name.to_text(),
         alias: None,
-        sql: String::new(),
+        sql: Str::new(),
         join: JoinKind::First,
         on: None,
         using_cols: Vec::new(),
@@ -1134,7 +1134,7 @@ pub fn raw_source(name: &str, rowid: bool) -> Query {
             expr: id,
             alias: None,
             is_star: false,
-            label: String::new(),
+            label: Str::new(),
         });
     }
     let star = push_node(&mut q, ExprKind::Star);
@@ -1142,7 +1142,7 @@ pub fn raw_source(name: &str, rowid: bool) -> Query {
         expr: star,
         alias: None,
         is_star: true,
-        label: String::new(),
+        label: Str::new(),
     });
     q.projected = q.exprs.len() as u64;
     q
@@ -1296,16 +1296,11 @@ pub fn table_description(table: &Table, rowid: bool) -> Relation {
     let mut rel = relation();
     if rowid {
         let label = if let Some(ci) = table.rowid_alias {
-            table.cols[ci as usize].name.to_string()
+            table.cols[ci as usize].name.to_text()
         } else {
-            "rowid".to_string()
+            Str::lit("rowid")
         };
-        let mut id = result_column(
-            CompactString::from(label),
-            Affinity::Integer,
-            Collation::Binary,
-            0,
-        );
+        let mut id = result_column(label, Affinity::Integer, Collation::Binary, 0);
         id.decl = if let Some(ci) = table.rowid_alias {
             table.cols[ci as usize].decl.clone()
         } else {

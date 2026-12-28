@@ -73,7 +73,7 @@ A transaction in WAL mode is refused when the log would exceed 262,144 pages (1 
 
 ## Functions of Blood's std and what stands for them
 
-Every function of the engine that has a fast path, vectors, or a capacity was compared with its source, 580 in all, and so was each function of Blood's std that the engine calls. One difference in speed is left: when `SecureMap` grows, Blood reserves room for its keys, values and hashes at once, and the engine lets the three vectors grow by themselves. What is not translated from Blood is listed here, with the instructions of the function by itself relative to Blood's (macOS ARM64, `SmallHeap`, the same calls on the same inputs, least of 5 runs).
+Every function of the engine that has a fast path, vectors, or a capacity was compared with its source, 580 in all, and so was each function of Blood's std that the engine calls. What is not translated from Blood is listed here, with the instructions of the function by itself relative to Blood's (macOS ARM64, `SmallHeap`, the same calls on the same inputs, least of 5 runs).
 
 | Blood | Rust | Instructions | Same behavior |
 |---|---|---:|---|
@@ -199,11 +199,13 @@ Later builds search and compare text as Blood does. The row for long text and th
 A comparison on macOS has 261 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood are 0.82 for instructions, 0.83 for CPU time and 0.86 for peak RSS.
 
 - **No case needs over 1.03 times the instructions.** The highest is `GLOB` on long text.
+- **`DISTINCT` over few long texts** needs 5% more instructions with the hash map as Blood has it, which reserves room for its keys, values and hashes at once. It is 0.95 times Blood.
 - **Two kinds of expressions** need up to 4% more instructions since the functions of `std` come from `heme-rt`. Their source did not change:
   - A sum of 59 columns needs about 12 instructions more for each operator. The compiler now calls a function that frees values, where it used to expand it in place. It still needs 0.79 times the instructions of Blood.
   - `a || b` needs about 3% more, and 0.75 to 0.84 times those of Blood. Appending to a new buffer takes 0.64 times the instructions of Blood by itself, before 0.57. That is *likely* the reason.
 - **The start** takes about 0.5 million instructions more since files and the clock come from `heme-rt`, 3% of a command that does nothing else: the system has to find eight more of its functions for the program. It is 1.02 times the start of Blood.
 - **Memory:** up to 17% more than Blood for subqueries that look up many rows, `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and upserts.
+- **Known defect, long chains of `UNION ALL`:** each arm copies all rows before it once more, because the list of rows makes room for exactly the new ones. 64 arms of 1,000 rows need 135 MiB, Blood 32. The growth of Blood brings that to 29 MiB, but a `UNION` of two large tables then needs 1.36 times the memory of Blood instead of 1.16. The reason is not known yet, so the correction waits.
 
 A script that repeats a statement does not grow without end. Peak memory footprint in MB, for one statement and for 64, the lower of two runs. The last column is the engine with `heme_alloc::Heap`, which does not keep small blocks:
 

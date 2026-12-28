@@ -742,14 +742,14 @@ pub fn filter_mask(q: &Query) -> Vec<bool> {
     mask
 }
 
-pub fn outer_target_name(t: &Table, alias: &Option<String>) -> String {
+pub fn outer_target_name(t: &Table, alias: &Option<Str>) -> Str {
     match alias {
-        Some(a) => a.to_string(),
-        None => t.name.to_string(),
+        Some(a) => a.to_text(),
+        None => t.name.to_text(),
     }
 }
 
-pub fn make_outer(t: &Table, alias: &Option<String>, row: &WriteRow) -> OuterScope {
+pub fn make_outer(t: &Table, alias: &Option<Str>, row: &WriteRow) -> OuterScope {
     OuterScope {
         name: outer_target_name(t, alias),
         cols: t.cols.clone(),
@@ -768,7 +768,7 @@ pub fn make_outer(t: &Table, alias: &Option<String>, row: &WriteRow) -> OuterSco
     }
 }
 
-pub fn validation_outer(t: &Table, alias: &Option<String>) -> OuterScope {
+pub fn validation_outer(t: &Table, alias: &Option<Str>) -> OuterScope {
     OuterScope {
         name: outer_target_name(t, alias),
         cols: t.cols.clone(),
@@ -823,7 +823,7 @@ pub fn validate_deferred_query(
     p: &mut Pager,
     cat: &Catalog,
     t: &Table,
-    alias: &Option<String>,
+    alias: &Option<Str>,
     q: &Query,
 ) -> Result<Vec<bool>, Error> {
     let mut check = q.clone();
@@ -981,7 +981,7 @@ pub fn resolve_dml_subset_with_key(
     p: &mut Pager,
     cat: &Catalog,
     t: &Table,
-    alias: &Option<String>,
+    alias: &Option<Str>,
     base_q: &Query,
     row: &WriteRow,
     cache: &mut Vec<SubCacheEntry>,
@@ -1162,7 +1162,7 @@ pub fn match_deferred_filter(
     p: &mut Pager,
     cat: &Catalog,
     t: &Table,
-    alias: &Option<String>,
+    alias: &Option<Str>,
     base_q: &Query,
     row: &WriteRow,
     has_corr_filter: bool,
@@ -1199,7 +1199,7 @@ pub fn collect_deferred_targets(
     p: &mut Pager,
     cat: &Catalog,
     table: TableId,
-    alias: &Option<String>,
+    alias: &Option<Str>,
     base_q: &Query,
     facts: &mut Evidence,
     tmp: &mut TreeWork,

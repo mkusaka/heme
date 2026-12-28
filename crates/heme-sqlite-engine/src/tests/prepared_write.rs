@@ -911,9 +911,9 @@ fn prepared_point_commits_transfer_admission_through_checkpoint_no_op_and_rebind
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint={n}"
-            ))?;
+            )))?;
             let mut start = db.prepare("BEGIN IMMEDIATE")?;
             let run = prepared_cycle(db, &mut start);
             checked_finish(start, db)?;

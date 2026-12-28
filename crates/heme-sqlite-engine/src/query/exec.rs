@@ -1194,22 +1194,22 @@ pub struct Outcome {
 }
 
 /// A one-line description of an access path, for `--plan`.
-pub fn plan_text(p: Plan) -> String {
+pub fn plan_text(p: Plan) -> Str {
     match p {
-        Plan::HashJoin => "hash join".to_string(),
-        Plan::Join => "nested-loop join".to_string(),
-        Plan::Derived => "derived table scan".to_string(),
-        Plan::Compound => "compound select".to_string(),
-        Plan::NoTable => "constant row (no FROM)".to_string(),
-        Plan::CountStar => "count(*) by counting b-tree cells".to_string(),
-        Plan::RowidRange(_) => "rowid range in the table b-tree".to_string(),
-        Plan::RowidSeek(_) => "rowid seek in the table b-tree".to_string(),
-        Plan::IndexEq => "secondary index equality probe".to_string(),
-        Plan::IndexRange => "secondary index range".to_string(),
-        Plan::IndexScan => "full secondary index scan".to_string(),
-        Plan::PrimaryIndex => "primary index scan (WITHOUT ROWID)".to_string(),
-        Plan::TableScan => "full table scan".to_string(),
-        Plan::LimitZero => "no rows (LIMIT 0)".to_string(),
+        Plan::HashJoin => Str::lit("hash join"),
+        Plan::Join => Str::lit("nested-loop join"),
+        Plan::Derived => Str::lit("derived table scan"),
+        Plan::Compound => Str::lit("compound select"),
+        Plan::NoTable => Str::lit("constant row (no FROM)"),
+        Plan::CountStar => Str::lit("count(*) by counting b-tree cells"),
+        Plan::RowidRange(_) => Str::lit("rowid range in the table b-tree"),
+        Plan::RowidSeek(_) => Str::lit("rowid seek in the table b-tree"),
+        Plan::IndexEq => Str::lit("secondary index equality probe"),
+        Plan::IndexRange => Str::lit("secondary index range"),
+        Plan::IndexScan => Str::lit("full secondary index scan"),
+        Plan::PrimaryIndex => Str::lit("primary index scan (WITHOUT ROWID)"),
+        Plan::TableScan => Str::lit("full table scan"),
+        Plan::LimitZero => Str::lit("no rows (LIMIT 0)"),
     }
 }
 
@@ -1756,7 +1756,7 @@ pub fn count_index_cells(p: &mut Pager, root: u32) -> Result<u64, Error> {
     let mut buf = Bytes::with_capacity(page_size(p) as usize);
     let mut total: u64 = 0;
     let max_total: u64 = 0x7fff_ffff_ffff_ffff;
-    while let Some(node) = pending.pop().ok_or(NotFound).ok() {
+    while let Some(node) = pending.pop().ok_or(NotFound {}).ok() {
         if node.pgno < 2 {
             return Err(Error::Corrupt);
         }
@@ -2016,7 +2016,7 @@ pub fn count_cells(p: &mut Pager, root: u32) -> Result<u64, Error> {
             let top_idx = stack.len() as u64 - 1;
             let mut frame = stack[top_idx as usize];
             if frame.next > frame.layout.count {
-                let _ = stack.pop().ok_or(NotFound).ok();
+                let _ = stack.pop().ok_or(NotFound {}).ok();
                 frame_seq = u64::MAX;
                 continue;
             }
@@ -2053,7 +2053,7 @@ pub fn count_cells(p: &mut Pager, root: u32) -> Result<u64, Error> {
             }
             let idx = frame.next;
             if idx > frame.layout.count {
-                let _ = stack.pop().ok_or(NotFound).ok();
+                let _ = stack.pop().ok_or(NotFound {}).ok();
                 frame_seq = u64::MAX;
                 continue;
             }

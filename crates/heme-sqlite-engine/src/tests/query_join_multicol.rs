@@ -7,14 +7,14 @@ use super::*;
 pub fn mc_append_val(v: &OwnedVal, out: &mut Bytes) {
     match v {
         OwnedVal::Null => out.extend_from_slice(b"NULL"),
-        OwnedVal::Int(x) => out.extend_from_slice(format!("{x}").as_bytes()),
-        OwnedVal::Real(x) => out.extend_from_slice(format!("{x:?}").as_bytes()),
+        OwnedVal::Int(x) => out.extend_from_slice(Str::from(format!("{x}")).as_bytes()),
+        OwnedVal::Real(x) => out.extend_from_slice(Str::from(format!("{x:?}")).as_bytes()),
         OwnedVal::Text(b) => out.extend_from_slice(b),
         OwnedVal::Blob(b) => out.extend_from_slice(b),
     }
 }
 
-pub fn mc_rows(db: &mut Database, sql: &str) -> Result<String, Error> {
+pub fn mc_rows(db: &mut Database, sql: &str) -> Result<Str, Error> {
     let rs = db.query(sql)?;
     let mut out = Bytes::new();
     for r in 0..rs.rows.len() as u64 {
@@ -26,14 +26,14 @@ pub fn mc_rows(db: &mut Database, sql: &str) -> Result<String, Error> {
         }
         out.push(10);
     }
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 pub fn mc_stmt_rows(
     db: &mut Database,
     st: &mut Statement,
     params: &[OwnedVal],
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     st.reset(db)?;
     for i in 0..params.len() as u64 {
         st.bind((i + 1) as u32, &params[i as usize].clone())?;
@@ -49,7 +49,7 @@ pub fn mc_stmt_rows(
         }
         out.push(10);
     }
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 pub fn mc_probe_eq_and_unique(st: &Statement, idx: u64) -> Option<(u8, bool)> {
@@ -88,8 +88,8 @@ pub fn mc_check_cached_probe(
     want_rows: &str,
 ) -> Result<(), Error> {
     let mut st = db.prepare(sql)?;
-    let mut got1 = String::new();
-    let mut got2 = String::new();
+    let mut got1 = Str::new();
+    let mut got2 = Str::new();
     let mut meta: Option<(u8, bool)> = None;
     let r = 'try_1: {
         got1 = match mc_stmt_rows(db, &mut st, &[]) {
@@ -110,7 +110,10 @@ pub fn mc_check_cached_probe(
     assert_eq!(&*got1, &*want_rows);
     assert_eq!(&*got2, &*want_rows);
     let Some((eq, uniq)) = meta else {
-        assert_eq!(&*format!("missing cached ProbeIndex for: {sql}"), "");
+        assert_eq!(
+            &*Str::from(format!("missing cached ProbeIndex for: {sql}")),
+            ""
+        );
         return Ok(());
     };
     assert_eq!(eq, want_eq);
@@ -138,7 +141,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
             for x in 0i64..8000 {
                 let tn: i64 = x % 2;
                 let uid: i64 = x / 2;
-                let tag = format!("t{}", x % 7);
+                let tag = Str::from(format!("t{}", x % 7));
                 let va: i64 = (x * 3) % 100;
                 want_sum += va;
                 if uid < 400 {
@@ -180,7 +183,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
             for x in 0i64..8000 {
                 let tn: i64 = x % 2;
                 let uid: i64 = x / 2;
-                let tag = format!("t{}", x % 7);
+                let tag = Str::from(format!("t{}", x % 7));
                 let vb: i64 = (x * 5) % 100;
                 want_sum += vb;
                 if uid < 400 {
@@ -224,7 +227,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
                 db,
                 "SELECT count(*), sum(a.val + b.val) FROM a JOIN b ON a.tenant = b.tenant AND a.uid = b.uid;"
             )?,
-            &*format!("8000\t{want_sum}\n")
+            &*Str::from(format!("8000\t{want_sum}\n"))
         );
         // 2-col INT LEFT JOIN (Int2Lookup via plan_fixed)
         assert_eq!(
@@ -232,7 +235,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
                 db,
                 "SELECT count(*), sum(a.val + b.val) FROM a LEFT JOIN b ON a.tenant = b.tenant AND a.uid = b.uid;"
             )?,
-            &*format!("8000\t{want_sum}\n")
+            &*Str::from(format!("8000\t{want_sum}\n"))
         );
         // 3-col (INT, INT, TEXT) INNER JOIN (generic multi-key Lookup)
         assert_eq!(
@@ -240,7 +243,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
                 db,
                 "SELECT count(*), sum(a.val + b.val) FROM a JOIN b ON a.tenant = b.tenant AND a.uid = b.uid AND a.tag = b.tag;"
             )?,
-            &*format!("8000\t{want_sum}\n")
+            &*Str::from(format!("8000\t{want_sum}\n"))
         );
         // Non-unique 1-col secondary index on low-cardinality prefix must not preempt
         // 2-key hash join on non-tiny outer inputs.
@@ -251,7 +254,7 @@ fn multicol_join_low_cardinality_prefix_stress_avoids_resourcelimit() -> TestRes
                 db,
                 "SELECT count(*), sum(a.val + b.val) FROM a JOIN b ON a.tenant = b.tenant AND a.uid = b.uid WHERE a.uid < 400;"
             )?,
-            &*format!("800\t{want_sub}\n")
+            &*Str::from(format!("800\t{want_sub}\n"))
         );
         Ok(())
     }
@@ -284,34 +287,40 @@ fn multicol_join_composite_index_probe_secondary_unique_desc_without_rowid_colla
         for x in 0i64..200 {
             let k1: i64 = x % 5;
             let k2: i64 = x / 5;
-            let k3 = format!("t{}", x % 5);
+            let k3 = Str::from(format!("t{}", x % 5));
             let val: i64 = x * 10;
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO b_sec VALUES ({k1}, {k2}, '{k3}', {val});"
-            ))?;
-            let _ = db.exec(&format!("INSERT INTO b_uq VALUES ({k1}, {k2}, {val});"))?;
-            let _ = db.exec(&format!("INSERT INTO b_desc VALUES ({k1}, {k2}, {val});"))?;
-            let _ = db.exec(&format!("INSERT INTO b_wr VALUES ({k1}, {k2}, {val});"))?;
-            let _ = db.exec(&format!(
+            )))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO b_uq VALUES ({k1}, {k2}, {val});"
+            )))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO b_desc VALUES ({k1}, {k2}, {val});"
+            )))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO b_wr VALUES ({k1}, {k2}, {val});"
+            )))?;
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO b_wr_sec VALUES ({x}, {k1}, {k2}, {val});"
-            ))?;
+            )))?;
             let cname = if x % 4 == 0 {
-                "alpha".to_string()
+                Str::lit("alpha")
             } else if x % 4 == 1 {
-                "beta".to_string()
+                Str::lit("beta")
             } else if x % 4 == 2 {
-                "gamma".to_string()
+                Str::lit("gamma")
             } else {
-                "delta".to_string()
+                Str::lit("delta")
             };
             let pad = if x % 2 == 0 {
-                format!("p{} ", x % 15)
+                Str::from(format!("p{} ", x % 15))
             } else {
-                format!("p{}", x % 15)
+                Str::from(format!("p{}", x % 15))
             };
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO b_coll VALUES ('{cname}', '{pad}', {x});"
-            ))?;
+            )))?;
         }
         let _ = db.exec("INSERT INTO b_sec VALUES (1, 1, 't1', 9999), (1, NULL, 't1', -1), (NULL, 1, 't1', -2);")?;
         let _ = db.exec("INSERT INTO b_uq VALUES (1, NULL, -1), (1, NULL, -2);")?;
@@ -448,7 +457,9 @@ fn multicol_join_sqlite_parity_for_nulls_left_join_using_affinities_collations_d
         let _ = db.exec("INSERT INTO a VALUES (1,10,'x',100),(1,20,'y',200),(1,NULL,'z',300),(NULL,10,'w',400),(NULL,NULL,NULL,500),(2,10,'x',600),(1,10,'x',700);")?;
         let _ = db.exec("INSERT INTO b VALUES (1,10,'x',1),(1,10,'q',2),(1,20,'y',3),(1,NULL,'z',4),(NULL,10,'w',5),(NULL,NULL,NULL,6),(2,20,'x',7),(1,10,'x',8);")?;
         // Reversed operand order, WHERE-only equi-join, USING(k1, k2)
-        let want_inner = "1\t10\t100\t1\n1\t10\t100\t2\n1\t10\t100\t8\n1\t10\t700\t1\n1\t10\t700\t2\n1\t10\t700\t8\n1\t20\t200\t3\n".to_string();
+        let want_inner = Str::lit(
+            "1\t10\t100\t1\n1\t10\t100\t2\n1\t10\t100\t8\n1\t10\t700\t1\n1\t10\t700\t2\n1\t10\t700\t8\n1\t20\t200\t3\n",
+        );
         assert_eq!(
             &*mc_rows(
                 db,
@@ -721,9 +732,9 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
                 db.exec("INSERT INTO bb VALUES (1, zeroblob(8192), X'01', X'01', X'01', X'01');")?;
             let _ = db.exec("BEGIN;")?;
             for x in 0i64..80 {
-                let _ = db.exec(&format!(
+                let _ = db.exec(&Str::from(format!(
                     "INSERT INTO bidx VALUES ({x}, X'01', X'01', X'01', X'01');"
-                ))?;
+                )))?;
             }
             let _ = db.exec("COMMIT;")?;
             let _ = db.exec("CREATE INDEX idx_bidx4 ON bidx(c1, c2, c3, c4);")?;
@@ -873,7 +884,9 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
         let p = &mut *p_scope;
         let s = load_schema(p)?;
         // Build-side rejection: bb.big (8 KiB) repeated 4x = 32,804 key bytes > 20,000 headroom.
-        let sql_build = "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.c1 = bb.big AND ba.c2 = bb.big AND ba.c3 = bb.big AND ba.c4 = bb.big".to_string();
+        let sql_build = Str::lit(
+            "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.c1 = bb.big AND ba.c2 = bb.big AND ba.c3 = bb.big AND ba.c4 = bb.big",
+        );
         let mut env_b = Scope {
             tables: Vec::new(),
             retained: MAX_RETAINED - 20_000,
@@ -932,7 +945,9 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
         // bb packed materialization = 80 + 4 * (32 + 1) = 212 bytes;
         // Lookup build = 4 * (9 + 1) + 112 = 152 bytes;
         // 1 outer probe key = 4 * (9 + 8192) = 32,804 bytes; total = 33,168 bytes.
-        let sql_probe = "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.big = bb.c1 AND ba.big = bb.c2 AND ba.big = bb.c3 AND ba.big = bb.c4".to_string();
+        let sql_probe = Str::lit(
+            "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.big = bb.c1 AND ba.big = bb.c2 AND ba.big = bb.c3 AND ba.big = bb.c4",
+        );
         let probe_exact: u64 = 212 + 152 + 32_804;
         let mut env_p = Scope {
             tables: Vec::new(),
@@ -1045,7 +1060,9 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
         );
         // Probe-side composite ProbeIndex exact 1-byte boundary + multi-row peak reuse:
         // neither table is materialized; 1 outer probe key = 4 * 8192 = 32,768 bytes.
-        let sql_idx = "SELECT ba.id FROM ba JOIN bidx ON ba.big = bidx.c1 AND ba.big = bidx.c2 AND ba.big = bidx.c3 AND ba.big = bidx.c4".to_string();
+        let sql_idx = Str::lit(
+            "SELECT ba.id FROM ba JOIN bidx ON ba.big = bidx.c1 AND ba.big = bidx.c2 AND ba.big = bidx.c3 AND ba.big = bidx.c4",
+        );
         let idx_exact: u64 = 32_768;
         let mut env_i = Scope {
             tables: Vec::new(),
@@ -1158,11 +1175,11 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
         );
         // NULL pre-scan: when a later join key is NULL, neither .Probe nor .ProbeIndex
         // copies or charges an earlier 8 KiB BLOB key (succeeds with 1 KiB / 64 B headroom).
-        let sql_null_hash =
-            "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.big = bb.c1 AND ba.c2 = bb.c2"
-                .to_string();
+        let sql_null_hash = Str::lit(
+            "SELECT ba.id FROM ba JOIN bb NOT INDEXED ON ba.big = bb.c1 AND ba.c2 = bb.c2",
+        );
         let sql_null_idx =
-            "SELECT ba.id FROM ba JOIN bidx ON ba.big = bidx.c1 AND ba.c2 = bidx.c2".to_string();
+            Str::lit("SELECT ba.id FROM ba JOIN bidx ON ba.big = bidx.c1 AND ba.c2 = bidx.c2");
         {
             let db2 = Database::open_writer("/mc_null_prescan.db", "")?;
             let mut db2_scope = Scoped::new(db2, Database::close);
@@ -1174,7 +1191,9 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             let _ = db2.exec("INSERT INTO bb VALUES (1, X'01', X'01');")?;
             let _ = db2.exec("BEGIN;")?;
             for x in 0i64..80 {
-                let _ = db2.exec(&format!("INSERT INTO bidx VALUES ({x}, X'01', X'01');"))?;
+                let _ = db2.exec(&Str::from(format!(
+                    "INSERT INTO bidx VALUES ({x}, X'01', X'01');"
+                )))?;
             }
             let _ = db2.exec("COMMIT;")?;
             let _ = db2.exec("CREATE INDEX idx_bidx2 ON bidx(c1, c2);")?;

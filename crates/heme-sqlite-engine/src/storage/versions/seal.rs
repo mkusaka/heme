@@ -863,18 +863,18 @@ pub fn is_virtual(p: &Pager) -> bool {
     matches!(p.snap.head.extent, Extent::Virtual)
 }
 
-pub fn phase_name(p: &Pager) -> String {
+pub fn phase_name(p: &Pager) -> Str {
     match p.phase {
-        Phase::Opening => "Opening".to_string(),
-        Phase::Snapshot => "Snapshot".to_string(),
-        Phase::Editing => "Editing".to_string(),
-        Phase::Sealed => "Sealed".to_string(),
-        Phase::Appending => "Appending".to_string(),
-        Phase::Armed => "Armed".to_string(),
-        Phase::Installing => "Installing".to_string(),
-        Phase::Published => "Published".to_string(),
-        Phase::Checkpointing => "Checkpointing".to_string(),
-        Phase::Poisoned => "Poisoned".to_string(),
+        Phase::Opening => Str::lit("Opening"),
+        Phase::Snapshot => Str::lit("Snapshot"),
+        Phase::Editing => Str::lit("Editing"),
+        Phase::Sealed => Str::lit("Sealed"),
+        Phase::Appending => Str::lit("Appending"),
+        Phase::Armed => Str::lit("Armed"),
+        Phase::Installing => Str::lit("Installing"),
+        Phase::Published => Str::lit("Published"),
+        Phase::Checkpointing => Str::lit("Checkpointing"),
+        Phase::Poisoned => Str::lit("Poisoned"),
     }
 }
 

@@ -100,13 +100,13 @@ fn sparse_validation_charges_the_same_logical_bytes_for_inline_overflow_and_prim
     {
         let _fs = MemRoot::new();
 
-        let mut big = "a".to_string();
+        let mut big = Str::lit("a");
         for i in 0..10u64 {
-            big = format!("{big}{big}");
+            big = Str::from(format!("{big}{big}"));
         }
-        let _ = write_test_script(&format!(
+        let _ = write_test_script(&Str::from(format!(
             "PRAGMA page_size=512; CREATE TABLE t(k INTEGER PRIMARY KEY, r REAL, s TEXT, b BLOB); INSERT INTO t VALUES(1,2.5,'hello',x'00ff'),(2,3,'{big}',NULL),(3,NULL,NULL,x'')"
-        ))?;
+        )))?;
         let p = Pager::open("/db")?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;

@@ -795,29 +795,29 @@ pub fn number_result(f: f64) -> Val {
 
 #[inline]
 pub fn add_i(a: i64, b: i64) -> Option<i64> {
-    a.checked_add(b).ok_or(Overflow).ok()
+    a.checked_add(b).ok_or(Overflow {}).ok()
 }
 
 #[inline]
 pub fn sub_i(a: i64, b: i64) -> Option<i64> {
-    a.checked_sub(b).ok_or(Overflow).ok()
+    a.checked_sub(b).ok_or(Overflow {}).ok()
 }
 
 #[inline]
 pub fn mul_i(a: i64, b: i64) -> Option<i64> {
-    a.checked_mul(b).ok_or(Overflow).ok()
+    a.checked_mul(b).ok_or(Overflow {}).ok()
 }
 
 pub fn div_i(a: i64, b: i64) -> Option<i64> {
-    a.checked_div(b).ok_or(Overflow).ok()
+    a.checked_div(b).ok_or(Overflow {}).ok()
 }
 
 pub fn rem_i(a: i64, b: i64) -> Option<i64> {
-    a.checked_rem(b).ok_or(Overflow).ok()
+    a.checked_rem(b).ok_or(Overflow {}).ok()
 }
 
 pub fn neg_i(a: i64) -> Option<i64> {
-    a.checked_neg().ok_or(Overflow).ok()
+    a.checked_neg().ok_or(Overflow {}).ok()
 }
 
 /// Checked `+`, `-`, `*` on two integers, promoting overflow to REAL.
@@ -993,7 +993,7 @@ impl OwnedVal {
 impl OwnedVal {
     /// Decodes a `TEXT` value as UTF-8, returning `.None` for other variants or
     /// `TEXT` containing ill-formed UTF-8 bytes.
-    pub fn as_str(&self) -> Option<String> {
+    pub fn as_str(&self) -> Option<Str> {
         match self {
             OwnedVal::Text(b) => bytes_to_str(b).ok(),
             _ => None,

@@ -29,19 +29,19 @@ pub fn assert_index_build_parity(
     seed: &str,
     ddl: &str,
 ) -> Result<(), Error> {
-    let fast_db = format!("{dir}/{name}_fast.db");
-    let slow_db = format!("{dir}/{name}_slow.db");
+    let fast_db = Str::from(format!("{dir}/{name}_fast.db"));
+    let slow_db = Str::from(format!("{dir}/{name}_slow.db"));
     let _ = b8_run(dir, &fast_db, seed)?;
     let _ = b8_run(dir, &slow_db, seed)?;
     let _ = b8_run(
         dir,
         &fast_db,
-        &format!("PRAGMA bsqlite_fast_paths = 1; {ddl}"),
+        &Str::from(format!("PRAGMA bsqlite_fast_paths = 1; {ddl}")),
     )?;
     let _ = b8_run(
         dir,
         &slow_db,
-        &format!("PRAGMA bsqlite_fast_paths = 0; {ddl}"),
+        &Str::from(format!("PRAGMA bsqlite_fast_paths = 0; {ddl}")),
     )?;
     let fast_recs = read_index_records(dir, &fast_db, "t")?;
     let slow_recs = read_index_records(dir, &slow_db, "t")?;
@@ -88,54 +88,53 @@ pub fn index_takes_int_fast_path(dir: &str, db: &str, mem_cap: u64) -> Result<bo
     ))
 }
 
-pub fn mixed_index_seed() -> String {
-    let vals: Vec<String> = vec![
-        "NULL".to_string(),
-        "NULL".to_string(),
-        "-9223372036854775808".to_string(),
-        "9223372036854775807".to_string(),
-        "-9223372036854775808.0".to_string(),
-        "9223372036854774784.0".to_string(),
-        "9223372036854775808.0".to_string(),
-        "-9007199254740993".to_string(),
-        "-9007199254740992".to_string(),
-        "-9007199254740992.0".to_string(),
-        "9007199254740992".to_string(),
-        "9007199254740992.0".to_string(),
-        "9007199254740993".to_string(),
-        "-0.0".to_string(),
-        "0.0".to_string(),
-        "0".to_string(),
-        "1".to_string(),
-        "-1".to_string(),
-        "1.5".to_string(),
-        "-1e999".to_string(),
-        "1e999".to_string(),
-        "''".to_string(),
-        "'   '".to_string(),
-        "'a'".to_string(),
-        "'A'".to_string(),
-        "'a '".to_string(),
-        "'a   '".to_string(),
-        "'A  '".to_string(),
-        "'a\t'".to_string(),
-        "'a b'".to_string(),
-        "CAST(X'6100' AS TEXT)".to_string(),
-        "CAST(X'61007A' AS TEXT)".to_string(),
-        "CAST(X'410061' AS TEXT)".to_string(),
-        "CAST(X'6101' AS TEXT)".to_string(),
-        "CAST(X'00' AS TEXT)".to_string(),
-        "'βeta'".to_string(),
-        "'Βeta'".to_string(),
-        "X''".to_string(),
-        "X'00'".to_string(),
-        "X'61'".to_string(),
-        "X'6100'".to_string(),
-        "X'6120'".to_string(),
-        "X'FF'".to_string(),
+pub fn mixed_index_seed() -> Str {
+    let vals: Vec<Str> = vec![
+        Str::lit("NULL"),
+        Str::lit("NULL"),
+        Str::lit("-9223372036854775808"),
+        Str::lit("9223372036854775807"),
+        Str::lit("-9223372036854775808.0"),
+        Str::lit("9223372036854774784.0"),
+        Str::lit("9223372036854775808.0"),
+        Str::lit("-9007199254740993"),
+        Str::lit("-9007199254740992"),
+        Str::lit("-9007199254740992.0"),
+        Str::lit("9007199254740992"),
+        Str::lit("9007199254740992.0"),
+        Str::lit("9007199254740993"),
+        Str::lit("-0.0"),
+        Str::lit("0.0"),
+        Str::lit("0"),
+        Str::lit("1"),
+        Str::lit("-1"),
+        Str::lit("1.5"),
+        Str::lit("-1e999"),
+        Str::lit("1e999"),
+        Str::lit("''"),
+        Str::lit("'   '"),
+        Str::lit("'a'"),
+        Str::lit("'A'"),
+        Str::lit("'a '"),
+        Str::lit("'a   '"),
+        Str::lit("'A  '"),
+        Str::lit("'a\t'"),
+        Str::lit("'a b'"),
+        Str::lit("CAST(X'6100' AS TEXT)"),
+        Str::lit("CAST(X'61007A' AS TEXT)"),
+        Str::lit("CAST(X'410061' AS TEXT)"),
+        Str::lit("CAST(X'6101' AS TEXT)"),
+        Str::lit("CAST(X'00' AS TEXT)"),
+        Str::lit("'βeta'"),
+        Str::lit("'Βeta'"),
+        Str::lit("X''"),
+        Str::lit("X'00'"),
+        Str::lit("X'61'"),
+        Str::lit("X'6100'"),
+        Str::lit("X'6120'"),
+        Str::lit("X'FF'"),
     ];
-    let mut sql =
-        "CREATE TABLE t(id INTEGER PRIMARY KEY, a, b, c, d, pad TEXT); BEGIN;".to_string();
+    let mut sql = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, a, b, c, d, pad TEXT); BEGIN;");
     let n = vals.len() as u64;
     for i in 0..(n * 2) {
         let id = ((i * 37) % (n * 2)) as i64 - 20;
@@ -143,9 +142,9 @@ pub fn mixed_index_seed() -> String {
         let vb = &vals[((i * 7 + 3) % n) as usize];
         let vc = &vals[((i * 11 + 5) % n) as usize];
         let vd = (i % 5) as i64;
-        sql.push_str(&format!(
+        sql.push_str(&Str::from(format!(
             " INSERT INTO t VALUES({id}, {va}, {vb}, {vc}, {vd}, '{{\"pad\":\"unindexed-{i}\"}}');"
-        ));
+        )));
     }
     // Add > 64 rows sharing a > 40B prefix (hits MSD_MAX_DEPTH fallback).
     let prefix = "shared_prefix_0123456789_abcdefghijklmnopqrstuv_";
@@ -154,7 +153,7 @@ pub fn mixed_index_seed() -> String {
         let tag = if i % 2 == 0 { "Ab" } else { "aB" };
         let tail = if i % 3 == 0 { "   " } else { "" };
         let k = (i * 17) % 25;
-        sql.push_str(&format!(" INSERT INTO t VALUES({id}, '{prefix}{tag}{k}{tail}', '{tag}{k}{tail}', {k}, {}, '{{\"p\":{i}}}');", i % 4));
+        sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({id}, '{prefix}{tag}{k}{tail}', '{tag}{k}{tail}', {k}, {}, '{{\"p\":{i}}}');", i % 4)));
     }
     // Add 140 rows diverging inside bytes 5..40 with two 70-row NOCASE sub-buckets
     // to exercise recursive MSD radix splitting across BINARY, NOCASE, RTRIM, and DESC.
@@ -172,7 +171,7 @@ pub fn mixed_index_seed() -> String {
         };
         let tail = if i % 3 == 0 { "   " } else { "" };
         let k = (i * 17) % 25;
-        sql.push_str(&format!(" INSERT INTO t VALUES({id}, '{mid_prefix}{grp}{k}{tail}', '{grp}{k}{tail}', {k}, {}, '{{\"m\":{i}}}');", i % 4));
+        sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({id}, '{mid_prefix}{grp}{k}{tail}', '{grp}{k}{tail}', {k}, {}, '{{\"m\":{i}}}');", i % 4)));
     }
     // Add >= 64 TEXT and >= 64 BLOB keys of >= 58 bytes (2-byte serial varint >= 128)
     // sharing a 10-byte prefix so both encoding and chunk40_0's page_varint path run.
@@ -183,8 +182,8 @@ pub fn mixed_index_seed() -> String {
         let tag = if i % 2 == 0 { "Cc" } else { "cC" };
         let tail = if i % 3 == 0 { "   " } else { "" };
         let k = (i * 17) % 25;
-        sql.push_str(&format!(" INSERT INTO t VALUES({tid}, 'long_txt__{tag}{k}{long_suffix}{tail}', '{tag}{k}', {k}, {}, '{{\"t\":{i}}}');", i % 4));
-        sql.push_str(&format!(" INSERT INTO t VALUES({bid}, CAST('long_blb__{k}{long_suffix}' AS BLOB), '{tag}{k}', {k}, {}, '{{\"b\":{i}}}');", i % 4));
+        sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({tid}, 'long_txt__{tag}{k}{long_suffix}{tail}', '{tag}{k}', {k}, {}, '{{\"t\":{i}}}');", i % 4)));
+        sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({bid}, CAST('long_blb__{k}{long_suffix}' AS BLOB), '{tag}{k}', {k}, {}, '{{\"b\":{i}}}');", i % 4)));
     }
     sql.push_str(" COMMIT;");
     sql
@@ -198,62 +197,62 @@ fn in_memory_index_build_matches_fallback_byte_for_byte_across_mixed_types_colla
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let seed = mixed_index_seed();
-    let cases: Vec<(String, String)> = vec![
-        ("a_asc".to_string(), "CREATE INDEX ix ON t(a);".to_string()),
+    let cases: Vec<(Str, Str)> = vec![
+        (Str::lit("a_asc"), Str::lit("CREATE INDEX ix ON t(a);")),
         (
-            "a_desc".to_string(),
-            "CREATE INDEX ix ON t(a DESC);".to_string(),
+            Str::lit("a_desc"),
+            Str::lit("CREATE INDEX ix ON t(a DESC);"),
         ),
         (
-            "a_nc_asc".to_string(),
-            "CREATE INDEX ix ON t(a COLLATE NOCASE);".to_string(),
+            Str::lit("a_nc_asc"),
+            Str::lit("CREATE INDEX ix ON t(a COLLATE NOCASE);"),
         ),
         (
-            "a_nc_desc".to_string(),
-            "CREATE INDEX ix ON t(a COLLATE NOCASE DESC);".to_string(),
+            Str::lit("a_nc_desc"),
+            Str::lit("CREATE INDEX ix ON t(a COLLATE NOCASE DESC);"),
         ),
         (
-            "a_rt_asc".to_string(),
-            "CREATE INDEX ix ON t(a COLLATE RTRIM);".to_string(),
+            Str::lit("a_rt_asc"),
+            Str::lit("CREATE INDEX ix ON t(a COLLATE RTRIM);"),
         ),
         (
-            "a_rt_desc".to_string(),
-            "CREATE INDEX ix ON t(a COLLATE RTRIM DESC);".to_string(),
+            Str::lit("a_rt_desc"),
+            Str::lit("CREATE INDEX ix ON t(a COLLATE RTRIM DESC);"),
         ),
         (
-            "ab_desc".to_string(),
-            "CREATE INDEX ix ON t(a, b DESC);".to_string(),
+            Str::lit("ab_desc"),
+            Str::lit("CREATE INDEX ix ON t(a, b DESC);"),
         ),
         (
-            "ad_b".to_string(),
-            "CREATE INDEX ix ON t(a DESC, b COLLATE NOCASE);".to_string(),
+            Str::lit("ad_b"),
+            Str::lit("CREATE INDEX ix ON t(a DESC, b COLLATE NOCASE);"),
         ),
         (
-            "abc".to_string(),
-            "CREATE INDEX ix ON t(a COLLATE RTRIM, b DESC, c);".to_string(),
+            Str::lit("abc"),
+            Str::lit("CREATE INDEX ix ON t(a COLLATE RTRIM, b DESC, c);"),
         ),
         (
-            "abcd".to_string(),
-            "CREATE INDEX ix ON t(d, a COLLATE NOCASE, b DESC, c);".to_string(),
+            Str::lit("abcd"),
+            Str::lit("CREATE INDEX ix ON t(d, a COLLATE NOCASE, b DESC, c);"),
         ),
         (
-            "dup_col".to_string(),
-            "CREATE INDEX ix ON t(a COLLATE NOCASE, a DESC);".to_string(),
+            Str::lit("dup_col"),
+            Str::lit("CREATE INDEX ix ON t(a COLLATE NOCASE, a DESC);"),
         ),
         (
-            "a_id".to_string(),
-            "CREATE UNIQUE INDEX ix ON t(a, id);".to_string(),
+            Str::lit("a_id"),
+            Str::lit("CREATE UNIQUE INDEX ix ON t(a, id);"),
         ),
         (
-            "id_desc_a".to_string(),
-            "CREATE INDEX ix ON t(id DESC, a);".to_string(),
+            Str::lit("id_desc_a"),
+            Str::lit("CREATE INDEX ix ON t(id DESC, a);"),
         ),
     ];
     for (name, ddl) in cases.iter() {
         assert_index_build_parity(dir, name, &seed, ddl)?;
         assert!(index_takes_general_fast_path(
             dir,
-            &format!("{dir}/{name}_fast.db"),
+            &Str::from(format!("{dir}/{name}_fast.db")),
             BK_INT_KEY_MEM
         )?);
     }
@@ -266,7 +265,7 @@ fn in_memory_index_build_normalizes_stored_nan_and_non_canonical_integer_serials
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let base = format!("{dir}/base.db");
+    let base = Str::from(format!("{dir}/base.db"));
     let _ = b8_run(
         dir,
         &base,
@@ -295,8 +294,8 @@ fn in_memory_index_build_normalizes_stored_nan_and_non_canonical_integer_serials
         }
     }
     assert!(patched_nan && patched_int);
-    let fast_db = format!("{dir}/fast.db");
-    let slow_db = format!("{dir}/slow.db");
+    let fast_db = Str::from(format!("{dir}/fast.db"));
+    let slow_db = Str::from(format!("{dir}/slow.db"));
     fs::write(&fast_db, &raw).map_err(|_| Error::Io)?;
     fs::write(&slow_db, &raw).map_err(|_| Error::Io)?;
     let _ = b8_run(
@@ -331,31 +330,34 @@ fn wide_span_integer_index_build_sorts_low_bit_ties_in_memory_and_matches_fallba
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let mut seed = "CREATE TABLE t(id INTEGER PRIMARY KEY, w INT, pad TEXT); BEGIN;".to_string();
-    let vals: Vec<String> = vec![
-        "NULL".to_string(),
-        "-9223372036854775808".to_string(),
-        "-9223372036854775807".to_string(),
-        "-9223372036854775806".to_string(),
-        "9223372036854775805".to_string(),
-        "9223372036854775806".to_string(),
-        "9223372036854775807".to_string(),
-        "0".to_string(),
-        "1".to_string(),
-        "2".to_string(),
-        "1048575".to_string(),
-        "1048576".to_string(),
-        "-1".to_string(),
-        "-1048576".to_string(),
+    let mut seed = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, w INT, pad TEXT); BEGIN;");
+    let vals: Vec<Str> = vec![
+        Str::lit("NULL"),
+        Str::lit("-9223372036854775808"),
+        Str::lit("-9223372036854775807"),
+        Str::lit("-9223372036854775806"),
+        Str::lit("9223372036854775805"),
+        Str::lit("9223372036854775806"),
+        Str::lit("9223372036854775807"),
+        Str::lit("0"),
+        Str::lit("1"),
+        Str::lit("2"),
+        Str::lit("1048575"),
+        Str::lit("1048576"),
+        Str::lit("-1"),
+        Str::lit("-1048576"),
     ];
     for i in 0..200u64 {
         let v = &vals[((i * 5) % vals.len() as u64) as usize];
-        seed.push_str(&format!(" INSERT INTO t VALUES({}, {v}, 'p{i}');", i + 1));
+        seed.push_str(&Str::from(format!(
+            " INSERT INTO t VALUES({}, {v}, 'p{i}');",
+            i + 1
+        )));
     }
     seed.push_str(" COMMIT;");
     assert_index_build_parity(dir, "wide_asc", &seed, "CREATE INDEX ix ON t(w);")?;
     assert_index_build_parity(dir, "wide_desc", &seed, "CREATE INDEX ix ON t(w DESC);")?;
-    let (_, took) = b8i_index(dir, &format!("{dir}/wide_asc_fast.db"))?;
+    let (_, took) = b8i_index(dir, &Str::from(format!("{dir}/wide_asc_fast.db")))?;
     assert!(took);
     Ok(())
 }
@@ -372,7 +374,7 @@ fn in_memory_index_build_handles_alter_table_defaults_overflow_rows_and_memory_c
     assert_index_build_parity(dir, "null_dflt", null_dflt, "CREATE INDEX ix ON t(b, a);")?;
     assert!(index_takes_general_fast_path(
         dir,
-        &format!("{dir}/null_dflt_fast.db"),
+        &Str::from(format!("{dir}/null_dflt_fast.db")),
         BK_INT_KEY_MEM
     )?);
     // Short records with non-NULL default on an indexed column fall back cleanly.
@@ -380,14 +382,14 @@ fn in_memory_index_build_handles_alter_table_defaults_overflow_rows_and_memory_c
     assert_index_build_parity(dir, "lit_dflt", lit_dflt, "CREATE INDEX ix ON t(b, a);")?;
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/lit_dflt_fast.db"),
+        &Str::from(format!("{dir}/lit_dflt_fast.db")),
         BK_INT_KEY_MEM
     )?);
     // Unindexed non-NULL literal default still uses the fast path.
     assert_index_build_parity(dir, "unidx_dflt", lit_dflt, "CREATE INDEX ix ON t(a);")?;
     assert!(index_takes_general_fast_path(
         dir,
-        &format!("{dir}/unidx_dflt_fast.db"),
+        &Str::from(format!("{dir}/unidx_dflt_fast.db")),
         BK_INT_KEY_MEM
     )?);
     // Expression default (dflt_short_unsupported) on any column falls back cleanly.
@@ -395,18 +397,18 @@ fn in_memory_index_build_handles_alter_table_defaults_overflow_rows_and_memory_c
     assert_index_build_parity(dir, "expr_dflt", expr_dflt, "CREATE INDEX ix ON t(a);")?;
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/expr_dflt_fast.db"),
+        &Str::from(format!("{dir}/expr_dflt_fast.db")),
         BK_INT_KEY_MEM
     )?);
     // Overflow/spilled row falls back cleanly and matches byte for byte.
     let big = b8_long();
-    let spill = format!(
+    let spill = Str::from(format!(
         "CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT, pad TEXT); INSERT INTO t VALUES(1, 'z', 'ok'), (2, 'a', '{big}{big}'), (3, 'm', 'ok');"
-    );
+    ));
     assert_index_build_parity(dir, "spill", &spill, "CREATE INDEX ix ON t(k);")?;
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/spill_fast.db"),
+        &Str::from(format!("{dir}/spill_fast.db")),
         BK_INT_KEY_MEM
     )?);
     // WITHOUT ROWID, partial, and generated-column indexes fall back cleanly.
@@ -414,7 +416,7 @@ fn in_memory_index_build_handles_alter_table_defaults_overflow_rows_and_memory_c
     assert_index_build_parity(dir, "without_rowid", wr, "CREATE INDEX ix ON t(v, k);")?;
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/without_rowid_fast.db"),
+        &Str::from(format!("{dir}/without_rowid_fast.db")),
         BK_INT_KEY_MEM
     )?);
     let part = "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, keep INT); INSERT INTO t VALUES(1, 'z', 1), (2, 'a', 0), (3, 'm', 1);";
@@ -426,25 +428,25 @@ fn in_memory_index_build_handles_alter_table_defaults_overflow_rows_and_memory_c
     )?;
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/partial_fast.db"),
+        &Str::from(format!("{dir}/partial_fast.db")),
         BK_INT_KEY_MEM
     )?);
     let gen_ = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, s INT GENERATED ALWAYS AS (a * 2) STORED, v INT AS (a + 1) VIRTUAL); INSERT INTO t(id, a) VALUES(1, 5), (2, 2), (3, 9);";
     assert_index_build_parity(dir, "generated", gen_, "CREATE INDEX ix ON t(v, s);")?;
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/generated_fast.db"),
+        &Str::from(format!("{dir}/generated_fast.db")),
         BK_INT_KEY_MEM
     )?);
     // Tight memory cap returns .None without touching the database.
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/null_dflt_fast.db"),
+        &Str::from(format!("{dir}/null_dflt_fast.db")),
         64
     )?);
     assert!(!index_takes_general_fast_path(
         dir,
-        &format!("{dir}/null_dflt_fast.db"),
+        &Str::from(format!("{dir}/null_dflt_fast.db")),
         120
     )?);
     Ok(())
@@ -458,11 +460,14 @@ fn in_memory_index_build_enforces_exact_radix_scratch_budget_boundaries_on_unord
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     // General IndexKeys: 80 unordered TEXT rows, exact = sum(rec_len) + 48 * 80.
-    let txt_db = format!("{dir}/txt.db");
-    let mut txt_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT); BEGIN;".to_string();
+    let txt_db = Str::from(format!("{dir}/txt.db"));
+    let mut txt_sql = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT); BEGIN;");
     for i in 0..80u64 {
         let v = (i * 37) % 80;
-        txt_sql.push_str(&format!(" INSERT INTO t VALUES({}, 'key_{v}');", i + 1));
+        txt_sql.push_str(&Str::from(format!(
+            " INSERT INTO t VALUES({}, 'key_{v}');",
+            i + 1
+        )));
     }
     txt_sql.push_str(" COMMIT; CREATE INDEX ix ON t(k);");
     let _ = b8_run(dir, &txt_db, &txt_sql)?;
@@ -481,15 +486,15 @@ fn in_memory_index_build_enforces_exact_radix_scratch_budget_boundaries_on_unord
         txt_exact - 8 * 80
     )?);
     // Narrow and wide IntKeys: 95 unordered non-NULL ints + 5 NULLs (i % 20 == 0).
-    let narrow_db = format!("{dir}/narrow.db");
-    let wide_db = format!("{dir}/wide.db");
-    let mut narrow_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); BEGIN;".to_string();
-    let mut wide_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); BEGIN;".to_string();
+    let narrow_db = Str::from(format!("{dir}/narrow.db"));
+    let wide_db = Str::from(format!("{dir}/wide.db"));
+    let mut narrow_sql = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); BEGIN;");
+    let mut wide_sql = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); BEGIN;");
     for i in 0..100u64 {
         let id = i + 1;
         if i % 20 == 0 {
-            narrow_sql.push_str(&format!(" INSERT INTO t VALUES({id}, NULL);"));
-            wide_sql.push_str(&format!(" INSERT INTO t VALUES({id}, NULL);"));
+            narrow_sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({id}, NULL);")));
+            wide_sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({id}, NULL);")));
         } else {
             let nv = ((i * 37) % 100) as i64 - 50;
             let wv = if i == 1 {
@@ -499,8 +504,8 @@ fn in_memory_index_build_enforces_exact_radix_scratch_budget_boundaries_on_unord
             } else {
                 nv * 1000000000000
             };
-            narrow_sql.push_str(&format!(" INSERT INTO t VALUES({id}, {nv});"));
-            wide_sql.push_str(&format!(" INSERT INTO t VALUES({id}, {wv});"));
+            narrow_sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({id}, {nv});")));
+            wide_sql.push_str(&Str::from(format!(" INSERT INTO t VALUES({id}, {wv});")));
         }
     }
     narrow_sql.push_str(" COMMIT; CREATE INDEX ix ON t(v);");
@@ -645,16 +650,19 @@ fn reindex_and_drop_index_clear_multi_level_overflow_indexes_and_honor_rollback_
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let db = format!("{dir}/ov.db");
-    let mut pad = String::new();
+    let db = Str::from(format!("{dir}/ov.db"));
+    let mut pad = Str::new();
     for _ in 0..70u64 {
         pad.push_str("0123456789");
     }
-    let mut seed = "PRAGMA page_size = 512; CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT); BEGIN;"
-        .to_string();
+    let mut seed =
+        Str::lit("PRAGMA page_size = 512; CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT); BEGIN;");
     for i in 0..90u64 {
         let n = (i * 41) % 90;
-        seed.push_str(&format!(" INSERT INTO t VALUES({}, 'k_{n}_{pad}');", i + 1));
+        seed.push_str(&Str::from(format!(
+            " INSERT INTO t VALUES({}, 'k_{n}_{pad}');",
+            i + 1
+        )));
     }
     seed.push_str(" COMMIT; CREATE INDEX ix ON t(k);");
     let _ = b8_run(dir, &db, &seed)?;
@@ -773,13 +781,13 @@ fn clear_index_cells_rejects_cyclic_duplicate_and_out_of_bounds_links_without_mu
     {
         let _fs = MemRoot::new();
 
-        let bad_links: Vec<(String, u32, u32)> = vec![
-            ("self-left".to_string(), 2, 3),
-            ("self-right".to_string(), 3, 2),
-            ("dup-child".to_string(), 3, 3),
-            ("page-zero".to_string(), 0, 3),
-            ("page-one".to_string(), 1, 3),
-            ("oob-child".to_string(), 3, 99),
+        let bad_links: Vec<(Str, u32, u32)> = vec![
+            (Str::lit("self-left"), 2, 3),
+            (Str::lit("self-right"), 3, 2),
+            (Str::lit("dup-child"), 3, 3),
+            (Str::lit("page-zero"), 0, 3),
+            (Str::lit("page-one"), 1, 3),
+            (Str::lit("oob-child"), 3, 99),
         ];
         for (name, left, right) in bad_links.iter() {
             let img = make_branch_index_image(*left, *right)?;

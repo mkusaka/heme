@@ -87,9 +87,9 @@ pub fn bind_stored_expr(q: &mut Query, t: &Table) -> Result<(), Error> {
         return Err(Error::Unsupported);
     }
     q.sources.push(Source {
-        name: t.name.to_string(),
+        name: t.name.to_text(),
         alias: None,
-        sql: String::new(),
+        sql: Str::new(),
         is_main_table: true,
         join: JoinKind::First,
         on: None,
@@ -285,7 +285,7 @@ pub fn rename_tokens(
     old: &str,
     name: &str,
     quote: bool,
-) -> Result<String, Error> {
+) -> Result<Str, Error> {
     let quoted = quoted_name(name);
     let mut total = 0u64;
     let mut end = sql.len() as u64;
@@ -353,13 +353,13 @@ pub fn rename_tokens(
 
 /// Admission has checked the complete automatic index name against the
 /// canonical DDL. Retain its ordinal (including gaps for a clustered PK).
-pub fn renamed_index(index: &str, table: &str, name: &str) -> Result<String, Error> {
-    let prefix = format!("sqlite_autoindex_{table}_");
+pub fn renamed_index(index: &str, table: &str, name: &str) -> Result<Str, Error> {
+    let prefix = heme_rt::text(&[&"sqlite_autoindex_", &table, &"_"]);
     if index.len() <= prefix.len() || !admit_prefix(index, &prefix) {
         return Err(Error::Corrupt);
     }
     let number = &index[prefix.len()..index.len()];
-    Ok(format!("sqlite_autoindex_{name}_{number}"))
+    Ok(heme_rt::text(&[&"sqlite_autoindex_", &name, &"_", &number]))
 }
 
 /// Owner and object name are independent fields of the durable record.
@@ -369,9 +369,9 @@ pub fn rename_owner(
     table: &str,
     name: &str,
 ) -> Result<(), Error> {
-    line.owner = name.to_string();
+    line.owner = name.to_text();
     if line.id == target {
-        line.name = name.to_string();
+        line.name = name.to_text();
     } else if line.sql.is_none() {
         line.name = renamed_index(&line.name, table, name)?;
     };
@@ -415,13 +415,13 @@ pub fn plan_rename(
         reference_default: false,
         non_constant_default: false,
         stored_added: false,
-        rename_from: String::new(),
-        rename_to: String::new(),
+        rename_from: Str::new(),
+        rename_to: Str::new(),
         drop_column: false,
     };
     if matches!(part, RefPart::Object) {
-        rule.rename_from = t.name.to_string();
-        rule.rename_to = name.to_string();
+        rule.rename_from = t.name.to_text();
+        rule.rename_to = name.to_text();
     }
     for &pair in objects.joins.iter() {
         if pair.0 == target && part == RefPart::Column(pair.1) {

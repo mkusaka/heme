@@ -6,7 +6,7 @@ use crate::*;
 /// active (except ALTER/PRAGMA, which fail Busy).
 pub fn prepare_owned_next_in(
     db: &mut Database,
-    sql: String,
+    sql: Str,
     tail: &mut u64,
     mode: PrepareMode,
 ) -> Result<Option<Statement>, Error> {
@@ -22,7 +22,7 @@ pub fn prepare_owned_next_in(
             plan.source = if next.end == sql.len() as u64 {
                 sql
             } else {
-                sql[..next.end as usize].to_string()
+                sql[..next.end as usize].to_text()
             };
             if mode == PrepareMode::QuietExpired {
                 plan.stamp = EXPIRED_STAMP;
@@ -54,7 +54,7 @@ pub fn prepare_owned_next_in(
 
 pub fn prepare_owned_next(
     db: &mut Database,
-    sql: String,
+    sql: Str,
     tail: &mut u64,
 ) -> Result<Option<Statement>, Error> {
     prepare_owned_next_in(db, sql, tail, PrepareMode::Normal)
@@ -62,7 +62,7 @@ pub fn prepare_owned_next(
 
 impl Database {
     pub fn prepare(&mut self, sql: &str) -> Result<Statement, Error> {
-        prepare_owned(self, sql.to_string())
+        prepare_owned(self, sql.to_text())
     }
 }
 
@@ -955,7 +955,7 @@ pub fn start_on_owner(
                 destination: Destination::Typed,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,

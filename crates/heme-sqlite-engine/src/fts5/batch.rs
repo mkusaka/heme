@@ -221,7 +221,7 @@ pub fn fts_finish_statement(f: &mut FtsPending, accept: bool) {
     // retained postings keep the same dense term IDs.
     while f.prior.terms.ids.len() > m.keys {
         let last = f.prior.terms.ids.len() - 1;
-        let key = f.prior.terms.ids.keys_view()[last as usize].clone();
+        let key = f.prior.terms.ids.keys[last as usize].clone();
         let _ = f.prior.terms.ids.remove(&key);
     }
 }

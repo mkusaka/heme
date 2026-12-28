@@ -1,7 +1,7 @@
 use super::*;
 
-pub fn tpd_fmt(rs: &RowSet) -> String {
-    let mut out = String::new();
+pub fn tpd_fmt(rs: &RowSet) -> Str {
+    let mut out = Str::new();
     for r in 0..rs.rows.len() as u64 {
         if r > 0 {
             out.push_str(";");
@@ -12,10 +12,10 @@ pub fn tpd_fmt(rs: &RowSet) -> String {
             }
             match &rs.rows[r as usize].vals[c as usize] {
                 OwnedVal::Null => out.push_str("NULL"),
-                OwnedVal::Int(i) => out.push_str(&format!("{i}")),
-                OwnedVal::Real(f) => out.push_str(&format!("{f:?}")),
+                OwnedVal::Int(i) => out.push_str(&Str::from(format!("{i}"))),
+                OwnedVal::Real(f) => out.push_str(&Str::from(format!("{f:?}"))),
                 OwnedVal::Text(b) => {
-                    out.push_str(&bytes_to_str(b).unwrap_or_else(|_| "?".to_string()))
+                    out.push_str(&bytes_to_str(b).unwrap_or_else(|_| Str::lit("?")))
                 }
                 OwnedVal::Blob(_) => out.push_str("BLOB"),
             }
@@ -24,7 +24,7 @@ pub fn tpd_fmt(rs: &RowSet) -> String {
     out
 }
 
-pub fn tpd_params(db: &mut Database, sql: &str, params: &[OwnedVal]) -> String {
+pub fn tpd_params(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Str {
     match 'try_1: {
         let rs = match db.query_params(sql, params) {
             Ok(v) => v,
@@ -33,7 +33,7 @@ pub fn tpd_params(db: &mut Database, sql: &str, params: &[OwnedVal]) -> String {
         Ok(tpd_fmt(&rs))
     } {
         Ok(v) => v,
-        Err(e) => format!("ERR:{}", tp_err(e)),
+        Err(e) => Str::from(format!("ERR:{}", tp_err(e))),
     }
 }
 
@@ -60,34 +60,34 @@ fn tcl_parity_d_zero_arg_printf_format_and_json_group_aggregate_classification()
         assert_eq!(&*tp_rows(db, "SELECT concat()"), "ERR:Sql");
         assert_eq!(&*tp_prep_err(db, "SELECT concat()"), "ERR:Sql");
         // Valid json_group_array / json_group_object forms report Unsupported (not Sql).
-        let valid_jg: &[String] = &[
-            "SELECT json_group_array(a) FROM t".to_string(),
-            "SELECT json_group_array(DISTINCT a) FROM t".to_string(),
-            "SELECT json_group_array(ALL a) FROM t".to_string(),
-            "SELECT json_group_array(a ORDER BY b) FROM t".to_string(),
-            "SELECT json_group_array(a) FILTER (WHERE a > 0) FROM t".to_string(),
-            "SELECT json_group_array(a) OVER () FROM t".to_string(),
-            "SELECT json_group_object(b, a) FROM t".to_string(),
-            "SELECT json_group_object(ALL b, a) FROM t".to_string(),
-            "SELECT json_group_object(b, a ORDER BY a DESC) FROM t".to_string(),
-            "SELECT json_group_object(b, a) FILTER (WHERE a > 0) FROM t".to_string(),
+        let valid_jg: &[Str] = &[
+            Str::lit("SELECT json_group_array(a) FROM t"),
+            Str::lit("SELECT json_group_array(DISTINCT a) FROM t"),
+            Str::lit("SELECT json_group_array(ALL a) FROM t"),
+            Str::lit("SELECT json_group_array(a ORDER BY b) FROM t"),
+            Str::lit("SELECT json_group_array(a) FILTER (WHERE a > 0) FROM t"),
+            Str::lit("SELECT json_group_array(a) OVER () FROM t"),
+            Str::lit("SELECT json_group_object(b, a) FROM t"),
+            Str::lit("SELECT json_group_object(ALL b, a) FROM t"),
+            Str::lit("SELECT json_group_object(b, a ORDER BY a DESC) FROM t"),
+            Str::lit("SELECT json_group_object(b, a) FILTER (WHERE a > 0) FROM t"),
         ];
         for q in valid_jg.iter() {
             assert_eq!(&*tp_rows(db, q), "ERR:Unsupported");
             assert_eq!(&*tp_prep_err(db, q), "ERR:Unsupported");
         }
         // Invalid json_group_array / json_group_object forms stay Sql errors.
-        let bad_jg: &[String] = &[
-            "SELECT json_group_array() FROM t".to_string(),
-            "SELECT json_group_array(a, b) FROM t".to_string(),
-            "SELECT json_group_array(*) FROM t".to_string(),
-            "SELECT json_group_array(a ORDER BY a) OVER () FROM t".to_string(),
-            "SELECT json_group_object() FROM t".to_string(),
-            "SELECT json_group_object(a) FROM t".to_string(),
-            "SELECT json_group_object(a, b, a) FROM t".to_string(),
-            "SELECT json_group_object(DISTINCT b, a) FROM t".to_string(),
-            "SELECT json_group_object(*) FROM t".to_string(),
-            "SELECT json_group_object(b, a ORDER BY a) OVER () FROM t".to_string(),
+        let bad_jg: &[Str] = &[
+            Str::lit("SELECT json_group_array() FROM t"),
+            Str::lit("SELECT json_group_array(a, b) FROM t"),
+            Str::lit("SELECT json_group_array(*) FROM t"),
+            Str::lit("SELECT json_group_array(a ORDER BY a) OVER () FROM t"),
+            Str::lit("SELECT json_group_object() FROM t"),
+            Str::lit("SELECT json_group_object(a) FROM t"),
+            Str::lit("SELECT json_group_object(a, b, a) FROM t"),
+            Str::lit("SELECT json_group_object(DISTINCT b, a) FROM t"),
+            Str::lit("SELECT json_group_object(*) FROM t"),
+            Str::lit("SELECT json_group_object(b, a ORDER BY a) OVER () FROM t"),
         ];
         for q in bad_jg.iter() {
             assert_eq!(&*tp_rows(db, q), "ERR:Sql");
@@ -321,8 +321,8 @@ fn tcl_parity_d_row_value_in_lists_subqueries_and_indexed_16_row_path() -> TestR
         assert_eq!(&*tp_rows(db, "SELECT (1,2) IN (SELECT 1,2,3)"), "ERR:Sql");
         // Populate 20 non-NULL rows + 2 NULL rows to exercise index_row_in (> 16 rows).
         for i in 1u64..21 {
-            let _ = db.exec(&format!("INSERT INTO tt VALUES('Key{i}', {i});"))?;
-            let _ = db.exec(&format!("INSERT INTO tn VALUES(NULL, {i});"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO tt VALUES('Key{i}', {i});")))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO tn VALUES(NULL, {i});")))?;
         }
         let _ = db.exec("INSERT INTO tt VALUES('Dup', NULL),(NULL, 99);")?;
         assert_eq!(
@@ -382,7 +382,10 @@ fn tcl_parity_d_row_value_subqueries_pairs_correlated_rowscalar_and_dml() -> Tes
         // UPDATE / DELETE WHERE with inline, subquery (>16 rows), correlated subquery, and mismatch.
         let _ = db.exec("CREATE TABLE big(x INT, y INT);")?;
         for i in 1u64..20 {
-            let _ = db.exec(&format!("INSERT INTO big VALUES({i}, {});", i * 10))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO big VALUES({i}, {});",
+                i * 10
+            )))?;
         }
         let _ = db.exec("CREATE TABLE d(k INT, a INT, b INT, tag TEXT);")?;
         let _ = db
@@ -456,17 +459,17 @@ fn tcl_parity_d_row_value_misuse_errors_and_unqualified_outer_ref_classification
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t1(a INT, b INT); CREATE TABLE t2(c INT); INSERT INTO t1 VALUES(1,2); INSERT INTO t2 VALUES(1);")?;
-        let bad: &[String] = &[
-            "SELECT (1, 2)".to_string(),
-            "SELECT (1, 2) = 1".to_string(),
-            "SELECT 1 = (1, 2)".to_string(),
-            "SELECT (1, 2) = (1, 2, 3)".to_string(),
-            "SELECT (1, 2) IS NULL".to_string(),
-            "SELECT (1, 2) COLLATE NOCASE = (1, 2)".to_string(),
-            "SELECT (1, 2) = (SELECT 1, 2) COLLATE NOCASE".to_string(),
-            "SELECT -(1, 2)".to_string(),
-            "SELECT (1, 2) + (1, 2)".to_string(),
-            "SELECT (1, 2) LIKE (1, 2)".to_string(),
+        let bad: &[Str] = &[
+            Str::lit("SELECT (1, 2)"),
+            Str::lit("SELECT (1, 2) = 1"),
+            Str::lit("SELECT 1 = (1, 2)"),
+            Str::lit("SELECT (1, 2) = (1, 2, 3)"),
+            Str::lit("SELECT (1, 2) IS NULL"),
+            Str::lit("SELECT (1, 2) COLLATE NOCASE = (1, 2)"),
+            Str::lit("SELECT (1, 2) = (SELECT 1, 2) COLLATE NOCASE"),
+            Str::lit("SELECT -(1, 2)"),
+            Str::lit("SELECT (1, 2) + (1, 2)"),
+            Str::lit("SELECT (1, 2) LIKE (1, 2)"),
         ];
         for q in bad.iter() {
             assert_eq!(&*tp_rows(db, q), "ERR:Sql");
@@ -524,25 +527,25 @@ fn tcl_parity_d_rhs_precedence_scalar_star_multiply_subqueries_and_subquery_betw
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t1c(a INT); INSERT INTO t1c VALUES(1); CREATE TABLE t2c(a INT, b INT); INSERT INTO t2c VALUES(1,2); CREATE TABLE t1nc(a TEXT COLLATE NOCASE); INSERT INTO t1nc VALUES('ABC'); CREATE TABLE p(k INT); INSERT INTO p VALUES(2); CREATE TABLE c(k INT, n INT); INSERT INTO c VALUES(2,2); CREATE TABLE dm(k INT, tag TEXT); INSERT INTO dm VALUES(1,'o'),(2,'o');")?;
         // Blocker 1: tighter trailing operators after row-value cmp / BETWEEN fail with Sql.
-        let bad_rhs: &[String] = &[
-            "SELECT (1, 2) = (1, 2) + 1".to_string(),
-            "SELECT (1, 2) = (1, 2) * 2".to_string(),
-            "SELECT (1, 2) = (1, 2) || 'x'".to_string(),
-            "SELECT (1, 2) = (1, 2) -> 0".to_string(),
-            "SELECT (1, 2) = (1, 2) ->> 0".to_string(),
-            "SELECT (1, 2) = (1, 2) < 2".to_string(),
-            "SELECT (1, 2) < (1, 3) + 1".to_string(),
-            "SELECT (1, 2) IS (1, 2) + 1".to_string(),
-            "SELECT (1, 2) BETWEEN (1, 0) AND (2, 0) + 1".to_string(),
-            "SELECT (1, 2) BETWEEN (1, 0) AND (2, 0) < 2".to_string(),
-            "SELECT (1, 2) = (SELECT 1, 2) + 1".to_string(),
-            "SELECT (SELECT 1, 2) = (1, 2) + 1".to_string(),
-            "SELECT (SELECT 1, 2) = (SELECT 1, 2) + 1".to_string(),
-            "SELECT (SELECT 1, 2) = (SELECT 1) + 1".to_string(),
-            "SELECT (SELECT 1) = (SELECT 1, 2) + 1".to_string(),
-            "SELECT (SELECT * FROM t2c) = (SELECT 1, 2) + 1".to_string(),
-            "SELECT (SELECT 1, 2) = (SELECT 1, 2) COLLATE NOCASE".to_string(),
-            "SELECT (SELECT 1, 2) BETWEEN (1, 0) AND (2, 0) + 1".to_string(),
+        let bad_rhs: &[Str] = &[
+            Str::lit("SELECT (1, 2) = (1, 2) + 1"),
+            Str::lit("SELECT (1, 2) = (1, 2) * 2"),
+            Str::lit("SELECT (1, 2) = (1, 2) || 'x'"),
+            Str::lit("SELECT (1, 2) = (1, 2) -> 0"),
+            Str::lit("SELECT (1, 2) = (1, 2) ->> 0"),
+            Str::lit("SELECT (1, 2) = (1, 2) < 2"),
+            Str::lit("SELECT (1, 2) < (1, 3) + 1"),
+            Str::lit("SELECT (1, 2) IS (1, 2) + 1"),
+            Str::lit("SELECT (1, 2) BETWEEN (1, 0) AND (2, 0) + 1"),
+            Str::lit("SELECT (1, 2) BETWEEN (1, 0) AND (2, 0) < 2"),
+            Str::lit("SELECT (1, 2) = (SELECT 1, 2) + 1"),
+            Str::lit("SELECT (SELECT 1, 2) = (1, 2) + 1"),
+            Str::lit("SELECT (SELECT 1, 2) = (SELECT 1, 2) + 1"),
+            Str::lit("SELECT (SELECT 1, 2) = (SELECT 1) + 1"),
+            Str::lit("SELECT (SELECT 1) = (SELECT 1, 2) + 1"),
+            Str::lit("SELECT (SELECT * FROM t2c) = (SELECT 1, 2) + 1"),
+            Str::lit("SELECT (SELECT 1, 2) = (SELECT 1, 2) COLLATE NOCASE"),
+            Str::lit("SELECT (SELECT 1, 2) BETWEEN (1, 0) AND (2, 0) + 1"),
         ];
         for q in bad_rhs.iter() {
             assert_eq!(&*tp_rows(db, q), "ERR:Sql");
@@ -825,15 +828,15 @@ fn tcl_parity_d_star_pair_dml_correlation_collate_propagation_case_predicate_and
             "a,a,a,a"
         );
         // Blocker 4: definitely 1-column subqueries in BETWEEN / CASE WHEN stay Sql (not Unsupported).
-        let bad_sub1: &[String] = &[
-            "SELECT (1, 2) BETWEEN (SELECT 1) AND (2, 0)".to_string(),
-            "SELECT (1, 2) BETWEEN (1, 0) AND (SELECT 1)".to_string(),
-            "SELECT CASE (1, 2) WHEN (SELECT 1) THEN 'a' END".to_string(),
-            "SELECT (SELECT 1, 2) BETWEEN (SELECT 1) AND (2, 0)".to_string(),
-            "SELECT (SELECT 1, 2) BETWEEN (1, 0) AND (SELECT 1)".to_string(),
-            "SELECT CASE (SELECT 1, 2) WHEN (SELECT 1) THEN 'a' END".to_string(),
-            "SELECT (1, 2) BETWEEN (SELECT 1, 0) AND 2".to_string(),
-            "SELECT (SELECT 1, 2) BETWEEN (SELECT 1, 0) AND 2".to_string(),
+        let bad_sub1: &[Str] = &[
+            Str::lit("SELECT (1, 2) BETWEEN (SELECT 1) AND (2, 0)"),
+            Str::lit("SELECT (1, 2) BETWEEN (1, 0) AND (SELECT 1)"),
+            Str::lit("SELECT CASE (1, 2) WHEN (SELECT 1) THEN 'a' END"),
+            Str::lit("SELECT (SELECT 1, 2) BETWEEN (SELECT 1) AND (2, 0)"),
+            Str::lit("SELECT (SELECT 1, 2) BETWEEN (1, 0) AND (SELECT 1)"),
+            Str::lit("SELECT CASE (SELECT 1, 2) WHEN (SELECT 1) THEN 'a' END"),
+            Str::lit("SELECT (1, 2) BETWEEN (SELECT 1, 0) AND 2"),
+            Str::lit("SELECT (SELECT 1, 2) BETWEEN (SELECT 1, 0) AND 2"),
         ];
         for q in bad_sub1.iter() {
             assert_eq!(&*tp_rows(db, q), "ERR:Sql");
@@ -853,13 +856,13 @@ fn tcl_parity_d_limit_row_values_empty_rowsubin_probe_errors_and_star_to_multi_i
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE emp(a INT, b INT); CREATE TABLE t1(a INT); INSERT INTO t1 VALUES(1); CREATE TABLE t2(a INT, b INT); INSERT INTO t2 VALUES(1, 2);")?;
         // Inline row values in LIMIT / OFFSET report Unsupported instead of dropping lq.sets.
-        let lim_rv: &[String] = &[
-            "SELECT 1 LIMIT (1, 2) = (1, 2)".to_string(),
-            "SELECT 1 LIMIT (1, 2) IN ((1, 2))".to_string(),
-            "SELECT 1 LIMIT (1, 2) IN ()".to_string(),
-            "SELECT 1 LIMIT (1, 2) BETWEEN (1, 0) AND (2, 0)".to_string(),
-            "SELECT 1 LIMIT CASE (1, 2) WHEN (1, 2) THEN 1 END".to_string(),
-            "SELECT 1 LIMIT 1 OFFSET (1, 2) = (1, 2)".to_string(),
+        let lim_rv: &[Str] = &[
+            Str::lit("SELECT 1 LIMIT (1, 2) = (1, 2)"),
+            Str::lit("SELECT 1 LIMIT (1, 2) IN ((1, 2))"),
+            Str::lit("SELECT 1 LIMIT (1, 2) IN ()"),
+            Str::lit("SELECT 1 LIMIT (1, 2) BETWEEN (1, 0) AND (2, 0)"),
+            Str::lit("SELECT 1 LIMIT CASE (1, 2) WHEN (1, 2) THEN 1 END"),
+            Str::lit("SELECT 1 LIMIT 1 OFFSET (1, 2) = (1, 2)"),
         ];
         for q in lim_rv.iter() {
             assert_eq!(&*tp_rows(db, q), "ERR:Unsupported");
@@ -887,11 +890,11 @@ fn tcl_parity_d_limit_row_values_empty_rowsubin_probe_errors_and_star_to_multi_i
             db.query("SELECT abs(-9223372036854775808) IN (SELECT 1 WHERE 0)"),
             Err(Error::IntegerOverflow)
         ));
-        let ov_q: &[String] = &[
-            "SELECT (abs(-9223372036854775808), 1) IN (SELECT 1, 2 WHERE 0)".to_string(),
-            "SELECT (abs(-9223372036854775808), 1) NOT IN (SELECT 1, 2 WHERE 0)".to_string(),
-            "SELECT (abs(-9223372036854775808), 1) IN emp".to_string(),
-            "SELECT (abs(-9223372036854775808), 1) NOT IN emp".to_string(),
+        let ov_q: &[Str] = &[
+            Str::lit("SELECT (abs(-9223372036854775808), 1) IN (SELECT 1, 2 WHERE 0)"),
+            Str::lit("SELECT (abs(-9223372036854775808), 1) NOT IN (SELECT 1, 2 WHERE 0)"),
+            Str::lit("SELECT (abs(-9223372036854775808), 1) IN emp"),
+            Str::lit("SELECT (abs(-9223372036854775808), 1) NOT IN emp"),
         ];
         for q in ov_q.iter() {
             assert!(matches!(db.query(q), Err(Error::IntegerOverflow)));

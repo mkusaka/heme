@@ -8,7 +8,7 @@ pub struct TriggerStep {
     pub target: Option<ChangeTarget>,
     pub mode: Option<ConflictPolicy>,
     pub targets: Vec<Target>,
-    pub mentioned: Vec<String>,
+    pub mentioned: Vec<Str>,
     pub arena: Query,
     pub reads: Vec<RegisterRead>,
     pub fragments: Vec<ReadFragment>,
@@ -42,12 +42,7 @@ pub fn trigger_cache_with_key(hash_key: SipKey) -> TriggerCache {
     }
 }
 
-pub fn fires_for(
-    rule: &TriggerRule,
-    target: ObjectRef,
-    verb: RowVerb,
-    mentioned: &[String],
-) -> bool {
+pub fn fires_for(rule: &TriggerRule, target: ObjectRef, verb: RowVerb, mentioned: &[Str]) -> bool {
     if rule.target != target || rule.verb != verb {
         return false;
     }
@@ -128,7 +123,7 @@ pub fn trigger_registers(
     q: &mut Query,
     owner: &Table,
     verb: RowVerb,
-    local: &Option<String>,
+    local: &Option<Str>,
     raise_cols: &[ColSpec],
 ) -> Result<Vec<RegisterRead>, Error> {
     let mut reads: Vec<RegisterRead> = Vec::new();
@@ -210,10 +205,10 @@ pub fn trigger_check_subqueries(subs: &[Subquery], depth: u64) -> Result<(), Err
 
 #[derive(Debug)]
 pub struct TriggerShadow {
-    pub qual: String,
-    pub cols: Vec<String>,
-    pub hidden: Vec<String>,
-    pub merged: Vec<String>,
+    pub qual: Str,
+    pub cols: Vec<Str>,
+    pub hidden: Vec<Str>,
+    pub merged: Vec<Str>,
 }
 
 pub fn trigger_shadow_has(shadowed: &[TriggerShadow], qual: &str, col: &str) -> bool {
@@ -240,11 +235,11 @@ pub struct ArmShadow {
     /// Bare non-`main` non-star `(qual, col)` projections for `new`/`old` (unqualified `col`
     /// recorded only on single-source arms under `shadows[0].qual`). Qualifier and column
     /// uniqueness are checked lazily per named compound `ORDER BY` term in `trigger_arms_shadow`.
-    pub projected: Vec<(String, String)>,
+    pub projected: Vec<(Str, Str)>,
 }
 
 pub fn arm_shadow_of(q: &Query, shadows: Vec<TriggerShadow>) -> ArmShadow {
-    let mut projected: Vec<(String, String)> = Vec::new();
+    let mut projected: Vec<(Str, Str)> = Vec::new();
     let mut star_new = false;
     let mut star_old = false;
     let mut star_all = false;
@@ -281,7 +276,7 @@ pub fn arm_shadow_of(q: &Query, shadows: Vec<TriggerShadow>) -> ArmShadow {
             let ExprKind::Name(nspan) = node.kind else {
                 continue;
             };
-            projected.push((qn.to_string(), span_str(&q.lits, nspan).to_string()));
+            projected.push((qn.to_text(), span_str(&q.lits, nspan).to_text()));
         }
     }
     ArmShadow {
@@ -408,7 +403,7 @@ pub fn trigger_sub_scan_query(
     let mut cte_sqls = Vec::with_capacity(q.ctes.len());
     for cte in q.ctes.iter() {
         if !cte.sql.is_empty() {
-            cte_sqls.push(cte.sql.to_string());
+            cte_sqls.push(cte.sql.to_text());
         }
     }
     let saved_binds = env.bindings.len() as u64;
@@ -424,8 +419,8 @@ pub fn trigger_sub_scan_query(
         for si in 0..q.sources.len() as u64 {
             let src = q.sources[si as usize].clone();
             let nm = match &src.alias {
-                Some(a) => a.to_string(),
-                None => src.name.to_string(),
+                Some(a) => a.to_text(),
+                None => src.name.to_text(),
             };
             if nm.is_empty() || (!name_eq(&nm, "new") && !name_eq(&nm, "old")) {
                 continue;
@@ -440,10 +435,10 @@ pub fn trigger_sub_scan_query(
                 && (src.in_main || lookup_cte(env, &src.name).is_none())
             {
                 if name_eq(&src.name, "sqlite_schema") || name_eq(&src.name, "sqlite_master") {
-                    let mut cols: Vec<String> = Vec::new();
+                    let mut cols: Vec<Str> = Vec::new();
                     for c in schema_columns().iter() {
                         if !matches!(c.visibility, Visibility::Rowid) {
-                            cols.push(c.name.to_string());
+                            cols.push(c.name.to_text());
                         }
                     }
                     local.push(TriggerShadow {
@@ -459,7 +454,7 @@ pub fn trigger_sub_scan_query(
                     let cols = tbl
                         .cols
                         .iter()
-                        .map(|c| c.name.to_string())
+                        .map(|c| c.name.to_text())
                         .collect::<Vec<_>>();
                     local.push(TriggerShadow {
                         qual: nm,
@@ -472,12 +467,12 @@ pub fn trigger_sub_scan_query(
             }
             if let Some(dc) = trigger_describe_shadow(p, s, env, owner, verb, &src, depth)? {
                 let mut cols = Vec::with_capacity(dc.len());
-                let mut hidden: Vec<String> = Vec::new();
+                let mut hidden: Vec<Str> = Vec::new();
                 for c in dc.iter() {
                     if !matches!(c.visibility, Visibility::Rowid) {
-                        cols.push(c.name.to_string());
+                        cols.push(c.name.to_text());
                         if matches!(c.visibility, Visibility::Hidden | Visibility::MergedHidden) {
-                            hidden.push(c.name.to_string());
+                            hidden.push(c.name.to_text());
                         }
                     }
                 }
@@ -784,9 +779,9 @@ pub fn trigger_outer_scope(
         return Ok(None);
     }
     let label = if side == 1 {
-        "new".to_string()
+        Str::lit("new")
     } else {
-        "old".to_string()
+        Str::lit("old")
     };
     let mut cols = Vec::with_capacity(owner.cols.len());
     for i in 0..owner.cols.len() as u64 {
@@ -824,7 +819,7 @@ pub fn trigger_outer_scope(
         None => (vec![OwnedVal::Null; owner.cols.len()], 0),
     };
     Ok(Some(OuterScope {
-        name: label.to_string(),
+        name: label.to_text(),
         cols,
         vals,
         rowid,
@@ -1093,7 +1088,7 @@ pub fn bind_trigger_guard(
 
 pub fn trigger_fields(
     table: &Table,
-    fields: &[String],
+    fields: &[Str],
     verb: TriggerVerb,
     visible_cols: u64,
 ) -> Result<Vec<Target>, Error> {
@@ -1144,7 +1139,7 @@ pub fn compile_trigger_step(
     }
     let owner = target_meta(cat, &cache.views, event_target(cat, rule.target)?)?;
     let local = if verb == TriggerVerb::Update || verb == TriggerVerb::Delete {
-        Some(syntax.table.to_string())
+        Some(syntax.table.to_text())
     } else {
         None
     };
@@ -1299,7 +1294,7 @@ pub struct TriggerVisit {
     pub target: ChangeTarget,
     pub verb: RowVerb,
     pub mode: Option<ConflictPolicy>,
-    pub mentioned: Vec<String>,
+    pub mentioned: Vec<Str>,
     pub assigned: Vec<Target>,
     pub silent: bool,
 }
@@ -1317,7 +1312,7 @@ pub fn visit_trigger(
     target: ChangeTarget,
     verb: RowVerb,
     mode: Option<ConflictPolicy>,
-    names: &[String],
+    names: &[Str],
     assigned: &[Target],
     silent: bool,
 ) -> Result<(), Error> {
@@ -1325,11 +1320,11 @@ pub fn visit_trigger(
         &mut visits.bytes,
         128 + names.len() as u64 * 48 + assigned.len() as u64 * 16,
     )?;
-    let mut fields: Vec<String> = Vec::new();
+    let mut fields: Vec<Str> = Vec::new();
     let mut targets: Vec<Target> = Vec::new();
     for name in names.iter() {
         charge(&mut visits.bytes, name.len() as u64)?;
-        fields.push(name.to_string());
+        fields.push(name.to_text());
     }
     for &field in assigned.iter() {
         targets.push(field);
@@ -1347,62 +1342,62 @@ pub fn visit_trigger(
 
 #[derive(Debug)]
 pub struct VisitSets {
-    pub popped: SecureMap<String, ()>,
-    pub seen: SecureMap<String, ()>,
-    pub actions: SecureMap<String, ()>,
+    pub popped: SecureMap<Str, ()>,
+    pub seen: SecureMap<Str, ()>,
+    pub actions: SecureMap<Str, ()>,
 }
 
-pub fn push_i64_tag(out: &mut String, v: i64, sep: &str) {
+pub fn push_i64_tag(out: &mut Str, v: i64, sep: &str) {
     if v < 0 {
         out.push('-');
-        out.push_str(&0u64.wrapping_sub(v as u64).to_string());
+        out.push_str(&0u64.wrapping_sub(v as u64).to_text());
     } else {
-        out.push_str(&(v as u64).to_string());
+        out.push_str(&(v as u64).to_text());
     }
     out.push_str(sep);
 }
 
-pub fn trigger_mode_tag(mode: Option<ConflictPolicy>) -> String {
+pub fn trigger_mode_tag(mode: Option<ConflictPolicy>) -> Str {
     match mode {
-        None => "N".to_string(),
-        Some(ConflictPolicy::Abort) => "A".to_string(),
-        Some(ConflictPolicy::Fail) => "F".to_string(),
-        Some(ConflictPolicy::Rollback) => "R".to_string(),
-        Some(ConflictPolicy::Ignore) => "I".to_string(),
-        Some(ConflictPolicy::Replace) => "P".to_string(),
+        None => Str::lit("N"),
+        Some(ConflictPolicy::Abort) => Str::lit("A"),
+        Some(ConflictPolicy::Fail) => Str::lit("F"),
+        Some(ConflictPolicy::Rollback) => Str::lit("R"),
+        Some(ConflictPolicy::Ignore) => Str::lit("I"),
+        Some(ConflictPolicy::Replace) => Str::lit("P"),
     }
 }
 
-pub fn trigger_verb_tag(verb: RowVerb) -> String {
+pub fn trigger_verb_tag(verb: RowVerb) -> Str {
     match verb {
-        RowVerb::Insert => "i".to_string(),
-        RowVerb::Update => "u".to_string(),
-        RowVerb::Delete => "d".to_string(),
+        RowVerb::Insert => Str::lit("i"),
+        RowVerb::Update => Str::lit("u"),
+        RowVerb::Delete => Str::lit("d"),
     }
 }
 
-pub fn trigger_seen_key(id: ObjectRef, mode: Option<ConflictPolicy>) -> String {
-    let mut out = String::with_capacity(24);
+pub fn trigger_seen_key(id: ObjectRef, mode: Option<ConflictPolicy>) -> Str {
+    let mut out = Str::with_capacity(24);
     push_i64_tag(&mut out, id.rowid, &trigger_mode_tag(mode));
     out
 }
 
-pub fn trigger_action_key(id: RuleKey, verb: RowVerb) -> String {
-    let mut out = String::with_capacity(32);
+pub fn trigger_action_key(id: RuleKey, verb: RowVerb) -> Str {
+    let mut out = Str::with_capacity(32);
     push_i64_tag(&mut out, id.owner.rowid, ":");
-    out.push_str(&(id.ordinal as u64).to_string());
+    out.push_str(&(id.ordinal as u64).to_text());
     out.push_str(&trigger_verb_tag(verb));
     out
 }
 
-pub fn trigger_visit_key(v: &TriggerVisit) -> String {
-    let mut out = String::with_capacity(
+pub fn trigger_visit_key(v: &TriggerVisit) -> Str {
+    let mut out = Str::with_capacity(
         (32 + v.mentioned.len() as u64 * 8 + v.assigned.len() as u64 * 4) as usize,
     );
     match v.target {
         ChangeTarget::Table(t) => {
             out.push('T');
-            out.push_str(&(t.raw as u64).to_string());
+            out.push_str(&(t.raw as u64).to_text());
         }
         ChangeTarget::View(o) => {
             out.push('V');
@@ -1416,22 +1411,22 @@ pub fn trigger_visit_key(v: &TriggerVisit) -> String {
     out.push_str(&trigger_verb_tag(v.verb));
     out.push_str(&trigger_mode_tag(v.mode));
     out.push_str(if v.silent { "1:" } else { "0:" });
-    out.push_str(&(v.mentioned.len() as u64).to_string());
+    out.push_str(&(v.mentioned.len() as u64).to_text());
     out.push(';');
     for name in v.mentioned.iter() {
-        out.push_str(&(name.len() as u64).to_string());
+        out.push_str(&(name.len() as u64).to_text());
         out.push(':');
         out.push_str(name);
         out.push(';');
     }
-    out.push_str(&(v.assigned.len() as u64).to_string());
+    out.push_str(&(v.assigned.len() as u64).to_text());
     out.push(';');
     for &field in v.assigned.iter() {
         match field {
             Target::Rowid => out.push_str("r,"),
             Target::Column(c) => {
                 out.push('c');
-                out.push_str(&(c.raw as u64).to_string());
+                out.push_str(&(c.raw as u64).to_text());
                 out.push(',');
             }
         }
@@ -1486,11 +1481,11 @@ pub fn visit_actions(
             )?;
         } else {
             let child = &cat.schema.tables[rule.owner.raw as usize];
-            let mut fields: Vec<String> = Vec::new();
+            let mut fields: Vec<Str> = Vec::new();
             let mut targets: Vec<Target> = Vec::new();
             for &ci in rule.columns.iter() {
                 let name = &child.cols[ci.raw as usize].name;
-                fields.push(name.to_string());
+                fields.push(name.to_text());
                 targets.push(target_column(child, name)?);
             }
             visit_trigger(
@@ -1598,7 +1593,7 @@ pub fn visit_programs(
         let visit = visits
             .queue
             .pop()
-            .ok_or(NotFound)
+            .ok_or(NotFound {})
             .map_err(|_| Error::Corrupt)?;
         let vkey = trigger_visit_key(&visit);
         if sets.popped.contains(&vkey) {

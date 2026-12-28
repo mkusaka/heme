@@ -176,7 +176,7 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
             && let Some(fi) = cat.schema.fts_index(&name)
         {
             let ft = &cat.schema.fts[fi as usize];
-            let mut names: Vec<String> = vec![ft.name.to_string()];
+            let mut names: Vec<Str> = vec![ft.name.to_text()];
             let mut trees: Vec<TreeId> = Vec::new();
             let mut si = 0u32;
             while si < fts_shadow_count(ft) {
@@ -185,10 +185,10 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
                     return Err(Error::Corrupt);
                 };
                 let st = &cat.schema.tables[sti as usize];
-                names.push(st.name.to_string());
+                names.push(st.name.to_text());
                 for j in 0..cat.schema.indexes.len() as u64 {
                     if name_eq(&cat.schema.indexes[j as usize].table, &st.name) {
-                        names.push(cat.schema.indexes[j as usize].name.to_string());
+                        names.push(cat.schema.indexes[j as usize].name.to_text());
                         trees.push(ss_index_tree(cat, j)?);
                     }
                 }
@@ -203,17 +203,17 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
             }
             return Err(Error::NotFound);
         }
-        let mut names: Vec<String> = Vec::new();
+        let mut names: Vec<Str> = Vec::new();
         let mut trees: Vec<TreeId> = Vec::new();
         if table {
             let Some(i) = ti else {
                 return Err(Error::NotFound);
             };
             let t = &cat.schema.tables[i as usize];
-            names.push(t.name.to_string());
+            names.push(t.name.to_text());
             for j in 0..cat.schema.indexes.len() as u64 {
                 if name_eq(&cat.schema.indexes[j as usize].table, &t.name) {
-                    names.push(cat.schema.indexes[j as usize].name.to_string());
+                    names.push(cat.schema.indexes[j as usize].name.to_text());
                     trees.push(ss_index_tree(cat, j)?);
                 }
             }
@@ -226,7 +226,7 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
             if cat.schema.indexes[j as usize].sql.is_empty() {
                 return Err(Error::Unsupported);
             }
-            names.push(cat.schema.indexes[j as usize].name.to_string());
+            names.push(cat.schema.indexes[j as usize].name.to_text());
             trees.push(ss_index_tree(cat, j)?);
         }
         Ok(SchemaEdit::Drop(names, trees))
@@ -816,7 +816,7 @@ pub fn dml_statement(
     let mut stage = Output {
         destination: out.destination,
         buf: Bytes::new(),
-        scratch: out.scratch.to_string(),
+        scratch: out.scratch.to_text(),
         cells: Vec::new(),
         returning: spool_new(),
         spill: None,

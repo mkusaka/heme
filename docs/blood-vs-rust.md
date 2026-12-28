@@ -354,7 +354,7 @@ The changes to loops, inlining, strings, lists and copies are in [the section ab
 |---|---|
 | `memchr` | Kept. As fast as Blood's searches and picks AVX2 at run time |
 | `sha2`, `crc32fast` | Kept. `sha2` 0.10 was five times slower on ARM64, because it had no instructions for it there. Check the version |
-| `compact_str` | Kept in the SQL engine: the size of `String`, 24 bytes inside, and it can be edited. `smol_str` was not chosen because it is for text that does not change |
+| `compact_str` | Removed. The SQL engine used it for short text until Blood's own `str` was translated (`Str` of `heme-rt`, 23 bytes inside) |
 | `rayon` | Removed from hsort. Idle threads yield 33 times before they sleep, which took up to 1.7 times the wall time on a busy machine at equal CPU time. A pool like Blood's gives 0.8 to 1.1 |
 | `regex-automata` | Removed, although faster in places, because messages, limits and corner cases have to be Blood's |
 | `mimalloc` | Tried for hmd and htoml: within 5 % either way, so not used |

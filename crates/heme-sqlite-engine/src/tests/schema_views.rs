@@ -23,7 +23,7 @@ fn views_store_canonical_rootless_rows_and_preserve_physical_identities_through_
             "1\t8\n2\t7\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("VACUUM MAIN;{catalog}"))?,
+            &*write_test_script(&Str::from(format!("VACUUM MAIN;{catalog}")))?,
             &*expected
         );
         assert_eq!(
@@ -71,7 +71,7 @@ fn stored_select_syntax_is_checked_recursively_names_and_functions_are_bound_on_
         .iter()
         {
             assert!(matches!(
-                prepare_error(db, &format!("CREATE VIEW v AS {bad}")),
+                prepare_error(db, &Str::from(format!("CREATE VIEW v AS {bad}"))),
                 Some(_)
             ));
         }
@@ -304,16 +304,16 @@ fn stored_views_allow_wide_bodies_above_960_tokens_up_to_the_stored_read_cap() -
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t(x INTEGER); INSERT INTO t VALUES(1),(550),(999)")?;
-        let mut ok_sql = "CREATE VIEW v_wide AS SELECT x FROM t WHERE x IN (0".to_string();
+        let mut ok_sql = Str::lit("CREATE VIEW v_wide AS SELECT x FROM t WHERE x IN (0");
         for i in 1..600u64 {
-            ok_sql.push_str(&format!(",{i}"));
+            ok_sql.push_str(&Str::from(format!(",{i}")));
         }
         ok_sql.push_str(")");
         let _ = db.exec(&ok_sql)?;
         assert_eq!(connection_int(db, "SELECT count(*) FROM v_wide")?, 2);
-        let mut over_sql = "CREATE VIEW v_over AS SELECT x FROM t WHERE x IN (0".to_string();
+        let mut over_sql = Str::lit("CREATE VIEW v_over AS SELECT x FROM t WHERE x IN (0");
         for i in 1..4200u64 {
-            over_sql.push_str(&format!(",{i}"));
+            over_sql.push_str(&Str::from(format!(",{i}")));
         }
         over_sql.push_str(")");
         assert!(matches!(db.exec(&over_sql), Err(Error::ResourceLimit)));
@@ -324,7 +324,7 @@ fn stored_views_allow_wide_bodies_above_960_tokens_up_to_the_stored_read_cap() -
 pub fn view_keyed_probe(
     db: &mut Database,
     sql: &str,
-    want: &[String],
+    want: &[Str],
     values: &[i64],
 ) -> Result<(), Error> {
     let rs = db.query(sql)?;
@@ -349,8 +349,8 @@ pub fn view_keyed_probe(
 
 #[test]
 fn relation_names_follow_env_hash_key_and_match_across_distinct_sipkeys() -> TestResult {
-    let key_a = SipKey::from_bytes(&[31; 16]);
-    let key_b = SipKey::from_bytes(&[42; 16]);
+    let key_a = SipKey::from_bytes([31; 16]);
+    let key_b = SipKey::from_bytes([42; 16]);
     {
         let _fs = MemRoot::new();
 
@@ -361,31 +361,31 @@ fn relation_names_follow_env_hash_key_and_match_across_distinct_sipkeys() -> Tes
         let mut db_b_scope = Scoped::new(db_b, Database::close);
         let db_b = &mut *db_b_scope;
         let subquery_sql = "SELECT * FROM (SELECT 1 AS a, 2 AS a, 3 AS \"A\", 4 AS \"a:1\", 5 AS a, 6 AS b, 7 AS c, 8 AS d, 9 AS e, 10 AS f, 11 AS a)";
-        let subquery_names: &[String] = &[
-            "a".to_string(),
-            "a:1".to_string(),
-            "A:2".to_string(),
-            "a:3".to_string(),
-            "a:4".to_string(),
-            "b".to_string(),
-            "c".to_string(),
-            "d".to_string(),
-            "e".to_string(),
-            "f".to_string(),
-            "a:5".to_string(),
+        let subquery_names: &[Str] = &[
+            Str::lit("a"),
+            Str::lit("a:1"),
+            Str::lit("A:2"),
+            Str::lit("a:3"),
+            Str::lit("a:4"),
+            Str::lit("b"),
+            Str::lit("c"),
+            Str::lit("d"),
+            Str::lit("e"),
+            Str::lit("f"),
+            Str::lit("a:5"),
         ];
         let subquery_values: &[i64] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         view_keyed_probe(db_a, subquery_sql, subquery_names, subquery_values)?;
         view_keyed_probe(db_b, subquery_sql, subquery_names, subquery_values)?;
         let cte_sql = "WITH c(x, X, x, y, z, w, x) AS (SELECT 1,2,3,4,5,6,7) SELECT * FROM c";
-        let cte_names: &[String] = &[
-            "x".to_string(),
-            "X:1".to_string(),
-            "x:2".to_string(),
-            "y".to_string(),
-            "z".to_string(),
-            "w".to_string(),
-            "x:3".to_string(),
+        let cte_names: &[Str] = &[
+            Str::lit("x"),
+            Str::lit("X:1"),
+            Str::lit("x:2"),
+            Str::lit("y"),
+            Str::lit("z"),
+            Str::lit("w"),
+            Str::lit("x:3"),
         ];
         let seven_values: &[i64] = &[1, 2, 3, 4, 5, 6, 7];
         view_keyed_probe(db_a, cte_sql, cte_names, seven_values)?;
@@ -399,14 +399,14 @@ fn relation_names_follow_env_hash_key_and_match_across_distinct_sipkeys() -> Tes
             "CREATE VIEW v AS SELECT 1 AS k, 2 AS K, 3 AS k, 4 AS m, 5 AS n, 6 AS p, 7 AS k";
         let _ = db_a.exec(view_sql)?;
         let _ = db_b.exec(view_sql)?;
-        let view_names: &[String] = &[
-            "k".to_string(),
-            "K:1".to_string(),
-            "k:2".to_string(),
-            "m".to_string(),
-            "n".to_string(),
-            "p".to_string(),
-            "k:3".to_string(),
+        let view_names: &[Str] = &[
+            Str::lit("k"),
+            Str::lit("K:1"),
+            Str::lit("k:2"),
+            Str::lit("m"),
+            Str::lit("n"),
+            Str::lit("p"),
+            Str::lit("k:3"),
         ];
         view_keyed_probe(db_a, "SELECT * FROM v", view_names, seven_values)?;
         view_keyed_probe(db_b, "SELECT * FROM v", view_names, seven_values)?;

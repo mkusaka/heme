@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn pt_read_threads(db: &mut Database, sql: &str) -> Result<(String, i64), Error> {
+pub fn pt_read_threads(db: &mut Database, sql: &str) -> Result<(Str, i64), Error> {
     let mut st = db.prepare(sql)?;
     let res = 'try_1: {
         if st.column_count() != 1 {
@@ -11,7 +11,7 @@ pub fn pt_read_threads(db: &mut Database, sql: &str) -> Result<(String, i64), Er
             Err(e) => break 'try_1 Err(e),
         })
         .unwrap_or_default()
-        .to_string();
+        .to_text();
         if (match st.step(db) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
@@ -52,38 +52,38 @@ fn pragma_threads_returns_zero_without_reading_or_writing_pages() -> TestResult 
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY); INSERT INTO t VALUES(1);")?;
-        let valid: [String; 17] = [
-            "PRAGMA threads".to_string(),
-            "PRAGMA threads;".to_string(),
-            "PRAGMA threads=0".to_string(),
-            "PRAGMA threads=4".to_string(),
-            "PRAGMA threads=-1".to_string(),
-            "PRAGMA threads=+2".to_string(),
-            "PRAGMA threads(2)".to_string(),
-            "PRAGMA threads(-1)".to_string(),
-            "PRAGMA threads(abc)".to_string(),
-            "PRAGMA main.threads".to_string(),
-            "PRAGMA main.threads=2".to_string(),
-            "PRAGMA threads=abc".to_string(),
-            "PRAGMA threads='4'".to_string(),
-            "PRAGMA threads=1.5".to_string(),
-            "PRAGMA threads=ON".to_string(),
-            "PRAGMA threads=OFF".to_string(),
-            "PRAGMA threads=99999999999999999999".to_string(),
+        let valid: [Str; 17] = [
+            Str::lit("PRAGMA threads"),
+            Str::lit("PRAGMA threads;"),
+            Str::lit("PRAGMA threads=0"),
+            Str::lit("PRAGMA threads=4"),
+            Str::lit("PRAGMA threads=-1"),
+            Str::lit("PRAGMA threads=+2"),
+            Str::lit("PRAGMA threads(2)"),
+            Str::lit("PRAGMA threads(-1)"),
+            Str::lit("PRAGMA threads(abc)"),
+            Str::lit("PRAGMA main.threads"),
+            Str::lit("PRAGMA main.threads=2"),
+            Str::lit("PRAGMA threads=abc"),
+            Str::lit("PRAGMA threads='4'"),
+            Str::lit("PRAGMA threads=1.5"),
+            Str::lit("PRAGMA threads=ON"),
+            Str::lit("PRAGMA threads=OFF"),
+            Str::lit("PRAGMA threads=99999999999999999999"),
         ];
         for sql in valid.iter() {
             let pair = pt_read_threads(db, sql)?;
             assert_eq!(&*pair.0, "threads");
             assert_eq!(pair.1, 0);
         }
-        let bad_sql: [String; 7] = [
-            "PRAGMA threads=NULL".to_string(),
-            "PRAGMA threads=+abc".to_string(),
-            "PRAGMA threads=1_0".to_string(),
-            "PRAGMA threads=1 2".to_string(),
-            "PRAGMA threads=".to_string(),
-            "PRAGMA threads=()".to_string(),
-            "PRAGMA threads(1,2)".to_string(),
+        let bad_sql: [Str; 7] = [
+            Str::lit("PRAGMA threads=NULL"),
+            Str::lit("PRAGMA threads=+abc"),
+            Str::lit("PRAGMA threads=1_0"),
+            Str::lit("PRAGMA threads=1 2"),
+            Str::lit("PRAGMA threads="),
+            Str::lit("PRAGMA threads=()"),
+            Str::lit("PRAGMA threads(1,2)"),
         ];
         for sql in bad_sql.iter() {
             assert!(matches!(db.exec(sql), Err(Error::Sql(..))));
@@ -171,12 +171,12 @@ fn pragma_threads_works_on_a_read_only_connection_and_leaves_pager_epochs_unchan
         )?,
         ""
     );
-    let ro = Database::open(&format!("{dir}/db"))?;
+    let ro = Database::open(&Str::from(format!("{dir}/db")))?;
     let mut ro_scope = Scoped::new(ro, Database::close);
     let ro = &mut *ro_scope;
     let pair = pt_read_threads(ro, "PRAGMA threads=0")?;
     assert!(pair.0 == "threads" && pair.1 == 0);
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
     let mut out = Output::memory();
@@ -256,18 +256,18 @@ fn pragma_integrity_check_validates_primary_trees_and_distinguishes_table_vs_ind
                         && db.session.pager.work.bits.blocks.is_empty()
                 );
                 for pair in [
-                    ("plain_r".to_string(), 0u64),
-                    ("plain_w".to_string(), 1u64),
-                    ("ov_t".to_string(), 2u64),
-                    ("both_t".to_string(), 3u64),
-                    ("both_ix".to_string(), 4u64),
+                    (Str::lit("plain_r"), 0u64),
+                    (Str::lit("plain_w"), 1u64),
+                    (Str::lit("ov_t"), 2u64),
+                    (Str::lit("both_t"), 3u64),
+                    (Str::lit("both_ix"), 4u64),
                 ]
                 .iter()
                 {
-                    let mut st = db.prepare(&format!(
+                    let mut st = db.prepare(&Str::from(format!(
                         "SELECT rootpage FROM sqlite_schema WHERE name='{}'",
                         pair.0
-                    ))?;
+                    )))?;
                     let got = 'try_4: {
                         assert!(
                             (match st.step(db) {
@@ -308,22 +308,22 @@ fn pragma_integrity_check_validates_primary_trees_and_distinguishes_table_vs_ind
         assert!(r_plain >= 2 && r_wr >= 2 && r_ov >= 2 && r_both >= 2 && r_ix >= 2);
         let base = fs::read(path).map_err(|_| Error::Io)?;
         // 3. Clean read-only open reports ok.
-        let mut cases: Vec<(String, Vec<u8>, String)> = Vec::new();
-        cases.push(("/ic-ok.db".to_string(), base.clone(), "ok\n".to_string()));
+        let mut cases: Vec<(Str, Vec<u8>, Str)> = Vec::new();
+        cases.push((Str::lit("/ic-ok.db"), base.clone(), Str::lit("ok\n")));
         // 4. Corrupt indexless rowid table (page type byte -> 0xff, and reserved fragment byte -> 5).
         let mut c_r_type = base.clone();
         c_r_type[((r_plain - 1) as u64 * 512) as usize] = 0xff;
         cases.push((
-            "/ic-r-type.db".to_string(),
+            Str::lit("/ic-r-type.db"),
             c_r_type,
-            "corruption in table plain_r\n".to_string(),
+            Str::lit("corruption in table plain_r\n"),
         ));
         let mut c_r_frag = base.clone();
         c_r_frag[((r_plain - 1) as u64 * 512 + 7) as usize] = 5;
         cases.push((
-            "/ic-r-frag.db".to_string(),
+            Str::lit("/ic-r-frag.db"),
             c_r_frag,
-            "corruption in table plain_r\n".to_string(),
+            Str::lit("corruption in table plain_r\n"),
         ));
         // 5. Corrupt indexless rowid cell payload serial type (99 = 43-byte TEXT, exceeds payload).
         let mut c_r_rec = base.clone();
@@ -332,17 +332,17 @@ fn pragma_integrity_check_validates_primary_trees_and_distinguishes_table_vs_ind
         // TableLeaf cell: [payload_len varint (1B), rowid varint (1B), hdr_len (1B), serial0 (1B), serial1 (1B)]
         c_r_rec[(rb + rcell + 4) as usize] = 99;
         cases.push((
-            "/ic-r-rec.db".to_string(),
+            Str::lit("/ic-r-rec.db"),
             c_r_rec,
-            "corruption in table plain_r\n".to_string(),
+            Str::lit("corruption in table plain_r\n"),
         ));
         // 6. Corrupt indexless WITHOUT ROWID table (fragment byte -> 5).
         let mut c_w = base.clone();
         c_w[((r_wr - 1) as u64 * 512 + 7) as usize] = 5;
         cases.push((
-            "/ic-w.db".to_string(),
+            Str::lit("/ic-w.db"),
             c_w,
-            "corruption in table plain_w\n".to_string(),
+            Str::lit("corruption in table plain_w\n"),
         ));
         // 7. Corrupt overflow chain terminal link on indexless rowid table (0 -> 1).
         let mut c_ov = base.clone();
@@ -366,25 +366,25 @@ fn pragma_integrity_check_validates_primary_trees_and_distinguishes_table_vs_ind
             cur_ov = nxt;
         }
         cases.push((
-            "/ic-ov.db".to_string(),
+            Str::lit("/ic-ov.db"),
             c_ov,
-            "corruption in table ov_t\n".to_string(),
+            Str::lit("corruption in table ov_t\n"),
         ));
         // 8. Corrupt primary of an indexed table reports the table, NOT the index.
         let mut c_bp = base.clone();
         c_bp[((r_both - 1) as u64 * 512 + 7) as usize] = 5;
         cases.push((
-            "/ic-bp.db".to_string(),
+            Str::lit("/ic-bp.db"),
             c_bp,
-            "corruption in table both_t\n".to_string(),
+            Str::lit("corruption in table both_t\n"),
         ));
         // 9. Corrupt secondary index structurally (clean primary) reports the index.
         let mut c_is = base.clone();
         c_is[((r_ix - 1) as u64 * 512 + 7) as usize] = 5;
         cases.push((
-            "/ic-is.db".to_string(),
+            Str::lit("/ic-is.db"),
             c_is,
-            "corruption in index both_ix\n".to_string(),
+            Str::lit("corruption in index both_ix\n"),
         ));
         // 10. Stale secondary index value (structurally valid index, clean primary) reports entry mismatch.
         let mut c_im = base.clone();
@@ -400,17 +400,17 @@ fn pragma_integrity_check_validates_primary_trees_and_distinguishes_table_vs_ind
         }
         assert!(flipped);
         cases.push((
-            "/ic-im.db".to_string(),
+            Str::lit("/ic-im.db"),
             c_im,
-            "wrong # of entries in index both_ix\n".to_string(),
+            Str::lit("wrong # of entries in index both_ix\n"),
         ));
         // 11. Corrupt sqlite_schema (page 1 fragment byte at offset 107).
         let mut c_sc = base.clone();
         c_sc[107] = 5;
         cases.push((
-            "/ic-sc.db".to_string(),
+            Str::lit("/ic-sc.db"),
             c_sc,
-            "corruption in table sqlite_schema\n".to_string(),
+            Str::lit("corruption in table sqlite_schema\n"),
         ));
         for entry in cases {
             fs::write(&entry.0, &entry.1).map_err(|_| Error::Io)?;
@@ -621,31 +621,31 @@ fn load_schema_marks_autoindexes_unique_and_view_type_override_handles_star_and_
                             return Err(Error::Corrupt.into());
                         };
                         let shadowed = CommonTable {
-                            name: "vs".to_string(),
+                            name: Str::lit("vs"),
                             columns: Vec::new(),
-                            sql: "SELECT tv.a FROM tv x".to_string(),
+                            sql: Str::lit("SELECT tv.a FROM tv x"),
                             base: None,
-                            definition: String::new(),
+                            definition: Str::new(),
                             body_at: 0,
                         };
                         let ov_s = view_type_overrides(cat, &shadowed, 1);
                         assert!(ov_s.len() == 1 && ov_s[0] == "");
                         let aliased = CommonTable {
-                            name: "va".to_string(),
+                            name: Str::lit("va"),
                             columns: Vec::new(),
-                            sql: "SELECT x.a FROM tv x".to_string(),
+                            sql: Str::lit("SELECT x.a FROM tv x"),
                             base: None,
-                            definition: String::new(),
+                            definition: Str::new(),
                             body_at: 0,
                         };
                         let ov_a = view_type_overrides(cat, &aliased, 1);
                         assert!(ov_a.len() == 1 && ov_a[0] == "INT");
                         let shadowed_star = CommonTable {
-                            name: "vss".to_string(),
+                            name: Str::lit("vss"),
                             columns: Vec::new(),
-                            sql: "SELECT tv.* FROM tv x".to_string(),
+                            sql: Str::lit("SELECT tv.* FROM tv x"),
                             base: None,
-                            definition: String::new(),
+                            definition: Str::new(),
                             body_at: 0,
                         };
                         let ov_ss = view_type_overrides(cat, &shadowed_star, 1);
@@ -666,11 +666,11 @@ fn load_schema_marks_autoindexes_unique_and_view_type_override_handles_star_and_
     }
 }
 
-pub fn pt_integrity(db: &mut Database) -> Result<String, Error> {
+pub fn pt_integrity(db: &mut Database) -> Result<Str, Error> {
     let mut out = Output::memory();
     let result: Result<_, Error> = (|| {
         let _ = execute_one(&mut db.session, "PRAGMA integrity_check", false, &mut out)?;
-        Ok(bytes_to_str(&out.buf).unwrap_or_default().to_string())
+        Ok(bytes_to_str(&out.buf).unwrap_or_default().to_text())
     })();
     out.release();
     result
@@ -699,7 +699,7 @@ fn pragma_integrity_check_verifies_2049_row_out_of_order_indexes_on_read_only_co
 
         // 1. 2048, 2049, and 3000 rows: shuffled non-unique, reversed unique, NULLs, partial.
         for &n in [2048i64, 2049, 3000].iter() {
-            let path = format!("/ic-large-{n}.db");
+            let path = Str::from(format!("/ic-large-{n}.db"));
             {
                 let db = Database::open_writer(&path, "/")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -752,9 +752,9 @@ fn pragma_integrity_check_verifies_2049_row_out_of_order_indexes_on_read_only_co
                             4,
                             &ss_text(
                                 &(if i % 2 == 0 {
-                                    format!("k{}", n - i)
+                                    Str::from(format!("k{}", n - i))
                                 } else {
-                                    format!("K{}", n - i)
+                                    Str::from(format!("K{}", n - i))
                                 }),
                             ),
                         ) {
@@ -843,7 +843,7 @@ fn pragma_integrity_check_verifies_2049_row_out_of_order_indexes_on_read_only_co
                             Ok(v) => v,
                             Err(e) => break 'try_6 Err(e),
                         };
-                        match st.bind(2, &ss_text(&format!("{}-{pad}", 31 - i))) {
+                        match st.bind(2, &ss_text(&Str::from(format!("{}-{pad}", 31 - i)))) {
                             Ok(v) => v,
                             Err(e) => break 'try_6 Err(e),
                         };
@@ -890,9 +890,9 @@ fn pragma_integrity_check_verifies_2049_row_out_of_order_indexes_on_read_only_co
                             Err(e) => break 'try_7 Err(e),
                         };
                         let key = if i % 2 == 0 {
-                            format!("a{}", i / 2)
+                            Str::from(format!("a{}", i / 2))
                         } else {
-                            format!("A{}", i / 2)
+                            Str::from(format!("A{}", i / 2))
                         };
                         match st.bind(1, &ss_text(&key)) {
                             Ok(v) => v,

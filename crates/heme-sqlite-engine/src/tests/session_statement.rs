@@ -746,9 +746,9 @@ fn the_completion_after_a_point_hit_or_a_singleton_still_observes_a_new_wal_inde
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         watch_as_readonly_dir(db)?;
-        let reads: Vec<String> = vec![
-            "SELECT id FROM t WHERE id=1".to_string(),
-            "SELECT 1".to_string(),
+        let reads: Vec<Str> = vec![
+            Str::lit("SELECT id FROM t WHERE id=1"),
+            Str::lit("SELECT 1"),
         ];
         for sql in (&reads).iter() {
             let mut st = db.prepare(sql)?;
@@ -1730,7 +1730,7 @@ fn rowid_classification_stays_out_of_projections_disjunctions_is_joins_and_non_a
         )?;
         assert_eq!(integer_cell(&joined.rows[0].vals[1])?, 55);
         for &table in ["d", "w"].iter() {
-            let sql = format!("SELECT v FROM {table} WHERE id=?1");
+            let sql = Str::from(format!("SELECT v FROM {table} WHERE id=?1"));
             assert_eq!(
                 db.query_params(&sql, &[OwnedVal::Text(own_bytes(b"5"))])?
                     .rows
@@ -2600,23 +2600,19 @@ fn direct_point_prepare_matches_general_planner_across_shapes_casing_defaults_an
         let db = Database::open("/db")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        let cases: Vec<(String, u32, u32)> = vec![
-            (
-                "SELECT A FROM main.P WHERE ID = ?1; -- ok".to_string(),
-                1,
-                1,
-            ),
-            ("SELECT a FROM p WHERE ?2 = id".to_string(), 2, 1),
-            ("SELECT id, a, b FROM p WHERE rowid = ?".to_string(), 1, 3),
-            ("SELECT * FROM p WHERE oid = ?1;".to_string(), 1, 4),
-            ("SELECT _rowid_ FROM nr WHERE rowid = ?1".to_string(), 1, 1),
-            ("SELECT ?3 /* tail */".to_string(), 3, 1),
-            ("SELECT v FROM dn WHERE id = ?1".to_string(), 1, 1),
-            ("SELECT id, v FROM dn WHERE id = ?1".to_string(), 1, 2),
-            ("SELECT v FROM dd WHERE id = ?1".to_string(), 1, 1),
-            ("SELECT v FROM wr WHERE id = ?1".to_string(), 1, 1),
-            ("SELECT * FROM wide WHERE id = ?1".to_string(), 1, 9),
-            ("SELECT a FROM pv WHERE id = ?1".to_string(), 1, 1),
+        let cases: Vec<(Str, u32, u32)> = vec![
+            (Str::lit("SELECT A FROM main.P WHERE ID = ?1; -- ok"), 1, 1),
+            (Str::lit("SELECT a FROM p WHERE ?2 = id"), 2, 1),
+            (Str::lit("SELECT id, a, b FROM p WHERE rowid = ?"), 1, 3),
+            (Str::lit("SELECT * FROM p WHERE oid = ?1;"), 1, 4),
+            (Str::lit("SELECT _rowid_ FROM nr WHERE rowid = ?1"), 1, 1),
+            (Str::lit("SELECT ?3 /* tail */"), 3, 1),
+            (Str::lit("SELECT v FROM dn WHERE id = ?1"), 1, 1),
+            (Str::lit("SELECT id, v FROM dn WHERE id = ?1"), 1, 2),
+            (Str::lit("SELECT v FROM dd WHERE id = ?1"), 1, 1),
+            (Str::lit("SELECT v FROM wr WHERE id = ?1"), 1, 1),
+            (Str::lit("SELECT * FROM wide WHERE id = ?1"), 1, 9),
+            (Str::lit("SELECT a FROM pv WHERE id = ?1"), 1, 1),
         ];
         for entry in (&cases).iter() {
             let (sql, arity, width) = entry;
@@ -2647,16 +2643,13 @@ fn direct_point_prepare_matches_general_planner_across_shapes_casing_defaults_an
         checked_finish(s2, db)?;
         assert!(matches!(r2, Ok(text_33) if text_33 == "rowid"));
         for entry in [
+            (Str::lit("SELECT ?3 /* tail */"), Str::lit("?3 /* tail */")),
             (
-                "SELECT ?3 /* tail */".to_string(),
-                "?3 /* tail */".to_string(),
+                Str::lit("SELECT ?3 /* tail */  ; -- after"),
+                Str::lit("?3 /* tail */"),
             ),
-            (
-                "SELECT ?3 /* tail */  ; -- after".to_string(),
-                "?3 /* tail */".to_string(),
-            ),
-            ("SELECT ?3 -- line\n".to_string(), "?3 -- line".to_string()),
-            ("SELECT ?3   ".to_string(), "?3".to_string()),
+            (Str::lit("SELECT ?3 -- line\n"), Str::lit("?3 -- line")),
+            (Str::lit("SELECT ?3   "), Str::lit("?3")),
         ]
         .iter()
         {
@@ -2860,9 +2853,9 @@ let _ = db.exec(ddl)?;
             }
         }
         for entry in [
-            ("SELECT \"union\" FROM kw WHERE id = ?1".to_string(), 10i64),
-            ("SELECT a FROM \"union\" WHERE id = ?1".to_string(), 40i64),
-            ("SELECT a FROM uk WHERE \"union\" = ?1".to_string(), 70i64),
+            (Str::lit("SELECT \"union\" FROM kw WHERE id = ?1"), 10i64),
+            (Str::lit("SELECT a FROM \"union\" WHERE id = ?1"), 40i64),
+            (Str::lit("SELECT a FROM uk WHERE \"union\" = ?1"), 70i64),
         ]
         .iter()
         {
@@ -3407,44 +3400,44 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
         ));
         assert!(db.session.trusted_schema);
         // Bounded i32 prefix boolean parsing matching SQLite 3.55.0 sqlite3GetBoolean.
-        let bool_cases: [(String, bool); 34] = [
-            ("0".to_string(), false),
-            ("1".to_string(), true),
-            ("2".to_string(), true),
-            ("-1".to_string(), false),
-            ("+1".to_string(), true),
-            ("0000000000000000000000002147483647".to_string(), true),
-            ("0000000000000000000000002147483648".to_string(), false),
-            ("2147483647".to_string(), true),
-            ("2147483648".to_string(), false),
-            ("4294967296".to_string(), false),
-            ("999999999999".to_string(), false),
-            ("+2147483647".to_string(), true),
-            ("+2147483648".to_string(), false),
-            ("0x7fffffff".to_string(), true),
-            ("0x80000000".to_string(), false),
-            ("+0x1".to_string(), true),
-            ("-0x1".to_string(), false),
-            ("'999999999999'".to_string(), false),
-            ("'2147483647'".to_string(), true),
-            ("'2147483648'".to_string(), false),
-            ("'1abc'".to_string(), true),
-            ("'0abc'".to_string(), false),
-            ("'1_0'".to_string(), true),
-            ("'0_1'".to_string(), false),
-            ("'0x1xyz'".to_string(), true),
-            ("'0x7fffffffg'".to_string(), true),
-            ("'0x80000000g'".to_string(), false),
-            ("'0x'".to_string(), false),
-            ("'+1'".to_string(), false),
-            ("'-1'".to_string(), false),
-            ("' 1'".to_string(), false),
-            ("'1 '".to_string(), true),
-            ("''".to_string(), false),
-            ("'SELECT'".to_string(), false),
+        let bool_cases: [(Str, bool); 34] = [
+            (Str::lit("0"), false),
+            (Str::lit("1"), true),
+            (Str::lit("2"), true),
+            (Str::lit("-1"), false),
+            (Str::lit("+1"), true),
+            (Str::lit("0000000000000000000000002147483647"), true),
+            (Str::lit("0000000000000000000000002147483648"), false),
+            (Str::lit("2147483647"), true),
+            (Str::lit("2147483648"), false),
+            (Str::lit("4294967296"), false),
+            (Str::lit("999999999999"), false),
+            (Str::lit("+2147483647"), true),
+            (Str::lit("+2147483648"), false),
+            (Str::lit("0x7fffffff"), true),
+            (Str::lit("0x80000000"), false),
+            (Str::lit("+0x1"), true),
+            (Str::lit("-0x1"), false),
+            (Str::lit("'999999999999'"), false),
+            (Str::lit("'2147483647'"), true),
+            (Str::lit("'2147483648'"), false),
+            (Str::lit("'1abc'"), true),
+            (Str::lit("'0abc'"), false),
+            (Str::lit("'1_0'"), true),
+            (Str::lit("'0_1'"), false),
+            (Str::lit("'0x1xyz'"), true),
+            (Str::lit("'0x7fffffffg'"), true),
+            (Str::lit("'0x80000000g'"), false),
+            (Str::lit("'0x'"), false),
+            (Str::lit("'+1'"), false),
+            (Str::lit("'-1'"), false),
+            (Str::lit("' 1'"), false),
+            (Str::lit("'1 '"), true),
+            (Str::lit("''"), false),
+            (Str::lit("'SELECT'"), false),
         ];
         for pair in bool_cases.iter() {
-            let _ = db.exec(&format!("PRAGMA trusted_schema = {}", pair.0))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA trusted_schema = {}", pair.0)))?;
             assert!(db.session.trusted_schema == pair.1);
         }
         // Quoted/bracketed reserved keywords and non-reserved SQLite keywords parse as false.
@@ -3461,7 +3454,7 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
         .iter()
         {
             let _ = db.exec("PRAGMA trusted_schema = ON")?;
-            let _ = db.exec(&format!("PRAGMA trusted_schema = {kw}"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA trusted_schema = {kw}")))?;
             assert!(!db.session.trusted_schema);
         }
         Ok(())
@@ -3614,7 +3607,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
         let after_fail1 = db.session.trusted_schema;
         let mut tail = 0u64;
         let fail_next_ok =
-            match prepare_owned_next(db, "PRAGMA trusted_schema = ON".to_string(), &mut tail) {
+            match prepare_owned_next(db, Str::lit("PRAGMA trusted_schema = ON"), &mut tail) {
                 Err(Error::ResourceLimit) => true,
                 Ok(Some(st)) => {
                     test_close_statement(st, db);
@@ -3759,8 +3752,8 @@ fn database_prepare_and_namedindex_propagate_per_connection_sipkey() -> TestResu
     {
         let _fs = MemRoot::new();
 
-        let key_a = SipKey::from_bytes(&[11; 16]);
-        let key_b = SipKey::from_bytes(&[22; 16]);
+        let key_a = SipKey::from_bytes([11; 16]);
+        let key_b = SipKey::from_bytes([22; 16]);
         let probe: &[u8] = b"probe";
         let zero = default_hash_key().hash13(probe);
         let want_a = key_a.hash13(probe);
@@ -3839,12 +3832,12 @@ fn database_prepare_and_namedindex_propagate_per_connection_sipkey() -> TestResu
         assert!(
             uses_a[24].slot.raw == uses_a[0].slot.raw && uses_b[24].slot.raw == uses_b[0].slot.raw
         );
-        let mut sql40 = "SELECT ".to_string();
+        let mut sql40 = Str::lit("SELECT ");
         for i in 0..40u64 {
             if i > 0 {
                 sql40.push_str(",");
             }
-            sql40.push_str(&format!(":q{i}"));
+            sql40.push_str(&Str::from(format!(":q{i}")));
         }
         sql40.push_str(",:q0,:q39");
         let b40 = sql40.as_bytes();

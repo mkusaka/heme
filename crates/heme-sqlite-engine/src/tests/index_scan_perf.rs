@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn isp_query_tsv(db: &mut Database, sql: &str) -> Result<(String, Plan), Error> {
+pub fn isp_query_tsv(db: &mut Database, sql: &str) -> Result<(Str, Plan), Error> {
     isp_params_tsv(db, sql, &[])
 }
 
@@ -114,7 +114,7 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
             ",
         )?;
         // 73 is coprime to 200, so every row gets a distinct `b` in 1..=200.
-        let mut ins_t = "INSERT INTO t VALUES".to_string();
+        let mut ins_t = Str::lit("INSERT INTO t VALUES");
         for i in 1i64..201 {
             if i > 1 {
                 ins_t.push_str(",");
@@ -122,7 +122,7 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
             let a = i % 3;
             let b = ((i * 73) % 200) + 1;
             let c = i % 4;
-            ins_t.push_str(&format!("({i},{a},{b},{c},'pppppppppppp')"));
+            ins_t.push_str(&Str::from(format!("({i},{a},{b},{c},'pppppppppppp')")));
         }
         let _ = db.exec(&ins_t)?;
         assert_eq!(
@@ -143,9 +143,9 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
         );
         for &dir in ["ASC", "DESC"].iter() {
             for &lim in [1u64, 5u64, 25u64, 999u64].iter() {
-                let base_sql = format!(
+                let base_sql = Str::from(format!(
                     "SELECT id, b FROM t NOT INDEXED WHERE a = 1 ORDER BY b {dir} LIMIT {lim}"
-                );
+                ));
                 let (want, _) = isp_query_tsv(db, &base_sql)?;
                 for &hint in [
                     "INDEXED BY ix_aa",
@@ -155,9 +155,9 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
                 ]
                 .iter()
                 {
-                    let sql = format!(
+                    let sql = Str::from(format!(
                         "SELECT id, b FROM t {hint} WHERE a = 1 ORDER BY b {dir} LIMIT {lim}"
-                    );
+                    ));
                     let _ = db.exec("PRAGMA bsqlite_fast_paths = 1")?;
                     let (g1, p1) = isp_query_tsv(db, &sql)?;
                     let _ = db.exec("PRAGMA bsqlite_fast_paths = 0")?;
@@ -185,16 +185,16 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
                 for &lim in [1u64, 5u64, 500u64].iter() {
                     let (want, _) = isp_query_tsv(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT id, b FROM t NOT INDEXED WHERE {pred} ORDER BY b {dir} LIMIT {lim}"
-                        ),
+                        )),
                     )?;
                     for &hint in ["INDEXED BY ix_ba", "INDEXED BY ix_bd"].iter() {
                         let (got, _) = isp_query_tsv(
                             db,
-                            &format!(
+                            &Str::from(format!(
                                 "SELECT id, b FROM t {hint} WHERE {pred} ORDER BY b {dir} LIMIT {lim}"
-                            ),
+                            )),
                         )?;
                         assert_eq!(&*got, &*want);
                     }
@@ -202,7 +202,72 @@ fn index_trimmed_order_asc_desc_index_x_order_by_x_limit_ranges_composite_prefix
             }
         }
         // Composite 3-column prefix equality vs range and residual predicates disabling trim.
-        let extra = [("SELECT id, b FROM t INDEXED BY ix_abc WHERE a = 1 AND c = 0 ORDER BY b DESC LIMIT 3".to_string(), "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c = 0 ORDER BY b DESC LIMIT 3".to_string()), ("SELECT id, b FROM t INDEXED BY ix_abc WHERE a = 1 AND c = 0 ORDER BY b ASC LIMIT 3".to_string(), "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c = 0 ORDER BY b ASC LIMIT 3".to_string()), ("SELECT id, b FROM t INDEXED BY ix_abc WHERE a = 1 AND c > 1 ORDER BY b DESC LIMIT 4".to_string(), "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c > 1 ORDER BY b DESC LIMIT 4".to_string()), ("SELECT id, b FROM t INDEXED BY ix_aa WHERE a = 1 AND c = 2 ORDER BY b DESC LIMIT 3".to_string(), "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c = 2 ORDER BY b DESC LIMIT 3".to_string()), ("SELECT id, b FROM t INDEXED BY ix_aa WHERE a = 1 AND id < 50 ORDER BY b DESC LIMIT 3".to_string(), "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND id < 50 ORDER BY b DESC LIMIT 3".to_string()), ("SELECT id, b FROM t INDEXED BY ix_aa WHERE a = 1 ORDER BY b DESC LIMIT 3 OFFSET 2".to_string(), "SELECT id, b FROM t NOT INDEXED WHERE a = 1 ORDER BY b DESC LIMIT 3 OFFSET 2".to_string()), ("SELECT id, b AS bx FROM t INDEXED BY ix_aa WHERE a = 1 ORDER BY bx DESC LIMIT 3".to_string(), "SELECT id, b AS bx FROM t NOT INDEXED WHERE a = 1 ORDER BY bx DESC LIMIT 3".to_string()), ("SELECT id, b AS b FROM t INDEXED BY ix_aa WHERE a = 1 ORDER BY b DESC LIMIT 3".to_string(), "SELECT id, b AS b FROM t NOT INDEXED WHERE a = 1 ORDER BY b DESC LIMIT 3".to_string())];
+        let extra = [
+            (
+                Str::lit(
+                    "SELECT id, b FROM t INDEXED BY ix_abc WHERE a = 1 AND c = 0 ORDER BY b DESC LIMIT 3",
+                ),
+                Str::lit(
+                    "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c = 0 ORDER BY b DESC LIMIT 3",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b FROM t INDEXED BY ix_abc WHERE a = 1 AND c = 0 ORDER BY b ASC LIMIT 3",
+                ),
+                Str::lit(
+                    "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c = 0 ORDER BY b ASC LIMIT 3",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b FROM t INDEXED BY ix_abc WHERE a = 1 AND c > 1 ORDER BY b DESC LIMIT 4",
+                ),
+                Str::lit(
+                    "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c > 1 ORDER BY b DESC LIMIT 4",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b FROM t INDEXED BY ix_aa WHERE a = 1 AND c = 2 ORDER BY b DESC LIMIT 3",
+                ),
+                Str::lit(
+                    "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND c = 2 ORDER BY b DESC LIMIT 3",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b FROM t INDEXED BY ix_aa WHERE a = 1 AND id < 50 ORDER BY b DESC LIMIT 3",
+                ),
+                Str::lit(
+                    "SELECT id, b FROM t NOT INDEXED WHERE a = 1 AND id < 50 ORDER BY b DESC LIMIT 3",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b FROM t INDEXED BY ix_aa WHERE a = 1 ORDER BY b DESC LIMIT 3 OFFSET 2",
+                ),
+                Str::lit(
+                    "SELECT id, b FROM t NOT INDEXED WHERE a = 1 ORDER BY b DESC LIMIT 3 OFFSET 2",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b AS bx FROM t INDEXED BY ix_aa WHERE a = 1 ORDER BY bx DESC LIMIT 3",
+                ),
+                Str::lit(
+                    "SELECT id, b AS bx FROM t NOT INDEXED WHERE a = 1 ORDER BY bx DESC LIMIT 3",
+                ),
+            ),
+            (
+                Str::lit(
+                    "SELECT id, b AS b FROM t INDEXED BY ix_aa WHERE a = 1 ORDER BY b DESC LIMIT 3",
+                ),
+                Str::lit(
+                    "SELECT id, b AS b FROM t NOT INDEXED WHERE a = 1 ORDER BY b DESC LIMIT 3",
+                ),
+            ),
+        ];
         for pair in extra.iter() {
             let (got, _) = isp_query_tsv(db, &pair.0)?;
             let (want, _) = isp_query_tsv(db, &pair.1)?;
@@ -306,13 +371,15 @@ fn index_trimmed_order_collation_mismatch_null_placement_ties_virtual_column_and
             for &ord in null_orders.iter() {
                 let (want, _) = isp_query_tsv(
                     db,
-                    &format!("SELECT id, b FROM tn NOT INDEXED WHERE a = 1 {ord}"),
+                    &Str::from(format!(
+                        "SELECT id, b FROM tn NOT INDEXED WHERE a = 1 {ord}"
+                    )),
                 )?;
                 for &hint in ["INDEXED BY ixn_a", "INDEXED BY ixn_d"].iter() {
                     assert_eq!(
                         &*isp_query_tsv(
                             db,
-                            &format!("SELECT id, b FROM tn {hint} WHERE a = 1 {ord}")
+                            &Str::from(format!("SELECT id, b FROM tn {hint} WHERE a = 1 {ord}"))
                         )?
                         .0,
                         &*want
@@ -323,7 +390,9 @@ fn index_trimmed_order_collation_mismatch_null_placement_ties_virtual_column_and
                 assert_eq!(
                     &*isp_query_tsv(
                         db,
-                        &format!("SELECT id FROM tn {hint} WHERE b < 25 ORDER BY b ASC LIMIT 5")
+                        &Str::from(format!(
+                            "SELECT id FROM tn {hint} WHERE b < 25 ORDER BY b ASC LIMIT 5"
+                        ))
                     )?
                     .0,
                     "2\n3\n"
@@ -331,7 +400,9 @@ fn index_trimmed_order_collation_mismatch_null_placement_ties_virtual_column_and
                 assert_eq!(
                     &*isp_query_tsv(
                         db,
-                        &format!("SELECT id FROM tn {hint} WHERE b < 25 ORDER BY b DESC LIMIT 5")
+                        &Str::from(format!(
+                            "SELECT id FROM tn {hint} WHERE b < 25 ORDER BY b DESC LIMIT 5"
+                        ))
                     )?
                     .0,
                     "3\n2\n"
@@ -414,25 +485,25 @@ fn index_trimmed_order_collation_mismatch_null_placement_ties_virtual_column_and
                 })
             );
             // Large table exceeding INDEX_PROBE_CAP (256): trimmed LIMIT 3 stays on IndexEq and reads far fewer pages.
-            let mut pad = String::new();
+            let mut pad = Str::new();
             for _ in 0u64..80 {
                 pad.push_str("p");
             }
             let _ = db.exec("CREATE TABLE big(id INTEGER PRIMARY KEY, a INT, b INT, pad TEXT); CREATE INDEX ixbig ON big(a, b);")?;
-            let mut ins_big = "INSERT INTO big VALUES".to_string();
+            let mut ins_big = Str::lit("INSERT INTO big VALUES");
             for i in 1i64..21 {
                 if i > 1 {
                     ins_big.push_str(",");
                 }
-                ins_big.push_str(&format!("({i},0,{i},'{pad}')"));
+                ins_big.push_str(&Str::from(format!("({i},0,{i},'{pad}')")));
             }
             for i in 1i64..401 {
                 let id = 100 + i;
-                ins_big.push_str(&format!(",({id},1,{i},'{pad}')"));
+                ins_big.push_str(&Str::from(format!(",({id},1,{i},'{pad}')")));
             }
             for i in 1i64..21 {
                 let id = 600 + i;
-                ins_big.push_str(&format!(",({id},2,{i},'{pad}')"));
+                ins_big.push_str(&Str::from(format!(",({id},2,{i},'{pad}')")));
             }
             let _ = db.exec(&ins_big)?;
         }
@@ -835,7 +906,7 @@ fn index_rowids_rev_and_probe_budget_cap_0_overflow_keys_tiny_pool_cycles_depth_
     }
 }
 
-pub fn isp_assert_fast_eq(db: &mut Database, sql: &str) -> Result<(String, Plan), Error> {
+pub fn isp_assert_fast_eq(db: &mut Database, sql: &str) -> Result<(Str, Plan), Error> {
     let _ = db.exec("PRAGMA bsqlite_fast_paths = 1")?;
     let fast = isp_query_tsv(db, sql)?;
     let _ = db.exec("PRAGMA bsqlite_fast_paths = 0")?;
@@ -1193,9 +1264,20 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
                 bad,
                 "SELECT COUNT(*), SUM(score) FROM tc WHERE score BETWEEN 1 AND 2",
             )?;
-            let win_queries: &[String] = &["SELECT COUNT(*) FROM tc WINDOW w AS (PARTITION BY v)".to_string(), "SELECT COUNT(*) FROM tc WINDOW w AS (ORDER BY v)".to_string(), "SELECT score FROM tc WINDOW w AS (PARTITION BY v) ORDER BY score".to_string(), "SELECT score FROM tc WINDOW w AS (PARTITION BY v) ORDER BY score LIMIT 1".to_string(), "SELECT score FROM tc WHERE score BETWEEN 1 AND 2 WINDOW w AS (PARTITION BY v) ORDER BY score".to_string(), "SELECT score FROM tc WINDOW w AS (PARTITION BY v)".to_string()];
+            let win_queries: &[Str] = &[
+                Str::lit("SELECT COUNT(*) FROM tc WINDOW w AS (PARTITION BY v)"),
+                Str::lit("SELECT COUNT(*) FROM tc WINDOW w AS (ORDER BY v)"),
+                Str::lit("SELECT score FROM tc WINDOW w AS (PARTITION BY v) ORDER BY score"),
+                Str::lit(
+                    "SELECT score FROM tc WINDOW w AS (PARTITION BY v) ORDER BY score LIMIT 1",
+                ),
+                Str::lit(
+                    "SELECT score FROM tc WHERE score BETWEEN 1 AND 2 WINDOW w AS (PARTITION BY v) ORDER BY score",
+                ),
+                Str::lit("SELECT score FROM tc WINDOW w AS (PARTITION BY v)"),
+            ];
             for &fp in ["0", "1"].iter() {
-                let _ = bad.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}"))?;
+                let _ = bad.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}")))?;
                 for wq in win_queries.iter() {
                     assert!(isp_is_corrupt(bad, wq));
                     assert!(isp_step_is_corrupt(bad, wq));
@@ -1288,7 +1370,7 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
             let mut badi_scope = Scoped::new(badi, Database::close);
             let badi = &mut *badi_scope;
             for &fp in ["0", "1"].iter() {
-                let _ = badi.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}"))?;
+                let _ = badi.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}")))?;
                 assert!(isp_is_corrupt(
                     badi,
                     "SELECT COUNT(*) FROM tc WHERE score = 3 WINDOW w AS (PARTITION BY v)"
@@ -1529,7 +1611,7 @@ pub fn isp_params_tsv(
     db: &mut Database,
     sql: &str,
     params: &[OwnedVal],
-) -> Result<(String, Plan), Error> {
+) -> Result<(Str, Plan), Error> {
     let rs = db.query_params(sql, params)?;
     let mut text = Bytes::new();
     for r in 0..rs.rows.len() as u64 {
@@ -1542,7 +1624,7 @@ pub fn isp_params_tsv(
         text.push(b'\n');
     }
     Ok((
-        bytes_to_str(&text).unwrap_or_else(|_| "<bad>".to_string()),
+        bytes_to_str(&text).unwrap_or_else(|_| Str::lit("<bad>")),
         rs.outcome.plan,
     ))
 }
@@ -1719,7 +1801,46 @@ fn without_rowid_order_by_limit_prefix_equality_unfiltered_offset_multi_column_o
                 return Err(e.into());
             }
             // Fallback controls: non-PK ORDER BY, mixed-direction mismatch, skipped PK column, collation mismatch, residual WHERE.
-            let fallbacks = [("SELECT b, v FROM wr3 WHERE a = 1 ORDER BY v DESC LIMIT 2".to_string(), "SELECT b, v FROM wr3 NOT INDEXED WHERE a = 1 ORDER BY v DESC LIMIT 2".to_string()), ("SELECT a, v FROM wr3 ORDER BY v DESC LIMIT 3".to_string(), "SELECT a, v FROM wr3 NOT INDEXED ORDER BY v DESC LIMIT 3".to_string()), ("SELECT a, c FROM wr3 ORDER BY a ASC, b ASC, c ASC LIMIT 3".to_string(), "SELECT a, c FROM wr3 NOT INDEXED ORDER BY a ASC, b ASC, c ASC LIMIT 3".to_string()), ("SELECT b, c FROM wr3 WHERE a = 1 ORDER BY c DESC LIMIT 2".to_string(), "SELECT b, c FROM wr3 NOT INDEXED WHERE a = 1 ORDER BY c DESC LIMIT 2".to_string()), ("SELECT b, c FROM wr3 WHERE a = 1 ORDER BY b COLLATE BINARY ASC, c ASC LIMIT 3".to_string(), "SELECT b, c FROM wr3 NOT INDEXED WHERE a = 1 ORDER BY b COLLATE BINARY ASC, c ASC LIMIT 3".to_string()), ("SELECT b, c FROM wr3 WHERE a = 1 AND v >= 200 ORDER BY b ASC, c DESC LIMIT 2".to_string(), "SELECT b, c FROM wr3 NOT INDEXED WHERE a = 1 AND v >= 200 ORDER BY b ASC, c DESC LIMIT 2".to_string())];
+            let fallbacks = [
+                (
+                    Str::lit("SELECT b, v FROM wr3 WHERE a = 1 ORDER BY v DESC LIMIT 2"),
+                    Str::lit(
+                        "SELECT b, v FROM wr3 NOT INDEXED WHERE a = 1 ORDER BY v DESC LIMIT 2",
+                    ),
+                ),
+                (
+                    Str::lit("SELECT a, v FROM wr3 ORDER BY v DESC LIMIT 3"),
+                    Str::lit("SELECT a, v FROM wr3 NOT INDEXED ORDER BY v DESC LIMIT 3"),
+                ),
+                (
+                    Str::lit("SELECT a, c FROM wr3 ORDER BY a ASC, b ASC, c ASC LIMIT 3"),
+                    Str::lit(
+                        "SELECT a, c FROM wr3 NOT INDEXED ORDER BY a ASC, b ASC, c ASC LIMIT 3",
+                    ),
+                ),
+                (
+                    Str::lit("SELECT b, c FROM wr3 WHERE a = 1 ORDER BY c DESC LIMIT 2"),
+                    Str::lit(
+                        "SELECT b, c FROM wr3 NOT INDEXED WHERE a = 1 ORDER BY c DESC LIMIT 2",
+                    ),
+                ),
+                (
+                    Str::lit(
+                        "SELECT b, c FROM wr3 WHERE a = 1 ORDER BY b COLLATE BINARY ASC, c ASC LIMIT 3",
+                    ),
+                    Str::lit(
+                        "SELECT b, c FROM wr3 NOT INDEXED WHERE a = 1 ORDER BY b COLLATE BINARY ASC, c ASC LIMIT 3",
+                    ),
+                ),
+                (
+                    Str::lit(
+                        "SELECT b, c FROM wr3 WHERE a = 1 AND v >= 200 ORDER BY b ASC, c DESC LIMIT 2",
+                    ),
+                    Str::lit(
+                        "SELECT b, c FROM wr3 NOT INDEXED WHERE a = 1 AND v >= 200 ORDER BY b ASC, c DESC LIMIT 2",
+                    ),
+                ),
+            ];
             for pair in fallbacks.iter() {
                 assert_eq!(
                     &*isp_query_tsv(db, &pair.0)?.0,
@@ -2150,7 +2271,7 @@ pub fn isp_stmt_tsv(
     db: &mut Database,
     st: &mut Statement,
     params: &[OwnedVal],
-) -> Result<(String, u64, bool), Error> {
+) -> Result<(Str, u64, bool), Error> {
     st.reset(db)?;
     st.clear_bindings()?;
     for i in 0..params.len() as u64 {
@@ -2177,7 +2298,7 @@ pub fn isp_stmt_tsv(
     }
     let spent = db.session.pager.requests - req0;
     Ok((
-        bytes_to_str(&text).unwrap_or_else(|_| "<bad>".to_string()),
+        bytes_to_str(&text).unwrap_or_else(|_| Str::lit("<bad>")),
         spent,
         first_rowids,
     ))
@@ -2187,7 +2308,7 @@ pub fn isp_seed_invoice_lines(path: &str, n: i64, idx_sql: &str) -> Result<(), E
     let w = Database::open_writer(path, "")?;
     let mut w_scope = Scoped::new(w, Database::close);
     let w = &mut *w_scope;
-    let _ = w.exec(&format!("PRAGMA page_size = 512; CREATE TABLE invoice_lines (id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL, val INTEGER NOT NULL, pad TEXT NOT NULL); {idx_sql} BEGIN;"))?;
+    let _ = w.exec(&Str::from(format!("PRAGMA page_size = 512; CREATE TABLE invoice_lines (id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL, val INTEGER NOT NULL, pad TEXT NOT NULL); {idx_sql} BEGIN;")))?;
     // Interleave rowids across the table (`i + k * n`) and assign `val` in reverse of `id`
     // so secondary-index order on `(invoice_id, val)` opposes `ORDER BY id`.
     let pad = "0123456789abcdef0123456789abcdef";
@@ -2254,27 +2375,27 @@ fn prepared_secondary_index_where_col_order_by_id_o_log_n_page_requests_and_prob
         //    reverse-ordered composite (invoice_id, val), and DESC indexes.
         let idx_specs = [
             (
-                "single".to_string(),
-                "CREATE INDEX idx_inv ON invoice_lines(invoice_id);".to_string(),
+                Str::lit("single"),
+                Str::lit("CREATE INDEX idx_inv ON invoice_lines(invoice_id);"),
             ),
             (
-                "comp_id".to_string(),
-                "CREATE INDEX idx_inv_id ON invoice_lines(invoice_id, id);".to_string(),
+                Str::lit("comp_id"),
+                Str::lit("CREATE INDEX idx_inv_id ON invoice_lines(invoice_id, id);"),
             ),
             (
-                "comp_val".to_string(),
-                "CREATE INDEX idx_inv_val ON invoice_lines(invoice_id, val);".to_string(),
+                Str::lit("comp_val"),
+                Str::lit("CREATE INDEX idx_inv_val ON invoice_lines(invoice_id, val);"),
             ),
             (
-                "desc".to_string(),
-                "CREATE INDEX idx_inv_desc ON invoice_lines(invoice_id DESC);".to_string(),
+                Str::lit("desc"),
+                Str::lit("CREATE INDEX idx_inv_desc ON invoice_lines(invoice_id DESC);"),
             ),
         ];
         for spec in idx_specs.iter() {
             let tag = &spec.0;
             let idx_sql = &spec.1;
-            let p_small = format!("/isp1282_{tag}_s.db");
-            let p_large = format!("/isp1282_{tag}_l.db");
+            let p_small = Str::from(format!("/isp1282_{tag}_s.db"));
+            let p_large = Str::from(format!("/isp1282_{tag}_l.db"));
             isp_seed_invoice_lines(&p_small, 150, idx_sql)?;
             isp_seed_invoice_lines(&p_large, 1500, idx_sql)?;
             let ro_s = Database::open(&p_small)?;
@@ -2530,182 +2651,187 @@ fn prepared_secondary_index_order_by_id_ordering_null_collations_limit_residuals
             )?;
             // Ordering variants, NULL/NaN, affinity, collations, residuals, LIMIT/OFFSET.
             // Partial index must not suppress unindexed rows on unforced query.
-            let cases: Vec<(String, String, Vec<OwnedVal>)> = vec![
+            let cases: Vec<(Str, Str, Vec<OwnedVal>)> = vec![
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id ASC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id ASC".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id ASC"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id ASC"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id DESC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id DESC".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id DESC"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id DESC"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY rowid DESC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY rowid DESC".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY rowid DESC"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY rowid DESC"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id NULLS FIRST".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id NULLS FIRST".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id NULLS FIRST"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id NULLS FIRST"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id NULLS LAST".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id NULLS LAST".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id NULLS LAST"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id NULLS LAST"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id AS rid FROM t WHERE k = ? ORDER BY rid".to_string(),
-                    "SELECT id AS rid FROM t NOT INDEXED WHERE k = ? ORDER BY rid".to_string(),
+                    Str::lit("SELECT id AS rid FROM t WHERE k = ? ORDER BY rid"),
+                    Str::lit("SELECT id AS rid FROM t NOT INDEXED WHERE k = ? ORDER BY rid"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE ? = k ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE ? = k ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE ? = k ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE ? = k ORDER BY id"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id"),
                     vec![OwnedVal::Null],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id"),
                     vec![OwnedVal::Real(f64::NAN)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k IS NULL ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k IS NULL ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k IS NULL ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k IS NULL ORDER BY id"),
                     Vec::new(),
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id"),
                     vec![OwnedVal::Text(own_bytes(b"2"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id"),
                     vec![OwnedVal::Real(2.0)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id"),
                     vec![OwnedVal::Blob(own_bytes(b"2"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ?1 AND k = ?2 ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND k = ?2 ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ?1 AND k = ?2 ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ?1 AND k = ?2 ORDER BY id"),
                     vec![OwnedVal::Int(2), OwnedVal::Int(9)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ?1 AND b >= ?2 ORDER BY id DESC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND b >= ?2 ORDER BY id DESC"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ?1 AND b >= ?2 ORDER BY id DESC"),
+                    Str::lit(
+                        "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND b >= ?2 ORDER BY id DESC",
+                    ),
                     vec![OwnedVal::Int(2), OwnedVal::Int(20)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ?1 AND id >= 2 AND id <= 5 ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND id >= 2 AND id <= 5 ORDER BY id"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ?1 AND id >= 2 AND id <= 5 ORDER BY id"),
+                    Str::lit(
+                        "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND id >= 2 AND id <= 5 ORDER BY id",
+                    ),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ?1 AND id = ?2 ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND id = ?2 ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ?1 AND id = ?2 ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ?1 AND id = ?2 ORDER BY id"),
                     vec![OwnedVal::Int(2), OwnedVal::Int(3)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ?1 AND id > 10 AND id < 5 ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND id > 10 AND id < 5 ORDER BY id"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ?1 AND id > 10 AND id < 5 ORDER BY id"),
+                    Str::lit(
+                        "SELECT id FROM t NOT INDEXED WHERE k = ?1 AND id > 10 AND id < 5 ORDER BY id",
+                    ),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t INDEXED BY ix_kid_d WHERE k = ? ORDER BY id ASC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id ASC".to_string(),
+                    Str::lit("SELECT id FROM t INDEXED BY ix_kid_d WHERE k = ? ORDER BY id ASC"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id ASC"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t INDEXED BY ix_kb WHERE k = ? ORDER BY id ASC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id ASC".to_string(),
+                    Str::lit("SELECT id FROM t INDEXED BY ix_kb WHERE k = ? ORDER BY id ASC"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id ASC"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE s = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE s = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE s = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE s = ? ORDER BY id"),
                     vec![OwnedVal::Text(own_bytes(b"aBc"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE s = ? ORDER BY id DESC".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE s = ? ORDER BY id DESC".to_string(),
+                    Str::lit("SELECT id FROM t WHERE s = ? ORDER BY id DESC"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE s = ? ORDER BY id DESC"),
                     vec![OwnedVal::Text(own_bytes(b"aBc"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE s = ? COLLATE BINARY ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE s = ? COLLATE BINARY ORDER BY id"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE s = ? COLLATE BINARY ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE s = ? COLLATE BINARY ORDER BY id"),
                     vec![OwnedVal::Text(own_bytes(b"abc"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE rt = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE rt = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE rt = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE rt = ? ORDER BY id"),
                     vec![OwnedVal::Text(own_bytes(b"a    "))],
                 ),
                 (
-                    "SELECT id FROM t WHERE sb = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE sb = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE sb = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE sb = ? ORDER BY id"),
                     vec![OwnedVal::Text(own_bytes(b"Foo"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE sb = ? COLLATE NOCASE ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE sb = ? COLLATE NOCASE ORDER BY id"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE sb = ? COLLATE NOCASE ORDER BY id"),
+                    Str::lit(
+                        "SELECT id FROM t NOT INDEXED WHERE sb = ? COLLATE NOCASE ORDER BY id",
+                    ),
                     vec![OwnedVal::Text(own_bytes(b"foo"))],
                 ),
                 (
-                    "SELECT id FROM t WHERE r = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE r = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE r = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE r = ? ORDER BY id"),
                     vec![OwnedVal::Real(-0.0)],
                 ),
                 (
-                    "SELECT id FROM t WHERE r = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE r = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE r = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE r = ? ORDER BY id"),
                     vec![OwnedVal::Int(5)],
                 ),
                 (
-                    "SELECT id FROM t WHERE r = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE r = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE r = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE r = ? ORDER BY id"),
                     vec![OwnedVal::Int(9007199254740993)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id LIMIT 0".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT 0".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id LIMIT 0"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT 0"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id LIMIT 2 OFFSET 1".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT 2 OFFSET 1"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id LIMIT 2 OFFSET 1"),
+                    Str::lit(
+                        "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT 2 OFFSET 1",
+                    ),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id LIMIT 2 OFFSET 99".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT 2 OFFSET 99"
-                        .to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id LIMIT 2 OFFSET 99"),
+                    Str::lit(
+                        "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT 2 OFFSET 99",
+                    ),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE k = ? ORDER BY id LIMIT -1".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT -1".to_string(),
+                    Str::lit("SELECT id FROM t WHERE k = ? ORDER BY id LIMIT -1"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE k = ? ORDER BY id LIMIT -1"),
                     vec![OwnedVal::Int(2)],
                 ),
                 (
-                    "SELECT id FROM t WHERE v = ? ORDER BY id".to_string(),
-                    "SELECT id FROM t NOT INDEXED WHERE v = ? ORDER BY id".to_string(),
+                    Str::lit("SELECT id FROM t WHERE v = ? ORDER BY id"),
+                    Str::lit("SELECT id FROM t NOT INDEXED WHERE v = ? ORDER BY id"),
                     vec![OwnedVal::Int(10)],
                 ),
             ];
@@ -3669,7 +3795,7 @@ fn prepared_secondary_index_order_by_id_dml_rollback_savepoint_wal_and_mid_step_
             let db = Database::open_writer(path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA page_size = 512; PRAGMA journal_mode = {jmode}; CREATE TABLE td(id INTEGER PRIMARY KEY, k INT NOT NULL, v INT NOT NULL); CREATE INDEX ix_td_k ON td(k); INSERT INTO td VALUES (10, 1, 100), (20, 1, 200), (30, 2, 300);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA page_size = 512; PRAGMA journal_mode = {jmode}; CREATE TABLE td(id INTEGER PRIMARY KEY, k INT NOT NULL, v INT NOT NULL); CREATE INDEX ix_td_k ON td(k); INSERT INTO td VALUES (10, 1, 100), (20, 1, 200), (30, 2, 300);")))?;
             let mut st_asc = db.prepare("SELECT id, v FROM td WHERE k = ?1 ORDER BY id")?;
             let mut st_desc = match db.prepare("SELECT id, v FROM td WHERE k = ?1 ORDER BY id DESC")
             {
@@ -4235,7 +4361,7 @@ pub fn check_trim_scan_budget(
         destination: Destination::Discard,
         cells: Vec::new(),
         returning: spool_new(),
-        scratch: String::new(),
+        scratch: Str::new(),
         spill: None,
         spilled: 0,
         sent: 0,
@@ -4488,7 +4614,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 destination: Destination::Discard,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,
@@ -4554,7 +4680,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 destination: Destination::Discard,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,
@@ -4592,7 +4718,10 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
             let w = &mut *w_scope;
             let _ = w.exec("PRAGMA page_size=4096; CREATE TABLE tb(id INT PRIMARY KEY, b INT) WITHOUT ROWID; CREATE INDEX ixb ON tb(b);")?;
             for i in 1i64..21 {
-                let _ = w.exec(&format!("INSERT INTO tb VALUES ({i}, {});", i * 10))?;
+                let _ = w.exec(&Str::from(format!(
+                    "INSERT INTO tb VALUES ({i}, {});",
+                    i * 10
+                )))?;
             }
         }
         let seed18 = MAX_RETAINED - 18 * row1_bytes;
@@ -4610,7 +4739,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 destination: Destination::Discard,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,
@@ -4648,26 +4777,26 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
         }
         let root18 = isp_index_root("/isp_trim_budget_18.db", "ixb")?;
         let base_img18 = fs::read("/isp_trim_budget_18.db")?;
-        let dup_cases: [(i64, i64, String); 4] = [
+        let dup_cases: [(i64, i64, Str); 4] = [
             (
                 18,
                 1,
-                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18".to_string(),
+                Str::lit("SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18"),
             ),
             (
                 18,
                 17,
-                "SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18".to_string(),
+                Str::lit("SELECT b FROM tb WHERE b >= 0 ORDER BY b ASC LIMIT 18"),
             ),
             (
                 3,
                 20,
-                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18".to_string(),
+                Str::lit("SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18"),
             ),
             (
                 3,
                 4,
-                "SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18".to_string(),
+                Str::lit("SELECT b FROM tb WHERE b >= 0 ORDER BY b DESC LIMIT 18"),
             ),
         ];
         for (bad_pos, target_id, sql) in dup_cases.iter() {
@@ -4703,7 +4832,7 @@ fn trimmed_without_rowid_secondary_scan_charges_trimseen_from_vec_cap_and_re_ver
                 destination: Destination::Discard,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,
@@ -4741,10 +4870,12 @@ fn unfiltered_order_by_on_an_indexed_column_with_limit_uses_a_trimmed_index_scan
             for i in 1u64..601 {
                 let r = 601 - i;
                 let g: i64 = if i % 10 == 0 { 1 } else { 0 };
-                let _ = db.exec(&format!(
+                let _ = db.exec(&Str::from(format!(
                     "INSERT INTO t VALUES({i}, {r}, 't{r}', {g}, 'padding-value-for-pages');"
-                ))?;
-                let _ = db.exec(&format!("INSERT INTO wr VALUES({i}, {r}, 'v{i}');"))?;
+                )))?;
+                let _ = db.exec(&Str::from(format!(
+                    "INSERT INTO wr VALUES({i}, {r}, 'v{i}');"
+                )))?;
             }
             let _ = db.exec("INSERT INTO t VALUES(601, NULL, 'Alpha', 0, 'p'), (602, NULL, 'beta', 0, 'p'), (603, 0, 'alpha2', 0, 'p');")?;
             let _ =

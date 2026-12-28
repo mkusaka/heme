@@ -2159,7 +2159,7 @@ pub fn w9_check_tree_pages(
     let mut stack: Vec<PageId> = vec![ts.root];
     let terms = ts.order.len() as u64 as u32;
     while !stack.is_empty() {
-        let pid = match stack.pop().ok_or(NotFound) {
+        let pid = match stack.pop().ok_or(NotFound {}) {
             Ok(v) => v,
             Err(_) => return Err(Error::Corrupt),
         };

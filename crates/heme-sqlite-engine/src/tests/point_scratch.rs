@@ -131,10 +131,12 @@ fn rebound_projections_cross_leaf_boundaries_and_own_values_and_long_labels() ->
     {
         let _fs = MemRoot::new();
 
-        let mut seed = "PRAGMA page_size=512; CREATE TABLE s(k INTEGER PRIMARY KEY, v REAL, b BLOB); INSERT INTO s VALUES(-64,-64,x'00ff')".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; CREATE TABLE s(k INTEGER PRIMARY KEY, v REAL, b BLOB); INSERT INTO s VALUES(-64,-64,x'00ff')",
+        );
         for i in 1..129u64 {
             let k = i as i64 - 64;
-            seed.push_str(&format!(",({k},{k},x'00ff')"));
+            seed.push_str(&Str::from(format!(",({k},{k},x'00ff')")));
         }
         let _ = write_test_script(&seed)?;
         let sql =

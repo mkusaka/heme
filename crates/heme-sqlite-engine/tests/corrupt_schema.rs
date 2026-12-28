@@ -356,7 +356,7 @@ fn records_that_claim_a_huge_length_are_refused_as_blood_does() {
             let mut image = plain.clone();
             image[cell..cell + 10].copy_from_slice(&long_varint(length));
             let sql = "SELECT length(a) FROM t";
-            let got = query(&image, sql).map_err(error_text);
+            let got = query(&image, sql).map_err(|e| error_text(e).to_string());
             assert_eq!(
                 got,
                 Err(want.to_string()),

@@ -2,10 +2,12 @@ use super::*;
 
 // Frozen public consumer tests, kept verbatim with the same-file helpers they
 // (or another public file) use; 2 test assertions adapted where marked.
-pub fn edit_seed(rows: u64) -> String {
-    let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v TEXT CHECK(v!='bad')); CREATE INDEX asc_k ON t(k); CREATE INDEX desc_k ON t(k DESC); INSERT INTO t VALUES(1,1,'seed')".to_string();
+pub fn edit_seed(rows: u64) -> Str {
+    let mut sql = Str::lit(
+        "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v TEXT CHECK(v!='bad')); CREATE INDEX asc_k ON t(k); CREATE INDEX desc_k ON t(k DESC); INSERT INTO t VALUES(1,1,'seed')",
+    );
     for i in 2..(rows + 1) {
-        sql.push_str(&format!(",({i},{i},'seed')"));
+        sql.push_str(&Str::from(format!(",({i},{i},'seed')")));
     }
     sql.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
     sql
@@ -31,29 +33,35 @@ fn local_edits_deleting_a_promoted_key_replaces_its_divider_in_a_multilevel_inde
         )?;
         let earlier = key - 1;
         let later = key + 1;
-        let sql = format!(
+        let sql = Str::from(format!(
             "BEGIN; DELETE FROM t WHERE k={key} RETURNING id; INSERT INTO t VALUES(-30,{earlier},'added'),(9000,{later},'tail'); UPDATE t SET k={earlier},v='new' WHERE id={later}; COMMIT"
-        );
-        assert_eq!(&*write_test_script(&sql)?, &*format!("{key}\n"));
+        ));
+        assert_eq!(&*write_test_script(&sql)?, &*Str::from(format!("{key}\n")));
         let wal = fs::read("/db-wal")?;
         assert!((wal.len() as u64) < before.len() as u64 / 4);
         for &ix in ["asc_k", "desc_k"].iter() {
             assert_eq!(
-                &*write_test_script(&format!(
+                &*write_test_script(&Str::from(format!(
                     "SELECT id FROM t INDEXED BY {ix} WHERE k={earlier}"
-                ))?,
-                &*format!("-30\n{earlier}\n{later}\n")
+                )))?,
+                &*Str::from(format!("-30\n{earlier}\n{later}\n"))
             );
             assert_eq!(
-                &*write_test_script(&format!("SELECT id FROM t INDEXED BY {ix} WHERE k={key}"))?,
+                &*write_test_script(&Str::from(format!(
+                    "SELECT id FROM t INDEXED BY {ix} WHERE k={key}"
+                )))?,
                 ""
             );
             assert_eq!(
-                &*write_test_script(&format!("SELECT id FROM t INDEXED BY {ix} WHERE k={later}"))?,
+                &*write_test_script(&Str::from(format!(
+                    "SELECT id FROM t INDEXED BY {ix} WHERE k={later}"
+                )))?,
                 "9000\n"
             );
             assert_eq!(
-                &*write_test_script(&format!("SELECT count(*) FROM t INDEXED BY {ix}"))?,
+                &*write_test_script(&Str::from(format!(
+                    "SELECT count(*) FROM t INDEXED BY {ix}"
+                )))?,
                 "3601\n"
             );
         }
@@ -98,21 +106,24 @@ fn local_edits_a_growing_leaf_can_split_under_a_stable_root_and_keep_unrelated_p
 
         let _ = write_test_script(&edit_seed(1200))?;
         let before = fs::read("/db")?;
-        let mut growth = "abcdefghijklmnopqrstuvwxyz".to_string();
+        let mut growth = Str::lit("abcdefghijklmnopqrstuvwxyz");
         for _ in 0..3u64 {
-            growth = format!("{growth}{growth}");
+            growth = Str::from(format!("{growth}{growth}"));
         }
         let stats = "PRAGMA page_count; PRAGMA freelist_count; SELECT rootpage FROM sqlite_schema WHERE name='t';";
         let expected = "SELECT v FROM t WHERE id=2;";
-        let sql = format!(
+        let sql = Str::from(format!(
             "BEGIN; UPDATE t SET v='{growth}' WHERE id=2; UPDATE t SET v=v||'!' WHERE id=2; UPDATE t SET v='{growth}' WHERE id=3; SAVEPOINT a; DELETE FROM t; ROLLBACK TO a; {stats} {expected} COMMIT;"
-        );
+        ));
         let pending = write_test_script(&sql)?;
         assert_eq!(
             &*pending,
-            &*write_test_script(&format!("{stats} {expected}"))?
+            &*write_test_script(&Str::from(format!("{stats} {expected}")))?
         );
-        assert_eq!(&*write_test_script(expected)?, &*format!("{growth}!\n"));
+        assert_eq!(
+            &*write_test_script(expected)?,
+            &*Str::from(format!("{growth}!\n"))
+        );
         let wal = fs::read("/db-wal")?;
         assert!((wal.len() as u64) < 32 + 10 * (24 + 512));
         let untouched = fs::read("/db")?;
@@ -193,17 +204,17 @@ fn local_edits_falling_back_for_overflow_or_unique_keys_keeps_earlier_changes_an
         let _fs = MemRoot::new();
 
         let _ = write_test_script(&edit_seed(420))?;
-        let mut large = "1234567890".to_string();
+        let mut large = Str::lit("1234567890");
         for _ in 0..7u64 {
-            large = format!("{large}{large}");
+            large = Str::from(format!("{large}{large}"));
         }
-        let moves = format!(
+        let moves = Str::from(format!(
             "BEGIN; UPDATE t SET k=-1 WHERE id=8; UPDATE t SET v='{large}' WHERE id=33; COMMIT; UPDATE t SET k=421 WHERE id=33; CREATE UNIQUE INDEX u ON t(k); UPDATE OR IGNORE t SET k=20 WHERE id=8; UPDATE t SET k=-2 WHERE id=8"
-        );
+        ));
         assert_eq!(&*write_test_script(&moves)?, "");
         assert_eq!(
             &*write_test_script("SELECT id,v FROM t INDEXED BY desc_k WHERE k=421")?,
-            &*format!("33\t{large}\n")
+            &*Str::from(format!("33\t{large}\n"))
         );
         assert_eq!(
             &*write_test_script("SELECT id FROM t INDEXED BY u WHERE k=-2")?,
@@ -222,9 +233,11 @@ fn local_edits_a_drained_table_leaf_goes_to_the_freelist_and_a_later_split_can_r
     {
         let _fs = MemRoot::new();
 
-        let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT); INSERT INTO t VALUES(1,'seed')".to_string();
+        let mut sql = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT); INSERT INTO t VALUES(1,'seed')",
+        );
         for i in 2..1201u64 {
-            sql.push_str(&format!(",({i},'seed')"));
+            sql.push_str(&Str::from(format!(",({i},'seed')")));
         }
         sql.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
         let _ = write_test_script(&sql)?;
@@ -235,10 +248,10 @@ fn local_edits_a_drained_table_leaf_goes_to_the_freelist_and_a_later_split_can_r
         let query = "PRAGMA freelist_count; SELECT count(*) FROM t;";
         let remain = 1200 - count;
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "BEGIN; DELETE FROM t WHERE id<={count}; {query} COMMIT; {query}"
-            ))?,
-            &*format!("1\n{remain}\n1\n{remain}\n")
+            )))?,
+            &*Str::from(format!("1\n{remain}\n1\n{remain}\n"))
         );
         let wal = fs::read("/db-wal")?;
         // Adapted: the frozen writer freed only the drained leaf
@@ -246,14 +259,14 @@ fn local_edits_a_drained_table_leaf_goes_to_the_freelist_and_a_later_split_can_r
         // with its siblings, as stock SQLite 3.55.0 does: it writes 5 frames here.
         // Bound: no more frames than stock.
         assert!((wal.len() as u64) <= 32 + 5 * (24 + 512));
-        let mut more = "INSERT INTO t VALUES(1201,'new')".to_string();
+        let mut more = Str::lit("INSERT INTO t VALUES(1201,'new')");
         for i in 1202..1261u64 {
-            more.push_str(&format!(",({i},'new')"));
+            more.push_str(&Str::from(format!(",({i},'new')")));
         }
         let total = remain + 60;
         assert_eq!(
-            &*write_test_script(&format!("{more}; SELECT count(*) FROM t"))?,
-            &*format!("{total}\n")
+            &*write_test_script(&Str::from(format!("{more}; SELECT count(*) FROM t")))?,
+            &*Str::from(format!("{total}\n"))
         );
         Ok(())
     }
@@ -266,22 +279,24 @@ fn local_edits_a_full_root_splits_under_both_table_and_index_without_changing_ro
         let _fs = MemRoot::new();
 
         let _ = write_test_script(&edit_seed(10))?;
-        let mut more = "INSERT INTO t VALUES(-1,-1,'neg')".to_string();
+        let mut more = Str::lit("INSERT INTO t VALUES(-1,-1,'neg')");
         for i in 11..21u64 {
-            more.push_str(&format!(
+            more.push_str(&Str::from(format!(
                 ",({i},{i},'01234567890123456789012345678901234567890123456789')"
-            ));
+            )));
         }
-        let _ = write_test_script(&format!("{more}; PRAGMA wal_checkpoint(TRUNCATE)"))?;
+        let _ = write_test_script(&Str::from(format!(
+            "{more}; PRAGMA wal_checkpoint(TRUNCATE)"
+        )))?;
         let before = fs::read("/db")?;
         assert_eq!(before[512], PAGE_INTERIOR_TABLE);
         assert_eq!(before[1024], PAGE_LEAF_INDEX);
-        let mut sql = String::new();
+        let mut sql = Str::new();
         for i in 21..87u64 {
             if (i - 21) % 18 == 0 {
                 sql.push_str("BEGIN;");
             }
-            sql.push_str(&format!("INSERT INTO t VALUES({i},{i},'n');"));
+            sql.push_str(&Str::from(format!("INSERT INTO t VALUES({i},{i},'n');")));
             if (i - 21) % 18 == 17 || i == 86 {
                 sql.push_str("COMMIT;");
             }
@@ -306,9 +321,11 @@ fn bulk_packing_a_cached_integer_probe_cannot_drop_nulls_or_reverse_ties() -> Te
     {
         let _fs = MemRoot::new();
 
-        let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER); CREATE INDEX a ON t(k); CREATE INDEX d ON t(k DESC); INSERT INTO t VALUES(1,NULL,0)".to_string();
+        let mut sql = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v INTEGER); CREATE INDEX a ON t(k); CREATE INDEX d ON t(k DESC); INSERT INTO t VALUES(1,NULL,0)",
+        );
         for i in 2..251u64 {
-            sql.push_str(&format!(",({i},{},0)", i % 2));
+            sql.push_str(&Str::from(format!(",({i},{},0)", i % 2)));
         }
         sql.push_str("; BEGIN; UPDATE t SET v=v+1 WHERE k=1; PRAGMA user_version=21; COMMIT");
         let _ = write_test_script(&sql)?;
@@ -335,9 +352,9 @@ fn a_pending_split_can_be_changed_again_rolled_back_and_followed_by_a_fresh_comm
 
         let _ = write_test_script(&edit_seed(700))?;
         let initial = fs::read("/db")?;
-        let mut sql = "BEGIN; INSERT INTO t VALUES(701,0,'after')".to_string();
+        let mut sql = Str::lit("BEGIN; INSERT INTO t VALUES(701,0,'after')");
         for n in 702..901u64 {
-            sql.push_str(&format!(",({n},0,'after')"));
+            sql.push_str(&Str::from(format!(",({n},0,'after')")));
         }
         sql.push_str("; SELECT count(*) FROM t; UPDATE t SET k=17 WHERE id=845; SELECT id FROM t INDEXED BY asc_k WHERE k=17 ORDER BY id; ROLLBACK; SELECT count(*),max(id) FROM t");
         assert_eq!(&*write_test_script(&sql)?, "900\n17\n845\n700\t700\n");
@@ -365,14 +382,14 @@ fn a_late_repack_restores_the_other_tree_s_staged_edits_before_applying_them_onc
         let _ = write_test_script(
             "CREATE TABLE u(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO u VALUES(1,'a'); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
-        let mut wide = "abcd".to_string();
+        let mut wide = Str::lit("abcd");
         for _ in 0..9u64 {
-            let part = wide.to_string();
+            let part = wide.to_text();
             wide.push_str(&part);
         }
-        let edit = format!(
+        let edit = Str::from(format!(
             "BEGIN; UPDATE t SET k=k+9 WHERE id=1; UPDATE t SET k=k+9 WHERE id=3; INSERT INTO u VALUES(2,'{wide}'); SELECT id,k FROM t INDEXED BY asc_k WHERE k=10; SELECT length(body) FROM u WHERE id=2; COMMIT"
-        );
+        ));
         assert_eq!(&*write_test_script(&edit)?, "1\t10\n10\t10\n2048\n");
         assert_eq!(
             &*write_test_script(
@@ -393,14 +410,14 @@ fn adjacent_changes_respect_signed_keys_predicates_returning_and_a_new_schema() 
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,v INT); INSERT INTO t VALUES(-9223372036854775808,0),(-5,0),(0,0),(6,0),(9223372036854775807,0); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
         let prefix = "UPDATE t SET v=v+1 WHERE id=";
-        let script = format!(
+        let script = Str::from(format!(
             "BEGIN; {prefix}6; {prefix}-5; {prefix}0; {prefix}-9223372036854775808; {prefix}9223372036854775807; {prefix}6+0; {prefix}0 AND 1=0; {prefix}-5 RETURNING id; {prefix}6; COMMIT; SELECT v FROM t ORDER BY id"
-        );
+        ));
         assert_eq!(&*write_test_script(&script)?, "-5\n1\n2\n1\n3\n1\n");
         let bad = match 'try_2: {
-            let _ = match write_test_script(&format!(
+            let _ = match write_test_script(&Str::from(format!(
                 "{prefix}6; BEGIN; {prefix}6; {prefix}6oops; COMMIT"
-            )) {
+            ))) {
                 Ok(v) => v,
                 Err(e) => break 'try_2 Err(e),
             };
@@ -412,9 +429,9 @@ fn adjacent_changes_respect_signed_keys_predicates_returning_and_a_new_schema() 
         assert!(bad);
         assert_eq!(fs::read("/out")?.len() as u64, 0);
         assert_eq!(&*write_test_script("SELECT v FROM t WHERE id=6")?, "4\n");
-        let next = format!(
+        let next = Str::from(format!(
             "{prefix}-5; DROP TABLE t; CREATE TABLE t(v INTEGER, id INTEGER PRIMARY KEY); INSERT INTO t VALUES(41,6); {prefix}6; SELECT v FROM t"
-        );
+        ));
         assert_eq!(&*write_test_script(&next)?, "42\n");
         Ok(())
     }
@@ -426,11 +443,11 @@ fn local_commits_reuse_verified_leaves_only_in_the_writer_that_checked_them() ->
         let _fs = MemRoot::new();
 
         let _ = write_test_script(&edit_seed(1200))?;
-        let mut script = String::new();
+        let mut script = Str::new();
         for i in 1..11u64 {
             let high = 1200 + i;
             let new = 25 + i;
-            script.push_str(&format!("BEGIN; INSERT INTO t VALUES({high},{new},'fresh'); UPDATE t SET k=k+1 WHERE id={i}; DELETE FROM t WHERE k={new}; SELECT count(*) FROM t; COMMIT;"));
+            script.push_str(&Str::from(format!("BEGIN; INSERT INTO t VALUES({high},{new},'fresh'); UPDATE t SET k=k+1 WHERE id={i}; DELETE FROM t WHERE k={new}; SELECT count(*) FROM t; COMMIT;")));
         }
         script.push_str("BEGIN; DELETE FROM t WHERE k=11; SELECT count(*) FROM t; ROLLBACK; SELECT count(*) FROM t; CREATE INDEX n ON t(k); DELETE FROM t WHERE k=11; SELECT count(*) FROM t INDEXED BY n; SELECT count(*) FROM t INDEXED BY desc_k;");
         assert_eq!(
@@ -458,9 +475,11 @@ fn slotted_index_edits_fragmented_freeblocks_too_small_for_a_wide_insert_compact
         // while middle gap stays 54 B. Inserting four 16 B 64-bit pairs needs 64 B + 8 B ptrs = 72 B
         // (> 54 B middle gap, and 16 B > every 7 B freeblock, yet 72 B <= 89 B total free!),
         // forcing `alloc_slot` -> `.None` -> `rewind` -> `merge_leaf` in-place compaction!
-        let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE u(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX ux ON u(k); INSERT INTO u VALUES(2,1000)".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE u(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX ux ON u(k); INSERT INTO u VALUES(2,1000)",
+        );
         for i in 3..52u64 {
-            seed.push_str(&format!(",({i},{})", i * 1000));
+            seed.push_str(&Str::from(format!(",({i},{})", i * 1000)));
         }
         seed.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
         let _ = write_test_script(&seed)?;
@@ -498,29 +517,29 @@ fn sparse_ordering_narrow_and_full_width_integer_runs_agree_after_cancellation_a
         for &wide in [false, true].iter() {
             let key = if wide { i64::MIN } else { -8 };
             let tail = if wide { i64::MAX } else { 3000 };
-            let mut tx = format!("BEGIN; INSERT INTO t VALUES({tail},{key},'last');");
+            let mut tx = Str::from(format!("BEGIN; INSERT INTO t VALUES({tail},{key},'last');"));
             for i in 0..49u64 {
                 let id = 49 - i;
-                tx.push_str(&format!("UPDATE t SET k=-7 WHERE id={id};"));
+                tx.push_str(&Str::from(format!("UPDATE t SET k=-7 WHERE id={id};")));
             }
             tx.push_str("UPDATE t SET k=9 WHERE id=9; DELETE FROM t WHERE id=8;");
             // The index pair on row 9 cancels. Row 8 disappears from the
             // original and new keys. Both sort directions break ties by id.
-            let sql = format!("{tx} {filter}; ROLLBACK; {tx} {filter}; COMMIT");
+            let sql = Str::from(format!("{tx} {filter}; ROLLBACK; {tx} {filter}; COMMIT"));
             assert_eq!(
                 &*write_test_script(&sql)?,
                 "47\t1208\n1\n2\n3\n47\t1208\n1\n2\n3\n"
             );
             assert_eq!(
-                &*write_test_script(&format!(
+                &*write_test_script(&Str::from(format!(
                     "SELECT id FROM t INDEXED BY asc_k WHERE k={key}; SELECT id FROM t INDEXED BY desc_k WHERE k=9"
-                ))?,
-                &*format!("{tail}\n9\n")
+                )))?,
+                &*Str::from(format!("{tail}\n9\n"))
             );
             if !wide {
-                let _ = write_test_script(&format!(
+                let _ = write_test_script(&Str::from(format!(
                     "DELETE FROM t WHERE id={tail}; INSERT INTO t VALUES(8,8,'back'); UPDATE t SET k=id WHERE id<50"
-                ))?;
+                )))?;
             }
         }
         Ok(())

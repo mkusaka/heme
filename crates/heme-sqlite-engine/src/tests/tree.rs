@@ -119,8 +119,8 @@ pub fn tt_key(k: u64, id: i64, width: u64) -> Result<Bytes, Error> {
 }
 
 pub fn tt_open(dir: &str, name: &str, image: &[u8], frames: u64) -> Result<Pager, Error> {
-    lp_seed(&format!("{dir}/{name}"), image)?;
-    let p = lp_open(&format!("{dir}/{name}"), dir, frames)?;
+    lp_seed(&Str::from(format!("{dir}/{name}")), image)?;
+    let p = lp_open(&Str::from(format!("{dir}/{name}")), dir, frames)?;
     Ok(p)
 }
 
@@ -756,7 +756,7 @@ fn tree_p05_page_1_takes_a_zero_cell_0x05_top_for_one_445_byte_schema_record_and
         )?,
         None => return Err(Error::Corrupt.into()),
     }
-    let main = lp_read(&format!("{dir}/db"))?;
+    let main = lp_read(&Str::from(format!("{dir}/db")))?;
     assert!(
         main[100] == PAGE_INTERIOR_TABLE
             && main[103] == 0
@@ -783,7 +783,7 @@ fn tree_a_three_level_index_root_delete_installs_the_wider_predecessor_exactly_o
     let dir = tmp.path();
     for &wide in [34u64, 110].iter() {
         let image = tt_image(512, 0, &[PAGE_LEAF_TABLE, PAGE_LEAF_INDEX], 0)?;
-        let p = tt_open(dir, &format!("db{wide}"), &image, 4)?;
+        let p = tt_open(dir, &Str::from(format!("db{wide}")), &image, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         let spec = tt_index(3);
@@ -829,11 +829,11 @@ fn tree_committed_trees_reopen_intact_and_an_aborted_transaction_leaves_no_trace
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let image = tt_image(512, 0, &[PAGE_LEAF_TABLE], 0)?;
-    lp_seed(&format!("{dir}/db"), &image)?;
+    lp_seed(&Str::from(format!("{dir}/db")), &image)?;
     let spec = tt_table(2);
     let mut w = tree_work();
     {
-        let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+        let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         begin(p, Transaction::Explicit)?;
@@ -855,7 +855,7 @@ fn tree_committed_trees_reopen_intact_and_an_aborted_transaction_leaves_no_trace
             None => return Err(Error::Corrupt.into()),
         }
     }
-    let q = lp_open(&format!("{dir}/db"), dir, 4)?;
+    let q = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut q_scope = Scoped::new(q, Pager::close);
     let q = &mut *q_scope;
     assert_eq!(tt_scan(q, &spec, Direction::Asc)?.len() as u64, 150);
@@ -1035,12 +1035,12 @@ fn space_freelist_pages_preserves_encounter_order_across_trunks_and_rejects_cycl
     // 0: zero trunk + nonzero count; 1: self-cycle 2->2; 2: 2-trunk cycle 2->3->2;
     // 3: duplicate leaf 3 across trunks 2 and 4; 4: leaf equals trunk 2;
     // 5: inflated header count > page_count - 1; 6: trunk leaf count exceeds remaining.
-    let cases: &[(String, u64, u32, u32, &[(u64, u32)])] = &[
-        ("zbad".to_string(), 4, 0, 1, &[]),
-        ("cyc1".to_string(), 4, 2, 3, &[(512, 2)]),
-        ("cyc2".to_string(), 6, 2, 4, &[(512, 3), (1024, 2)]),
+    let cases: &[(Str, u64, u32, u32, &[(u64, u32)])] = &[
+        (Str::lit("zbad"), 4, 0, 1, &[]),
+        (Str::lit("cyc1"), 4, 2, 3, &[(512, 2)]),
+        (Str::lit("cyc2"), 6, 2, 4, &[(512, 3), (1024, 2)]),
         (
-            "dupl".to_string(),
+            Str::lit("dupl"),
             6,
             2,
             4,
@@ -1053,9 +1053,9 @@ fn space_freelist_pages_preserves_encounter_order_across_trunks_and_rejects_cycl
                 (1544, 3),
             ],
         ),
-        ("lself".to_string(), 4, 2, 2, &[(516, 1), (520, 2)]),
-        ("huge".to_string(), 4, 2, 0x7fff_ffff, &[]),
-        ("over".to_string(), 6, 2, 2, &[(516, 2), (520, 3), (524, 4)]),
+        (Str::lit("lself"), 4, 2, 2, &[(516, 1), (520, 2)]),
+        (Str::lit("huge"), 4, 2, 0x7fff_ffff, &[]),
+        (Str::lit("over"), 6, 2, 2, &[(516, 2), (520, 3), (524, 4)]),
     ];
     for c in cases.iter() {
         let img = tt_image(512, 32, &[], c.1)?;
@@ -1127,7 +1127,7 @@ fn space_trailers_survive_reuse_at_their_physical_addresses_and_new_addresses_ge
     let mut original = 3u64;
     for round in 0..4u64 {
         begin(p, Transaction::Explicit)?;
-        let _ = push_mark(p, LevelName::Named("grow".to_string()))?;
+        let _ = push_mark(p, LevelName::Named(Str::lit("grow")))?;
         for i in 0..12u64 {
             if round == 0 {
                 tt_put(p, &spec, i as i64, 90, &mut w)?;
@@ -1163,7 +1163,7 @@ fn space_trailers_survive_reuse_at_their_physical_addresses_and_new_addresses_ge
         }
     }
     assert!(tt_account(p, &[tt_table(2), tt_index(3)], &[1])?);
-    let main = lp_read(&format!("{dir}/db"))?;
+    let main = lp_read(&Str::from(format!("{dir}/db")))?;
     let pages = main.len() as u64 / 512;
     assert_eq!(pages, page_count(p));
     for n in 0..pages {
@@ -1182,8 +1182,8 @@ fn space_the_extent_skips_the_lock_page_when_it_grows_past_1_gib_at_4096_bytes()
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    uj_sparse(&format!("{dir}/db"), 262144)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    uj_sparse(&Str::from(format!("{dir}/db")), 262144)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -1231,20 +1231,20 @@ fn tree_random_long_sequences_at_512_bytes_and_four_frames_match_a_model_commit_
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let image = tt_image(512, 16, &[PAGE_LEAF_TABLE, PAGE_LEAF_INDEX], 0)?;
-    lp_seed(&format!("{dir}/db"), &image)?;
+    lp_seed(&Str::from(format!("{dir}/db")), &image)?;
     let spec = tt_table(2);
     let ix = tt_index(3);
     let mut w = tree_work();
     let keys = 300u64;
     let mut model = vec![0; keys as usize];
-    let mut rng = Rng::seeded(7);
+    let mut rng = Rng { state: 7 };
     for round in 0..3u64 {
-        let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+        let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         begin(p, Transaction::Explicit)?;
         for _op in 0..700u64 {
-            let r = rng.next_u64();
+            let r = rng.next();
             let k = r % keys;
             let width = if (r >> 12) % 23 == 0 {
                 600 + (r >> 20) % 900
@@ -1284,7 +1284,7 @@ fn tree_random_long_sequences_at_512_bytes_and_four_frames_match_a_model_commit_
         if round == 1 {
             abort(p)?;
             for _undo in 0..700u64 {
-                let _ = rng.next_u64();
+                let _ = rng.next();
             }
         } else {
             match seal(p)? {
@@ -1304,7 +1304,7 @@ fn tree_random_long_sequences_at_512_bytes_and_four_frames_match_a_model_commit_
         }
         if round == 1 {
             // The aborted round's model changes are undone by replaying the committed state.
-            let q = lp_open(&format!("{dir}/db"), dir, 4)?;
+            let q = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
             let mut q_scope = Scoped::new(q, Pager::close);
             let q = &mut *q_scope;
             let back = tt_scan(q, &spec, Direction::Asc)?;
@@ -1413,7 +1413,7 @@ fn tree_a_virtual_database_materializes_page_1_once_before_its_first_node_write_
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let p = acquire(&format!("{dir}/db"), Access::Exclusive, dir)?;
+    let p = acquire(&Str::from(format!("{dir}/db")), Access::Exclusive, dir)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     virtual_geometry(p, 512, 0)?;
@@ -1457,8 +1457,8 @@ fn tree_a_virtual_database_materializes_page_1_once_before_its_first_node_write_
         )?,
         None => return Err(Error::Corrupt.into()),
     }
-    assert!(!is_virtual(p) && lp_read(&format!("{dir}/db"))?.len() == 1024);
-    let q = lp_open(&format!("{dir}/db"), dir, 4)?;
+    assert!(!is_virtual(p) && lp_read(&Str::from(format!("{dir}/db")))?.len() == 1024);
+    let q = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut q_scope = Scoped::new(q, Pager::close);
     let q = &mut *q_scope;
     let got = tt_scan(q, &tt_table(2), Direction::Asc)?;
@@ -1831,7 +1831,7 @@ fn tr_remove_hit_matches_fast_paths_1_0_error_and_poison_phase_on_corrupt_freebl
         let gap_img = tt_corrupt_gap_image()?;
         let mut phases: [u8; 2] = [0, 0];
         for run in 0u64..2 {
-            let p = tt_open("/", &format!("rem-gap-{run}"), &gap_img, 16)?;
+            let p = tt_open("/", &Str::from(format!("rem-gap-{run}")), &gap_img, 16)?;
             let mut p_scope = Scoped::new(p, Pager::close);
             let p = &mut *p_scope;
             p.fast_paths = run == 0;
@@ -1870,7 +1870,7 @@ fn tr_remove_hit_matches_fast_paths_1_0_error_and_poison_phase_on_corrupt_freebl
             frag_img[(base + ob + k) as usize] = (&cb)[k as usize];
         }
         for run in 0u64..2 {
-            let p = tt_open("/", &format!("rem-frag-{run}"), &frag_img, 16)?;
+            let p = tt_open("/", &Str::from(format!("rem-frag-{run}")), &frag_img, 16)?;
             let mut p_scope = Scoped::new(p, Pager::close);
             let p = &mut *p_scope;
             p.fast_paths = run == 0;

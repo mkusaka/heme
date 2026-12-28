@@ -280,7 +280,7 @@ pub fn index_uses_coll(ix: &DbIndex, coll: Collation) -> bool {
     false
 }
 
-pub fn reindex_targets(cat: &Catalog, name: &Option<String>) -> Result<Vec<(u64, TreeId)>, Error> {
+pub fn reindex_targets(cat: &Catalog, name: &Option<Str>) -> Result<Vec<(u64, TreeId)>, Error> {
     let mut targets: Vec<(u64, TreeId)> = Vec::new();
     let coll = match name {
         Some(n) => collation(n),
@@ -344,7 +344,7 @@ pub fn acquire_auto_write_lock(s: &mut Session) -> Result<bool, Error> {
     Ok(false)
 }
 
-pub fn reindex_control(s: &mut Session, name: &Option<String>) -> Result<(), Error> {
+pub fn reindex_control(s: &mut Session, name: &Option<Str>) -> Result<(), Error> {
     require_writer(s)?;
     let auto_lock = acquire_auto_write_lock(s)?;
     let result: Result<_, Error> = (|| {
@@ -1206,7 +1206,7 @@ pub fn ss_schema_row(
 pub fn ss_drop_rows(
     p: &mut Pager,
     cat: &Catalog,
-    names: &[String],
+    names: &[Str],
     tmp: &mut TreeWork,
 ) -> Result<(), Error> {
     // Never unlink a trigger by the spelling of its own name: it may
@@ -1515,11 +1515,7 @@ pub fn ss_create_target(
 
 /// Every CHECK must compile and bind against its table as a plain scalar
 /// expression.
-pub fn ss_check_exprs(
-    t: &Table,
-    checks: &[String],
-    retained: &mut u64,
-) -> Result<Vec<Query>, Error> {
+pub fn ss_check_exprs(t: &Table, checks: &[Str], retained: &mut u64) -> Result<Vec<Query>, Error> {
     let mut bound: Vec<Query> = Vec::new();
     for text in checks.iter() {
         let mut q = parse_schema_expr(text)?;
@@ -1697,5 +1693,5 @@ pub enum SchemaEdit {
     CreateIndex(DbIndex),
     CreateFts(FtsTable),
     Delta(SchemaDelta),
-    Drop(Vec<String>, Vec<TreeId>),
+    Drop(Vec<Str>, Vec<TreeId>),
 }

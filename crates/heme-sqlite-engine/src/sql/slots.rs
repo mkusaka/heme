@@ -632,7 +632,7 @@ pub fn set_limit(q: &mut Query, first: i64, second: i64, swap: bool) {
 #[derive(Debug)]
 pub struct ReadFragment {
     pub base: Option<u64>,
-    pub sql: String,
+    pub sql: Str,
     pub query: Query,
 }
 
@@ -671,7 +671,7 @@ pub fn child_query(env: &mut Scope<'_>, sql: &str, base: Option<u64>) -> Result<
             // caller-owned plan retains the unbound expression arena.
             env.fragments.push(ReadFragment {
                 base,
-                sql: sql.to_string(),
+                sql: sql.to_text(),
                 query: q.clone(),
             });
             Ok(q)

@@ -49,7 +49,7 @@ pub enum ScratchRole {
 #[derive(Debug)]
 pub enum ScratchPolicy {
     ReadOnly,
-    Directory(String),
+    Directory(Str),
     Memory,
 }
 
@@ -746,11 +746,11 @@ pub fn ws_close_slot(slot: &mut Option<PrivateFile>) {
     }
 }
 
-pub fn ws_leaf(role: ScratchRole) -> String {
+pub fn ws_leaf(role: ScratchRole) -> Str {
     match role {
-        ScratchRole::Metadata => "bsqlite-meta".to_string(),
-        ScratchRole::Bodies => "bsqlite-body".to_string(),
-        ScratchRole::Spool => "bsqlite-spool".to_string(),
+        ScratchRole::Metadata => Str::lit("bsqlite-meta"),
+        ScratchRole::Bodies => Str::lit("bsqlite-body"),
+        ScratchRole::Spool => Str::lit("bsqlite-spool"),
     }
 }
 

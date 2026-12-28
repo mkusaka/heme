@@ -20,7 +20,7 @@ pub fn gsx_run(sql: &str) -> Result<Outcome, Error> {
     execute(p, &mut q, &s, &mut out)
 }
 
-pub fn gsx_sql(sql: &str) -> Result<String, Error> {
+pub fn gsx_sql(sql: &str) -> Result<Str, Error> {
     let p = Pager::open("/gs.db")?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
@@ -28,7 +28,7 @@ pub fn gsx_sql(sql: &str) -> Result<String, Error> {
     let mut q = parse_select(sql)?;
     let mut out = Bytes::with_capacity(256);
     let _ = execute(p, &mut q, &s, &mut out)?;
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn flat_aggregate_pools_and_sample_arenas_preserve_minmax_tie_break_distinct_con
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE ga(g TEXT, v INTEGER, s TEXT, tag TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE ga(g TEXT, v INTEGER, s TEXT, tag TEXT);");
         ddl.push_str("INSERT INTO ga VALUES('a',10,'x','a10'),('a',2,'y','a2'),('a',2,'x','a2b'),('a',20,'Z','a20'),('a',NULL,NULL,'anull');");
         ddl.push_str("INSERT INTO ga VALUES('b',NULL,'m','b1'),('b',NULL,'n','b2');");
         ddl.push_str("INSERT INTO ga VALUES('c',7,'p','c7'),('c',3,'q','c3'),('c',15,'p','c15');");
@@ -439,7 +439,7 @@ fn radix_text_group_order_handles_shared_prefixes_and_embedded_nul_keys() -> Tes
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE gp(k TEXT, v INTEGER);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE gp(k TEXT, v INTEGER);");
         ddl.push_str("INSERT INTO gp VALUES('shared_prefix_002',2),('shared_prefix_001',1),('shared_prefix_010',10),('a',1),('a' || char(0) || 'b',2),('ab',3),('shared_prefix_001',4);");
         let _ = write_test_script(&ddl)?;
         assert_eq!(
@@ -589,18 +589,22 @@ fn radix_text_group_order_handles_long_shared_prefixes_past_depth_cap_with_embed
         let _fs = MemRoot::new();
 
         let pfx = "'0123456789abcdef' || char(0) || '0123456789abcdef' || char(0) || '0123456789abcdef' || char(0) || '0123456789abcdef' || char(0)";
-        let mut ddl = "CREATE TABLE gpl(k TEXT, v INTEGER);".to_string();
-        ddl.push_str(&format!("INSERT INTO gpl VALUES(NULL, 100),({pfx}, 200);"));
+        let mut ddl = Str::lit("CREATE TABLE gpl(k TEXT, v INTEGER);");
+        ddl.push_str(&Str::from(format!(
+            "INSERT INTO gpl VALUES(NULL, 100),({pfx}, 200);"
+        )));
         for i in 0..48u64 {
             let code = (i * 17 + 13) % 48;
             if code % 3 == 0 {
-                ddl.push_str(&format!("INSERT INTO gpl VALUES({pfx} || char(0) || '{code}', 1),({pfx} || char(0) || '{code}', 2);"));
+                ddl.push_str(&Str::from(format!("INSERT INTO gpl VALUES({pfx} || char(0) || '{code}', 1),({pfx} || char(0) || '{code}', 2);")));
             } else if code % 3 == 1 {
-                ddl.push_str(&format!(
+                ddl.push_str(&Str::from(format!(
                     "INSERT INTO gpl VALUES({pfx} || 'a' || char(0) || '{code}', 3);"
-                ));
+                )));
             } else {
-                ddl.push_str(&format!("INSERT INTO gpl VALUES({pfx} || 'b{code}', 4);"));
+                ddl.push_str(&Str::from(format!(
+                    "INSERT INTO gpl VALUES({pfx} || 'b{code}', 4);"
+                )));
             }
         }
         let _ = write_test_script(&ddl)?;
@@ -970,7 +974,7 @@ fn group_by_skips_samples_only_for_exact_binary_text_null_keys_and_preserves_rep
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE gbin(k TEXT, v INTEGER, pad TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE gbin(k TEXT, v INTEGER, pad TEXT);");
         ddl.push_str("CREATE TABLE gnc(k TEXT COLLATE NOCASE, v INTEGER);");
         ddl.push_str("CREATE TABLE grt(k TEXT COLLATE RTRIM, v INTEGER);");
         ddl.push_str("CREATE TABLE gany(k, v INTEGER, pad TEXT);");
@@ -1108,7 +1112,7 @@ fn group_by_direct_sample_skip_order_by_limit_ties_overflow_error_and_max_retain
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE w(k TEXT, v INTEGER, pad TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE w(k TEXT, v INTEGER, pad TEXT);");
         ddl.push_str("CREATE TABLE wn(k TEXT COLLATE NOCASE, v INTEGER, pad TEXT);");
         ddl.push_str("CREATE TABLE wi(k INTEGER, v INTEGER, pad TEXT);");
         ddl.push_str("CREATE TABLE ov(k TEXT, v INTEGER);");
@@ -2367,7 +2371,7 @@ fn key_only_multi_charges_key_arena_backing_capacity_and_enforces_max_retained()
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -2387,7 +2391,7 @@ fn key_only_multi_charges_key_arena_backing_capacity_and_enforces_max_retained()
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -2744,9 +2748,9 @@ fn key_only_multi_8_kib_counterexample_and_add_agg_near_max_retained_match_fast_
                 db,
                 "SELECT b, count(DISTINCT s) FROM ta WHERE id <= 1125 GROUP BY a, b ORDER BY b",
             )?;
-            let modes: [String; 2] = [
-                "PRAGMA bsqlite_fast_paths = 0;".to_string(),
-                "PRAGMA bsqlite_fast_paths = 1;".to_string(),
+            let modes: [Str; 2] = [
+                Str::lit("PRAGMA bsqlite_fast_paths = 0;"),
+                Str::lit("PRAGMA bsqlite_fast_paths = 1;"),
             ];
             for m in modes.iter() {
                 let _ = db.exec(m)?;
@@ -2859,11 +2863,11 @@ fn bytes_cmp_matches_byte_wise_ordering_across_lengths_and_unsigned_bytes() -> T
 
 #[test]
 fn groupindex_keys_hashes_with_sipkey_across_distinct_keys_and_rehashes() -> TestResult {
-    let key_a = SipKey::from_bytes(&[
+    let key_a = SipKey::from_bytes([
         0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
         0x10,
     ]);
-    let key_b = SipKey::from_bytes(&[
+    let key_b = SipKey::from_bytes([
         0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87, 0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e,
         0x0f,
     ]);
@@ -2979,11 +2983,11 @@ fn groupindex_keys_hashes_with_sipkey_across_distinct_keys_and_rehashes() -> Tes
 
 #[test]
 fn results_distinct_and_aggaux_seen_accept_distinct_non_zero_sipkeys() -> TestResult {
-    let key_a = SipKey::from_bytes(&[
+    let key_a = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x01,
     ]);
-    let key_b = SipKey::from_bytes(&[
+    let key_b = SipKey::from_bytes([
         0x02, 0x13, 0x24, 0x35, 0x46, 0x57, 0x68, 0x79, 0x8a, 0x9b, 0xac, 0xbd, 0xce, 0xdf, 0xe0,
         0xf1,
     ]);
@@ -3046,18 +3050,29 @@ fn results_distinct_and_aggaux_seen_accept_distinct_non_zero_sipkeys() -> TestRe
             acc_a
                 .results
                 .distinct
-                .index_of(&kb)
-                .ok_or(NotFound)
+                .index_of_slice_opt(&kb)
+                .ok_or(NotFound {})
                 .is_err()
         );
         acc_a.results.distinct.insert(own_bytes(&kb), 1);
         assert!(matches!(
-            acc_a.results.distinct.index_of(&kb).ok_or(NotFound).ok(),
+            acc_a
+                .results
+                .distinct
+                .index_of_slice_opt(&kb)
+                .ok_or(NotFound {})
+                .ok(),
             Some(_)
         ));
-        assert!(matches!(acc_b.results.distinct.index_of(&kb), None));
+        assert!(matches!(
+            acc_b.results.distinct.index_of_slice_opt(&kb),
+            None
+        ));
         acc_b.results.distinct.insert(own_bytes(&kb), 1);
-        assert!(matches!(acc_b.results.distinct.index_of(&kb), Some(_)));
+        assert!(matches!(
+            acc_b.results.distinct.index_of_slice_opt(&kb),
+            Some(_)
+        ));
         let v = Val::Int(i as i64);
         assert!(add_distinct(
             v,
@@ -3105,7 +3120,9 @@ fn results_distinct_and_aggaux_seen_accept_distinct_non_zero_sipkeys() -> TestRe
         let db_b = Database::open_memory_rw_with_key(key_b)?;
         let mut db_b_scope = Scoped::new(db_b, Database::close);
         let db_b = &mut *db_b_scope;
-        let ddl = "CREATE TABLE d(g TEXT, v INT); INSERT INTO d VALUES ('x',1),('x',1),('x',2),('x',3),('x',4),('x',5),('x',6),('y',2),('y',2),('y',7);".to_string();
+        let ddl = Str::lit(
+            "CREATE TABLE d(g TEXT, v INT); INSERT INTO d VALUES ('x',1),('x',1),('x',2),('x',3),('x',4),('x',5),('x',6),('y',2),('y',2),('y',7);",
+        );
         let _ = db_a.exec(&ddl)?;
         let _ = db_b.exec(&ddl)?;
         let qa = db_a.query("SELECT DISTINCT v FROM d ORDER BY v")?;
@@ -3151,7 +3168,7 @@ fn results_distinct_and_aggaux_seen_accept_distinct_non_zero_sipkeys() -> TestRe
     }
 }
 
-pub fn gsx_route(db: &mut Database, sql: &str) -> Result<String, Error> {
+pub fn gsx_route(db: &mut Database, sql: &str) -> Result<Str, Error> {
     let s = load_schema(&mut db.session.pager)?;
     let mut q = parse_select(sql)?;
     let Some(ti) = s.table_index(&q.sources[0].name) else {
@@ -3184,9 +3201,9 @@ pub fn gsx_route(db: &mut Database, sql: &str) -> Result<String, Error> {
         &mut rel,
         &mut out,
     )? {
-        FastAggRun::Done(_) => Ok("done".to_string()),
-        FastAggRun::Ineligible => Ok("ineligible".to_string()),
-        FastAggRun::BailToGeneric => Ok("bail".to_string()),
+        FastAggRun::Done(_) => Ok(Str::lit("done")),
+        FastAggRun::Ineligible => Ok(Str::lit("ineligible")),
+        FastAggRun::BailToGeneric => Ok(Str::lit("bail")),
     }
 }
 

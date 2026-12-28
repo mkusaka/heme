@@ -185,8 +185,8 @@ fn undo_p09_lock_gap_bands_merge_sector_closures_and_omit_the_lock_page_exactly_
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    uj_sparse(&format!("{dir}/db"), 262177)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    uj_sparse(&Str::from(format!("{dir}/db")), 262177)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     let touch: Vec<u32> = vec![262146, 262146, 262160];
@@ -198,7 +198,7 @@ fn undo_p09_lock_gap_bands_merge_sector_closures_and_omit_the_lock_page_exactly_
     };
     assert!(first.first == 1 && first.last == 16 && count == 2 && pages == 32);
     assert!(records == 31 && 65536 + records * (4096 + 8) == 192_760);
-    let q = lp_open(&format!("{dir}/db"), dir, 4)?;
+    let q = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut q_scope = Scoped::new(q, Pager::close);
     let q = &mut *q_scope;
     begin(q, Transaction::Explicit)?;
@@ -227,8 +227,8 @@ fn undo_p09_shared_sectors_cover_old_neighbors_of_an_appended_page_and_of_a_remo
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let small = lp_pages(4096, 17)?;
-    lp_seed(&format!("{dir}/db"), &small)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    lp_seed(&Str::from(format!("{dir}/db")), &small)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -249,8 +249,8 @@ fn undo_p09_shared_sectors_cover_old_neighbors_of_an_appended_page_and_of_a_remo
     };
     assert!(first.first == 1 && first.last == 16 && count == 2 && records == 17);
     let wide = lp_pages(4096, 33)?;
-    lp_seed(&format!("{dir}/db2"), &wide)?;
-    let q = lp_open(&format!("{dir}/db2"), dir, 4)?;
+    lp_seed(&Str::from(format!("{dir}/db2")), &wide)?;
+    let q = lp_open(&Str::from(format!("{dir}/db2")), dir, 4)?;
     let mut q_scope = Scoped::new(q, Pager::close);
     let q = &mut *q_scope;
     begin(q, Transaction::Explicit)?;
@@ -280,7 +280,7 @@ fn undo_p09_armed_journal_geometry_at_512_4096_and_65536_bytes_per_page() -> Tes
     for &size in [512u64, 4096, 65536].iter() {
         let q = 65536 / size;
         let old = 2 * q + 1;
-        let path = format!("{dir}/db{size}");
+        let path = Str::from(format!("{dir}/db{size}"));
         let original = lp_pages(size, old)?;
         lp_seed(&path, &original)?;
         let p = lp_open(&path, dir, 4)?;
@@ -291,7 +291,7 @@ fn undo_p09_armed_journal_geometry_at_512_4096_and_65536_bytes_per_page() -> Tes
         let armed = arm_undo(p, &batch, SyncPolicy::Default);
         abort_sealed(p, batch);
         assert!(matches!(armed, Ok(_)));
-        let j = lp_read(&format!("{path}-journal"))?;
+        let j = lp_read(&Str::from(format!("{path}-journal")))?;
         let records = q + 1;
         let last = 65536 + (records - 1) * (size + 8);
         assert_eq!(j.len() as u64, 65536 + records * (size + 8));
@@ -341,13 +341,9 @@ fn undo_delete_publication_follows_the_verified_journal_arm_main_unlink_and_dire
             )?;
             let ev = lp_events(
                 start,
-                &[
-                    "/db".to_string(),
-                    "/db-journal".to_string(),
-                    "/".to_string(),
-                ],
+                &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
             )?;
-            let mut kinds: Vec<String> = Vec::new();
+            let mut kinds: Vec<Str> = Vec::new();
             for line in ev.iter() {
                 let kind = if line == "write /db-journal 0 1" {
                     "arm"
@@ -369,7 +365,7 @@ fn undo_delete_publication_follows_the_verified_journal_arm_main_unlink_and_dire
                     line
                 };
                 if !kind.is_empty() && (kinds.is_empty() || kinds[kinds.len() - 1] != *kind) {
-                    kinds.push(kind.to_string());
+                    kinds.push(kind.to_text());
                 }
             }
             let want = [
@@ -400,8 +396,8 @@ fn undo_a_header_only_delete_commit_changes_only_page_1_counters_and_the_version
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(12)?;
-    lp_seed(&format!("{dir}/db"), &original)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    lp_seed(&Str::from(format!("{dir}/db")), &original)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Auto)?;
@@ -422,8 +418,8 @@ fn undo_a_header_only_delete_commit_changes_only_page_1_counters_and_the_version
         )?,
         None => return Err(Error::Corrupt.into()),
     }
-    let main = lp_read(&format!("{dir}/db"))?;
-    assert!(main.len() == original.len() && !lp_exists(&format!("{dir}/db-journal"))?);
+    let main = lp_read(&Str::from(format!("{dir}/db")))?;
+    assert!(main.len() == original.len() && !lp_exists(&Str::from(format!("{dir}/db-journal")))?);
     for i in 0..main.len() as u64 {
         let header_field = (i >= 24 && i < 28) || (i >= 60 && i < 64) || (i >= 92 && i < 100);
         if !header_field {
@@ -432,7 +428,7 @@ fn undo_a_header_only_delete_commit_changes_only_page_1_counters_and_the_version
     }
     assert!(be32(&main, 60)? == 9 && be32(&main, 24)? == 1 && be32(&main, 92)? == 1);
     assert_eq!(be32(&main, 96)?, 3_055_000);
-    let q = lp_open(&format!("{dir}/db"), dir, 4)?;
+    let q = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut q_scope = Scoped::new(q, Pager::close);
     let q = &mut *q_scope;
     assert_eq!(header(q).user_version, 9);
@@ -809,13 +805,13 @@ fn undo_a_multi_segment_stock_spill_journal_replays_every_segment_from_its_own_s
 }
 
 // ---- Undo-journal regressions -----------------------------------------------
-pub fn uj_kind(e: Error) -> String {
+pub fn uj_kind(e: Error) -> Str {
     match e {
-        Error::Corrupt => "Corrupt".to_string(),
-        Error::Unsupported => "Unsupported".to_string(),
-        Error::Truncated => "Truncated".to_string(),
-        Error::Busy => "Busy".to_string(),
-        _ => "other".to_string(),
+        Error::Corrupt => Str::lit("Corrupt"),
+        Error::Unsupported => Str::lit("Unsupported"),
+        Error::Truncated => Str::lit("Truncated"),
+        Error::Busy => Str::lit("Busy"),
+        _ => Str::lit("other"),
     }
 }
 
@@ -979,12 +975,12 @@ fn undo_p0_2_a_super_journal_footer_a_corrupt_or_torn_armed_segment_2_and_foreig
         let mut foreign = Bytes::new();
         foreign.extend_from_slice(&base);
         foreign.extend_from_slice(b"garbage!garbage!garbage!garbage!");
-        let cases: Vec<(Bytes, String)> = vec![
-            (sj, "Unsupported".to_string()),
-            (bare, "Unsupported".to_string()),
-            (corrupt, "Corrupt".to_string()),
-            (torn, "Truncated".to_string()),
-            (foreign, "Unsupported".to_string()),
+        let cases: Vec<(Bytes, Str)> = vec![
+            (sj, Str::lit("Unsupported")),
+            (bare, Str::lit("Unsupported")),
+            (corrupt, Str::lit("Corrupt")),
+            (torn, Str::lit("Truncated")),
+            (foreign, Str::lit("Unsupported")),
         ];
         for c in cases.iter() {
             lp_seed("/db", &damaged)?;
@@ -1115,11 +1111,7 @@ fn undo_p0_3_a_commit_over_an_unrestored_hot_journal_restores_main_first_and_pub
             );
             let ev = lp_events(
                 start,
-                &[
-                    "/db".to_string(),
-                    "/db-journal".to_string(),
-                    "/".to_string(),
-                ],
+                &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
             )?;
             // The old journal is retired after main is restored and drained,
             // before the new journal is written.
@@ -1260,22 +1252,24 @@ fn undo_p1_3_pinned_tagged_journals_recover_only_with_their_exact_layout() -> Te
         lheader.extend_from_slice(&stale_recs);
         let mut unknown = good.clone();
         store_u32_le(&mut unknown, 28, 0x4253_5103u32.swap_bytes());
-        let cases: Vec<(String, Bytes, String)> = vec![
-            ("/db".to_string(), swapped, "Corrupt".to_string()),
-            ("/db".to_string(), short, "Corrupt".to_string()),
-            ("/db".to_string(), sector, "Corrupt".to_string()),
-            ("/db".to_string(), longer, "Corrupt".to_string()),
-            ("/db".to_string(), unknown, "Unsupported".to_string()),
-            ("/ldb".to_string(), one, "Corrupt".to_string()),
-            ("/ldb".to_string(), ordinal, "Corrupt".to_string()),
-            ("/ldb".to_string(), lheader, "Corrupt".to_string()),
+        let cases: Vec<(Str, Bytes, Str)> = vec![
+            (Str::lit("/db"), swapped, Str::lit("Corrupt")),
+            (Str::lit("/db"), short, Str::lit("Corrupt")),
+            (Str::lit("/db"), sector, Str::lit("Corrupt")),
+            (Str::lit("/db"), longer, Str::lit("Corrupt")),
+            (Str::lit("/db"), unknown, Str::lit("Unsupported")),
+            (Str::lit("/ldb"), one, Str::lit("Corrupt")),
+            (Str::lit("/ldb"), ordinal, Str::lit("Corrupt")),
+            (Str::lit("/ldb"), lheader, Str::lit("Corrupt")),
         ];
         for c in cases.iter() {
             let image = if c.0 == "/db" { &damaged } else { &ldamaged };
             lp_seed(&c.0, image)?;
-            lp_seed(&format!("{}-journal", c.0), &c.1)?;
+            lp_seed(&Str::from(format!("{}-journal", c.0)), &c.1)?;
             assert!(uj_refused(&c.0, &c.2));
-            assert!(uj_same(&c.0, image)? && uj_same(&format!("{}-journal", c.0), &c.1)?);
+            assert!(
+                uj_same(&c.0, image)? && uj_same(&Str::from(format!("{}-journal", c.0)), &c.1)?
+            );
         }
         Ok(())
     }
@@ -1415,11 +1409,7 @@ fn undo_r2_p0_1_a_torn_genesis_main_beside_its_armed_journal_is_truncated_before
                 let ok = uj_genesis_commit(9, k)?;
                 let ev = lp_events(
                     start,
-                    &[
-                        "/db".to_string(),
-                        "/db-journal".to_string(),
-                        "/".to_string(),
-                    ],
+                    &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
                 )?;
                 let cut = lp_first(&ev, "trunc /db 0");
                 let gone = lp_first(&ev, "remove /db-journal");
@@ -1538,7 +1528,7 @@ fn undo_r2_p1_1_restore_hot_refuses_inside_a_transaction_or_without_exclusive_ac
     }
 }
 
-pub fn uj_sync_trace(policy: SyncPolicy) -> Result<Vec<String>, Error> {
+pub fn uj_sync_trace(policy: SyncPolicy) -> Result<Vec<Str>, Error> {
     let original = numbered_pages(12)?;
     lp_seed("/db", &original)?;
     let p = lp_open("/db", "/", 4)?;
@@ -1560,13 +1550,9 @@ pub fn uj_sync_trace(policy: SyncPolicy) -> Result<Vec<String>, Error> {
     )?;
     let ev = lp_events(
         start,
-        &[
-            "/db".to_string(),
-            "/db-journal".to_string(),
-            "/".to_string(),
-        ],
+        &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
     )?;
-    let mut kinds: Vec<String> = Vec::new();
+    let mut kinds: Vec<Str> = Vec::new();
     for line in ev.iter() {
         let kind = if line == "write /db-journal 0 1" {
             "arm"
@@ -1588,7 +1574,7 @@ pub fn uj_sync_trace(policy: SyncPolicy) -> Result<Vec<String>, Error> {
             line
         };
         if !kind.is_empty() && (kinds.is_empty() || kinds[kinds.len() - 1] != *kind) {
-            kinds.push(kind.to_string());
+            kinds.push(kind.to_text());
         }
     }
     Ok(kinds)
@@ -1597,31 +1583,31 @@ pub fn uj_sync_trace(policy: SyncPolicy) -> Result<Vec<String>, Error> {
 #[test]
 fn undo_delete_honors_synchronous_full_extra_5_syncs_normal_3_syncs_and_off_0_syncs() -> TestResult
 {
-    let full: Vec<String> = vec![
-        "write J".to_string(),
-        "sync J".to_string(),
-        "arm".to_string(),
-        "sync J".to_string(),
-        "sync D".to_string(),
-        "write M".to_string(),
-        "sync M".to_string(),
-        "remove J".to_string(),
-        "sync D".to_string(),
+    let full: Vec<Str> = vec![
+        Str::lit("write J"),
+        Str::lit("sync J"),
+        Str::lit("arm"),
+        Str::lit("sync J"),
+        Str::lit("sync D"),
+        Str::lit("write M"),
+        Str::lit("sync M"),
+        Str::lit("remove J"),
+        Str::lit("sync D"),
     ];
-    let normal: Vec<String> = vec![
-        "write J".to_string(),
-        "arm".to_string(),
-        "sync J".to_string(),
-        "sync D".to_string(),
-        "write M".to_string(),
-        "sync M".to_string(),
-        "remove J".to_string(),
+    let normal: Vec<Str> = vec![
+        Str::lit("write J"),
+        Str::lit("arm"),
+        Str::lit("sync J"),
+        Str::lit("sync D"),
+        Str::lit("write M"),
+        Str::lit("sync M"),
+        Str::lit("remove J"),
     ];
-    let off: Vec<String> = vec![
-        "write J".to_string(),
-        "arm".to_string(),
-        "write M".to_string(),
-        "remove J".to_string(),
+    let off: Vec<Str> = vec![
+        Str::lit("write J"),
+        Str::lit("arm"),
+        Str::lit("write M"),
+        Str::lit("remove J"),
     ];
     for &policy in [
         SyncPolicy::Full,
@@ -1694,11 +1680,7 @@ fn undo_1_mib_publication_run_coalesces_multi_sector_writes_preserves_extra_veri
             Pager::close(p);
             let ev = lp_events(
                 start,
-                &[
-                    "/db".to_string(),
-                    "/db-journal".to_string(),
-                    "/".to_string(),
-                ],
+                &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
             )?;
             let mut j_writes = 0u64;
             let mut m_writes = 0u64;

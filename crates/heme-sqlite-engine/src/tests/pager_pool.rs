@@ -966,7 +966,7 @@ fn pager_a_real_sparse_extent_past_1_gib_stops_a_sequential_refill_at_the_lock_p
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/sparse");
+    let path = Str::from(format!("{dir}/sparse"));
     let fd = fs::open(&path, OpenHow::CreateNew)?;
     let _fd_guard = Scoped::new(fd, close_quiet);
     let mut h = virtual_head();
@@ -1142,13 +1142,12 @@ fn scan_page_caches_cold_pool_wal_between_scans_preserves_snapshot_isolation_and
             let w = Database::open_writer("/db", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
-            let mut sql =
-                "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; BEGIN;".to_string();
+            let mut sql = Str::lit("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; BEGIN;");
             for i in 1..2001i64 {
-                sql.push_str(&format!(
+                sql.push_str(&Str::from(format!(
                     " INSERT INTO t VALUES({i}, {}, 'pppppppppppppppppppppppppppppppp');",
                     i * 5
-                ));
+                )));
             }
             sql.push_str(" COMMIT;");
             let _ = w.exec(&sql)?;
@@ -1842,19 +1841,26 @@ fn tiny_cache_size_with_heavy_eviction_savepoint_rollback_and_integrity_check() 
     {
         let _fs = MemRoot::new();
 
-        let mut script = "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT); INSERT INTO t VALUES(1, 10, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');".to_string();
+        let mut script = Str::lit(
+            "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT); INSERT INTO t VALUES(1, 10, '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');",
+        );
         for _ in 0u64..11 {
-            script = format!("{script} INSERT INTO t(v, pad) SELECT v + 1, pad FROM t;");
+            script = Str::from(format!(
+                "{script} INSERT INTO t(v, pad) SELECT v + 1, pad FROM t;"
+            ));
         }
         if true {
             let w = Database::open_writer("/tiny_evict", "")?;
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
-            let _ = w.exec(&format!("BEGIN; {script} COMMIT;"))?;
+            let _ = w.exec(&Str::from(format!("BEGIN; {script} COMMIT;")))?;
             let _ = w.exec("PRAGMA cache_size = -64;")?;
             for i in 1..400i64 {
                 let id = ((i * 97) % 2048) + 1;
-                assert_eq!(pl_int(w, &format!("SELECT k FROM t WHERE k = {id}"))?, id);
+                assert_eq!(
+                    pl_int(w, &Str::from(format!("SELECT k FROM t WHERE k = {id}")))?,
+                    id
+                );
             }
             let v777 = pl_int(w, "SELECT v FROM t WHERE k = 777")?;
             let _ = w.exec("BEGIN; SAVEPOINT s1; UPDATE t SET v = -999 WHERE k % 13 = 0; ROLLBACK TO s1; RELEASE s1; UPDATE t SET v = v + 100 WHERE k = 777; COMMIT;")?;
@@ -1870,7 +1876,10 @@ fn tiny_cache_size_with_heavy_eviction_savepoint_rollback_and_integrity_check() 
         assert!(pl_text_eq(r, "PRAGMA integrity_check", "ok")?);
         for i in 1..300i64 {
             let id = ((i * 53) % 2048) + 1;
-            assert_eq!(pl_int(r, &format!("SELECT k FROM t WHERE k = {id}"))?, id);
+            assert_eq!(
+                pl_int(r, &Str::from(format!("SELECT k FROM t WHERE k = {id}")))?,
+                id
+            );
         }
         assert!(!r.session.pager.pool.proven_main.block_gen.is_empty());
         Ok(())
@@ -2002,7 +2011,7 @@ fn delete_mode_releases_shared_lock_between_autocommit_statements_and_refreshes_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -2138,7 +2147,7 @@ fn delete_mode_active_read_transaction_blocks_writers_until_commit_or_rollback()
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -2200,7 +2209,7 @@ fn delete_mode_deferred_write_upgrade_contention_rollback_and_wal_mode_switch() 
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -2402,7 +2411,7 @@ fn delete_mode_detects_replaced_file_while_idle_and_honors_locking_mode_exclusiv
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -2412,7 +2421,7 @@ fn delete_mode_detects_replaced_file_while_idle_and_honors_locking_mode_exclusiv
         let mut ro_scope = Scoped::new(ro, Database::close);
         let ro = &mut *ro_scope;
         // Replaced file between statements refuses Busy without touching replacement or poisoning.
-        fs::rename(&path, &format!("{dir}/old"))?;
+        fs::rename(&path, &Str::from(format!("{dir}/old")))?;
         fs::write(&path, &[])?;
         assert!(matches!(a.query("SELECT v FROM t"), Err(Error::Busy)));
         assert!(matches!(ro.query("SELECT v FROM t"), Err(Error::Busy)));
@@ -2422,7 +2431,7 @@ fn delete_mode_detects_replaced_file_while_idle_and_honors_locking_mode_exclusiv
         );
         assert_eq!(fs::stat(&path)?.len, 0);
         fs::remove(&path)?;
-        fs::rename(&format!("{dir}/old"), &path)?;
+        fs::rename(&Str::from(format!("{dir}/old")), &path)?;
         assert_eq!(pl_int(a, "SELECT v FROM t")?, 7);
         assert_eq!(pl_int(ro, "SELECT v FROM t")?, 7);
         // PRAGMA locking_mode=EXCLUSIVE retains lock until NORMAL (or close).
@@ -2441,7 +2450,7 @@ fn delete_mode_detects_replaced_file_while_idle_and_honors_locking_mode_exclusiv
         );
         assert_eq!(pl_int(ro, "SELECT v FROM t")?, 7);
         // locking_mode=EXCLUSIVE set before CREATE TABLE on an absent DB retains lock after create.
-        let p2 = format!("{dir}/newdb");
+        let p2 = Str::from(format!("{dir}/newdb"));
         let c = Database::open_writer(&p2, dir)?;
         let mut c_scope = Scoped::new(c, Database::close);
         let c = &mut *c_scope;
@@ -2482,7 +2491,7 @@ fn delete_mode_wal_to_delete_releases_lock_hot_journal_reloads_and_pinned_refill
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
@@ -2497,7 +2506,7 @@ fn delete_mode_wal_to_delete_releases_lock_hot_journal_reloads_and_pinned_refill
         let _ = other.exec("INSERT INTO t VALUES(2, 58);")?;
         assert_eq!(pl_int(w, "SELECT sum(v) FROM t")?, 100);
         // Unlinked file while idle refuses Busy without poisoning.
-        let p3 = format!("{dir}/unlink_db");
+        let p3 = Str::from(format!("{dir}/unlink_db"));
         let u = Database::open_writer(&p3, dir)?;
         let mut u_scope = Scoped::new(u, Database::close);
         let u = &mut *u_scope;
@@ -2543,7 +2552,7 @@ fn delete_mode_wal_to_delete_releases_lock_hot_journal_reloads_and_pinned_refill
         let _ = other.exec("INSERT INTO t VALUES(4, 1);")?;
         assert_eq!(pl_int(w, "SELECT count(*) FROM t")?, 4);
         // Read-only database file (0444) opens, reads and releases cleanly.
-        let ro_path = format!("{dir}/ro.db");
+        let ro_path = Str::from(format!("{dir}/ro.db"));
         {
             let seed = Database::open_writer(&ro_path, dir)?;
             let mut seed_scope = Scoped::new(seed, Database::close);
@@ -2564,16 +2573,16 @@ fn delete_mode_wal_to_delete_releases_lock_hot_journal_reloads_and_pinned_refill
                     && !r_only.session.pager.read_lock_held
             );
             // Multi-page cache invalidation across external update on a small cache.
-            let mp = format!("{dir}/multi.db");
+            let mp = Str::from(format!("{dir}/multi.db"));
             let m1 = Database::open_writer(&mp, dir)?;
             let mut m1_scope = Scoped::new(m1, Database::close);
             let m1 = &mut *m1_scope;
             let _ = m1.exec("PRAGMA page_size=512; PRAGMA cache_size=8; CREATE TABLE m(k INTEGER PRIMARY KEY, pad TEXT);")?;
-            let mut sql = "BEGIN;".to_string();
+            let mut sql = Str::lit("BEGIN;");
             for i in 1i64..201 {
-                sql.push_str(&format!(
+                sql.push_str(&Str::from(format!(
                     " INSERT INTO m VALUES({i}, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');"
-                ));
+                )));
             }
             sql.push_str(" COMMIT;");
             let _ = m1.exec(&sql)?;
@@ -2663,14 +2672,14 @@ pub struct PlFsState {
     pub fail_range_unlock: bool,
     pub fail_recover_lock: u64,
     pub recover_attempts: u64,
-    pub swap_shm: String,
-    pub swap_target: String,
-    pub dms_link: Option<(String, String)>,
+    pub swap_shm: Str,
+    pub swap_target: Str,
+    pub dms_link: Option<(Str, Str)>,
     pub track_reads: bool,
     pub unlocked: bool,
     pub reads_after_unlock: u64,
     pub fail_shm_truncate: bool,
-    pub shm_create_race: String,
+    pub shm_create_race: Str,
 }
 
 pub trait PlFsCtrl {
@@ -2686,13 +2695,13 @@ pub trait PlFsCtrl {
     );
     fn set_shm_swap(&self, shm: &str, target: &str);
     fn set_dms_link(&self, alias: &str, target: &str);
-    fn take_dms_link(&self) -> Option<(String, String)>;
+    fn take_dms_link(&self) -> Option<(Str, Str)>;
     fn set_extra_faults(&self, shm_truncate: bool, shm_race: &str);
-    fn on_shm_create(&self) -> (bool, String);
+    fn on_shm_create(&self) -> (bool, Str);
     fn on_shm_truncate(&self) -> bool;
     fn on_whole_lock(&self) -> bool;
     fn on_range_unlock(&self) -> bool;
-    fn on_recover_lock(&self) -> (bool, String, String);
+    fn on_recover_lock(&self) -> (bool, Str, Str);
     fn recover_hits(&self) -> u64;
     fn start_read_track(&self);
     fn note_read(&self);
@@ -2713,14 +2722,14 @@ impl PlFsMem {
             fail_range_unlock: false,
             fail_recover_lock: 0,
             recover_attempts: 0,
-            swap_shm: String::new(),
-            swap_target: String::new(),
+            swap_shm: Str::new(),
+            swap_target: Str::new(),
             dms_link: None,
             track_reads: false,
             unlocked: false,
             reads_after_unlock: 0,
             fail_shm_truncate: false,
-            shm_create_race: String::new(),
+            shm_create_race: Str::new(),
         }));
         Rc::new(Self { state })
     }
@@ -2738,14 +2747,14 @@ impl PlFsCtrl for PlFsMem {
             s.fail_range_unlock = false;
             s.fail_recover_lock = 0;
             s.recover_attempts = 0;
-            s.swap_shm = String::new();
-            s.swap_target = String::new();
+            s.swap_shm = Str::new();
+            s.swap_target = Str::new();
             s.dms_link = None;
             s.track_reads = false;
             s.unlocked = false;
             s.reads_after_unlock = 0;
             s.fail_shm_truncate = false;
-            s.shm_create_race = String::new();
+            s.shm_create_race = Str::new();
         })(&mut *self.state.borrow_mut());
     }
     fn on_stat(&self) -> bool {
@@ -2771,16 +2780,16 @@ impl PlFsCtrl for PlFsMem {
     }
     fn set_shm_swap(&self, shm: &str, target: &str) {
         (|s: &mut PlFsState| -> () {
-            s.swap_shm = shm.to_string();
-            s.swap_target = target.to_string();
+            s.swap_shm = shm.to_text();
+            s.swap_target = target.to_text();
         })(&mut *self.state.borrow_mut());
     }
     fn set_dms_link(&self, alias: &str, target: &str) {
         (|s: &mut PlFsState| -> () {
-            s.dms_link = Some((alias.to_string(), target.to_string()));
+            s.dms_link = Some((alias.to_text(), target.to_text()));
         })(&mut *self.state.borrow_mut());
     }
-    fn take_dms_link(&self) -> Option<(String, String)> {
+    fn take_dms_link(&self) -> Option<(Str, Str)> {
         (|s: &mut PlFsState| std::mem::replace(&mut s.dms_link, None))(
             &mut *self.state.borrow_mut(),
         )
@@ -2788,17 +2797,17 @@ impl PlFsCtrl for PlFsMem {
     fn set_extra_faults(&self, shm_truncate: bool, shm_race: &str) {
         (|s: &mut PlFsState| -> () {
             s.fail_shm_truncate = shm_truncate;
-            s.shm_create_race = shm_race.to_string();
+            s.shm_create_race = shm_race.to_text();
         })(&mut *self.state.borrow_mut());
     }
-    fn on_shm_create(&self) -> (bool, String) {
-        (|s: &mut PlFsState| -> (bool, String) {
+    fn on_shm_create(&self) -> (bool, Str) {
+        (|s: &mut PlFsState| -> (bool, Str) {
             if !s.fail_shm_create {
-                return (false, String::new());
+                return (false, Str::new());
             }
-            let race = s.shm_create_race.to_string();
+            let race = s.shm_create_race.to_text();
             if !race.is_empty() {
-                s.shm_create_race = String::new();
+                s.shm_create_race = Str::new();
                 s.fail_shm_create = false;
             }
             (true, race)
@@ -2818,17 +2827,17 @@ impl PlFsCtrl for PlFsMem {
             s.fail_range_unlock
         })(&mut *self.state.borrow_mut())
     }
-    fn on_recover_lock(&self) -> (bool, String, String) {
-        (|s: &mut PlFsState| -> (bool, String, String) {
+    fn on_recover_lock(&self) -> (bool, Str, Str) {
+        (|s: &mut PlFsState| -> (bool, Str, Str) {
             if s.fail_recover_lock == 0 {
-                return (false, String::new(), String::new());
+                return (false, Str::new(), Str::new());
             }
             s.fail_recover_lock -= 1;
             s.recover_attempts += 1;
-            let from = s.swap_shm.to_string();
-            let to = s.swap_target.to_string();
-            s.swap_shm = String::new();
-            s.swap_target = String::new();
+            let from = s.swap_shm.to_text();
+            let to = s.swap_target.to_text();
+            s.swap_shm = Str::new();
+            s.swap_target = Str::new();
             (true, from, to)
         })(&mut *self.state.borrow_mut())
     }
@@ -3021,7 +3030,7 @@ fn delete_mode_parked_locking_mode_normal_refreshes_prepare_and_unlocked_check_r
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3032,14 +3041,14 @@ fn delete_mode_parked_locking_mode_normal_refreshes_prepare_and_unlocked_check_r
         let b = &mut *b_scope;
         // Direct check_read_lease does not skip verification while main_lock is .None.
         assert!(matches!(a.session.pager.main_lock, MainLock::None));
-        fs::rename(&path, &format!("{dir}/old"))?;
+        fs::rename(&path, &Str::from(format!("{dir}/old")))?;
         fs::write(&path, &[])?;
         assert!(matches!(
             check_read_lease(&a.session.pager),
             Err(Error::Busy)
         ));
         fs::remove(&path)?;
-        fs::rename(&format!("{dir}/old"), &path)?;
+        fs::rename(&Str::from(format!("{dir}/old")), &path)?;
         // Park PRAGMA locking_mode=NORMAL on .Row ("normal"), leaving active_writer != 0 and main_lock .None.
         assert!(pl_text_eq(a, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         let mut st_norm = a.prepare("PRAGMA locking_mode=NORMAL")?;
@@ -3071,11 +3080,11 @@ fn delete_mode_parked_locking_mode_normal_refreshes_prepare_and_unlocked_check_r
                     Err(e) => break 'try_43 Err(e),
                 };
                 let mut tail = 0u64;
-                let st3_opt =
-                    match prepare_owned_next(a, "SELECT y FROM t3;".to_string(), &mut tail) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_43 Err(e),
-                    };
+                let st3_opt = match prepare_owned_next(a, Str::lit("SELECT y FROM t3;"), &mut tail)
+                {
+                    Ok(v) => v,
+                    Err(e) => break 'try_43 Err(e),
+                };
                 match st3_opt {
                     None => break 'try_43 Err(Error::Corrupt),
                     Some(mut st3) => {
@@ -3159,7 +3168,7 @@ fn delete_mode_orphan_wal_does_not_downgrade_exclusive_range_and_exclusive_open_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3171,7 +3180,7 @@ fn delete_mode_orphan_wal_does_not_downgrade_exclusive_range_and_exclusive_open_
             return Err(e.into());
         }
         // Place a non-empty orphan -wal beside a (1,1) main header with no -shm.
-        let wal_path = format!("{path}-wal");
+        let wal_path = Str::from(format!("{path}-wal"));
         let mut junk: Vec<u8> = Vec::new();
         for _ in 0u64..64 {
             junk.push(0);
@@ -3337,7 +3346,7 @@ fn delete_mode_poisoned_locking_mode_exclusive_releases_lock_before_close_and_mu
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3415,10 +3424,10 @@ fn shm_aliasing_wal_or_journal_during_rollback_to_wal_retry_fails_without_trunca
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let db_path = format!("{dir}/db");
-            let wal_path = format!("{db_path}-wal");
-            let shm_path = format!("{db_path}-shm");
-            let jrn_path = format!("{db_path}-journal");
+            let db_path = Str::from(format!("{dir}/db"));
+            let wal_path = Str::from(format!("{db_path}-wal"));
+            let shm_path = Str::from(format!("{db_path}-shm"));
+            let jrn_path = Str::from(format!("{db_path}-journal"));
             let a = Database::open_writer(&db_path, dir)?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -3510,11 +3519,11 @@ fn live_writer_join_rejects_a_wal_or_journal_linked_during_rollback_refresh_retr
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let path = format!("{dir}/db");
-            let wal = format!("{path}-wal");
-            let journal = format!("{path}-journal");
-            let shm = format!("{path}-shm");
-            let alias = format!("{dir}/outside");
+            let path = Str::from(format!("{dir}/db"));
+            let wal = Str::from(format!("{path}-wal"));
+            let journal = Str::from(format!("{path}-journal"));
+            let shm = Str::from(format!("{path}-shm"));
+            let alias = Str::from(format!("{dir}/outside"));
             let a = Database::open_writer(&path, dir)?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -3538,7 +3547,7 @@ fn live_writer_join_rejects_a_wal_or_journal_linked_during_rollback_refresh_retr
             a.set_busy_timeout(Duration {
                 ns: 200 * 1_000_000,
             });
-            let targets: [String; 2] = [wal.to_string(), journal.to_string()];
+            let targets: [Str; 2] = [wal.to_text(), journal.to_text()];
             for target in targets.iter() {
                 let target_before = fs::read(target)?;
                 {
@@ -3594,9 +3603,9 @@ fn orphan_wal_or_shm_rejected_on_shared_rollback_refresh_without_poisoning() -> 
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db_path = format!("{dir}/db");
-        let wal_path = format!("{db_path}-wal");
-        let shm_path = format!("{db_path}-shm");
+        let db_path = Str::from(format!("{dir}/db"));
+        let wal_path = Str::from(format!("{db_path}-wal"));
+        let shm_path = Str::from(format!("{db_path}-shm"));
         let a = Database::open_writer(&db_path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3654,7 +3663,7 @@ fn truncating_a_512_byte_database_to_zero_while_idle_resets_virtual_pool_geometr
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db_path = format!("{dir}/db");
+        let db_path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&db_path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3695,7 +3704,7 @@ fn idle_watch_writer_follows_peer_journal_retirement_and_empty_main_wal_switch()
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
         // 1. Writer opened on an existing zero-length main stays .Watch and follows WAL switch.
-        let db_empty = format!("{dir}/empty.db");
+        let db_empty = Str::from(format!("{dir}/empty.db"));
         fs::write(&db_empty, &[])?;
         let w_one = Database::open_writer(&db_empty, dir)?;
         let mut w_one_scope = Scoped::new(w_one, Database::close);
@@ -3713,7 +3722,7 @@ fn idle_watch_writer_follows_peer_journal_retirement_and_empty_main_wal_switch()
         assert!(matches!(w_one.session.pager.lease.guard, Guard::Live(_)));
         assert!(!w_one.shm.is_empty());
         // 2. Direct stream adopts peer WAL and populates the shared index map too.
-        let db_str = format!("{dir}/stream.db");
+        let db_str = Str::from(format!("{dir}/stream.db"));
         let s_one = Database::open_writer(&db_str, dir)?;
         let mut s_one_scope = Scoped::new(s_one, Database::close);
         let s_one = &mut *s_one_scope;
@@ -3722,7 +3731,7 @@ fn idle_watch_writer_follows_peer_journal_retirement_and_empty_main_wal_switch()
         let mut s_two_scope = Scoped::new(s_two, Database::close);
         let s_two = &mut *s_two_scope;
         let _ = s_two.exec("PRAGMA journal_mode=WAL; INSERT INTO q VALUES(4);")?;
-        let sink = fs::open(&format!("{dir}/out.tsv"), OpenHow::CreateNew)?;
+        let sink = fs::open(&Str::from(format!("{dir}/out.tsv")), OpenHow::CreateNew)?;
         let _sink_guard = Scoped::new(sink, close_quiet);
         let out = s_one.write_tsv("SELECT sum(v) FROM q", false, sink.raw)?;
         assert_eq!(out.rows, 1);
@@ -3777,7 +3786,7 @@ fn parked_locking_mode_normal_refreshes_prepare_across_delete_to_wal_transition(
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db_path = format!("{dir}/db");
+        let db_path = Str::from(format!("{dir}/db"));
         let a = Database::open_writer(&db_path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -3834,7 +3843,7 @@ fn parked_locking_mode_normal_refreshes_prepare_across_delete_to_wal_transition(
                 };
                 let mut tail = 0u64;
                 let st_third_opt =
-                    match prepare_owned_next(a, "SELECT z FROM t_c;".to_string(), &mut tail) {
+                    match prepare_owned_next(a, Str::lit("SELECT z FROM t_c;"), &mut tail) {
                         Ok(v) => v,
                         Err(e) => break 'try_47 Err(e),
                     };
@@ -3904,8 +3913,8 @@ fn missing_shm_contention_retries_without_poisoning_and_closes_new_descriptor() 
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let db_path = format!("{dir}/db");
-            let shm_path = format!("{db_path}-shm");
+            let db_path = Str::from(format!("{dir}/db"));
+            let shm_path = Str::from(format!("{db_path}-shm"));
             let a = Database::open_writer(&db_path, dir)?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -3978,7 +3987,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
             // Direct shared acquisition .Lost closes main immediately so a peer writes before close.
-            let db_one = format!("{dir}/one.db");
+            let db_one = Str::from(format!("{dir}/one.db"));
             let a = Database::open_writer(&db_one, dir)?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -4034,7 +4043,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
             let _ = b.exec("INSERT INTO t VALUES(2);")?;
             assert_eq!(pl_int(b, "SELECT sum(x) FROM t")?, 3);
             // Exclusive acquisition .Lost clears lock_exclusive_mode and unblocks peers before close.
-            let db_two = format!("{dir}/two.db");
+            let db_two = Str::from(format!("{dir}/two.db"));
             let a2 = Database::open_writer(&db_two, dir)?;
             let mut a2_scope = Scoped::new(a2, Database::close);
             let a2 = &mut *a2_scope;
@@ -4062,7 +4071,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
             let _ = b2.exec("INSERT INTO t VALUES(20);")?;
             assert_eq!(pl_int(b2, "SELECT sum(x) FROM t")?, 30);
             // WAL-probe .Lost and guard_unlock_main failure paths both close main and unblock peers.
-            let db_three = format!("{dir}/three.db");
+            let db_three = Str::from(format!("{dir}/three.db"));
             let a3 = Database::open_writer(&db_three, dir)?;
             let mut a3_scope = Scoped::new(a3, Database::close);
             let a3 = &mut *a3_scope;
@@ -4100,7 +4109,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
             let b3 = &mut *b3_scope;
             let _ = b3.exec("INSERT INTO t VALUES(5);")?;
             assert_eq!(pl_int(b3, "SELECT sum(x) FROM t")?, 9);
-            let db_four = format!("{dir}/four.db");
+            let db_four = Str::from(format!("{dir}/four.db"));
             let a4 = Database::open_writer(&db_four, dir)?;
             let mut a4_scope = Scoped::new(a4, Database::close);
             let a4 = &mut *a4_scope;
@@ -4158,7 +4167,7 @@ fn autocommit_reindex_reloads_catalog_before_releasing_lock() -> TestResult {
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let db_path = format!("{dir}/db");
+            let db_path = Str::from(format!("{dir}/db"));
             let a = Database::open_writer(&db_path, dir)?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -4206,7 +4215,7 @@ fn failed_wal_downgrade_releases_exclusive_main_lock_and_poisoned_idle_locked_wa
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
             // 1. DELETE -> WAL publishes (2,2) then fails -shm creation; main lock must not strand.
-            let db_one = format!("{dir}/first.db");
+            let db_one = Str::from(format!("{dir}/first.db"));
             let a = Database::open_writer(&db_one, dir)?;
             let mut a_scope = Scoped::new(a, Database::close);
             let a = &mut *a_scope;
@@ -4235,7 +4244,7 @@ fn failed_wal_downgrade_releases_exclusive_main_lock_and_poisoned_idle_locked_wa
             let _ = b.exec("INSERT INTO t VALUES(8);")?;
             assert_eq!(pl_int(b, "SELECT sum(x) FROM t")?, 15);
             // 2. Poisoning an already-exclusive WAL connection (IdleLocked) releases both guards.
-            let db_two = format!("{dir}/second.db");
+            let db_two = Str::from(format!("{dir}/second.db"));
             let w = Database::open_writer(&db_two, dir)?;
             let mut w_scope = Scoped::new(w, Database::close);
             let w = &mut *w_scope;
@@ -4280,8 +4289,8 @@ fn first_owner_sole_main_check_stays_enforced_across_retries_after_empty_shm_cre
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db_path = format!("{dir}/db");
-        let shm_path = format!("{db_path}-shm");
+        let db_path = Str::from(format!("{dir}/db"));
+        let shm_path = Str::from(format!("{db_path}-shm"));
         let a = Database::open_writer(&db_path, dir)?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
@@ -4357,8 +4366,8 @@ fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_re
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let db_path = format!("{dir}/db");
-            let shm_path = format!("{db_path}-shm");
+            let db_path = Str::from(format!("{dir}/db"));
+            let shm_path = Str::from(format!("{db_path}-shm"));
             let mut w = Database::open_writer(&db_path, dir)?;
             let s1 = w.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);");
             if let Err(e) = s1 {
@@ -4435,8 +4444,8 @@ fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_re
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let db_path = format!("{dir}/db");
-            let shm_path = format!("{db_path}-shm");
+            let db_path = Str::from(format!("{dir}/db"));
+            let shm_path = Str::from(format!("{db_path}-shm"));
             let mut w = Database::open_writer(&db_path, dir)?;
             let s1 = w.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1);");
             if let Err(e) = s1 {
@@ -4527,7 +4536,7 @@ fn directly_opened_wal_refreshes_prepare_while_wal_checkpoint_is_parked() -> Tes
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db_path = format!("{dir}/db");
+        let db_path = Str::from(format!("{dir}/db"));
         let mut init = Database::open_writer(&db_path, dir)?;
         let ir =
             init.exec("PRAGMA journal_mode=WAL; CREATE TABLE t1(x INT); INSERT INTO t1 VALUES(1);");
@@ -4565,7 +4574,7 @@ fn directly_opened_wal_refreshes_prepare_while_wal_checkpoint_is_parked() -> Tes
                 Ok(v) => v,
                 Err(e) => break 'try_49 Err(e),
             };
-            let mut st_one = match prepare_owned_with(a, "SELECT * FROM t2".to_string(), false) {
+            let mut st_one = match prepare_owned_with(a, Str::lit("SELECT * FROM t2"), false) {
                 Ok(v) => v,
                 Err(e) => break 'try_49 Err(e),
             };
@@ -4574,7 +4583,7 @@ fn directly_opened_wal_refreshes_prepare_while_wal_checkpoint_is_parked() -> Tes
                 let mut tail = 0u64;
                 match match prepare_owned_next_in(
                     a,
-                    "SELECT * FROM t2;".to_string(),
+                    Str::lit("SELECT * FROM t2;"),
                     &mut tail,
                     PrepareMode::Normal,
                 ) {
@@ -4594,7 +4603,7 @@ fn directly_opened_wal_refreshes_prepare_while_wal_checkpoint_is_parked() -> Tes
                             let mut tail2 = 0u64;
                             match match prepare_owned_next_in(
                                 a,
-                                "SELECT * FROM t3;".to_string(),
+                                Str::lit("SELECT * FROM t3;"),
                                 &mut tail2,
                                 PrepareMode::Normal,
                             ) {
@@ -4684,8 +4693,8 @@ fn failed_wal_switch_with_pre_existing_orphan_empty_shm_releases_idle_locked_gua
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let db_path = format!("{dir}/db");
-            let shm_path = format!("{db_path}-shm");
+            let db_path = Str::from(format!("{dir}/db"));
+            let shm_path = Str::from(format!("{db_path}-shm"));
             let mut init = Database::open_writer(&db_path, dir)?;
             let ir = init.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(7);");
             Database::close(init);

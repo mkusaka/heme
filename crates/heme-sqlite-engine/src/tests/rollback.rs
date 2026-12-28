@@ -8,7 +8,10 @@ fn delete_leaf_a_fixed_replacement_preserves_every_other_page_and_wraps_the_orig
     {
         let _fs = MemRoot::new();
 
-        let _ = write_test_script(&format!("{}; PRAGMA journal_mode=DELETE", edit_seed(1200)))?;
+        let _ = write_test_script(&Str::from(format!(
+            "{}; PRAGMA journal_mode=DELETE",
+            edit_seed(1200)
+        )))?;
         let mut old = fs::read("/db")?;
         put_be32(&mut old, 24, 0xffff_ffff);
         put_be32(&mut old, 92, 0xffff_ffff);
@@ -108,9 +111,9 @@ fn delete_leaf_each_i_o_failure_suppresses_returning_and_restart_sees_a_valid_co
                     assert!(
                         value
                             == *(if cut == 12 && land == 1 {
-                                "new\n".to_string()
+                                Str::lit("new\n")
                             } else {
-                                "old\n".to_string()
+                                Str::lit("old\n")
                             })
                     );
                     let _ = write_test_script("UPDATE t SET v='end' WHERE id=1")?;
@@ -168,15 +171,15 @@ fn delete_leaf_distinct_table_roots_cannot_share_the_page_to_overwrite() -> Test
     {
         let _fs = MemRoot::new();
 
-        let mut values = "(1,'old')".to_string();
+        let mut values = Str::lit("(1,'old')");
         for i in 2u64..145 {
-            values.push_str(&format!(",({i},'old')"));
+            values.push_str(&Str::from(format!(",({i},'old')")));
         }
         let columns = "(id INTEGER PRIMARY KEY, v TEXT)";
-        let tables = format!("CREATE TABLE a{columns}; CREATE TABLE b{columns}");
-        let _ = write_test_script(&format!(
+        let tables = Str::from(format!("CREATE TABLE a{columns}; CREATE TABLE b{columns}"));
+        let _ = write_test_script(&Str::from(format!(
             "PRAGMA page_size=512; BEGIN; {tables}; INSERT INTO a VALUES{values}; INSERT INTO b VALUES{values}; COMMIT"
-        ))?;
+        )))?;
         let mut image = fs::read("/db")?;
         assert!(image[512] == PAGE_INTERIOR_TABLE && image[1024] == PAGE_INTERIOR_TABLE);
         // Both walks remain ordered. Only a cross-table ownership check can

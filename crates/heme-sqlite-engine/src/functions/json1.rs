@@ -344,7 +344,7 @@ pub fn jp_scan_string_mode(p: &mut JParse<'_>, allow_other_escape: bool) -> Resu
                 return Err(Error::Sql(p.at));
             }
             out.push_bytes("\\u00".as_bytes());
-            push_hex_lower(&mut out, c as u64, 2);
+            heme_rt::bytes_::push_hex(&mut out, c as u64, 2, heme_rt::Case::Lower);
             p.at += 1;
         } else if c == b'"' {
             out.push_bytes("\\\"".as_bytes());

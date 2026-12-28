@@ -114,7 +114,7 @@ fn exclusive_wal_2500_autocommit_inserts_keep_pool_bounded_and_recycle_supersede
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -134,7 +134,7 @@ fn exclusive_wal_2500_autocommit_inserts_keep_pool_bounded_and_recycle_supersede
         );
         assert!(w8x_text(db, "PRAGMA integrity_check", "ok")?);
         // SharedWriter (NORMAL) autocommit inserts also recycle superseded frames.
-        let p2 = format!("{dir}/db_norm");
+        let p2 = Str::from(format!("{dir}/db_norm"));
         let db2 = Database::open_writer(&p2, dir)?;
         let mut db2_scope = Scoped::new(db2, Database::close);
         let db2 = &mut *db2_scope;
@@ -159,7 +159,7 @@ fn exclusive_wal_fd_ready_admits_descriptor_pinned_exclusive_wal_and_rejects_unp
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let mut db = Database::open_writer(&path, dir)?;
         let part1 = 'try_3: {
             let _ = match db
@@ -255,8 +255,11 @@ fn exclusive_wal_fd_ready_admits_descriptor_pinned_exclusive_wal_and_rejects_unp
         }
         // Remove -wal while closed and reopen in EXCLUSIVE WAL so files.wal is .None
         // (checkpoint(TRUNCATE) only truncates the open descriptor to 0 bytes).
-        let _ = fs::remove(&format!("{path}-wal"));
-        assert!(matches!(fs::stat(&format!("{path}-wal")), Err(_)));
+        let _ = fs::remove(&Str::from(format!("{path}-wal")));
+        assert!(matches!(
+            fs::stat(&Str::from(format!("{path}-wal"))),
+            Err(_)
+        ));
         let db2 = Database::open_writer(&path, dir)?;
         let mut db2_scope = Scoped::new(db2, Database::close);
         let db2 = &mut *db2_scope;
@@ -355,7 +358,7 @@ fn exclusive_wal_external_shm_truncation_to_96_bytes_is_still_rejected_in_autoco
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -363,9 +366,9 @@ fn exclusive_wal_external_shm_truncation_to_96_bytes_is_still_rejected_in_autoco
             db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)")?;
         assert!(w8x_text(db, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         w8x_insert_rows(db, 1, 20)?;
-        let full = fs::stat(&format!("{path}-shm"))?.len;
-        let wal_len = fs::stat(&format!("{path}-wal"))?.len;
-        w8x_truncate(&format!("{path}-shm"), 96)?;
+        let full = fs::stat(&Str::from(format!("{path}-shm")))?.len;
+        let wal_len = fs::stat(&Str::from(format!("{path}-wal")))?.len;
+        w8x_truncate(&Str::from(format!("{path}-shm")), 96)?;
         let mut st = db.prepare("INSERT INTO t VALUES(?1, ?2)")?;
         let ran = 'try_6: {
             match st.bind(1, &OwnedVal::Int(21)) {
@@ -389,10 +392,10 @@ fn exclusive_wal_external_shm_truncation_to_96_bytes_is_still_rejected_in_autoco
         if let Err(e) = ran {
             return Err(e.into());
         }
-        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, wal_len);
-        w8x_truncate(&format!("{path}-shm"), full)?;
+        assert_eq!(fs::stat(&Str::from(format!("{path}-wal")))?.len, wal_len);
+        w8x_truncate(&Str::from(format!("{path}-shm")), full)?;
         // Reopen cleanly and verify in-tx COMMIT also rejects truncated -shm.
-        let p2 = format!("{dir}/db2");
+        let p2 = Str::from(format!("{dir}/db2"));
         let db2 = Database::open_writer(&p2, dir)?;
         let mut db2_scope = Scoped::new(db2, Database::close);
         let db2 = &mut *db2_scope;
@@ -400,14 +403,14 @@ fn exclusive_wal_external_shm_truncation_to_96_bytes_is_still_rejected_in_autoco
             db2.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)")?;
         assert!(w8x_text(db2, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         w8x_insert_rows(db2, 1, 5)?;
-        let full2 = fs::stat(&format!("{p2}-shm"))?.len;
-        let wal2 = fs::stat(&format!("{p2}-wal"))?.len;
+        let full2 = fs::stat(&Str::from(format!("{p2}-shm")))?.len;
+        let wal2 = fs::stat(&Str::from(format!("{p2}-wal")))?.len;
         let _ = db2.exec("BEGIN")?;
         w8x_insert_rows(db2, 6, 8)?;
-        w8x_truncate(&format!("{p2}-shm"), 96)?;
+        w8x_truncate(&Str::from(format!("{p2}-shm")), 96)?;
         assert!(matches!(db2.exec("COMMIT"), Err(Error::Busy)));
-        assert_eq!(fs::stat(&format!("{p2}-wal"))?.len, wal2);
-        w8x_truncate(&format!("{p2}-shm"), full2)?;
+        assert_eq!(fs::stat(&Str::from(format!("{p2}-wal")))?.len, wal2);
+        w8x_truncate(&Str::from(format!("{p2}-shm")), full2)?;
         Ok(())
     }
 }
@@ -423,7 +426,7 @@ fn exclusive_wal_parked_concurrent_reader_stays_intact_across_frame_recycling_au
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -623,7 +626,7 @@ fn exclusive_to_normal_handoff_exposes_all_rows_to_external_reader() -> TestResu
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
@@ -653,7 +656,7 @@ fn exclusive_wal_savepoint_rollback_no_op_update_and_cache_size_shrink_stay_cons
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -800,8 +803,8 @@ fn fast_paths_1_and_0_produce_identical_state_and_counters_under_exclusive_wal()
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let a = w8x_run_parity(&format!("{dir}/fast"), dir, true)?;
-        let b = w8x_run_parity(&format!("{dir}/slow"), dir, false)?;
+        let a = w8x_run_parity(&Str::from(format!("{dir}/fast")), dir, true)?;
+        let b = w8x_run_parity(&Str::from(format!("{dir}/slow")), dir, false)?;
         assert!(a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && a.3 == b.3);
         Ok(())
     }
@@ -845,7 +848,7 @@ fn exclusive_wal_failed_sync_after_empty_truncate_poisons_pager() -> TestResult 
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -855,7 +858,7 @@ fn exclusive_wal_failed_sync_after_empty_truncate_poisons_pager() -> TestResult 
         let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, v INT)")?;
         w8x_insert_rows(db, 1, 5)?;
         let _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
-        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, 0);
+        assert_eq!(fs::stat(&Str::from(format!("{path}-wal")))?.len, 0);
         let Base::Wal(log) = db.session.pager.snap.base else {
             return Err(Error::Corrupt.into());
         };
@@ -863,10 +866,10 @@ fn exclusive_wal_failed_sync_after_empty_truncate_poisons_pager() -> TestResult 
         let mut torn = h_wal_header(4096, 7, 9);
         let junk: &[u8] = b"\x01\x02\x03\x04\x05\x06\x07\x08";
         torn.extend_from_slice(junk);
-        let wfd = fs::open(&format!("{path}-wal"), OpenHow::ReadWrite)?;
+        let wfd = fs::open(&Str::from(format!("{path}-wal")), OpenHow::ReadWrite)?;
         let _wfd_guard = Scoped::new(wfd, close_quiet);
         let _ = fs::write_at(wfd, 0, &torn)?;
-        assert!(fs::stat(&format!("{path}-wal"))?.len > WAL_HEADER_LEN);
+        assert!(fs::stat(&Str::from(format!("{path}-wal")))?.len > WAL_HEADER_LEN);
         let failed = {
             let _layer_0 = provide_fs(W8xSyncFailFs::provide());
 
@@ -884,7 +887,7 @@ fn exclusive_wal_failed_sync_after_empty_truncate_poisons_pager() -> TestResult 
         assert!(failed);
         assert!(matches!(db.session.pager.phase, Phase::Poisoned));
         assert!(matches!(db.session.pager.wal_token, None));
-        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, 0);
+        assert_eq!(fs::stat(&Str::from(format!("{path}-wal")))?.len, 0);
         Ok(())
     }
 }

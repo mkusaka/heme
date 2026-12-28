@@ -52,7 +52,7 @@ fn references_consumes_complete_actions_matching_names_and_timing_without_changi
     .iter()
     {
         assert!(matches!(
-            write_table(&format!("CREATE TABLE c(a REFERENCES {clause})")),
+            write_table(&Str::from(format!("CREATE TABLE c(a REFERENCES {clause})"))),
             Err(_)
         ));
     }
@@ -402,13 +402,13 @@ fn rowid_assignment_and_foreign_key_reporting_distinguish_real_zero_from_a_decim
     }
 }
 
-pub fn fk_check_measured(db: &mut Database, sql: &str) -> Result<(String, u64), Error> {
+pub fn fk_check_measured(db: &mut Database, sql: &str) -> Result<(Str, u64), Error> {
     let mut out = Output::memory();
     let result: Result<_, Error> = (|| {
         let before = db.session.pager.requests;
         let _ = execute_one(&mut db.session, sql, false, &mut out)?;
         let spent = db.session.pager.requests - before;
-        let text = bytes_to_str(&out.buf).unwrap_or_else(|_| "<bad>".to_string());
+        let text = bytes_to_str(&out.buf).unwrap_or_else(|_| Str::lit("<bad>"));
         Ok((text, spent))
     })();
     out.release();
@@ -440,13 +440,13 @@ fn foreign_key_check_certifies_parent_secondary_index_once_across_multiple_orpha
                 CREATE TABLE c(id INTEGER PRIMARY KEY, x INT REFERENCES p(k));
                 CREATE TABLE c2(id INTEGER PRIMARY KEY, x INT REFERENCES p(k))",
             )?;
-            let mut ins_p = "INSERT INTO p VALUES".to_string();
+            let mut ins_p = Str::lit("INSERT INTO p VALUES");
             for i in 1i64..201 {
                 if i > 1 {
                     ins_p.push_str(",");
                 }
                 let k = i * 2;
-                ins_p.push_str(&format!("({i},{k})"));
+                ins_p.push_str(&Str::from(format!("({i},{k})")));
             }
             let _ = db.exec(&ins_p)?;
             let _ = db.exec("INSERT INTO c VALUES(1,2),(2,4),(3,6),(4,8),(5,10),(6,12),(7,14),(8,16),(9,18),(10,20),(11,NULL)")?;
@@ -473,27 +473,27 @@ fn foreign_key_check_certifies_parent_secondary_index_once_across_multiple_orpha
             let (got1, _) = fk_check_measured(w1, "PRAGMA foreign_key_check")?;
             assert!(got1 == "c\t12\tp\t0\n" && w1.session.pager.work.spool_top == 0);
         }
-        let mut expected = String::new();
+        let mut expected = Str::new();
         {
             let db = Database::open_writer("/fk-cert-asc.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let mut ins_c2 = "INSERT INTO c2 VALUES(1,2),(2,NULL)".to_string();
+            let mut ins_c2 = Str::lit("INSERT INTO c2 VALUES(1,2),(2,NULL)");
             for id in 3i64..23 {
                 let bad = 2000 + id * 2 + 1;
-                ins_c2.push_str(&format!(",({id},{bad})"));
-                expected.push_str(&format!("c2\t{id}\tp\t0\n"));
+                ins_c2.push_str(&Str::from(format!(",({id},{bad})")));
+                expected.push_str(&Str::from(format!("c2\t{id}\tp\t0\n")));
             }
             let _ = db.exec(&ins_c2)?;
             expected.push_str("c\t12\tp\t0\n");
-            let mut ins_c = "INSERT INTO c VALUES".to_string();
+            let mut ins_c = Str::lit("INSERT INTO c VALUES");
             for id in 13i64..92 {
                 if id > 13 {
                     ins_c.push_str(",");
                 }
                 let bad = 1000 + id * 2 + 1;
-                ins_c.push_str(&format!("({id},{bad})"));
-                expected.push_str(&format!("c\t{id}\tp\t0\n"));
+                ins_c.push_str(&Str::from(format!("({id},{bad})")));
+                expected.push_str(&Str::from(format!("c\t{id}\tp\t0\n")));
             }
             let _ = db.exec(&ins_c)?;
         }
@@ -515,7 +515,7 @@ fn foreign_key_check_certifies_parent_secondary_index_once_across_multiple_orpha
             assert!(got == expected && spent < 16_000 && r.session.pager.work.spool_top == 0);
         }
         // Out-of-order parent keys plus NULL (sort certification path) and composite NOCASE key.
-        let mut exp_desc = String::new();
+        let mut exp_desc = Str::new();
         {
             let db = Database::open_writer("/fk-cert-desc.db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -526,21 +526,21 @@ fn foreign_key_check_certifies_parent_secondary_index_once_across_multiple_orpha
                 CREATE TABLE pc(a TEXT COLLATE NOCASE, b INT, UNIQUE(a, b));
                 CREATE TABLE cc(x TEXT, y INT, FOREIGN KEY(x, y) REFERENCES pc(a, b))",
             )?;
-            let mut ins_p = "INSERT INTO p VALUES".to_string();
+            let mut ins_p = Str::lit("INSERT INTO p VALUES");
             for i in 1i64..201 {
                 if i > 1 {
                     ins_p.push_str(",");
                 }
                 let k = (201 - i) * 2;
-                ins_p.push_str(&format!("({i},{k})"));
+                ins_p.push_str(&Str::from(format!("({i},{k})")));
             }
             ins_p.push_str(",(201,NULL)");
             let _ = db.exec(&ins_p)?;
-            let mut ins_c = "INSERT INTO c VALUES(1,2),(2,400),(3,NULL)".to_string();
+            let mut ins_c = Str::lit("INSERT INTO c VALUES(1,2),(2,400),(3,NULL)");
             for id in 4i64..84 {
                 let bad = 1000 + id * 2 + 1;
-                ins_c.push_str(&format!(",({id},{bad})"));
-                exp_desc.push_str(&format!("c\t{id}\tp\t0\n"));
+                ins_c.push_str(&Str::from(format!(",({id},{bad})")));
+                exp_desc.push_str(&Str::from(format!("c\t{id}\tp\t0\n")));
             }
             let _ = db.exec(&ins_c)?;
             let _ = db.exec("INSERT INTO pc VALUES('Alpha',1),('Beta',2),(NULL,3);
@@ -574,10 +574,10 @@ fn foreign_key_check_catches_missing_and_stale_secondary_entries_across_multiple
     {
         let _fs = MemRoot::new();
 
-        let cases: Vec<(String, String, Vec<WriteRow>)> = vec![
+        let cases: Vec<(Str, Str, Vec<WriteRow>)> = vec![
             (
-                "/fk-c1.db".to_string(),
-                "INSERT INTO c VALUES(99),(81)".to_string(),
+                Str::lit("/fk-c1.db"),
+                Str::lit("INSERT INTO c VALUES(99),(81)"),
                 vec![
                     WriteRow {
                         id: 1,
@@ -590,8 +590,8 @@ fn foreign_key_check_catches_missing_and_stale_secondary_entries_across_multiple
                 ],
             ),
             (
-                "/fk-c2.db".to_string(),
-                "INSERT INTO c VALUES(71),(99),(100),(81),(101)".to_string(),
+                Str::lit("/fk-c2.db"),
+                Str::lit("INSERT INTO c VALUES(71),(99),(100),(81),(101)"),
                 vec![
                     WriteRow {
                         id: 1,
@@ -604,8 +604,8 @@ fn foreign_key_check_catches_missing_and_stale_secondary_entries_across_multiple
                 ],
             ),
             (
-                "/fk-c3.db".to_string(),
-                "INSERT INTO c VALUES(99),(100),(81)".to_string(),
+                Str::lit("/fk-c3.db"),
+                Str::lit("INSERT INTO c VALUES(99),(100),(81)"),
                 vec![
                     WriteRow {
                         id: 1,

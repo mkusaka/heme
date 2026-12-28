@@ -15,7 +15,7 @@ pub struct SeqRow {
 
 #[derive(Debug)]
 pub struct SeqEntry {
-    pub name: String,
+    pub name: Str,
     pub rowid: i64,
     pub seq: i64,
     pub serial: u8,
@@ -221,7 +221,7 @@ pub fn seq_load_leaf(p: &mut Pager, cat: &Catalog, spec: &TreeSpec) -> Result<bo
                 }
                 name_bytes += stored.len() as u64;
                 entries.push(SeqEntry {
-                    name: stored.to_string(),
+                    name: stored.to_text(),
                     rowid,
                     seq,
                     serial: seq_serial as u8,

@@ -36,7 +36,7 @@ pub struct EventFrame {
     pub old: Option<WriteRow>,
     pub new: Option<WriteRow>,
     pub caller: Option<ObjectRef>,
-    pub mentioned: Vec<String>,
+    pub mentioned: Vec<Str>,
     pub automatic: bool,
     pub silent: bool,
     pub internal: bool,
@@ -45,9 +45,9 @@ pub struct EventFrame {
 #[derive(Debug)]
 pub enum RaiseAction {
     Ignore,
-    Fail(String),
-    Abort(String),
-    Rollback(String),
+    Fail(Str),
+    Abort(Str),
+    Rollback(Str),
 }
 
 #[derive(Debug)]
@@ -444,10 +444,10 @@ pub fn reject_effect(p: &mut Pager, mode: Option<ConflictPolicy>) -> Result<Trig
         return Ok(TriggerFlow::Continue);
     }
     if mode == Some(ConflictPolicy::Fail) {
-        return Ok(TriggerFlow::Raise(RaiseAction::Fail(String::new())));
+        return Ok(TriggerFlow::Raise(RaiseAction::Fail(Str::new())));
     }
     if mode == Some(ConflictPolicy::Rollback) {
-        return Ok(TriggerFlow::Raise(RaiseAction::Rollback(String::new())));
+        return Ok(TriggerFlow::Raise(RaiseAction::Rollback(Str::new())));
     }
     if p.err_ext == 0 {
         p.err_ext = EXT_CONSTRAINT_UNIQUE;
@@ -520,7 +520,7 @@ pub fn check_effect(
         probe_uniques(p, cat, table, &order, row, old, facts, &mut d, &mut hits)?;
         if !hits.is_empty() {
             hits.reverse();
-            let hit = hits.pop().ok_or(NotFound).map_err(|_| Error::Corrupt)?;
+            let hit = hits.pop().ok_or(NotFound {}).map_err(|_| Error::Corrupt)?;
             // A DELETE program can introduce a new conflict on a key
             // already processed. This is a failed recheck, not permission
             // to start another chain of replacements on the same key.
@@ -714,7 +714,7 @@ pub fn drive_event(
         let mut frame = stack
             .frames
             .pop()
-            .ok_or(NotFound)
+            .ok_or(NotFound {})
             .map_err(|_| Error::Corrupt)?;
         let dest = event_target(cat, frame.event.target)?;
         let nested = !stack.frames.is_empty();

@@ -69,21 +69,21 @@ pub fn j_is_int_number(b: &[u8]) -> bool {
     true
 }
 
-pub fn j_node_type(doc: &JDoc, id: u64) -> String {
+pub fn j_node_type(doc: &JDoc, id: u64) -> Str {
     match &doc.nodes[id as usize].kind {
-        JKind::Null => "null".to_string(),
-        JKind::True => "true".to_string(),
-        JKind::False => "false".to_string(),
-        JKind::RawString(_) => "text".to_string(),
+        JKind::Null => Str::lit("null"),
+        JKind::True => Str::lit("true"),
+        JKind::False => Str::lit("false"),
+        JKind::RawString(_) => Str::lit("text"),
         JKind::RawNumber(b) => {
             if j_is_int_number(b) {
-                "integer".to_string()
+                Str::lit("integer")
             } else {
-                "real".to_string()
+                Str::lit("real")
             }
         }
-        JKind::Array(_) => "array".to_string(),
-        JKind::Object(_) => "object".to_string(),
+        JKind::Array(_) => Str::lit("array"),
+        JKind::Object(_) => Str::lit("object"),
     }
 }
 

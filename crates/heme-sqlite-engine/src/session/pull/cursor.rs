@@ -1451,7 +1451,7 @@ pub fn pull_next_live(
         let visible = match c.resume {
             ScanResume::End => return Ok(StepResult::Done),
             ScanResume::Stored => {
-                let Some(r) = c.rows.pop().ok_or(NotFound).ok() else {
+                let Some(r) = c.rows.pop().ok_or(NotFound {}).ok() else {
                     return Ok(StepResult::Done);
                 };
                 *cells = r.vals;
@@ -1564,7 +1564,7 @@ pub fn resume_cursor(
         return Ok(StepResult::Row);
     }
     if matches!(active.cursor.resume, ScanResume::Stored) {
-        let Some(r) = active.cursor.rows.pop().ok_or(NotFound).ok() else {
+        let Some(r) = active.cursor.rows.pop().ok_or(NotFound {}).ok() else {
             return Ok(StepResult::Done);
         };
         *cells = r.vals;

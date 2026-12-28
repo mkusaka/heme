@@ -3,32 +3,32 @@ use super::*;
 // Stage 1 spine acceptance for session.blood: the script driver, controls,
 // schema changes and the program cache, with every row written below the
 // SQL layer (DML is the Stage 2 leaf).
-pub fn ss_t_run_with(dir: &str, sql: &str, mode: WalClose) -> Result<String, Error> {
-    let path = format!("{dir}/out");
+pub fn ss_t_run_with(dir: &str, sql: &str, mode: WalClose) -> Result<Str, Error> {
+    let path = Str::from(format!("{dir}/out"));
     let fd = fs::open(&path, OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
-    let ran = execute_script_with(&format!("{dir}/db"), sql, false, raw, dir, mode);
+    let ran = execute_script_with(&Str::from(format!("{dir}/db")), sql, false, raw, dir, mode);
     close_quiet(Fd { raw });
     let _ = ran?;
     let bytes = fs::read(&path).map_err(|_| Error::Io)?;
-    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
-pub fn ss_t_run(dir: &str, sql: &str) -> Result<String, Error> {
+pub fn ss_t_run(dir: &str, sql: &str) -> Result<Str, Error> {
     ss_t_run_with(dir, sql, WalClose::Checkpoint)
 }
 
 pub fn ss_t_out(dir: &str) -> Result<u64, Error> {
-    let bytes = fs::read(&format!("{dir}/out")).map_err(|_| Error::Io)?;
+    let bytes = fs::read(&Str::from(format!("{dir}/out"))).map_err(|_| Error::Io)?;
     Ok(bytes.len() as u64)
 }
 
 /// The log's length; switching to WAL leaves no log until the first commit.
 pub fn ss_t_wal(dir: &str) -> Result<u64, Error> {
-    if !fs::exists(&format!("{dir}/db-wal")).map_err(|_| Error::Io)? {
+    if !fs::exists(&Str::from(format!("{dir}/db-wal"))).map_err(|_| Error::Io)? {
         return Ok(0);
     }
-    let bytes = fs::read(&format!("{dir}/db-wal")).map_err(|_| Error::Io)?;
+    let bytes = fs::read(&Str::from(format!("{dir}/db-wal"))).map_err(|_| Error::Io)?;
     Ok(bytes.len() as u64)
 }
 
@@ -41,7 +41,7 @@ pub fn ss_t_text(s: &str) -> OwnedVal {
 /// Commit rows (id, id * 10, 'n<id>') for ids first..last into table name
 /// through the tree editor, one autocommit transaction.
 pub fn ss_t_fill(dir: &str, name: &str, first: i64, last: i64) -> Result<(), Error> {
-    let mut s = write_session(&format!("{dir}/db"), dir)?;
+    let mut s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let filled = 'try_1: {
         match begin(&mut s.pager, Transaction::Auto) {
             Ok(v) => v,
@@ -61,7 +61,7 @@ pub fn ss_t_fill(dir: &str, name: &str, first: i64, last: i64) -> Result<(), Err
             let vals: Vec<OwnedVal> = vec![
                 OwnedVal::Int(id),
                 OwnedVal::Int(id * 10),
-                ss_t_text(&format!("n{id}")),
+                ss_t_text(&Str::from(format!("n{id}"))),
             ];
             match put_record(&vals, id, &spec.slots, &mut row) {
                 Ok(v) => v,
@@ -100,13 +100,13 @@ pub fn ss_t_fails(dir: &str, sql: &str) -> Result<Error, Error> {
 }
 
 /// The names of the secondaries an UPDATE program maintains, in order.
-pub fn ss_t_indexes(cat: &Catalog, prog: &Program) -> String {
-    let mut out = String::new();
+pub fn ss_t_indexes(cat: &Catalog, prog: &Program) -> Str {
+    let mut out = Str::new();
     if let ProgramBody::Update(m) = &prog.body {
         for &t in m.indexes.iter() {
             if let TreeKind::Secondary(ix) = cat.trees[t.raw as usize].kind {
                 let name = &cat.schema.indexes[ix.raw as usize].name;
-                out = format!("{out}{name};");
+                out = Str::from(format!("{out}{name};"));
             }
         }
     }
@@ -128,9 +128,9 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
             &*ss_t_run(dir, "CREATE TABLE t(x); PRAGMA journal_mode=WAL")?,
             "wal\n"
         );
-        assert!(!fs::exists(&format!("{dir}/db-shm"))?);
+        assert!(!fs::exists(&Str::from(format!("{dir}/db-shm")))?);
         {
-            let db = Database::open_writer(&format!("{dir}/db"), dir)?;
+            let db = Database::open_writer(&Str::from(format!("{dir}/db")), dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let _ = db.exec("INSERT INTO t VALUES(37)")?;
@@ -139,20 +139,20 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
                 Error::Busy
             ));
         }
-        assert!(!fs::exists(&format!("{dir}/db-shm"))?);
-        fs::write(&format!("{dir}/db-shm"), &[])?;
+        assert!(!fs::exists(&Str::from(format!("{dir}/db-shm")))?);
+        fs::write(&Str::from(format!("{dir}/db-shm")), &[])?;
         assert!(matches!(
             ss_t_fails(dir, "INSERT INTO t VALUES(39)")?,
             Error::Busy
         ));
-        fs::remove(&format!("{dir}/db-shm"))?;
+        fs::remove(&Str::from(format!("{dir}/db-shm")))?;
         // A 32 KiB idle index is refused to readers and while live, pinned exclusively
         // across locking_mode=NORMAL without poisoning, and invalidated on write.
-        fs::write(&format!("{dir}/db-shm"), &published_three())?;
+        fs::write(&Str::from(format!("{dir}/db-shm")), &published_three())?;
         {
             assert!(
                 (match 'try_2: {
-                    let ro = match Database::open(&format!("{dir}/db")) {
+                    let ro = match Database::open(&Str::from(format!("{dir}/db"))) {
                         Ok(v) => v,
                         Err(e) => break 'try_2 Err(e),
                     };
@@ -163,7 +163,7 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
                     Err(e) => matches!(e, Error::Busy),
                 })
             );
-            let peer = fs::open(&format!("{dir}/db-shm"), OpenHow::ReadWrite)?;
+            let peer = fs::open(&Str::from(format!("{dir}/db-shm")), OpenHow::ReadWrite)?;
             let _peer_guard = Scoped::new(peer, close_quiet);
             assert!(guard_try_slot(
                 peer.raw,
@@ -178,7 +178,7 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
             ));
         }
         {
-            let db = Database::open_writer(&format!("{dir}/db"), dir)?;
+            let db = Database::open_writer(&Str::from(format!("{dir}/db")), dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(
@@ -199,7 +199,7 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
             ));
             let _ = db.exec("INSERT INTO t VALUES(5)")?;
         }
-        assert!(ww_index_idle(&format!("{dir}/db-shm"))?);
+        assert!(ww_index_idle(&Str::from(format!("{dir}/db-shm")))?);
         // The pre-existing -shm stays on disk after close, so reader-opened scripts
         // stay refused until an exclusive writer retires WAL mode.
         assert!(matches!(
@@ -207,13 +207,13 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
             Error::Busy
         ));
         {
-            let db = Database::open_writer(&format!("{dir}/db"), dir)?;
+            let db = Database::open_writer(&Str::from(format!("{dir}/db")), dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert_eq!(wr_int(db, "SELECT sum(x) FROM t")?, 42);
             assert!(wr_text(db, "PRAGMA journal_mode=DELETE", "delete")?);
         }
-        assert!(!fs::exists(&format!("{dir}/db-shm"))?);
+        assert!(!fs::exists(&Str::from(format!("{dir}/db-shm")))?);
         Ok(())
     }
 }
@@ -229,13 +229,13 @@ fn windows_wal_statements_use_held_files_but_commits_and_checkpoints_reject_repl
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         {
             let db = Database::open_writer(&path, dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let _ = db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(1); BEGIN IMMEDIATE")?;
-            fs::rename(&path, &format!("{dir}/old"))?;
+            fs::rename(&path, &Str::from(format!("{dir}/old")))?;
             fs::write(&path, &[])?;
             assert_eq!(
                 db.exec_params("INSERT INTO t VALUES(?)", &[OwnedVal::Int(2)])?,
@@ -246,15 +246,18 @@ fn windows_wal_statements_use_held_files_but_commits_and_checkpoints_reject_repl
             let _ = db.exec("ROLLBACK")?;
             assert_eq!(fs::read(&path)?.len() as u64, 0);
             fs::remove(&path)?;
-            fs::rename(&format!("{dir}/old"), &path)?;
+            fs::rename(&Str::from(format!("{dir}/old")), &path)?;
         }
         {
             let db = Database::open_writer(&path, dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert_eq!(wr_int(db, "SELECT sum(x) FROM t")?, 1);
-            fs::rename(&format!("{path}-wal"), &format!("{dir}/old-wal"))?;
-            fs::write(&format!("{path}-wal"), &[])?;
+            fs::rename(
+                &Str::from(format!("{path}-wal")),
+                &Str::from(format!("{dir}/old-wal")),
+            )?;
+            fs::write(&Str::from(format!("{path}-wal")), &[])?;
             assert_eq!(wr_int(db, "SELECT sum(x) FROM t")?, 1);
             assert!(matches!(
                 check_read_lease(&db.session.pager),
@@ -268,9 +271,12 @@ fn windows_wal_statements_use_held_files_but_commits_and_checkpoints_reject_repl
                 checkpoint(&mut db.session.pager, Checkpoint::Truncate),
                 Err(Error::Busy)
             ));
-            assert_eq!(fs::read(&format!("{path}-wal"))?.len() as u64, 0);
-            fs::remove(&format!("{path}-wal"))?;
-            fs::rename(&format!("{dir}/old-wal"), &format!("{path}-wal"))?;
+            assert_eq!(fs::read(&Str::from(format!("{path}-wal")))?.len() as u64, 0);
+            fs::remove(&Str::from(format!("{path}-wal")))?;
+            fs::rename(
+                &Str::from(format!("{dir}/old-wal")),
+                &Str::from(format!("{path}-wal")),
+            )?;
             assert_eq!(wr_int(db, "SELECT sum(x) FROM t")?, 1);
             Ok(())
         }
@@ -333,7 +339,7 @@ fn session_select_pragma_reads_header_only_user_version_and_no_op_scripts() -> T
         &*ss_t_run(dir, "PRAGMA user_version; PRAGMA page_count")?,
         "0\n0\n"
     );
-    assert!(!fs::exists(&format!("{dir}/db"))?);
+    assert!(!fs::exists(&Str::from(format!("{dir}/db")))?);
     assert_eq!(
         &*ss_t_run(
             dir,
@@ -390,7 +396,7 @@ fn session_select_pragma_reads_header_only_user_version_and_no_op_scripts() -> T
         &*ss_t_run_with(dir, "PRAGMA wal_checkpoint(TRUNCATE)", WalClose::Keep)?,
         "0\t0\t0\n"
     );
-    assert!(fs::exists(&format!("{dir}/db-wal"))? && ss_t_wal(dir)? == 0);
+    assert!(fs::exists(&Str::from(format!("{dir}/db-wal")))? && ss_t_wal(dir)? == 0);
     assert_eq!(
         &*ss_t_run(
             dir,
@@ -398,7 +404,7 @@ fn session_select_pragma_reads_header_only_user_version_and_no_op_scripts() -> T
         )?,
         "delete\ndelete\n5\n"
     );
-    assert!(!fs::exists(&format!("{dir}/db-wal"))?);
+    assert!(!fs::exists(&Str::from(format!("{dir}/db-wal")))?);
     Ok(())
 }
 
@@ -430,12 +436,17 @@ fn session_read_only_scripts_stay_read_only_and_writers_take_the_lease_first() -
             )?,
             ""
         );
-        let r = open_session(&format!("{dir}/db"), "SELECT 1", dir, ScriptAccess::Read)?;
+        let r = open_session(
+            &Str::from(format!("{dir}/db")),
+            "SELECT 1",
+            dir,
+            ScriptAccess::Read,
+        )?;
         let reader = matches!(r.pager.lease.access, Access::Reader);
         close_session(r);
         assert!(reader);
         let w = open_session(
-            &format!("{dir}/db"),
+            &Str::from(format!("{dir}/db")),
             "CREATE TABLE u(x)",
             dir,
             ScriptAccess::Write,
@@ -468,9 +479,9 @@ fn session_nested_transactions_case_insensitive_marks_staging_and_eof_rollback()
     assert_eq!(
         &*ss_t_run(
             dir,
-            &format!(
+            &Str::from(format!(
                 "BEGIN; CREATE TABLE a(x); SAVEPOINT s1; CREATE TABLE b(x); SAVEPOINT S1; CREATE TABLE c(x); ROLLBACK TO s1; RELEASE s1; {names}; COMMIT"
-            )
+            ))
         )?,
         "a\nb\nt\n"
     );
@@ -538,13 +549,13 @@ fn session_nested_transactions_case_insensitive_marks_staging_and_eof_rollback()
         "i\n"
     );
     // 64 named marks hold; the 65th is refused.
-    let mut marks = "BEGIN".to_string();
+    let mut marks = Str::lit("BEGIN");
     for k in 0u64..64 {
-        marks = format!("{marks}; SAVEPOINT m{k}");
+        marks = Str::from(format!("{marks}; SAVEPOINT m{k}"));
     }
-    assert_eq!(&*ss_t_run(dir, &format!("{marks}; COMMIT"))?, "");
+    assert_eq!(&*ss_t_run(dir, &Str::from(format!("{marks}; COMMIT")))?, "");
     assert!(matches!(
-        ss_t_fails(dir, &format!("{marks}; SAVEPOINT extra"))?,
+        ss_t_fails(dir, &Str::from(format!("{marks}; SAVEPOINT extra")))?,
         Error::ResourceLimit
     ));
     Ok(())
@@ -659,7 +670,7 @@ fn session_program_cache_hits_misses_rebinds_invalidates_by_epoch_and_evicts() -
         ""
     );
     ss_t_fill(dir, "t", 1, 20)?;
-    let mut s = write_session(&format!("{dir}/db"), dir)?;
+    let mut s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut out = Output::memory();
     let got = 'try_3: {
         let q = "SELECT name FROM t WHERE id=3";
@@ -798,7 +809,7 @@ fn session_program_cache_hits_misses_rebinds_invalidates_by_epoch_and_evicts() -
         for k in 0u64..12 {
             let _ = match read_statement(
                 &mut s,
-                &format!("SELECT name FROM t WHERE id={k}"),
+                &Str::from(format!("SELECT name FROM t WHERE id={k}")),
                 false,
                 &mut out,
             ) {
@@ -815,11 +826,11 @@ fn session_program_cache_hits_misses_rebinds_invalidates_by_epoch_and_evicts() -
         }
         assert_eq!(live, SS_SLOTS);
         // Long text runs but is never cached.
-        let mut pad = "x".to_string();
+        let mut pad = Str::lit("x");
         while (pad.len() as u64) <= SS_KEY_TEXT {
-            pad = format!("{pad}{pad}");
+            pad = Str::from(format!("{pad}{pad}"));
         }
-        let long = format!("SELECT name FROM t WHERE id=1 AND name <> '{pad}'");
+        let long = Str::from(format!("SELECT name FROM t WHERE id=1 AND name <> '{pad}'"));
         let before = s.programs.retained;
         let _ = match read_statement(&mut s, &long, false, &mut out) {
             Ok(v) => v,
@@ -896,7 +907,7 @@ fn session_update_compiles_the_slot_skipping_index_set() -> TestResult {
         )?,
         ""
     );
-    let s = write_session(&format!("{dir}/db"), dir)?;
+    let s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let checked = 'try_4: {
         let Some(cat) = &s.catalog else {
             break 'try_4 Err(Error::Corrupt);
@@ -998,10 +1009,11 @@ fn session_update_compiles_the_slot_skipping_index_set() -> TestResult {
     Ok(())
 }
 
-pub fn ss_t_stream(dir: &str, sql: &str) -> Result<String, Error> {
-    let fd = fs::open(&format!("{dir}/stream"), OpenHow::Truncate).map_err(|_| Error::Io)?;
+pub fn ss_t_stream(dir: &str, sql: &str) -> Result<Str, Error> {
+    let fd =
+        fs::open(&Str::from(format!("{dir}/stream")), OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
-    let db = Database::open(&format!("{dir}/db"));
+    let db = Database::open(&Str::from(format!("{dir}/db")));
     let ran = match db {
         Ok(mut d) => {
             let r = d.write_tsv(sql, false, raw);
@@ -1014,8 +1026,8 @@ pub fn ss_t_stream(dir: &str, sql: &str) -> Result<String, Error> {
     if let Err(e) = ran {
         return Err(e);
     }
-    let bytes = fs::read(&format!("{dir}/stream")).map_err(|_| Error::Io)?;
-    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| "<bad>".to_string()))
+    let bytes = fs::read(&Str::from(format!("{dir}/stream"))).map_err(|_| Error::Io)?;
+    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 #[test]
@@ -1063,10 +1075,11 @@ fn session_execute_script_and_execute_script_in_agree_and_refuse_bad_descriptors
     ss_t_fill(dir, "t", 1, 3000)?;
     let big = ss_t_run(dir, "SELECT name, v FROM t ORDER BY v DESC")?;
     assert!(big.len() > 30000 && big.starts_with("n3000\t30000\n"));
-    let fd = fs::open(&format!("{dir}/plain"), OpenHow::Truncate).map_err(|_| Error::Io)?;
+    let fd =
+        fs::open(&Str::from(format!("{dir}/plain")), OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     let ran = execute_script(
-        &format!("{dir}/db"),
+        &Str::from(format!("{dir}/db")),
         "SELECT name, v FROM t ORDER BY v DESC",
         false,
         raw,
@@ -1077,10 +1090,10 @@ fn session_execute_script_and_execute_script_in_agree_and_refuse_bad_descriptors
         Err(e) => return Err(e.into()),
     };
     assert_eq!(done.rows, 3000);
-    let plain = fs::read(&format!("{dir}/plain"))?;
+    let plain = fs::read(&Str::from(format!("{dir}/plain")))?;
     assert!(&plain == big.as_bytes());
     assert!(matches!(
-        execute_script(&format!("{dir}/db"), "SELECT 1", false, -1),
+        execute_script(&Str::from(format!("{dir}/db")), "SELECT 1", false, -1),
         Err(Error::Usage)
     ));
     assert_eq!(&*ss_t_run(dir, "SELECT 1 AS one")?, "1\n");
@@ -1314,7 +1327,7 @@ fn session_commit_refuses_with_busy_when_the_database_name_was_replaced_mid_tran
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     assert_eq!(&*ss_t_run(dir, "CREATE TABLE t(x)")?, "");
-    let mut s = write_session(&format!("{dir}/db"), dir)?;
+    let mut s = write_session(&Str::from(format!("{dir}/db")), dir)?;
     let mut out = Output::memory();
     let staged = 'try_5: {
         let _ = match execute_one(&mut s, "BEGIN", false, &mut out) {
@@ -1331,16 +1344,19 @@ fn session_commit_refuses_with_busy_when_the_database_name_was_replaced_mid_tran
         };
         Ok(())
     };
-    fs::rename(&format!("{dir}/db"), &format!("{dir}/moved"))?;
-    fs::write(&format!("{dir}/db"), &[])?;
+    fs::rename(
+        &Str::from(format!("{dir}/db")),
+        &Str::from(format!("{dir}/moved")),
+    )?;
+    fs::write(&Str::from(format!("{dir}/db")), &[])?;
     let committed = execute_one(&mut s, "COMMIT", false, &mut out);
     out.release();
     close_session(s);
     assert!(matches!(staged, Ok(_)));
     assert!(matches!(committed, Err(Error::Busy)));
-    let moved = fs::read(&format!("{dir}/moved"))?;
+    let moved = fs::read(&Str::from(format!("{dir}/moved")))?;
     assert_eq!(be32(&moved, 60)?, 0);
-    assert_eq!(fs::read(&format!("{dir}/db"))?.len() as u64, 0);
+    assert_eq!(fs::read(&Str::from(format!("{dir}/db")))?.len() as u64, 0);
     Ok(())
 }
 
@@ -1486,7 +1502,7 @@ pub fn ss_t_same_rows(a: &RowSet, b: &RowSet) -> bool {
     true
 }
 
-pub fn ss_t_stream_db(db: &mut Database, out_path: &str, sql: &str) -> Result<String, Error> {
+pub fn ss_t_stream_db(db: &mut Database, out_path: &str, sql: &str) -> Result<Str, Error> {
     let fd = fs::open(out_path, OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     let ran = db.write_tsv(sql, false, raw);
@@ -1495,7 +1511,7 @@ pub fn ss_t_stream_db(db: &mut Database, out_path: &str, sql: &str) -> Result<St
         return Err(e);
     }
     let bytes = fs::read(out_path).map_err(|_| Error::Io)?;
-    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 pub fn ss_t_populate_keyed(db: &mut Database) -> Result<(), Error> {
@@ -1513,11 +1529,11 @@ pub fn ss_t_populate_keyed(db: &mut Database) -> Result<(), Error> {
 #[test]
 fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_hash_key()
 -> TestResult {
-    let k1 = SipKey::from_bytes(&[
+    let k1 = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x01,
     ]);
-    let k2 = SipKey::from_bytes(&[
+    let k2 = SipKey::from_bytes([
         0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87, 0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e,
         0x0f,
     ]);
@@ -1583,7 +1599,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
             })
         );
         {
-            let db = Database::open_rw_with_key(&format!("{dir}/rw.db"), k1)?;
+            let db = Database::open_rw_with_key(&Str::from(format!("{dir}/rw.db")), k1)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(ss_t_same_key(db.session.hash_key, k1));
@@ -1593,7 +1609,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
                 "CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t VALUES (1, 42)",
             )?;
         }
-        let img = fs::read(&format!("{dir}/rw.db"))?;
+        let img = fs::read(&Str::from(format!("{dir}/rw.db")))?;
         assert!(!img.is_empty());
         {
             let db = Database::open_memory_with_key(&img, Access::Reader, k2)?;
@@ -1604,7 +1620,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
             assert!(ss_t_same_key(db.session.pager.hash_key, k2));
         }
         {
-            let db = Database::open_with_key(&format!("{dir}/rw.db"), k2)?;
+            let db = Database::open_with_key(&Str::from(format!("{dir}/rw.db")), k2)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(ss_t_same_key(db.session.hash_key, k2));
@@ -1612,7 +1628,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
             assert!(ss_t_same_key(db.session.pager.hash_key, k2));
         }
         {
-            let db = Database::open_writer_with_key(&format!("{dir}/w.db"), dir, k1)?;
+            let db = Database::open_writer_with_key(&Str::from(format!("{dir}/w.db")), dir, k1)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(ss_t_same_key(db.session.hash_key, k1));
@@ -1621,7 +1637,11 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
             assert!(!db.session.trusted);
         }
         {
-            let db = Database::open_writer_trusted_with_key(&format!("{dir}/rw.db"), dir, k2)?;
+            let db = Database::open_writer_trusted_with_key(
+                &Str::from(format!("{dir}/rw.db")),
+                dir,
+                k2,
+            )?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(ss_t_same_key(db.session.hash_key, k2));
@@ -1630,7 +1650,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
             assert!(db.session.trusted);
         }
         {
-            let db = Database::open_rw_trusted_with_key(&format!("{dir}/rw.db"), k1)?;
+            let db = Database::open_rw_trusted_with_key(&Str::from(format!("{dir}/rw.db")), k1)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(ss_t_same_key(db.session.hash_key, k1));
@@ -1639,7 +1659,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
             assert!(db.session.trusted);
         }
         {
-            let db = Database::open(&format!("{dir}/rw.db"))?;
+            let db = Database::open(&Str::from(format!("{dir}/rw.db")))?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert!(ss_t_same_key(db.session.hash_key, zero));
@@ -1649,7 +1669,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
         assert!(
             (match 'try_9: {
                 let s = match write_session_trusted_with_key(
-                    &format!("{dir}/rw.db"),
+                    &Str::from(format!("{dir}/rw.db")),
                     "bad\x00scratch",
                     k1,
                 ) {
@@ -1704,7 +1724,7 @@ fn database_open_with_key_and_session_of_with_key_seed_session_exec_and_pager_ha
 
 #[test]
 fn keyed_database_exercises_partial_wal_checkpoint_and_overflow_freelist_paths() -> TestResult {
-    let k1 = SipKey::from_bytes(&[
+    let k1 = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x01,
     ]);
@@ -1713,12 +1733,12 @@ fn keyed_database_exercises_partial_wal_checkpoint_and_overflow_freelist_paths()
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db = Database::open_rw_with_key(&format!("{dir}/ops.db"), k1)?;
+        let db = Database::open_rw_with_key(&Str::from(format!("{dir}/ops.db")), k1)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         assert!(ss_t_same_key(db.session.pager.hash_key, k1));
         let _ = db.exec("PRAGMA page_size=512; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT); INSERT INTO t VALUES (1, 'a')")?;
-        let r = Database::open_with_key(&format!("{dir}/ops.db"), k1)?;
+        let r = Database::open_with_key(&Str::from(format!("{dir}/ops.db")), k1)?;
         let mut r_scope = Scoped::new(r, Database::close);
         let r = &mut *r_scope;
         let _ = r.exec("BEGIN")?;
@@ -1746,11 +1766,11 @@ fn keyed_database_exercises_partial_wal_checkpoint_and_overflow_freelist_paths()
 #[test]
 fn database_open_memory_rw_with_key_returns_identical_sql_results_across_distinct_sipkeys()
 -> TestResult {
-    let k1 = SipKey::from_bytes(&[
+    let k1 = SipKey::from_bytes([
         0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc,
         0xfe,
     ]);
-    let k2 = SipKey::from_bytes(&[
+    let k2 = SipKey::from_bytes([
         0x5a, 0xa5, 0x3c, 0xc3, 0x69, 0x96, 0x0f, 0xf0, 0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07,
         0x18,
     ]);
@@ -1792,8 +1812,8 @@ fn database_open_memory_rw_with_key_returns_identical_sql_results_across_distinc
         assert_eq!(in1.len(), 3);
         assert!(ss_t_same_rows(&in1, &in2));
         assert!(matches!(in1.cell(1, 0), Some(v) if matches!(v, OwnedVal::Int(70000))));
-        let st1 = ss_t_stream_db(db1, &format!("{dir}/s1.tsv"), sql_in)?;
-        let st2 = ss_t_stream_db(db2, &format!("{dir}/s2.tsv"), sql_in)?;
+        let st1 = ss_t_stream_db(db1, &Str::from(format!("{dir}/s1.tsv")), sql_in)?;
+        let st2 = ss_t_stream_db(db2, &Str::from(format!("{dir}/s2.tsv")), sql_in)?;
         assert_eq!(&*st1, "1\t10\n70000\t40\n250000\t60\n");
         assert_eq!(&*st1, &*st2);
         let Some(cat1) = &db1.session.catalog else {

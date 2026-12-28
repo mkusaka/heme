@@ -10,9 +10,9 @@ pub struct CteId {
 #[derive(Debug)]
 pub struct CteBody {
     pub head: CteId,
-    pub sql: String,
+    pub sql: Str,
     pub base: Option<u64>,
-    pub columns: Vec<String>,
+    pub columns: Vec<Str>,
 }
 
 #[derive(Debug)]
@@ -26,7 +26,7 @@ pub enum CteState {
 
 #[derive(Debug)]
 pub struct CteBinding {
-    pub name: String,
+    pub name: Str,
     pub next: Option<CteId>,
     pub table: u64,
     pub state: CteState,
@@ -236,7 +236,7 @@ pub fn declare_ctes(q: &mut Query, env: &mut Scope<'_>) -> Result<(), Error> {
     let head = CteId {
         raw: env.bindings.len() as u64 + q.ctes.len() as u64 - 1,
     };
-    while let Some(cte) = q.ctes.pop().ok_or(NotFound).ok() {
+    while let Some(cte) = q.ctes.pop().ok_or(NotFound {}).ok() {
         let CommonTable {
             name,
             columns,

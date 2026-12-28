@@ -1094,7 +1094,7 @@ pub fn fts_write_seg(
     tmp: &mut TreeWork,
 ) -> Result<u64, Error> {
     let mut pb = fts_pb_new(segid, pgsz);
-    let keys = terms.ids.keys_view();
+    let keys = &terms.ids.keys;
     let order = fts_posting_order(keys, &terms.posts);
     let mut prev: i64 = 0;
     for i in 0..order.len() as u64 {

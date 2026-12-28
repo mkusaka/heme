@@ -55,12 +55,12 @@ impl Database {
 /// parent-directory spill files can open without a separate `make_dir_all`.
 /// Follows a final symlink only to confirm it resolves to a directory, and
 /// returns the host-flavored parent directory (or empty when none) for scratch.
-pub fn ensure_parent_dir(path: &str, flavor: PathFlavor) -> Result<String, Error> {
-    let Some(value) = rt::path::parent_view_in(flavor, path) else {
-        return Ok(String::new());
+pub fn ensure_parent_dir(path: &str, flavor: PathFlavor) -> Result<Str, Error> {
+    let Some(value) = heme_rt::path::parent_view_in(flavor, path) else {
+        return Ok(Str::new());
     };
-    let parent = value.to_string();
-    if parent.is_empty() || parent == "." || rt::path::is_root_in(flavor, &parent) {
+    let parent = value.to_text();
+    if parent.is_empty() || parent == "." || heme_rt::path::is_root_in(flavor, &parent) {
         return Ok(parent);
     }
     match fs::stat(&parent) {
@@ -171,11 +171,11 @@ impl Database {
 }
 
 pub fn open_rw_in(path: &str, trusted: bool, key: SipKey) -> Result<Database, Error> {
-    let flavor = rt::path::host_flavor();
+    let flavor = heme_rt::path::host_flavor();
     if path.is_empty()
         || until_nul(path.as_bytes()).len() != path.len()
-        || rt::path::is_sep_in(flavor, path.as_bytes()[path.len() - 1])
-        || rt::path::file_name_view_in(flavor, path).is_none()
+        || heme_rt::path::is_sep_in(flavor, path.as_bytes()[path.len() - 1])
+        || heme_rt::path::file_name_view_in(flavor, path).is_none()
     {
         return Err(Error::Io);
     }
@@ -278,7 +278,7 @@ pub fn sync_shm_map(db: &mut Database) {
 /// Close every index map and forget the last offered file.
 pub fn drop_db_maps(db: &mut Database) {
     while !db.shm.is_empty() {
-        match db.shm.pop().ok_or(NotFound) {
+        match db.shm.pop().ok_or(NotFound {}) {
             Ok(m) => ShmMap::close(m),
             Err(_) => {}
         }
@@ -481,7 +481,7 @@ impl Database {
                 destination: Destination::Discard,
                 cells: Vec::new(),
                 returning: spool_new(),
-                scratch: String::new(),
+                scratch: Str::new(),
                 spill: None,
                 spilled: 0,
                 sent: 0,
@@ -839,7 +839,7 @@ impl RowSet {
 /// Number anonymous placeholders in source order before the statement is split
 /// into nested query arenas. No value is ever interpolated into SQL. Quoted
 /// strings, identifiers and comments all use the ordinary lexer.
-pub fn number_params(sql: &str, count: u64, hash_key: SipKey) -> Result<String, Error> {
+pub fn number_params(sql: &str, count: u64, hash_key: SipKey) -> Result<Str, Error> {
     if sql.len() > 1_048_576 || count > 32_766 {
         return Err(Error::ResourceLimit);
     }
@@ -847,7 +847,7 @@ pub fn number_params(sql: &str, count: u64, hash_key: SipKey) -> Result<String, 
     if plan.count as u64 != count {
         return Err(Error::Usage);
     }
-    let mut result = String::new();
+    let mut result = Str::new();
     let mut start: u64 = 0;
     for &site in plan.uses.iter() {
         result.push_str(&raw_text(
@@ -858,7 +858,7 @@ pub fn number_params(sql: &str, count: u64, hash_key: SipKey) -> Result<String, 
                 len: site.at - start,
             },
         ));
-        result.push_str(&format!("?{}", site.slot.raw + 1));
+        result.push_str(&heme_rt::text(&[&"?", &(site.slot.raw + 1)]));
         start = site.end;
     }
     result.push_str(&raw_text(
@@ -969,7 +969,7 @@ pub fn point_filter(q: &Query) -> bool {
 /// parameters are its bindings and every result row belongs to the caller.
 #[derive(Debug)]
 pub struct DirectRead {
-    pub sql: String,
+    pub sql: Str,
     pub stamp: SchemaStamp,
     pub arity: u32,
     pub uses_clock: bool,
@@ -1034,7 +1034,7 @@ pub fn compile_direct(s: &mut Session, sql: &str, arity: u64) -> Result<Option<D
         },
     });
     Ok(Some(DirectRead {
-        sql: sql.to_string(),
+        sql: sql.to_text(),
         stamp: schema_stamp(s),
         arity: params.count,
         uses_clock,

@@ -2,7 +2,7 @@
 
 use super::fs::IoError;
 use super::layers::{self, Provided, Service};
-use super::tape::Tape;
+use heme_rt::Tape;
 use std::rc::Rc;
 use std::sync::Arc;
 

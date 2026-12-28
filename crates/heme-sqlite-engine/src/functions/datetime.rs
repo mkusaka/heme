@@ -1,5 +1,5 @@
 use crate::*;
-use compact_str::ToCompactString;
+use heme_rt::Str;
 
 // Date/time helpers for SQLite's date(), time(), datetime(), julianday(),
 // unixepoch() and strftime(). Instants are Unix milliseconds in UTC.
@@ -1076,13 +1076,13 @@ pub fn dt_parse_args(
 }
 
 pub fn dt_push_uint(out: &mut Bytes, v: i64, width: u64) {
-    let mut digits = CompactString::default();
+    let mut digits = Str::default();
     if v < 0 {
         digits.push('-');
     }
     let mag: i64 = if v < 0 { 0 - v } else { v };
-    let mut raw = CompactString::default();
-    raw.push_str(&(mag as u64).to_compact_string());
+    let mut raw = Str::default();
+    raw.push_str(&(mag as u64).to_text());
     if !digits.is_empty() {
         out.push_bytes(digits.as_bytes());
         if (raw.len() as u64) < width {
@@ -1180,7 +1180,7 @@ pub fn dt_time_fits_stack(p: DtParts) -> bool {
         && p.milli <= 999
 }
 
-pub fn dt_date_str(ms: i64) -> CompactString {
+pub fn dt_date_str(ms: i64) -> Str {
     let p = dt_parts(ms);
     if dt_date_fits_stack(p) {
         let mut buf = [0; 24];
@@ -1192,7 +1192,7 @@ pub fn dt_date_str(ms: i64) -> CompactString {
     str_from_utf8(&out).unwrap_or_default()
 }
 
-pub fn dt_time_str(ms: i64, subsec: bool) -> CompactString {
+pub fn dt_time_str(ms: i64, subsec: bool) -> Str {
     let p = dt_parts(ms);
     if dt_time_fits_stack(p) {
         let mut buf = [0; 24];
@@ -1204,7 +1204,7 @@ pub fn dt_time_str(ms: i64, subsec: bool) -> CompactString {
     str_from_utf8(&out).unwrap_or_default()
 }
 
-pub fn dt_datetime_str(ms: i64, subsec: bool) -> CompactString {
+pub fn dt_datetime_str(ms: i64, subsec: bool) -> Str {
     let p = dt_parts(ms);
     if dt_date_fits_stack(p) && dt_time_fits_stack(p) {
         let mut buf = [0; 24];
@@ -1257,16 +1257,16 @@ pub fn dt_computed_datetime(p: DtParts, subsec: bool, tmp: &mut Bytes) -> Result
     computed(&out, true, tmp)
 }
 
-pub fn current_date_text(now_ns: i64) -> String {
-    dt_date_str(dt_div_floor(now_ns, 1_000_000)).into()
+pub fn current_date_text(now_ns: i64) -> Str {
+    dt_date_str(dt_div_floor(now_ns, 1_000_000))
 }
 
-pub fn current_time_text(now_ns: i64) -> String {
-    dt_time_str(dt_div_floor(now_ns, 1_000_000), false).into()
+pub fn current_time_text(now_ns: i64) -> Str {
+    dt_time_str(dt_div_floor(now_ns, 1_000_000), false)
 }
 
-pub fn current_timestamp_text(now_ns: i64) -> String {
-    dt_datetime_str(dt_div_floor(now_ns, 1_000_000), false).into()
+pub fn current_timestamp_text(now_ns: i64) -> Str {
+    dt_datetime_str(dt_div_floor(now_ns, 1_000_000), false)
 }
 
 pub fn dt_weekday_sun(days: i64) -> i64 {

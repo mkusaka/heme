@@ -125,7 +125,7 @@ pub fn dr_count(db: &mut Database, sql: &str) -> Result<u64, Error> {
 }
 
 pub fn dr_make_unsynced_zero_wal(path: &str) -> Result<bool, Error> {
-    let wal_path = format!("{path}-wal");
+    let wal_path = Str::from(format!("{path}-wal"));
     for eio_at in 1u64..12 {
         let mut failed = false;
         let mut skipped = false;
@@ -183,8 +183,8 @@ pub fn dr_check_dirsync_after_eio(
 ) -> Result<bool, Error> {
     let mut hit = false;
     for eio_at in 1u64..12 {
-        let path = format!("/db_{eio_at}");
-        let wal_path = format!("{path}-wal");
+        let path = Str::from(format!("/db_{eio_at}"));
+        let wal_path = Str::from(format!("{path}-wal"));
         let mut failed = false;
         let mut skipped = false;
         {
@@ -1677,9 +1677,10 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
                     }
                     let t0 = trace_lines()?.len() as u64;
                     if matches!(path_kind, AdoptPath::AppendLogInTx) {
-                        let _ = db.exec(&format!("INSERT INTO t VALUES({want}); COMMIT"))?;
+                        let _ =
+                            db.exec(&Str::from(format!("INSERT INTO t VALUES({want}); COMMIT")))?;
                     } else {
-                        let _ = db.exec(&format!("INSERT INTO t VALUES({want})"))?;
+                        let _ = db.exec(&Str::from(format!("INSERT INTO t VALUES({want})")))?;
                     }
                     let lines = trace_lines()?;
                     let tail = &(&lines)[t0 as usize..lines.len()];
@@ -1695,7 +1696,7 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
                 assert_eq!(
                     dr_int(
                         reopened,
-                        &format!("SELECT count(*) FROM t WHERE x = {want}")
+                        &Str::from(format!("SELECT count(*) FROM t WHERE x = {want}"))
                     )?,
                     1
                 );
@@ -1717,9 +1718,9 @@ fn dst_regress_6_refresh_writer_locked_in_rejects_wal_hard_linked_to_main_or_shm
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
         for case_i in 0u64..2 {
-            let path = format!("{dir}/hl_{case_i}.db");
-            let wal_path = format!("{path}-wal");
-            let shm_path = format!("{path}-shm");
+            let path = Str::from(format!("{dir}/hl_{case_i}.db"));
+            let wal_path = Str::from(format!("{path}-wal"));
+            let shm_path = Str::from(format!("{path}-shm"));
             wr_seed_wal_without_sidecars(&path)?;
             let w = Database::open_rw(&path)?;
             let mut w_scope = Scoped::new(w, Database::close);
@@ -2293,11 +2294,9 @@ fn dst_regress_8_exclusive_wal_creation_rejects_directory_swap_and_swap_and_rest
                             let w = &mut *w_scope;
                             assert!(matches!(w.session.pager.files.wal, None));
                             let sync_sql = match cp {
-                                CreateSwapPath::FullViaAdopt => {
-                                    "PRAGMA synchronous=FULL".to_string()
-                                }
+                                CreateSwapPath::FullViaAdopt => Str::lit("PRAGMA synchronous=FULL"),
                                 CreateSwapPath::NormalViaWriteGen => {
-                                    "PRAGMA synchronous=NORMAL".to_string()
+                                    Str::lit("PRAGMA synchronous=NORMAL")
                                 }
                             };
                             let _ = w.exec(&sync_sql)?;
@@ -2314,7 +2313,7 @@ fn dst_regress_8_exclusive_wal_creation_rejects_directory_swap_and_swap_and_rest
                             assert!(matches!(w.session.pager.files.wal, None));
                             let other_db = match mode {
                                 SwapMode::KeepSwapped | SwapMode::LinkWalThenSwap => {
-                                    "/a/db".to_string()
+                                    Str::lit("/a/db")
                                 }
                                 SwapMode::RestoreOnMainStat => ({
                                     assert!({
@@ -2324,10 +2323,10 @@ fn dst_regress_8_exclusive_wal_creation_rejects_directory_swap_and_swap_and_rest
                                     assert!(matches!(fs::stat("/a/db-wal"), Err(_)));
                                     "/b/db"
                                 })
-                                .to_string(),
+                                .to_text(),
                             };
                             // No header or frames may be written to the replacement directory's -wal.
-                            let other_st = fs::stat(&format!("{other_db}-wal"))?;
+                            let other_st = fs::stat(&Str::from(format!("{other_db}-wal")))?;
                             assert_eq!(other_st.len, 0);
                             let check_other = Database::open_writer(&other_db, "/")?;
                             let mut check_other_scope = Scoped::new(check_other, Database::close);

@@ -13,7 +13,7 @@ fn sparse_batches_appended_and_updated_keys_participate_in_later_deletes_includi
         let next = "BEGIN; DELETE FROM t WHERE k=45 RETURNING id; DELETE FROM t WHERE k=111 RETURNING id; SELECT count(*) FROM t; COMMIT";
         let tail = "BEGIN; DELETE FROM t WHERE k=45 RETURNING id; UPDATE t SET v='done' WHERE id=9; COMMIT";
         assert_eq!(
-            &*write_test_script(&format!("{first}; {next}; {tail}"))?,
+            &*write_test_script(&Str::from(format!("{first}; {next}; {tail}")))?,
             "2\n44\n1002\n2\t1046\n45\n1001\n80\n111\n795\n"
         );
         assert_eq!(
@@ -106,9 +106,9 @@ fn sparse_batches_a_large_append_or_a_noninteger_key_takes_the_full_evaluator() 
             )?,
             "1\t1300\n1171\n"
         );
-        let mut many = "BEGIN; INSERT INTO t VALUES(1301,11,'more')".to_string();
+        let mut many = Str::lit("BEGIN; INSERT INTO t VALUES(1301,11,'more')");
         for i in 1302..3401u64 {
-            many.push_str(&format!(",({i},11,'more')"));
+            many.push_str(&Str::from(format!(",({i},11,'more')")));
         }
         many.push_str("; DELETE FROM t WHERE k=11; COMMIT");
         let _ = write_test_script(&many)?;
@@ -211,9 +211,11 @@ fn sparse_batches_a_broad_integer_match_promotes_before_deleting_pending_and_com
     {
         let _fs = MemRoot::new();
 
-        let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE h(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX hk ON h(k); INSERT INTO h VALUES(1,8)".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE h(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX hk ON h(k); INSERT INTO h VALUES(1,8)",
+        );
         for i in 2..500u64 {
-            seed.push_str(&format!(",({i},8)"));
+            seed.push_str(&Str::from(format!(",({i},8)")));
         }
         seed.push_str(",(500,9); PRAGMA wal_checkpoint(TRUNCATE)");
         let _ = write_test_script(&seed)?;
@@ -299,17 +301,19 @@ fn lean_tombstones_returning_order_repeated_deletes_tombstoned_updates_and_promo
     {
         let _fs = MemRoot::new();
 
-        let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT); CREATE INDEX asc_k ON t(k); CREATE INDEX desc_k ON t(k DESC); INSERT INTO t VALUES(1,1,'s1')".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, s TEXT); CREATE INDEX asc_k ON t(k); CREATE INDEX desc_k ON t(k DESC); INSERT INTO t VALUES(1,1,'s1')",
+        );
         for i in 2..41u64 {
             let k = i % 10;
-            seed.push_str(&format!(",({i},{k},'s{i}')"));
+            seed.push_str(&Str::from(format!(",({i},{k},'s{i}')")));
         }
         seed.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
         let _ = write_test_script(&seed)?;
         // Initial k=5 rows are ids 5, 15, 25, 35. Populate >= 20 overlay rows so cached WriteProbe binary search runs.
-        let mut tx = "BEGIN; INSERT INTO t VALUES(901,5,'hi1'),(902,5,'hi2')".to_string();
+        let mut tx = Str::lit("BEGIN; INSERT INTO t VALUES(901,5,'hi1'),(902,5,'hi2')");
         for extra in 903..925u64 {
-            tx.push_str(&format!(",({extra},8,'pad{extra}')"));
+            tx.push_str(&Str::from(format!(",({extra},8,'pad{extra}')")));
         }
         tx.push_str("; UPDATE t SET k=5,s='up2' WHERE id=2; UPDATE t SET k=99 WHERE id=5; DELETE FROM t WHERE k=5 RETURNING id,s||'!'");
         // Repeated deletes on k=5 and id=15 and an UPDATE on tombstoned id=15 must all affect 0 rows.
@@ -393,9 +397,9 @@ fn bound_mutations_assignments_run_again_for_each_typed_comparison_and_changed_s
         let setup = "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,n INT CHECK(n<100)); INSERT INTO t VALUES(-9223372036854775808,0),(-2,0),(1,0),(2,0),(3,0),(9223372036854775807,0); PRAGMA wal_checkpoint(TRUNCATE)";
         let _ = write_test_script(setup)?;
         let inc = "UPDATE t SET n=n+1 WHERE id=";
-        let script = format!(
+        let script = Str::from(format!(
             "BEGIN; {inc}1; {inc}-2; {inc}-9223372036854775808; {inc}9223372036854775807; {inc}0x2; {inc}/* key */1; {inc}2.0; {inc}1+2; {inc}3; {inc}1 OR id=2; {inc}2 RETURNING n; {inc}-2; {inc}3; UPDATE t SET n=n+9 WHERE id=1; COMMIT"
-        );
+        ));
         assert_eq!(&*write_test_script(&script)?, "4\n");
         assert_eq!(
             &*write_test_script("SELECT n FROM t ORDER BY id")?,
@@ -422,16 +426,16 @@ fn bound_mutations_schema_undo_a_later_syntax_error_and_constraint_failure_keep_
             "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,n INT CHECK(n<10)); INSERT INTO t VALUES(1,0),(2,7); PRAGMA wal_checkpoint(TRUNCATE)",
         )?;
         let upd = "UPDATE t SET n=n+1 WHERE id=";
-        let cycle = format!(
+        let cycle = Str::from(format!(
             "BEGIN; {upd}1; SAVEPOINT x; DROP TABLE t; CREATE TABLE t(n INTEGER,id INTEGER PRIMARY KEY); INSERT INTO t VALUES(3,1),(4,2); {upd}1; {upd}2; SELECT n FROM t ORDER BY id; ROLLBACK TO x; {upd}2; {upd}1; COMMIT"
-        );
+        ));
         assert_eq!(&*write_test_script(&cycle)?, "4\n5\n");
         assert!(matches!(
-            write_test_script(&format!("{upd}1; {upd}1 trailing")).ok(),
+            write_test_script(&Str::from(format!("{upd}1; {upd}1 trailing"))).ok(),
             None
         ));
         assert!(matches!(
-            write_test_script(&format!("BEGIN; {upd}1; {upd}2; {upd}2; COMMIT")).ok(),
+            write_test_script(&Str::from(format!("BEGIN; {upd}1; {upd}2; {upd}2; COMMIT"))).ok(),
             None
         ));
         assert_eq!(fs::read("/out")?.len() as u64, 0);

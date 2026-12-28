@@ -288,13 +288,13 @@ fn unsupported_index_expressions_are_not_missing_columns_in_a_valid_catalog() ->
     {
         assert!(dt_index_unsupported(
             &d.table,
-            &format!("CREATE INDEX i ON t({term})")
+            &Str::from(format!("CREATE INDEX i ON t({term})"))
         ));
     }
     for &term in ["lower", "missing", "[missing]", "`missing`"].iter() {
         assert!(dt_index_sql(
             &d.table,
-            &format!("CREATE INDEX i ON t({term})")
+            &Str::from(format!("CREATE INDEX i ON t({term})"))
         ));
     }
     let ix = write_index("CREATE INDEX i ON t(\"a\" DESC)", &d.table)?;
@@ -478,14 +478,14 @@ fn without_rowid_folds_duplicate_key_pairs_but_stores_both_collations_ahead_of_n
 
 #[test]
 fn the_declared_column_cap_refuses_a_2001_column_table() -> TestResult {
-    let mut sql = "CREATE TABLE t(".to_string();
+    let mut sql = Str::lit("CREATE TABLE t(");
     let mut i: u64 = 0;
     while i < 2_001 {
         if i > 0 {
             sql.push_str(", ");
         }
         sql.push_str("c");
-        sql.push_str(&i.to_string());
+        sql.push_str(&i.to_text());
         sql.push_str(" INT");
         i += 1;
     }
@@ -538,7 +538,7 @@ fn index_terms_distinguish_bare_null_and_reserved_expressions_from_shadowable_na
     for &term in ["NuLL", "NULL COLLATE NOCASE DESC", "CASE", "CURRENT_DATE"].iter() {
         assert!(dt_index_unsupported(
             &d.table,
-            &format!("CREATE INDEX ix ON t({term})")
+            &Str::from(format!("CREATE INDEX ix ON t({term})"))
         ));
         assert!(matches!(
             index_key(&d.table, term.as_bytes(), (0, term.len() as u64), true),
@@ -563,13 +563,15 @@ fn index_terms_distinguish_bare_null_and_reserved_expressions_from_shadowable_na
     .iter()
     {
         assert!(matches!(
-            write_table(&format!("CREATE TABLE k([{word}] TEXT, UNIQUE({word}))")),
+            write_table(&Str::from(format!(
+                "CREATE TABLE k([{word}] TEXT, UNIQUE({word}))"
+            ))),
             Err(_)
         ));
         assert!(matches!(
-            write_table(&format!(
+            write_table(&Str::from(format!(
                 "CREATE TABLE k([{word}] INTEGER,j, PRIMARY KEY(({word})))"
-            )),
+            ))),
             Err(_)
         ));
     }
@@ -627,7 +629,7 @@ fn ddl_indexed_fast_paths_preserve_duplicate_column_offset_and_16_unique_dedup()
     let mut sb = Bytes::new();
     sb.extend_from_slice("CREATE TABLE t(a INT, b INT".as_bytes());
     for i in 2u64..18 {
-        sb.extend_from_slice(format!(", c{i} INT").as_bytes());
+        sb.extend_from_slice(Str::from(format!(", c{i} INT")).as_bytes());
     }
     sb.extend_from_slice(", B INT, ".as_bytes());
     let second_a_at = sb.len() as u64;
@@ -641,11 +643,11 @@ fn ddl_indexed_fast_paths_preserve_duplicate_column_offset_and_16_unique_dedup()
     let mut su = Bytes::new();
     su.extend_from_slice("CREATE TABLE u(c0 INT".as_bytes());
     for i in 1u64..20 {
-        su.extend_from_slice(format!(", c{i} INT").as_bytes());
+        su.extend_from_slice(Str::from(format!(", c{i} INT")).as_bytes());
     }
     su.extend_from_slice(", UNIQUE(c0), UNIQUE(C0), UNIQUE(c0 COLLATE NOCASE)".as_bytes());
     for i in 1u64..20 {
-        su.extend_from_slice(format!(", UNIQUE(c{i}), UNIQUE(c0, c{i})").as_bytes());
+        su.extend_from_slice(Str::from(format!(", UNIQUE(c{i}), UNIQUE(c0, c{i})")).as_bytes());
     }
     su.extend_from_slice(", PRIMARY KEY(c0))".as_bytes());
     let def = write_table(&bytes_to_str(&su).unwrap_or_default())?;
@@ -655,20 +657,20 @@ fn ddl_indexed_fast_paths_preserve_duplicate_column_offset_and_16_unique_dedup()
 
 #[test]
 fn the_declared_column_cap_refuses_a_2001_column_table_before_its_primary_key() -> TestResult {
-    let mut sql = "CREATE TABLE t(".to_string();
+    let mut sql = Str::lit("CREATE TABLE t(");
     let mut i: u64 = 0;
     while i < 2_001 {
         if i > 0 {
             sql.push_str(", ");
         }
         sql.push_str("c");
-        sql.push_str(&i.to_string());
+        sql.push_str(&i.to_text());
         sql.push_str(" INT");
         i += 1;
     }
     sql.push_str(", PRIMARY KEY(missing))");
-    let key_a = SipKey::from_bytes(&[1; 16]);
-    let key_b = SipKey::from_bytes(&[2; 16]);
+    let key_a = SipKey::from_bytes([1; 16]);
+    let key_b = SipKey::from_bytes([2; 16]);
     let plain = match write_table(&sql) {
         Err(Error::Unsupported) => true,
         _ => false,
@@ -687,19 +689,19 @@ fn the_declared_column_cap_refuses_a_2001_column_table_before_its_primary_key() 
 
 #[test]
 fn the_declared_column_cap_accepts_a_2000_column_table_with_its_primary_key() -> TestResult {
-    let mut sql = "CREATE TABLE t(".to_string();
+    let mut sql = Str::lit("CREATE TABLE t(");
     let mut i: u64 = 0;
     while i < 2_000 {
         if i > 0 {
             sql.push_str(", ");
         }
         sql.push_str("c");
-        sql.push_str(&i.to_string());
+        sql.push_str(&i.to_text());
         sql.push_str(" INT");
         i += 1;
     }
     sql.push_str(", PRIMARY KEY(c0))");
-    let key_a = SipKey::from_bytes(&[1; 16]);
+    let key_a = SipKey::from_bytes([1; 16]);
     let def = write_table_with_key(&sql, key_a)?;
     assert_eq!(def.table.cols.len() as u64, 2_000);
     assert_eq!(def.primary.len() as u64, 1);
@@ -712,16 +714,16 @@ fn write_table_with_key_parses_a_24_column_table_identically_under_distinct_sipk
     let mut sb = Bytes::new();
     sb.extend_from_slice("CREATE TABLE t(c0 INT".as_bytes());
     for i in 1u64..24 {
-        sb.extend_from_slice(format!(", c{i} INT").as_bytes());
+        sb.extend_from_slice(Str::from(format!(", c{i} INT")).as_bytes());
     }
     sb.extend_from_slice(", UNIQUE(c1), UNIQUE(c1)".as_bytes());
     for i in 2u64..18 {
-        sb.extend_from_slice(format!(", UNIQUE(c{i})").as_bytes());
+        sb.extend_from_slice(Str::from(format!(", UNIQUE(c{i})")).as_bytes());
     }
     sb.extend_from_slice(", PRIMARY KEY(c0, c23))".as_bytes());
     let sql = bytes_to_str(&sb).unwrap_or_default();
-    let key_a = SipKey::from_bytes(&[1; 16]);
-    let key_b = SipKey::from_bytes(&[2; 16]);
+    let key_a = SipKey::from_bytes([1; 16]);
+    let key_b = SipKey::from_bytes([2; 16]);
     let a = write_table_with_key(&sql, key_a)?;
     let b = write_table_with_key(&sql, key_b)?;
     assert!(a.table.cols.len() == 24 && b.table.cols.len() == 24);
@@ -763,14 +765,14 @@ fn write_table_with_key_duplicate_columns_report_the_earliest_first_occurrence_u
             c2_dup_at = sb.len() as u64;
             sb.extend_from_slice("c2 INT".as_bytes());
         } else {
-            sb.extend_from_slice(format!("c{i} INT").as_bytes());
+            sb.extend_from_slice(Str::from(format!("c{i} INT")).as_bytes());
         }
         i += 1;
     }
     sb.extend_from_slice(")".as_bytes());
     let sql = bytes_to_str(&sb).unwrap_or_default();
-    let key_a = SipKey::from_bytes(&[1; 16]);
-    let key_b = SipKey::from_bytes(&[2; 16]);
+    let key_a = SipKey::from_bytes([1; 16]);
+    let key_b = SipKey::from_bytes([2; 16]);
     let a_at: u64 = match write_table_with_key(&sql, key_a) {
         Err(Error::Sql(at)) => at,
         _ => 0,
@@ -789,12 +791,12 @@ fn write_table_with_key_folds_primary_key_column_lookup_and_refuses_unknown_colu
     let mut sb = Bytes::new();
     sb.extend_from_slice("CREATE TABLE t(c0 INT".as_bytes());
     for i in 1u64..24 {
-        sb.extend_from_slice(format!(", c{i} INT").as_bytes());
+        sb.extend_from_slice(Str::from(format!(", c{i} INT")).as_bytes());
     }
     sb.extend_from_slice(", PRIMARY KEY(C23))".as_bytes());
     let sql = bytes_to_str(&sb).unwrap_or_default();
-    let key_a = SipKey::from_bytes(&[1; 16]);
-    let key_b = SipKey::from_bytes(&[2; 16]);
+    let key_a = SipKey::from_bytes([1; 16]);
+    let key_b = SipKey::from_bytes([2; 16]);
     let a = write_table_with_key(&sql, key_a)?;
     let b = write_table_with_key(&sql, key_b)?;
     assert!(a.primary.len() == 1 && b.primary.len() == 1);
@@ -802,7 +804,7 @@ fn write_table_with_key_folds_primary_key_column_lookup_and_refuses_unknown_colu
     let mut sb2 = Bytes::new();
     sb2.extend_from_slice("CREATE TABLE t(c0 INT".as_bytes());
     for i in 1u64..24 {
-        sb2.extend_from_slice(format!(", c{i} INT").as_bytes());
+        sb2.extend_from_slice(Str::from(format!(", c{i} INT")).as_bytes());
     }
     sb2.extend_from_slice(", PRIMARY KEY(".as_bytes());
     let missing_at = sb2.len() as u64;
@@ -843,8 +845,8 @@ pub fn dt_pragma_rows(db: &mut Database, sql: &str) -> Result<u64, Error> {
 #[test]
 fn schema_propagates_per_connection_sipkey_through_ddl_catalog_alter_rename_fk_and_introspection_callers()
 -> TestResult {
-    let key_a = SipKey::from_bytes(&[3; 16]);
-    let key_b = SipKey::from_bytes(&[4; 16]);
+    let key_a = SipKey::from_bytes([3; 16]);
+    let key_b = SipKey::from_bytes([4; 16]);
     let probe: &[u8] = b"probe";
     let zero = default_hash_key().hash13(probe);
     let want_a = key_a.hash13(probe);
@@ -875,7 +877,7 @@ fn schema_propagates_per_connection_sipkey_through_ddl_catalog_alter_rename_fk_a
                 let mut sb = Bytes::new();
                 sb.extend_from_slice("CREATE TABLE t(c0 INTEGER PRIMARY KEY".as_bytes());
                 for i in 1u64..24 {
-                    sb.extend_from_slice(format!(", c{i} INT").as_bytes());
+                    sb.extend_from_slice(Str::from(format!(", c{i} INT")).as_bytes());
                 }
                 sb.extend_from_slice(", UNIQUE(c1))".as_bytes());
                 let table_sql = bytes_to_str(&sb).unwrap_or_default();
@@ -1056,21 +1058,21 @@ fn schema_expressions_reject_structural_escapes_and_keep_nested_or_commented_par
         assert!(rejected);
     }
     let mut retained: u64 = 0;
-    let breakouts: &[String] = &[
-        "a > 0) LIMIT (1".to_string(),
-        "a > 0) LIMIT (-1".to_string(),
-        "a > 0) LIMIT 0, (-1".to_string(),
-        "a > 0) LIMIT 1 OFFSET (2".to_string(),
-        "a > 0) LIMIT (0".to_string(),
-        "a > 0) LIMIT ('x'".to_string(),
-        "a > 0) UNION SELECT (1".to_string(),
-        "a > 0 LIMIT 1".to_string(),
-        "a > 0; SELECT 1".to_string(),
+    let breakouts: &[Str] = &[
+        Str::lit("a > 0) LIMIT (1"),
+        Str::lit("a > 0) LIMIT (-1"),
+        Str::lit("a > 0) LIMIT 0, (-1"),
+        Str::lit("a > 0) LIMIT 1 OFFSET (2"),
+        Str::lit("a > 0) LIMIT (0"),
+        Str::lit("a > 0) LIMIT ('x'"),
+        Str::lit("a > 0) UNION SELECT (1"),
+        Str::lit("a > 0 LIMIT 1"),
+        Str::lit("a > 0; SELECT 1"),
     ];
     for bad in breakouts.iter() {
         assert!(dt_index_sql(
             &d.table,
-            &format!("CREATE INDEX i ON t(a) WHERE {bad}")
+            &Str::from(format!("CREATE INDEX i ON t(a) WHERE {bad}"))
         ));
         let schema_rejected = match 'try_9: {
             let _ = match bind_schema_expr(&d.table, bad) {
@@ -1095,7 +1097,7 @@ fn schema_expressions_reject_structural_escapes_and_keep_nested_or_commented_par
         };
         assert!(generated_rejected);
         let check_rejected = match 'try_11: {
-            let _ = match ss_check_exprs(&d.table, &[bad.to_string()], &mut retained) {
+            let _ = match ss_check_exprs(&d.table, &[bad.to_text()], &mut retained) {
                 Ok(v) => v,
                 Err(e) => break 'try_11 Err(e),
             };
@@ -1141,7 +1143,7 @@ fn schema_expressions_reject_structural_escapes_and_keep_nested_or_commented_par
         };
         assert!(generated_rejected);
         let check_rejected = match 'try_15: {
-            let _ = match ss_check_exprs(&d.table, &[empty.to_string()], &mut retained) {
+            let _ = match ss_check_exprs(&d.table, &[empty.to_text()], &mut retained) {
                 Ok(v) => v,
                 Err(e) => break 'try_15 Err(e),
             };
@@ -1186,7 +1188,7 @@ fn schema_expressions_reject_structural_escapes_and_keep_nested_or_commented_par
         Err(e) => matches!(e, Error::Sql(_)),
     };
     assert!(schema_limit_rejected);
-    let checked_comment = ss_check_exprs(&d.table, &["a > 0 -- ok".to_string()], &mut retained)?;
+    let checked_comment = ss_check_exprs(&d.table, &[Str::lit("a > 0 -- ok")], &mut retained)?;
     assert_eq!(checked_comment.len() as u64, 1);
     let nested = write_index(
         "CREATE INDEX i ON t(a) WHERE (a > 0 AND (b < 10))",
@@ -1293,9 +1295,9 @@ fn default_expr_validation_accepts_scalar_expressions_and_rejects_disallowed_for
     {
         let cols = parse_create_table(direct_bad);
         let bad_t = Table {
-            name: "t".to_string(),
+            name: Str::lit("t"),
             root: 2,
-            sql: direct_bad.to_string(),
+            sql: direct_bad.to_text(),
             cols,
             rowid_alias: None,
             without_rowid: false,

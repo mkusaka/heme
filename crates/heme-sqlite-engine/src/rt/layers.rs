@@ -10,6 +10,7 @@ use super::Bytes;
 use super::fs::{self, DirEntry, Fd, FlockMode, IoError, OpenHow, Stat, SyncMode};
 use super::shm::SharedReadMap;
 use heme_rt::OsPath;
+use heme_rt::Str;
 use heme_rt::service::Inherited;
 use std::any::Any;
 use std::cell::RefCell;
@@ -188,8 +189,8 @@ struct Front;
 fn layer() -> Active<dyn FsLayer> {
     service(&FS)
 }
-fn text(path: &OsPath) -> String {
-    String::from_utf8(path.raw.clone()).expect("the paths of the engine are text")
+fn text(path: &OsPath) -> Str {
+    Str::from_utf8(path.raw.clone()).expect("the paths of the engine are text")
 }
 
 impl heme_rt::sys::Fs for Front {

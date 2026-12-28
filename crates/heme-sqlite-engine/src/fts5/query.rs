@@ -389,7 +389,7 @@ pub fn fts_describe_rel(ft: &FtsTable) -> Relation {
     let mut i: u64 = 0;
     while i < ft.cols.len() as u64 {
         let col = result_column(
-            CompactString::from(&*ft.cols[i as usize]),
+            Str::from(&*ft.cols[i as usize]),
             Affinity::None,
             Collation::Binary,
             i + 1,
@@ -1266,7 +1266,7 @@ pub fn fts_source_relation(
     let ncols = ft.cols.len() as u64;
     if !has_match {
         let ext_name = match &ft.content {
-            FtsContent::External(name) => name.to_string(),
+            FtsContent::External(name) => name.to_text(),
             FtsContent::Contentless | FtsContent::ContentlessDelete | FtsContent::Normal => {
                 let sh = fts_open_shadows_read(p, s, ft)?;
                 let mut d = decode_new();

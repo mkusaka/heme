@@ -5,13 +5,13 @@ use super::*;
 /// A model slot with no row.
 pub const RS_NONE: i64 = -9_000_000_000;
 
-pub fn rs_rows(first: u64, last: u64, scale: i64) -> String {
-    let mut sql = "INSERT INTO t(id,v) VALUES".to_string();
+pub fn rs_rows(first: u64, last: u64, scale: i64) -> Str {
+    let mut sql = Str::lit("INSERT INTO t(id,v) VALUES");
     for k in first..(last + 1) {
         if k != first {
             sql.push_str(",");
         }
-        sql.push_str(&format!("({k},{})", k as i64 * scale));
+        sql.push_str(&Str::from(format!("({k},{})", k as i64 * scale)));
     }
     sql
 }
@@ -67,12 +67,14 @@ fn the_leaf_memo_answers_repeats_in_one_request_and_follows_splits_deletes_savep
         let db = Database::open_writer("/db", "/")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        let mut seed = "PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t(id,v) VALUES".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t(id,v) VALUES",
+        );
         for k in 1u64..401 {
             if k != 1 {
                 seed.push_str(",");
             }
-            seed.push_str(&format!("({},{})", 2 * k, k as i64));
+            seed.push_str(&Str::from(format!("({},{})", 2 * k, k as i64)));
         }
         let _ = db.exec(&seed)?;
         let mut model = vec![RS_NONE; 1002];
@@ -98,12 +100,12 @@ fn the_leaf_memo_answers_repeats_in_one_request_and_follows_splits_deletes_savep
             let leaf = db.session.pager.memo.leaf;
             assert!(leaf.gen_ == db.session.pager.memo.gen_ && leaf.low <= 400 && 400 <= leaf.high);
             // Odd keys split every leaf; the memoized leaf's own boundaries go too.
-            let mut odd = "INSERT INTO t(id,v) VALUES".to_string();
+            let mut odd = Str::lit("INSERT INTO t(id,v) VALUES");
             for k in 0u64..400 {
                 if k != 0 {
                     odd.push_str(",");
                 }
-                odd.push_str(&format!("({},{})", 2 * k + 1, -1 - k as i64));
+                odd.push_str(&Str::from(format!("({},{})", 2 * k + 1, -1 - k as i64)));
                 model[(2 * k + 1) as usize] = -1 - k as i64;
             }
             let _ = match db.exec(&odd) {
@@ -121,7 +123,9 @@ fn the_leaf_memo_answers_repeats_in_one_request_and_follows_splits_deletes_savep
             let edge = db.session.pager.memo.leaf;
             let low = edge.low.max(1);
             let high = edge.high.min(1000);
-            let _ = match db.exec(&format!("DELETE FROM t WHERE id={low} OR id={high}")) {
+            let _ = match db.exec(&Str::from(format!(
+                "DELETE FROM t WHERE id={low} OR id={high}"
+            ))) {
                 Ok(v) => v,
                 Err(e) => break 'try_2 Err(e),
             };
@@ -266,12 +270,14 @@ fn the_seek_memo_follows_wal_commits_checkpoints_and_another_writer_s_snapshot()
         let a = Database::open_writer("/db", "/")?;
         let mut a_scope = Scoped::new(a, Database::close);
         let a = &mut *a_scope;
-        let mut seed = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t(id,v) VALUES".to_string();
+        let mut seed = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v INT); INSERT INTO t(id,v) VALUES",
+        );
         for k in 1u64..501 {
             if k != 1 {
                 seed.push_str(",");
             }
-            seed.push_str(&format!("({k},{})", k as i64));
+            seed.push_str(&Str::from(format!("({k},{})", k as i64)));
         }
         let _ = a.exec(&seed)?;
         let mut model = vec![RS_NONE; 502];
@@ -286,7 +292,7 @@ fn the_seek_memo_follows_wal_commits_checkpoints_and_another_writer_s_snapshot()
                 Err(e) => break 'try_4 Err(e),
             };
             for round in 0u64..3 {
-                let _ = match a.exec(&format!("UPDATE t SET v=v*2 WHERE id%7={round}")) {
+                let _ = match a.exec(&Str::from(format!("UPDATE t SET v=v*2 WHERE id%7={round}"))) {
                     Ok(v) => v,
                     Err(e) => break 'try_4 Err(e),
                 };

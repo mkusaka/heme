@@ -79,11 +79,11 @@ pub fn tok_punct(b: &[u8], t: Token, c: u8) -> bool {
     t.kind == TK_PUNCT && t.len == 1 && b[t.off as usize] == c
 }
 
-pub fn raw_text(b: &[u8], t: Token) -> CompactString {
+pub fn raw_text(b: &[u8], t: Token) -> Str {
     str_from_utf8(&b[t.off as usize..tok_after(t) as usize]).unwrap_or_default()
 }
 
-pub fn span_text(b: &[u8], t: Token) -> CompactString {
+pub fn span_text(b: &[u8], t: Token) -> Str {
     if t.kind != TK_QUOTED && t.kind != TK_STR && t.kind != TK_BLOB {
         return raw_text(b, t);
     }
@@ -171,7 +171,7 @@ pub fn decimal_end(b: &[u8], at: u64, kind: Digits) -> u64 {
     i
 }
 
-pub fn numeric_spelling(b: &[u8], t: Token) -> CompactString {
+pub fn numeric_spelling(b: &[u8], t: Token) -> Str {
     let start = t.off;
     let end = tok_after(t);
     let hit = find_byte(b, start, end, b'_');

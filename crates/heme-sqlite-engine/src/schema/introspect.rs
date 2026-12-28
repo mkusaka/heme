@@ -2,11 +2,11 @@ use crate::*;
 
 // ORM-facing PRAGMA schema introspection. Reports follow SQLite's column
 // order, filtering and index ordering, including implicit WITHOUT ROWID keys.
-pub fn coll_text(c: Collation) -> String {
+pub fn coll_text(c: Collation) -> Str {
     match c {
-        Collation::NoCase => "NOCASE".to_string(),
-        Collation::RTrim => "RTRIM".to_string(),
-        _ => "BINARY".to_string(),
+        Collation::NoCase => Str::lit("NOCASE"),
+        Collation::RTrim => Str::lit("RTRIM"),
+        _ => Str::lit("BINARY"),
     }
 }
 
@@ -27,25 +27,29 @@ pub fn index_where_sql(sql: &str) -> bool {
     tok_is(b, after, "WHERE")
 }
 
-pub fn strip_outer_parens(s: &str) -> String {
+pub fn strip_outer_parens(s: &str) -> Str {
     let t = s.trim_ascii();
     let b = t.as_bytes();
     if b.len() < 2 || b[0] != b'(' || b[b.len() - 1] != b')' {
-        return t.to_string();
+        return t.to_text();
     }
     if find_close_paren(b, 0) != b.len() as u64 - 1 {
-        return t.to_string();
+        return t.to_text();
     }
     let inner = &t[1..(t.len() as u64 - 1) as usize];
-    inner.trim_ascii().to_string()
+    inner.trim_ascii().to_text()
 }
 
 pub fn fallback_default(c: &ColSpec) -> OwnedVal {
     match &c.dflt {
         Dflt::None => OwnedVal::Null,
         Dflt::Null => ss_text("NULL"),
-        Dflt::Text(s) => ss_text(&format!("'{}'", double_byte(s, b'\''))),
-        Dflt::Blob(hex) => ss_text(&format!("x'{hex}'")),
+        Dflt::Text(s) => ss_text(&heme_rt::text(&[
+            &"'",
+            &heme_rt::text::replace(s, "'", "''"),
+            &"'",
+        ])),
+        Dflt::Blob(hex) => ss_text(&heme_rt::text(&[&"x'", &hex, &"'"])),
         Dflt::CurrentDate => ss_text("CURRENT_DATE"),
         Dflt::CurrentTime => ss_text("CURRENT_TIME"),
         Dflt::CurrentTimestamp => ss_text("CURRENT_TIMESTAMP"),
@@ -130,7 +134,7 @@ pub fn table_hidden(c: &ColSpec) -> i64 {
     0
 }
 
-pub fn view_type_overrides(cat: &Catalog, view: &CommonTable, count: u64) -> Vec<String> {
+pub fn view_type_overrides(cat: &Catalog, view: &CommonTable, count: u64) -> Vec<Str> {
     if count == 0 {
         return Vec::new();
     }
@@ -181,13 +185,13 @@ pub fn view_type_overrides(cat: &Catalog, view: &CommonTable, count: u64) -> Vec
                 if matches!(tc.visibility, Visibility::Rowid) {
                     continue;
                 }
-                out.push(tc.decl.to_string());
+                out.push(tc.decl.to_text());
                 if out.len() as u64 >= count {
                     break;
                 }
             }
         } else {
-            let mut decl = String::new();
+            let mut decl = Str::new();
             if let ExprKind::Name(span) = node.kind {
                 let qok = match node.qualifier {
                     Some(qspan) => qualifier_matches(src, &span_str(&q.lits, qspan)),
@@ -197,7 +201,7 @@ pub fn view_type_overrides(cat: &Catalog, view: &CommonTable, count: u64) -> Vec
                     && let Some(ci) =
                         cat.schema.tables[ti as usize].col_index(&span_str(&q.lits, span))
                 {
-                    decl = tcols[ci as usize].decl.to_string();
+                    decl = tcols[ci as usize].decl.to_text();
                 }
             }
             out.push(decl);
@@ -213,7 +217,10 @@ pub fn intro_view_info(
     xinfo: bool,
     r: &mut Relation,
 ) -> Result<(), Error> {
-    let q = parse_select(&format!("SELECT * FROM {}", quoted_name(&view.name)))?;
+    let q = parse_select(&heme_rt::text(&[
+        &"SELECT * FROM ",
+        &quoted_name(&view.name),
+    ]))?;
     let mut fragments: Vec<ReadFragment> = Vec::new();
     let cols = describe_read(p, &cat.schema, &q, &[], &mut fragments)?;
     let overrides = view_type_overrides(cat, view, cols.len() as u64);
@@ -222,7 +229,7 @@ pub fn intro_view_info(
         let decl = if i < overrides.len() as u64 {
             overrides[i as usize].clone()
         } else {
-            String::new()
+            Str::new()
         };
         let mut vals: Vec<OwnedVal> = vec![
             OwnedVal::Int(i as i64),
@@ -623,7 +630,7 @@ pub fn intro_index_rows(
 }
 
 pub fn auto_index_ordinal(table_name: &str, index_name: &str) -> Option<u64> {
-    let prefix = format!("sqlite_autoindex_{table_name}_");
+    let prefix = heme_rt::text(&[&"sqlite_autoindex_", &table_name, &"_"]);
     if index_name.len() <= prefix.len() || !admit_prefix(index_name, &prefix) {
         return None;
     }
@@ -689,13 +696,13 @@ pub fn intro_index_list(cat: &Catalog, name: &str, r: &mut Relation) -> Result<(
             }
         }
         let origin = if !ix.sql.is_empty() {
-            "c".to_string()
+            Str::lit("c")
         } else if let Some(n) = primary_n
             && name_eq(&ix.name, &ddl_auto_name(&t.name, n))
         {
-            "pk".to_string()
+            Str::lit("pk")
         } else {
-            "u".to_string()
+            Str::lit("u")
         };
         push_index_list_row(r, seq, ix, &origin)?;
         seq += 1;
@@ -737,11 +744,11 @@ pub fn push_index_list_row(
     )
 }
 
-pub fn main_file_path(p: &Pager) -> String {
+pub fn main_file_path(p: &Pager) -> Str {
     if p.files.path.is_empty() || name_eq(&p.files.path, ":memory:") || is_virtual(p) {
-        return String::new();
+        return Str::new();
     }
-    p.files.path.to_string()
+    p.files.path.to_text()
 }
 
 pub fn introspection_report(
@@ -838,7 +845,7 @@ pub fn introspection_report(
                         clean = false;
                         match report_row(
                             &mut r,
-                            vec![ss_text(&format!("corruption in table {}", t.name))],
+                            vec![ss_text(&heme_rt::text(&[&"corruption in table ", &t.name]))],
                         ) {
                             Ok(v) => v,
                             Err(e) => break 'try_2 Err(e),
@@ -869,7 +876,10 @@ pub fn introspection_report(
                             clean = false;
                             match report_row(
                                 &mut r,
-                                vec![ss_text(&format!("corruption in index {ix_name}"))],
+                                vec![ss_text(&heme_rt::text(&[
+                                    &"corruption in index ",
+                                    &ix_name,
+                                ]))],
                             ) {
                                 Ok(v) => v,
                                 Err(e) => break 'try_2 Err(e),
@@ -898,7 +908,10 @@ pub fn introspection_report(
                             clean = false;
                             match report_row(
                                 &mut r,
-                                vec![ss_text(&format!("wrong # of entries in index {ix_name}"))],
+                                vec![ss_text(&heme_rt::text(&[
+                                    &"wrong # of entries in index ",
+                                    &ix_name,
+                                ]))],
                             ) {
                                 Ok(v) => v,
                                 Err(e) => break 'try_2 Err(e),

@@ -40,8 +40,8 @@ pub fn ww_log(p: &Pager) -> Result<WalState, Error> {
     Ok(log)
 }
 
-pub fn ww_wal_path(p: &Pager) -> String {
-    format!("{}-wal", p.files.path)
+pub fn ww_wal_path(p: &Pager) -> Str {
+    heme_rt::text(&[&p.files.path, &"-wal"])
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -379,7 +379,7 @@ pub fn adopt(p: &mut Pager, use_log: LogUse) -> Result<(), Error> {
 /// main-file base under a private guard (no index outlives WAL mode).
 pub fn ww_retire_log(p: &mut Pager) -> Result<(), Error> {
     let name = ww_wal_path(p);
-    let index = format!("{}-shm", p.files.path);
+    let index = heme_rt::text(&[&p.files.path, &"-shm"]);
     let held = p.files.wal;
     let shm = p.files.shm;
     if shm.is_some() && !matches!(p.lease.guard, Guard::IdleLocked) {

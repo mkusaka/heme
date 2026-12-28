@@ -10,7 +10,7 @@ pub fn w8_be32(p: &mut Pager, n: u32, at: u64) -> Result<u32, Error> {
     be32(page_view(p, t)?, at)
 }
 
-pub fn w8_query_str(db: &mut Database, sql: &str) -> Result<String, Error> {
+pub fn w8_query_str(db: &mut Database, sql: &str) -> Result<Str, Error> {
     let mut st = db.prepare(sql)?;
     let mut out = Bytes::new();
     let ran = 'try_1: {
@@ -37,8 +37,12 @@ pub fn w8_query_str(db: &mut Database, sql: &str) -> Result<String, Error> {
                         };
                         match v {
                             OwnedVal::Null => out.extend_from_slice("NULL".as_bytes()),
-                            OwnedVal::Int(x) => out.extend_from_slice(format!("{x}").as_bytes()),
-                            OwnedVal::Real(r) => out.extend_from_slice(format!("{r:?}").as_bytes()),
+                            OwnedVal::Int(x) => {
+                                out.extend_from_slice(Str::from(format!("{x}")).as_bytes())
+                            }
+                            OwnedVal::Real(r) => {
+                                out.extend_from_slice(Str::from(format!("{r:?}")).as_bytes())
+                            }
                             OwnedVal::Text(bs) => out.extend_from_slice(bs),
                             OwnedVal::Blob(bs) => out.extend_from_slice(bs),
                         }
@@ -338,12 +342,12 @@ fn pager_savepoint_rollback_release_and_retag_slot_preserve_isolation_and_error_
         begin(p, Transaction::Explicit)?;
         w8_write_bytes(p, 2, 8, b"ROOT")?;
         assert!(w8_has(p, 2, 8, b"ROOT")?);
-        let s1 = push_mark(p, LevelName::Named("s1".to_string()))?;
+        let s1 = push_mark(p, LevelName::Named(Str::lit("s1")))?;
         w8_write_bytes(p, 2, 8, b"SP01")?;
         w8_write_bytes(p, 3, 8, b"NEW3")?;
         assert!(w8_has(p, 2, 8, b"SP01")?);
         assert!(w8_has(p, 3, 8, b"NEW3")?);
-        let s2 = push_mark(p, LevelName::Named("s2".to_string()))?;
+        let s2 = push_mark(p, LevelName::Named(Str::lit("s2")))?;
         w8_write_bytes(p, 2, 8, b"SP02")?;
         assert!(w8_has(p, 2, 8, b"SP02")?);
         // Roll back inner savepoint: page 2 reverts to SP01, page 3 stays NEW3.
@@ -358,7 +362,7 @@ fn pager_savepoint_rollback_release_and_retag_slot_preserve_isolation_and_error_
         assert!(w8_has(p, 2, 8, b"SP01")?);
         assert!(w8_has(p, 3, 8, b"NEW3")?);
         // Roll back to fresh savepoint after re-editing reverts cleanly to committed for page 5.
-        let s3 = push_mark(p, LevelName::Named("s3".to_string()))?;
+        let s3 = push_mark(p, LevelName::Named(Str::lit("s3")))?;
         w8_write_bytes(p, 5, 8, b"TMP5")?;
         assert!(w8_has(p, 5, 8, b"TMP5")?);
         rollback_to(p, s3)?;
@@ -400,7 +404,7 @@ fn pager_memo_aliasing_cache_size_eviction_shrink_lock_page_and_gen_saturation_s
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/db");
+    let path = Str::from(format!("{dir}/db"));
     // 100 pages with a 16-frame pool -> memo_slots(16) == 16; pages 2, 18, 34, 50 alias the same slot.
     fs::write(&path, &numbered_pages(100)?)?;
     let p = vt_pager(&path, dir, 16)?;
@@ -482,21 +486,21 @@ fn pager_concurrent_parked_reader_wal_commit_vacuum_shrink_and_fast_paths_1_0_pa
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let mut results: Vec<String> = Vec::new();
+    let mut results: Vec<Str> = Vec::new();
     for &flag in [1i64, 0].iter() {
-        let path = format!("{dir}/db_{flag}");
+        let path = Str::from(format!("{dir}/db_{flag}"));
         let mut db = Database::open_writer(&path, dir)?;
         let ran = 'try_10: {
-            let _ = match db.exec(&format!("PRAGMA page_size=512; PRAGMA journal_mode=WAL; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT);")) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+            let _ = match db.exec(&Str::from(format!("PRAGMA page_size=512; PRAGMA journal_mode=WAL; PRAGMA bsqlite_fast_paths={flag}; CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, pad TEXT);"))) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
             let _ = match db.exec("BEGIN; INSERT INTO t VALUES(1, 10, 'aaaaaaaaaaaaaaaaaaaa');") {
                 Ok(v) => v,
                 Err(e) => break 'try_10 Err(e),
             };
             for i in 2i64..401 {
-                let _ = match db.exec(&format!(
+                let _ = match db.exec(&Str::from(format!(
                     "INSERT INTO t VALUES({i}, {}, 'pppppppppppppppppppp');",
                     i * 10
-                )) {
+                ))) {
                     Ok(v) => v,
                     Err(e) => break 'try_10 Err(e),
                 };
@@ -568,7 +572,7 @@ fn pager_concurrent_parked_reader_wal_commit_vacuum_shrink_and_fast_paths_1_0_pa
                     Ok(v) => v,
                     Err(e) => break 'try_12 Err(e),
                 };
-                seen_rows.extend_from_slice(format!("{k0}:{v0}").as_bytes());
+                seen_rows.extend_from_slice(Str::from(format!("{k0}:{v0}")).as_bytes());
                 let _ = match db
                     .exec("UPDATE t SET v = v + 1 WHERE k <= 50; DELETE FROM t WHERE k > 300;")
                 {
@@ -590,7 +594,8 @@ fn pager_concurrent_parked_reader_wal_commit_vacuum_shrink_and_fast_paths_1_0_pa
                                 Ok(v) => v,
                                 Err(e) => break 'try_12 Err(e),
                             };
-                            seen_rows.extend_from_slice(format!(",{ki}:{vi}").as_bytes());
+                            seen_rows
+                                .extend_from_slice(Str::from(format!(",{ki}:{vi}")).as_bytes());
                         }
                     }
                 }
@@ -649,17 +654,17 @@ fn pager_concurrent_parked_reader_wal_commit_vacuum_shrink_and_fast_paths_1_0_pa
                 Ok(s) => s,
                 Err(_) => break 'try_10 Err(Error::Corrupt),
             };
-            Ok(format!("{head}|{agg}|{after_pages}"))
+            Ok(Str::from(format!("{head}|{agg}|{after_pages}")))
         };
         Database::close(db);
         match &ran {
-            Ok(s) => results.push(s.to_string()),
+            Ok(s) => results.push(s.to_text()),
             Err(e) => return Err((*e).into()),
         }
     }
     assert!(results.len() == 2 && results[0] == results[1]);
     // Two-connection WAL reader pin: c1 parks on row 1 while c2 commits updates on the same page.
-    let wpath = format!("{dir}/wal_pin");
+    let wpath = Str::from(format!("{dir}/wal_pin"));
     let c2 = Database::open_writer(&wpath, dir)?;
     let mut c2_scope = Scoped::new(c2, Database::close);
     let c2 = &mut *c2_scope;
@@ -1055,7 +1060,7 @@ fn memo_gen_reuses_and_invalidates_generations_during_clean_editing_transactions
     let dir = tmp.path();
     for &is_wal in [false, true].iter() {
         let tag = if is_wal { "wal" } else { "main" };
-        let db = Database::open_writer(&format!("{dir}/{tag}.db"), dir)?;
+        let db = Database::open_writer(&Str::from(format!("{dir}/{tag}.db")), dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         if is_wal {

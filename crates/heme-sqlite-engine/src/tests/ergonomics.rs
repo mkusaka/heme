@@ -190,14 +190,16 @@ fn ownedval_extractors_return_typed_options_and_reject_mismatched_variants_or_ba
     assert!(erg_check_val_zero_alloc(
         &v_null, &v_int, &v_zero, &v_neg, &v_real, &v_text, &v_blob
     ));
-    assert!(v_text.as_str() == Some("hello".to_string()));
+    assert!(v_text.as_str() == Some(Str::lit("hello")));
     let v_empty_text = OwnedVal::Text(Vec::new());
-    assert!(v_empty_text.as_str() == Some(String::new()));
+    assert!(v_empty_text.as_str() == Some(Str::new()));
     let v_long_text =
         OwnedVal::Text(b"this string is definitely longer than twenty-three bytes".to_vec());
     assert!(
         v_long_text.as_str()
-            == Some("this string is definitely longer than twenty-three bytes".to_string())
+            == Some(Str::lit(
+                "this string is definitely longer than twenty-three bytes"
+            ))
     );
     let v_bad_utf8 = OwnedVal::Text(vec![0xff, 0xfe]);
     assert!(matches!(v_bad_utf8.as_str(), None));
@@ -246,8 +248,8 @@ fn rowset_len_is_empty_get_and_cell_compose_with_ownedval_extractors() -> TestRe
             sum += row.vals[0].as_i64().unwrap_or(0);
         }
         assert_eq!(sum, 30);
-        assert!(matches!(labeled.cell(0, 1), Some(v) if v.as_str() == Some("alpha".to_string())));
-        assert!(matches!(labeled.cell(1, 1), Some(v) if v.as_str() == Some("beta".to_string())));
+        assert!(matches!(labeled.cell(0, 1), Some(v) if v.as_str() == Some(Str::lit("alpha"))));
+        assert!(matches!(labeled.cell(1, 1), Some(v) if v.as_str() == Some(Str::lit("beta"))));
         assert!(matches!(labeled.cell(2, 0), None));
         assert!(matches!(labeled.cell(0, 2), None));
         Ok(())
@@ -313,7 +315,7 @@ fn database_exec_params_executes_parameterized_dml_safely_and_returns_affected_r
         let rs = db.query("SELECT id, name, note, active, score, data FROM users ORDER BY id")?;
         assert_eq!(rs.len(), 2);
         assert!(
-            matches!(rs.cell(0, 1), Some(v) if v.as_str() == Some("alice'); DROP TABLE users; -- ?1".to_string()))
+            matches!(rs.cell(0, 1), Some(v) if v.as_str() == Some(Str::lit("alice'); DROP TABLE users; -- ?1")))
         );
         assert!(matches!(rs.cell(0, 2), Some(v) if v.is_null()));
         assert!(matches!(rs.cell(0, 3), Some(v) if v.as_bool() == Some(true)));
@@ -461,7 +463,7 @@ fn database_transaction_commits_on_normal_return_and_rolls_back_on_failure() -> 
         assert_eq!(erg_count(db, "SELECT count(*) FROM t")?, 2);
         // Infallible closure returning a non-Copy owned value.
         let label = db.transaction(|_tx: &mut Database| {
-            Ok::<_, Error>("done-without-errors-in-body".to_string())
+            Ok::<_, Error>(Str::lit("done-without-errors-in-body"))
         })?;
         assert_eq!(&*label, "done-without-errors-in-body");
         assert!(!db.is_in_transaction());
@@ -625,11 +627,11 @@ pub fn erg_open_rw_err(path: &str) -> Option<Error> {
 #[test]
 fn ownedval_text_blob_and_bool_construct_expected_variants_and_round_trip_utf_8() -> TestResult {
     let empty_t = OwnedVal::text("");
-    assert!(empty_t.as_str() == Some(String::new()));
+    assert!(empty_t.as_str() == Some(Str::new()));
     let ascii_t = OwnedVal::text("hello");
-    assert!(ascii_t.as_str() == Some("hello".to_string()));
+    assert!(ascii_t.as_str() == Some(Str::lit("hello")));
     let utf8_t = OwnedVal::text("café naïve — 日本語 🌍 (longer than inline)");
-    assert!(utf8_t.as_str() == Some("café naïve — 日本語 🌍 (longer than inline)".to_string()));
+    assert!(utf8_t.as_str() == Some(Str::lit("café naïve — 日本語 🌍 (longer than inline)")));
     let nul_t = OwnedVal::text("a\x00b");
     assert!(matches!(&nul_t, OwnedVal::Text(raw) if raw == b"a\x00b"));
     let empty_b = OwnedVal::blob(&[]);
@@ -657,7 +659,7 @@ fn ownedval_text_blob_and_bool_construct_expected_variants_and_round_trip_utf_8(
             ],
         )?;
         assert_eq!(rs.len(), 1);
-        assert!(matches!(rs.cell(0, 0), Some(v) if v.as_str() == Some("héllo 🌍".to_string())));
+        assert!(matches!(rs.cell(0, 0), Some(v) if v.as_str() == Some(Str::lit("héllo 🌍"))));
         assert!(
             (if let Some(v) = rs.cell(0, 1)
                 && let Some(b) = v.as_blob()
@@ -755,29 +757,29 @@ fn database_open_rw_creates_missing_parent_directories_handles_invalid_paths_and
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let root = tmp.path();
-            let real_dir = format!("{root}/real_dir");
-            let real_file = format!("{root}/real_file");
+            let real_dir = Str::from(format!("{root}/real_dir"));
+            let real_file = Str::from(format!("{root}/real_file"));
             fs::make_dir_all(&real_dir)?;
             fs::write(&real_file, b"file")?;
-            let dir_link = format!("{root}/dir_link");
-            let file_link = format!("{root}/file_link");
-            let dead_link = format!("{root}/dead_link");
-            let loop_link = format!("{root}/loop_link");
+            let dir_link = Str::from(format!("{root}/dir_link"));
+            let file_link = Str::from(format!("{root}/file_link"));
+            let dead_link = Str::from(format!("{root}/dead_link"));
+            let loop_link = Str::from(format!("{root}/loop_link"));
             fs::symlink(&real_dir, &dir_link)?;
             fs::symlink(&real_file, &file_link)?;
-            fs::symlink(&format!("{root}/missing_target"), &dead_link)?;
+            fs::symlink(&Str::from(format!("{root}/missing_target")), &dead_link)?;
             fs::symlink(&loop_link, &loop_link)?;
             {
-                let db = Database::open_rw(&format!("{dir_link}/app.db"))?;
+                let db = Database::open_rw(&Str::from(format!("{dir_link}/app.db")))?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 let _ = db.exec("CREATE TABLE s(x INT); INSERT INTO s VALUES(9)")?;
                 assert_eq!(erg_count(db, "SELECT x FROM s")?, 9);
             }
-            assert!(fs::exists(&format!("{real_dir}/app.db"))?);
-            assert!(erg_open_rw_err(&format!("{file_link}/app.db")) == Some(Error::Io));
-            assert!(erg_open_rw_err(&format!("{dead_link}/app.db")) == Some(Error::Io));
-            assert!(erg_open_rw_err(&format!("{loop_link}/app.db")) == Some(Error::Io));
+            assert!(fs::exists(&Str::from(format!("{real_dir}/app.db")))?);
+            assert!(erg_open_rw_err(&Str::from(format!("{file_link}/app.db"))) == Some(Error::Io));
+            assert!(erg_open_rw_err(&Str::from(format!("{dead_link}/app.db"))) == Some(Error::Io));
+            assert!(erg_open_rw_err(&Str::from(format!("{loop_link}/app.db"))) == Some(Error::Io));
         }
     };
     Ok(())
@@ -813,7 +815,7 @@ fn database_returning_params_collects_insert_update_delete_returning_empty_sets_
         assert!(ins.outcome.rows == 2 && ins.outcome.peak_rows == 2);
         assert!(ins.outcome.changes == 2 && ins.outcome.last_insert_rowid == 2);
         assert!(matches!(ins.cell(0, 0), Some(v) if v.as_i64() == Some(1)));
-        assert!(matches!(ins.cell(0, 1), Some(v) if v.as_str() == Some("apple".to_string())));
+        assert!(matches!(ins.cell(0, 1), Some(v) if v.as_str() == Some(Str::lit("apple"))));
         assert!(matches!(ins.cell(1, 0), Some(v) if v.as_i64() == Some(2)));
         assert!(matches!(ins.cell(1, 2), Some(v) if v.as_i64() == Some(5)));
         // UPDATE ... RETURNING with numbered and repeated ?1 slots.
@@ -834,7 +836,7 @@ fn database_returning_params_collects_insert_update_delete_returning_empty_sets_
             &[OwnedVal::Int(2)],
         )?;
         assert!(del.len() == 1 && del.outcome.changes == 1);
-        assert!(matches!(del.cell(0, 0), Some(v) if v.as_str() == Some("banana".to_string())));
+        assert!(matches!(del.cell(0, 0), Some(v) if v.as_str() == Some(Str::lit("banana"))));
         // Statement without RETURNING succeeds with 0 rows and 0 columns.
         let plain = db.returning_params(
             "INSERT INTO items(name, qty) VALUES(?, ?)",
@@ -909,7 +911,7 @@ fn database_returning_executes_parameterless_returning_statements_and_validates_
         assert!(ins.len() == 1 && ins.columns.len() == 3);
         assert_eq!(ins.outcome.changes, 1);
         assert!(matches!(ins.cell(0, 0), Some(v) if v.as_i64() == Some(1)));
-        assert!(matches!(ins.cell(0, 1), Some(v) if v.as_str() == Some("cherry".to_string())));
+        assert!(matches!(ins.cell(0, 1), Some(v) if v.as_str() == Some(Str::lit("cherry"))));
         assert!(matches!(ins.cell(0, 2), Some(v) if v.as_i64() == Some(7)));
         // UPDATE ... RETURNING with a matching row.
         let upd = db.returning("UPDATE items SET qty = 8 WHERE name = 'cherry' RETURNING qty")?;
@@ -921,7 +923,7 @@ fn database_returning_executes_parameterless_returning_statements_and_validates_
         // DELETE ... RETURNING.
         let del = db.returning("DELETE FROM items WHERE name = 'cherry' RETURNING name")?;
         assert!(del.len() == 1 && del.outcome.changes == 1);
-        assert!(matches!(del.cell(0, 0), Some(v) if v.as_str() == Some("cherry".to_string())));
+        assert!(matches!(del.cell(0, 0), Some(v) if v.as_str() == Some(Str::lit("cherry"))));
         // Validation errors match returning_params and release cleanly.
         assert!(matches!(db.returning(""), Err(Error::Usage)));
         assert!(matches!(
@@ -1016,7 +1018,7 @@ fn database_transaction_immediate_acquires_write_lock_upfront_commits_and_rolls_
             let tmp = TempDir::with_prefix("erg-imm-wal")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
-            let db_path = format!("{}/nested/wal.db", tmp.path());
+            let db_path = Str::from(format!("{}/nested/wal.db", tmp.path()));
             let w1 = Database::open_rw(&db_path)?;
             let mut w1_scope = Scoped::new(w1, Database::close);
             let w1 = &mut *w1_scope;
@@ -1140,7 +1142,7 @@ fn database_returning_params_describes_columns_after_step_rebind_and_preserves_m
             rs1.columns[2].name == "extra" && matches!(rs1.columns[2].affinity, Affinity::Integer)
         );
         assert!(matches!(rs1.cell(0, 0), Some(v) if v.as_i64() == Some(1)));
-        assert!(matches!(rs1.cell(0, 1), Some(v) if v.as_str() == Some("new".to_string())));
+        assert!(matches!(rs1.cell(0, 1), Some(v) if v.as_str() == Some(Str::lit("new"))));
         assert!(matches!(rs1.cell(0, 2), Some(v) if v.as_i64() == Some(88)));
         // Zero-row RETURNING * after a second schema change describes the rebound columns at .Done.
         let mut st2 = db.prepare("UPDATE t SET v = ? WHERE k = ? RETURNING *")?;

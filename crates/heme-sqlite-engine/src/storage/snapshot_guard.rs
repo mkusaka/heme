@@ -250,7 +250,7 @@ pub fn inspect_guard_index(bytes: &[u8]) -> Result<GuardIndex, Error> {
     inspect_index_matched(bytes)
 }
 
-pub fn pin_live(fd: Fd, rights: IndexRights, name: &Option<String>) -> Result<LivePin, Error> {
+pub fn pin_live(fd: Fd, rights: IndexRights, name: &Option<Str>) -> Result<LivePin, Error> {
     let mut before = Bytes::new();
     let mut after = Bytes::new();
     let none = no_shm_maps();
@@ -275,7 +275,7 @@ pub fn guard_pin_live_keep(
     maps: &[ShmMap],
     before: &mut Bytes,
     after: &mut Bytes,
-    name: &Option<String>,
+    name: &Option<Str>,
 ) -> Result<SlotPin, Error> {
     let writable = matches!(rights, IndexRights::ReadWrite);
     // A commit can separate the two header copies at any read. Retry only the
@@ -1007,7 +1007,7 @@ pub fn guard_join_shm_dms(
             return Err(Error::Busy);
         }
         let pin = match fd_io(raw, |fd| {
-            pin_live(fd, IndexRights::ReadWrite, &Some(f.shm_name.to_string()))
+            pin_live(fd, IndexRights::ReadWrite, &Some(f.shm_name.to_text()))
         }) {
             Ok(value) => value,
             Err(e) => return Err(e),
@@ -1271,7 +1271,7 @@ pub fn guard_take_slot(
     frame: u32,
     writable: bool,
     keep: Option<u32>,
-    name: &Option<String>,
+    name: &Option<Str>,
 ) -> Result<SlotTake, Error> {
     let first: u64 = if frame == 0 { 0 } else { 1 };
     let limit: u64 = if frame == 0 { 1 } else { GUARD_SHM_READERS };

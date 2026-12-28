@@ -10,6 +10,7 @@ pub fn nb_clear(nb: &mut Neighborhood) {
     nb.costs.clear();
 }
 
+#[inline]
 pub fn nb_cell(
     nb: &mut Neighborhood,
     body: &[u8],

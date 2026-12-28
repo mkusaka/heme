@@ -565,7 +565,7 @@ impl TableCursor {
 
 impl TableCursor {
     pub fn next(&mut self, p: &mut Pager, buf: &mut Bytes) -> Result<Option<PageLayout>, Error> {
-        while let Some(node) = self.pending.pop().ok_or(NotFound).ok() {
+        while let Some(node) = self.pending.pop().ok_or(NotFound {}).ok() {
             self.visit(node)?;
             page_into(p, node.pgno, buf)?;
             let page = &buf[..usable(p) as usize];

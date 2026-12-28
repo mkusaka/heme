@@ -467,7 +467,7 @@ pub fn mark_win_def_no_alias(q: &mut Query) {
             push_matching_win_defs(q, bn, &mut marked, &mut stack);
         }
     }
-    while let Some(idx) = stack.pop().ok_or(NotFound).ok() {
+    while let Some(idx) = stack.pop().ok_or(NotFound {}).ok() {
         if let Some(bn) = q.window_defs[idx as usize].spec.base_name {
             push_matching_win_defs(q, bn, &mut marked, &mut stack);
         }

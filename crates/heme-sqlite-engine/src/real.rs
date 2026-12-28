@@ -135,7 +135,7 @@ pub fn reads_as(m: u64, e: i64, x: f64) -> bool {
         let scale = FIVE[k as usize] as f64 * (1u64 << k) as f64;
         return m as f64 / scale == x;
     }
-    let mut text = CompactString::const_new("");
+    let mut text = Str::new();
     let _ = write!(text, "{m}e{e}");
     parse_f64_opt(&text) == Some(x)
 }

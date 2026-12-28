@@ -47,17 +47,17 @@ pub enum FtsContent {
     Normal,
     Contentless,
     ContentlessDelete,
-    External(String),
+    External(Str),
 }
 
 #[derive(Clone, Debug)]
 pub struct FtsTable {
-    pub name: String,
-    pub cols: Vec<String>,
+    pub name: Str,
+    pub cols: Vec<Str>,
     pub content: FtsContent,
-    pub content_rowid: String,
+    pub content_rowid: Str,
     pub tokenizer: FtsTokenizer,
-    pub sql: String,
+    pub sql: Str,
     /// Binding shape for DML: declared columns `0..k`, hidden command column
     /// `k` (named `name`), and hidden `rank` column `k + 1`.
     pub shape: Table,
@@ -814,7 +814,7 @@ pub fn fts_next_token(
 // ---- DDL parsing & shadow names -----------------------------------------------
 pub fn fts_parse_tokenizer(val: &str, at: u64) -> Result<FtsTokenizer, Error> {
     let b = val.as_bytes();
-    let mut words: Vec<String> = Vec::new();
+    let mut words: Vec<Str> = Vec::new();
     let mut i: u64 = 0;
     while i < b.len() as u64 {
         while i < b.len() as u64 && is_space(b[i as usize]) {
@@ -921,12 +921,12 @@ pub fn fts_parse_tokenizer(val: &str, at: u64) -> Result<FtsTokenizer, Error> {
     })
 }
 
-pub fn fts_build_shape(name: &str, cols: &[String]) -> Table {
+pub fn fts_build_shape(name: &str, cols: &[Str]) -> Table {
     let mut specs = Vec::with_capacity(cols.len() + 2);
     let mut i: u64 = 0;
     while i < cols.len() as u64 {
         specs.push(result_column(
-            CompactString::from(&*cols[i as usize]),
+            Str::from(&*cols[i as usize]),
             Affinity::None,
             Collation::Binary,
             i,
@@ -934,7 +934,7 @@ pub fn fts_build_shape(name: &str, cols: &[String]) -> Table {
         i += 1;
     }
     specs.push(result_column(
-        CompactString::from(name),
+        Str::from(name),
         Affinity::None,
         Collation::Binary,
         cols.len() as u64,
@@ -946,9 +946,9 @@ pub fn fts_build_shape(name: &str, cols: &[String]) -> Table {
         cols.len() as u64 + 1,
     ));
     Table {
-        name: name.to_string(),
+        name: name.to_text(),
         root: 0,
-        sql: String::new(),
+        sql: Str::new(),
         cols: specs,
         rowid_alias: None,
         without_rowid: false,
@@ -1007,10 +1007,10 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
     if items.is_empty() {
         return Err(Error::Unsupported);
     }
-    let mut cols: Vec<String> = Vec::new();
-    let mut content = String::new();
+    let mut cols: Vec<Str> = Vec::new();
+    let mut content = Str::new();
     let mut has_content = false;
-    let mut content_rowid = "rowid".to_string();
+    let mut content_rowid = Str::lit("rowid");
     let mut has_rowid = false;
     let mut has_tok = false;
     let mut tokenizer = FtsTokenizer {
@@ -1051,13 +1051,13 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
                 if has_content {
                     return Err(Error::Sql(t0.off));
                 }
-                content = val.into();
+                content = val;
                 has_content = true;
             } else if name_eq(&key, "content_rowid") {
                 if has_rowid {
                     return Err(Error::Sql(t0.off));
                 }
-                content_rowid = val.into();
+                content_rowid = val;
                 has_rowid = true;
             } else if name_eq(&key, "contentless_delete") {
                 if has_cd {
@@ -1110,7 +1110,7 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
             if cols.len() as u64 >= FTS_MAX_COLS {
                 return Err(Error::Unsupported);
             }
-            cols.push(col.into());
+            cols.push(col);
         }
     }
     if cols.is_empty() {
@@ -1138,7 +1138,7 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
         return Err(Error::Unsupported);
     }
     if content_rowid.is_empty() {
-        content_rowid = "rowid".to_string();
+        content_rowid = Str::lit("rowid");
     }
     let canonical = ddl_canonical(
         "CREATE VIRTUAL TABLE ",
@@ -1148,7 +1148,7 @@ pub fn fts_parse_ddl_if(sql: &str) -> Result<(FtsTable, bool), Error> {
     let shape = fts_build_shape(&name, &cols);
     Ok((
         FtsTable {
-            name: name.into(),
+            name,
             cols,
             content: mode,
             content_rowid,
@@ -1165,16 +1165,16 @@ pub fn fts_parse_ddl(sql: &str) -> Result<FtsTable, Error> {
     Ok(ft)
 }
 
-pub fn fts_shadow_name(base: &str, suffix: &str) -> String {
-    let mut out = String::with_capacity(base.len() + suffix.len());
+pub fn fts_shadow_name(base: &str, suffix: &str) -> Str {
+    let mut out = Str::with_capacity(base.len() + suffix.len());
     out.push_str(base);
     out.push_str(suffix);
     out
 }
 
-pub fn fts_sq_quote(name: &str) -> String {
-    let esc = double_byte(name, b'\'');
-    format!("'{esc}'")
+pub fn fts_sq_quote(name: &str) -> Str {
+    let esc = heme_rt::text::replace(name, "'", "''");
+    heme_rt::text(&[&"'", &esc, &"'"])
 }
 
 pub fn fts_shadow_count(ft: &FtsTable) -> u32 {
@@ -1185,14 +1185,18 @@ pub fn fts_shadow_count(ft: &FtsTable) -> u32 {
     }
 }
 
-pub fn fts_shadow_sql(ft: &FtsTable, which: u32) -> (String, String, u8) {
+pub fn fts_shadow_sql(ft: &FtsTable, which: u32) -> (Str, Str, u8) {
     let base = &ft.name;
     if which == 0 {
         let n = fts_shadow_name(base, "_data");
         let q = fts_sq_quote(&n);
         (
             n,
-            format!("CREATE TABLE {q}(id INTEGER PRIMARY KEY, block BLOB)"),
+            heme_rt::text(&[
+                &"CREATE TABLE ",
+                &q,
+                &"(id INTEGER PRIMARY KEY, block BLOB)",
+            ]),
             PAGE_LEAF_TABLE,
         )
     } else if which == 1 {
@@ -1200,7 +1204,11 @@ pub fn fts_shadow_sql(ft: &FtsTable, which: u32) -> (String, String, u8) {
         let q = fts_sq_quote(&n);
         (
             n,
-            format!("CREATE TABLE {q}(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"),
+            heme_rt::text(&[
+                &"CREATE TABLE ",
+                &q,
+                &"(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID",
+            ]),
             PAGE_LEAF_INDEX,
         )
     } else if which == 2 && matches!(ft.content, FtsContent::Normal) {
@@ -1228,13 +1236,17 @@ pub fn fts_shadow_sql(ft: &FtsTable, which: u32) -> (String, String, u8) {
         if matches!(ft.content, FtsContent::ContentlessDelete) {
             (
                 n,
-                format!("CREATE TABLE {q}(id INTEGER PRIMARY KEY, sz BLOB, origin INTEGER)"),
+                heme_rt::text(&[
+                    &"CREATE TABLE ",
+                    &q,
+                    &"(id INTEGER PRIMARY KEY, sz BLOB, origin INTEGER)",
+                ]),
                 PAGE_LEAF_TABLE,
             )
         } else {
             (
                 n,
-                format!("CREATE TABLE {q}(id INTEGER PRIMARY KEY, sz BLOB)"),
+                heme_rt::text(&[&"CREATE TABLE ", &q, &"(id INTEGER PRIMARY KEY, sz BLOB)"]),
                 PAGE_LEAF_TABLE,
             )
         }
@@ -1243,7 +1255,7 @@ pub fn fts_shadow_sql(ft: &FtsTable, which: u32) -> (String, String, u8) {
         let q = fts_sq_quote(&n);
         (
             n,
-            format!("CREATE TABLE {q}(k PRIMARY KEY, v) WITHOUT ROWID"),
+            heme_rt::text(&[&"CREATE TABLE ", &q, &"(k PRIMARY KEY, v) WITHOUT ROWID"]),
             PAGE_LEAF_INDEX,
         )
     }

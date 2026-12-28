@@ -20,26 +20,26 @@ fn vacuum_fragmented_multi_level_table_tiny_cells_empty_table_and_overflow_shrin
         {
             let _fs = MemRoot::new();
 
-            let path = format!("/w8-frag-{mode}");
+            let path = Str::from(format!("/w8-frag-{mode}"));
             let db = Database::open_writer(&path, "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA page_size=512; PRAGMA journal_mode={mode}; CREATE TABLE empty_t(id INTEGER PRIMARY KEY, x INT); CREATE TABLE tiny(id INTEGER PRIMARY KEY); CREATE TABLE big(id INTEGER PRIMARY KEY, k INT, body TEXT); CREATE INDEX big_k ON big(k);"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA page_size=512; PRAGMA journal_mode={mode}; CREATE TABLE empty_t(id INTEGER PRIMARY KEY, x INT); CREATE TABLE tiny(id INTEGER PRIMARY KEY); CREATE TABLE big(id INTEGER PRIMARY KEY, k INT, body TEXT); CREATE INDEX big_k ON big(k);")))?;
             let _ = db.exec("BEGIN")?;
             for i in 1i64..25 {
-                let _ = db.exec(&format!("INSERT INTO tiny VALUES({i})"))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO tiny VALUES({i})")))?;
             }
             for i in 1i64..601 {
                 if i == 17 || i == 251 || i == 599 {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO big VALUES({i}, {}, hex(zeroblob(600)))",
                         i % 19
-                    ))?;
+                    )))?;
                 } else {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO big VALUES({i}, {}, 'pad-{i}-0123456789abcdef0123456789')",
                         i % 19
-                    ))?;
+                    )))?;
                 }
             }
             let _ = db.exec("COMMIT; DELETE FROM big WHERE id % 2 = 0;")?;
@@ -73,7 +73,7 @@ fn vacuum_fragmented_multi_level_table_tiny_cells_empty_table_and_overflow_shrin
                 rs_query_int(db, "SELECT length(body) FROM big WHERE id = 599")?,
                 1200
             );
-            assert!(!lp_exists(&format!("{path}-journal"))?);
+            assert!(!lp_exists(&Str::from(format!("{path}-journal")))?);
             if mode == "DELETE" {
                 let raw = lp_read(&path)?;
                 assert_eq!(raw.len() as u64, after_pages as u64 * 512);
@@ -120,7 +120,7 @@ fn vacuum_deferred_shrink_skips_untouched_tail_in_journal_keeps_sync_order_and_r
                 let _ = db.exec("BEGIN")?;
                 // Grow past several 64 KiB sectors (16 pages/sector) so shrinking leaves untouched tail sectors.
                 for i in 1i64..2001 {
-                    let _ = db.exec(&format!("INSERT INTO t VALUES({i}, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')"))?;
+                    let _ = db.exec(&Str::from(format!("INSERT INTO t VALUES({i}, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')")))?;
                 }
                 let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 50;")?;
                 old_pages = wr_pragma(db, "PRAGMA page_count")?;
@@ -129,11 +129,7 @@ fn vacuum_deferred_shrink_skips_untouched_tail_in_journal_keeps_sync_order_and_r
                 let _ = db.exec("VACUUM MAIN")?;
                 let ev = lp_events(
                     start,
-                    &[
-                        "/db".to_string(),
-                        "/db-journal".to_string(),
-                        "/".to_string(),
-                    ],
+                    &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
                 )?;
                 let mut syncs = 0u64;
                 let mut j_bytes = 0u64;
@@ -203,14 +199,14 @@ fn vacuum_simfs_eio_at_crash_at_every_write_sync_unlink_truncate_leaves_old_or_n
             let _ = db.exec("BEGIN")?;
             for i in 1i64..401 {
                 if i == 120 {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO t(v, pad) VALUES({i}, hex(zeroblob(400)))"
-                    ))?;
+                    )))?;
                 } else {
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO t(v, pad) VALUES({}, 'row-{i}-padding-0123456789')",
                         i % 23
-                    ))?;
+                    )))?;
                 }
             }
             let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 80;")?;
@@ -306,9 +302,9 @@ fn vacuum_is_blocked_by_an_active_reader_and_preserves_sqlite_sequence_user_vers
         let _ = db.exec("PRAGMA page_size=1024; PRAGMA user_version=777; PRAGMA application_id=12345; CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT, k INT, name TEXT); CREATE UNIQUE INDEX tk ON t(k);")?;
         let _ = db.exec("BEGIN")?;
         for i in 1i64..121 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO t(k, name) VALUES({i}, 'item-{i}-padding-0123456789')"
-            ))?;
+            )))?;
         }
         let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 40;")?;
         let before_pages = wr_pragma(db, "PRAGMA page_count")?;
@@ -374,10 +370,10 @@ fn in_memory_commit_rollback_and_vacuum_cleanup() -> TestResult {
         let _ = db.exec("CREATE TABLE w(id INTEGER PRIMARY KEY, v INT, pad TEXT);")?;
         let _ = db.exec("BEGIN")?;
         for i in 1i64..501 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO w VALUES({i}, {}, 'mem-pad-{i}-0123456789')",
                 i * 3
-            ))?;
+            )))?;
         }
         let _ = db.exec("COMMIT")?;
         assert_eq!(rs_query_int(db, "SELECT count(*) FROM w")?, 500);
@@ -403,9 +399,9 @@ fn uj_record_run_bulk_preimage_read_handles_non_resident_bands_with_partial_pool
         let _ = db.exec("PRAGMA page_size=512; PRAGMA cache_size=24; CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT);")?;
         let _ = db.exec("BEGIN")?;
         for i in 1i64..301 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO t VALUES({i}, 'small-pool-{i}-0123456789abcdef')"
-            ))?;
+            )))?;
         }
         let _ = db.exec("COMMIT; DELETE FROM t WHERE id % 4 != 0;")?;
         let _ = db.exec("PRAGMA synchronous=EXTRA; VACUUM MAIN;")?;
@@ -434,7 +430,7 @@ fn vacuum_normal_shrink_retains_tail_preimages_when_crash_keeps_journal_entry_an
                 let _ = db.exec("PRAGMA page_size=4096; PRAGMA synchronous=NORMAL; CREATE TABLE t(id INTEGER PRIMARY KEY, pad TEXT);")?;
                 let _ = db.exec("BEGIN")?;
                 for i in 1i64..2001 {
-                    let _ = db.exec(&format!("INSERT INTO t VALUES({i}, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')"))?;
+                    let _ = db.exec(&Str::from(format!("INSERT INTO t VALUES({i}, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')")))?;
                 }
                 let _ = db.exec("COMMIT; DELETE FROM t WHERE id > 50;")?;
                 old_pages = wr_pragma(db, "PRAGMA page_count")?;
@@ -443,11 +439,7 @@ fn vacuum_normal_shrink_retains_tail_preimages_when_crash_keeps_journal_entry_an
                 let _ = db.exec("VACUUM MAIN")?;
                 let ev = lp_events(
                     start,
-                    &[
-                        "/db".to_string(),
-                        "/db-journal".to_string(),
-                        "/".to_string(),
-                    ],
+                    &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
                 )?;
                 let mut syncs = 0u64;
                 for line in ev.iter() {

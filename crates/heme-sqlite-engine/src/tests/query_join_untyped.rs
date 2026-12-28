@@ -11,22 +11,24 @@ fn untyped_join_grouped_maxima_stay_below_the_join_step_limit() -> TestResult {
         let _ = db.exec("CREATE TABLE events(at INTEGER PRIMARY KEY, stamp INTEGER); INSERT INTO events VALUES(1, 1);")?;
         let mut count: u64 = 1;
         for _ in 0u64..13 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO events(stamp) SELECT stamp + {count} FROM events;"
-            ))?;
+            )))?;
             count *= 2;
         }
         // Each nested loop would visit 4,096 × 8,192 pairs, over the 25M step limit.
         let groups = "(SELECT max(stamp) AS last FROM events GROUP BY (stamp-1)/2)";
-        let rows = db.query(&format!(
+        let rows = db.query(&Str::from(format!(
             "SELECT count(*) FROM events e JOIN {groups} g ON e.stamp=g.last"
-        ))?;
+        )))?;
         assert!(matches!(rows.outcome.plan, Plan::HashJoin));
         assert!(matches!(&rows.rows[0].vals[0], OwnedVal::Int(n) if *n == 4096));
         assert_eq!(
             &*mc_rows(
                 db,
-                &format!("SELECT count(*) FROM {groups} g JOIN events e ON e.at=g.last")
+                &Str::from(format!(
+                    "SELECT count(*) FROM {groups} g JOIN events e ON e.at=g.last"
+                ))
             )?,
             "4096\n"
         );
@@ -55,14 +57,14 @@ INSERT INTO t VALUES('1'),('1.0'),('01'),('a'),(x'31'),(NULL);";
         let _ = db.exec(setup)?;
         let grouped = "(SELECT rowid AS i, max(k) AS k FROM u GROUP BY rowid)";
         let stock = b8_has_stock();
-        for (from, predicate) in [(format!("u.rowid,m.i FROM u JOIN {grouped} m"), "u.k=m.k".to_string()), (format!("a.i,m.i FROM {grouped} a JOIN {grouped} m"), "a.k=m.k COLLATE BINARY".to_string()), (format!("a.i,m.i FROM {grouped} a JOIN {grouped} m"), "a.k=m.k COLLATE NOCASE".to_string()), (format!("u.rowid,m.i FROM u JOIN {grouped} m"), "m.k=u.k COLLATE RTRIM".to_string()), ("n.rowid,u.rowid FROM n CROSS JOIN u".to_string(), "n.k=u.k".to_string()), (format!("n.rowid,m.i FROM {grouped} m JOIN n"), "n.k=m.k".to_string()), ("t.rowid,u.rowid FROM t JOIN u".to_string(), "u.k=t.k".to_string()), (format!("t.rowid,m.i FROM t JOIN {grouped} m"), "t.k=m.k".to_string()), ("m.i,t.rowid FROM (SELECT rowid AS i,k/1 AS k FROM n) m JOIN t".to_string(), "t.k=m.k".to_string()), ("t.rowid,coalesce(m.i,0) FROM t LEFT JOIN (SELECT rowid AS i,k/1 AS k FROM n WHERE rowid=1) m".to_string(), "t.k=m.k AND t.rowid=m.i".to_string()), ("n.rowid,m.i FROM n JOIN (SELECT rowid AS i,avg(k) AS k FROM u GROUP BY rowid) m".to_string(), "m.k=n.k".to_string()), (format!("n.rowid,coalesce(m.i,0) FROM n LEFT JOIN {grouped} m"), "m.k=n.k AND m.i>1".to_string())].iter() {
-let sql = format!("SELECT {from} ON {predicate} ORDER BY 1,2");
+        for (from, predicate) in [(Str::from(format!("u.rowid,m.i FROM u JOIN {grouped} m")), Str::lit("u.k=m.k")), (Str::from(format!("a.i,m.i FROM {grouped} a JOIN {grouped} m")), Str::lit("a.k=m.k COLLATE BINARY")), (Str::from(format!("a.i,m.i FROM {grouped} a JOIN {grouped} m")), Str::lit("a.k=m.k COLLATE NOCASE")), (Str::from(format!("u.rowid,m.i FROM u JOIN {grouped} m")), Str::lit("m.k=u.k COLLATE RTRIM")), (Str::lit("n.rowid,u.rowid FROM n CROSS JOIN u"), Str::lit("n.k=u.k")), (Str::from(format!("n.rowid,m.i FROM {grouped} m JOIN n")), Str::lit("n.k=m.k")), (Str::lit("t.rowid,u.rowid FROM t JOIN u"), Str::lit("u.k=t.k")), (Str::from(format!("t.rowid,m.i FROM t JOIN {grouped} m")), Str::lit("t.k=m.k")), (Str::lit("m.i,t.rowid FROM (SELECT rowid AS i,k/1 AS k FROM n) m JOIN t"), Str::lit("t.k=m.k")), (Str::lit("t.rowid,coalesce(m.i,0) FROM t LEFT JOIN (SELECT rowid AS i,k/1 AS k FROM n WHERE rowid=1) m"), Str::lit("t.k=m.k AND t.rowid=m.i")), (Str::lit("n.rowid,m.i FROM n JOIN (SELECT rowid AS i,avg(k) AS k FROM u GROUP BY rowid) m"), Str::lit("m.k=n.k")), (Str::from(format!("n.rowid,coalesce(m.i,0) FROM n LEFT JOIN {grouped} m")), Str::lit("m.k=n.k AND m.i>1"))].iter() {
+let sql = Str::from(format!("SELECT {from} ON {predicate} ORDER BY 1,2"));
 assert!(matches!(db.query(&sql)?.outcome.plan, Plan::HashJoin));
 let got = mc_rows(db, &sql)?;
 // OR forces the scalar comparison even when sqlite3 is unavailable.
-assert_eq!(&*got, &*mc_rows(db, &format!("SELECT {from} ON ({predicate} OR 0) ORDER BY 1,2"))?);
+assert_eq!(&*got, &*mc_rows(db, &Str::from(format!("SELECT {from} ON ({predicate} OR 0) ORDER BY 1,2")))?);
 if stock {
-assert_eq!(&*got, &*b8_stock(":memory:", &format!("{setup} {sql}"))?);
+assert_eq!(&*got, &*b8_stock(":memory:", &Str::from(format!("{setup} {sql}")))?);
 }
 }
         Ok(())
@@ -78,14 +80,22 @@ fn untyped_join_derived_text_values_compare_numerically_through_views() -> TestR
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let scalar = "SELECT (SELECT 1 UNION ALL SELECT k FROM t) AS k";
-        let setup = format!("CREATE TABLE t(k TEXT); CREATE VIEW v AS {scalar};");
+        let setup = Str::from(format!(
+            "CREATE TABLE t(k TEXT); CREATE VIEW v AS {scalar};"
+        ));
         let _ = db.exec(&setup)?;
         let aggregate = "(SELECT max(1.0) AS k)";
         let stock = b8_has_stock();
         for sql in [
-            format!("SELECT count(*) FROM v CROSS JOIN {aggregate} b ON v.k=b.k"),
-            format!("SELECT count(a.k) FROM ({scalar}) a JOIN {aggregate} b ON a.k=b.k"),
-            format!("SELECT count(a.k) FROM {aggregate} b LEFT JOIN ({scalar}) a ON a.k=b.k"),
+            Str::from(format!(
+                "SELECT count(*) FROM v CROSS JOIN {aggregate} b ON v.k=b.k"
+            )),
+            Str::from(format!(
+                "SELECT count(a.k) FROM ({scalar}) a JOIN {aggregate} b ON a.k=b.k"
+            )),
+            Str::from(format!(
+                "SELECT count(a.k) FROM {aggregate} b LEFT JOIN ({scalar}) a ON a.k=b.k"
+            )),
         ]
         .iter()
         {
@@ -93,7 +103,10 @@ fn untyped_join_derived_text_values_compare_numerically_through_views() -> TestR
             assert_eq!(&*got, "1\n");
             assert!(!matches!(db.query(sql)?.outcome.plan, Plan::HashJoin));
             if stock {
-                assert_eq!(&*got, &*b8_stock(":memory:", &format!("{setup} {sql}"))?);
+                assert_eq!(
+                    &*got,
+                    &*b8_stock(":memory:", &Str::from(format!("{setup} {sql}")))?
+                );
             }
         }
         Ok(())
@@ -119,7 +132,10 @@ INSERT INTO b VALUES(0.0),(9007199254740992.0),(9223372036854775806),
         let got = mc_rows(db, sql)?;
         assert_eq!(&*got, "1\t1\n2\t4\n3\t5\n");
         if b8_has_stock() {
-            assert_eq!(&*got, &*b8_stock(":memory:", &format!("{setup} {sql}"))?);
+            assert_eq!(
+                &*got,
+                &*b8_stock(":memory:", &Str::from(format!("{setup} {sql}")))?
+            );
         };
         Ok(())
     }
@@ -139,9 +155,9 @@ fn untyped_join_index_probes_respect_the_comparison_affinity() -> TestResult {
         }
         let _ = db.exec("CREATE TABLE t(k TEXT); INSERT INTO t SELECT k FROM u; CREATE INDEX by_text ON t(k); CREATE INDEX by_key ON u(k);")?;
         for &table in ["u", "t"].iter() {
-            let rows = db.query(&format!(
+            let rows = db.query(&Str::from(format!(
                 "SELECT count(*) FROM n CROSS JOIN {table} b ON n.k=b.k"
-            ))?;
+            )))?;
             assert!(matches!(rows.outcome.plan, Plan::HashJoin));
             assert!(matches!(&rows.rows[0].vals[0], OwnedVal::Int(n) if *n == 4));
         }

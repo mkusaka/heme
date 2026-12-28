@@ -7,7 +7,7 @@ use super::*;
 // Adapted helper (frozen test bodies stay verbatim): keep WAL sidecars on
 // close so frozen tests inspecting `/db-wal` between scripts keep their exact
 // expectations.
-pub fn write_test_script(sql: &str) -> Result<String, Error> {
+pub fn write_test_script(sql: &str) -> Result<Str, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     if let Err(e) = 'try_1: {
@@ -121,7 +121,9 @@ fn transaction_rollback_named_marks_defaults_and_read_your_writes() -> TestResul
     {
         let _fs = MemRoot::new();
 
-        let sql = "BEGIN IMMEDIATE; CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT UNIQUE, v INT NOT NULL DEFAULT 5 CHECK(v>0)); INSERT INTO t(k) VALUES('a;1'),('b') RETURNING id,v; SAVEPOINT s; UPDATE t SET v=v+3 WHERE id=2; SAVEPOINT other; DROP TABLE t; ROLLBACK TO s; RELEASE s; SELECT k,v FROM t ORDER BY id; COMMIT".to_string();
+        let sql = Str::lit(
+            "BEGIN IMMEDIATE; CREATE TABLE t(id INTEGER PRIMARY KEY, k TEXT UNIQUE, v INT NOT NULL DEFAULT 5 CHECK(v>0)); INSERT INTO t(k) VALUES('a;1'),('b') RETURNING id,v; SAVEPOINT s; UPDATE t SET v=v+3 WHERE id=2; SAVEPOINT other; DROP TABLE t; ROLLBACK TO s; RELEASE s; SELECT k,v FROM t ORDER BY id; COMMIT",
+        );
         assert_eq!(&*write_test_script(&sql)?, "1\t5\n2\t5\na;1\t5\nb\t5\n");
         assert_eq!(
             &*write_test_script("BEGIN; DELETE FROM t; ROLLBACK; SELECT count(*) FROM t")?,
@@ -442,7 +444,7 @@ fn transaction_only_transaction_verbs_can_report_a_transaction_state_error() -> 
     }
 }
 
-pub fn write_test_script_header(sql: &str) -> Result<String, Error> {
+pub fn write_test_script_header(sql: &str) -> Result<Str, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     if let Err(e) = 'try_7: {
@@ -628,16 +630,16 @@ fn transaction_a_result_over_64_kib_stays_private_across_late_binding_and_evalua
     {
         let _fs = MemRoot::new();
 
-        let mut pad = String::new();
+        let mut pad = Str::new();
         for _ in 0u64..1024 {
             pad.push_str("X");
         }
         let _ = write_test_script(
             "CREATE TABLE big(id INTEGER PRIMARY KEY, pad TEXT); CREATE TABLE w(k TEXT PRIMARY KEY, v INT) WITHOUT ROWID; CREATE INDEX wx ON w(v)",
         )?;
-        let mut ins = "BEGIN;".to_string();
+        let mut ins = Str::lit("BEGIN;");
         for i in 1u64..90 {
-            ins.push_str(&format!("INSERT INTO big VALUES({i}, '{pad}');"));
+            ins.push_str(&Str::from(format!("INSERT INTO big VALUES({i}, '{pad}');")));
         }
         ins.push_str("COMMIT;");
         let _ = write_test_script(&ins)?;
@@ -653,27 +655,29 @@ assert_eq!(fs::read("/out")?.len() as u64, 0);
         );
         for (bad_sql, want_not_found) in [
             (
-                "SELECT id, pad FROM big; SELECT nosuch_col FROM big".to_string(),
+                Str::lit("SELECT id, pad FROM big; SELECT nosuch_col FROM big"),
                 true,
             ),
             (
-                "PRAGMA journal_mode; SELECT id, pad FROM big; SELECT * FROM nosuch_tbl"
-                    .to_string(),
+                Str::lit("PRAGMA journal_mode; SELECT id, pad FROM big; SELECT * FROM nosuch_tbl"),
                 true,
             ),
             (
-                "SELECT id, pad FROM big; WITH c AS (SELECT id FROM big) SELECT missing FROM c"
-                    .to_string(),
+                Str::lit(
+                    "SELECT id, pad FROM big; WITH c AS (SELECT id FROM big) SELECT missing FROM c",
+                ),
                 true,
             ),
             (
-                "SELECT id, pad FROM big; SELECT id FROM big UNION ALL SELECT id, pad FROM big"
-                    .to_string(),
+                Str::lit(
+                    "SELECT id, pad FROM big; SELECT id FROM big UNION ALL SELECT id, pad FROM big",
+                ),
                 false,
             ),
             (
-                "SELECT id, pad FROM big; SELECT k FROM w INDEXED BY missing_ix WHERE v = 1"
-                    .to_string(),
+                Str::lit(
+                    "SELECT id, pad FROM big; SELECT k FROM w INDEXED BY missing_ix WHERE v = 1",
+                ),
                 true,
             ),
         ]
@@ -1301,14 +1305,20 @@ fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrup
     if target_os() as u8 == 0 || target_os() as u8 == 1 {
         {
             let (pid, nonce) = fs::temp_seed("b2_bsqlite_cr");
-            let dir = format!("{}/b2_bsqlite_cr_{pid}_{nonce}", env_var("TMPDIR").unwrap());
+            let dir = Str::from(format!(
+                "{}/b2_bsqlite_cr_{pid}_{nonce}",
+                env_var("TMPDIR").unwrap()
+            ));
             fs::make_dir_all(&dir)?;
             let result: Result<_, AnyError> = (|| {
-                let out_fd = fs::open(&format!("{}/{}", dir, "out.tsv"), OpenHow::Truncate)?;
+                let out_fd = fs::open(
+                    &Str::from(format!("{}/{}", dir, "out.tsv")),
+                    OpenHow::Truncate,
+                )?;
                 let out_raw = out_fd.raw;
                 let result: Result<_, AnyError> = (|| {
                     // 1. Host SystemFs populates both non-zero st.dev and st.inode across stat and stat_fd.
-                    let probe_p = format!("{}/{}", dir, "dev_ino.db");
+                    let probe_p = Str::from(format!("{}/{}", dir, "dev_ino.db"));
                     fs::write(&probe_p, &[])?;
                     let st_p = fs::stat(&probe_p)?;
                     let p_fd = fs::open(&probe_p, OpenHow::ReadWrite)?;
@@ -1353,10 +1363,10 @@ fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrup
                     );
                     // 3. Multi-process race: child PID holds classic POSIX F_WRLCK on a 0-byte DB while bsqlite attempts write:
                     //    bsqlite fails Busy without unlinking the file!
-                    let mp_db = format!("{}/{}", dir, "mp_race.db");
-                    let rdy_f = format!("{}/{}", dir, "mp_rdy");
-                    let done_f = format!("{}/{}", dir, "mp_done");
-                    let mut py_lock_empty = "import fcntl, os, struct, sys, time\n".to_string();
+                    let mp_db = Str::from(format!("{}/{}", dir, "mp_race.db"));
+                    let rdy_f = Str::from(format!("{}/{}", dir, "mp_rdy"));
+                    let done_f = Str::from(format!("{}/{}", dir, "mp_done"));
+                    let mut py_lock_empty = Str::lit("import fcntl, os, struct, sys, time\n");
                     py_lock_empty.push_str("db, rdy, done = sys.argv[1:4]\n");
                     py_lock_empty.push_str("linux = sys.platform.startswith('linux')\n");
                     py_lock_empty.push_str("F_SETLK, F_WRLCK = (6, 1) if linux else (8, 3)\n");
@@ -1400,7 +1410,11 @@ fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrup
                         Ok(v) => v,
                         Err(e) => matches!(e, Error::Busy),
                     };
-                    assert!(w_busy && fs::exists(&mp_db)? && !fs::exists(&format!("{mp_db}-wal"))?);
+                    assert!(
+                        w_busy
+                            && fs::exists(&mp_db)?
+                            && !fs::exists(&Str::from(format!("{mp_db}-wal")))?
+                    );
                     fs::write(&done_f, &[1])?;
                     Ok(())
                 })();
@@ -1747,10 +1761,10 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
-        let outside = format!("{dir}/outside");
-        let wal = format!("{path}-wal");
-        let shm = format!("{path}-shm");
+        let path = Str::from(format!("{dir}/db"));
+        let outside = Str::from(format!("{dir}/outside"));
+        let wal = Str::from(format!("{path}-wal"));
+        let shm = Str::from(format!("{path}-shm"));
         let mut before = zero_image(66_009);
         before[4] = 91;
         fs::write(&path, &test_bytes(&FIXTURE_WAL_DB))?;
@@ -1778,7 +1792,7 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
             let owner = Database::open(&path)?;
             let mut owner_scope = Scoped::new(owner, Database::close);
             let owner = &mut *owner_scope;
-            let live_alias = format!("{dir}/live-alias");
+            let live_alias = Str::from(format!("{dir}/live-alias"));
             fs::link_os(&shm, &live_alias)?;
             let index = fs::read(&live_alias)?;
             assert!(
@@ -1798,9 +1812,9 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
             fs::remove(&live_alias)?;
         }
         // A main-file alias and a read-only WAL alias remain valid inputs.
-        let alias = format!("{dir}/alias");
+        let alias = Str::from(format!("{dir}/alias"));
         fs::link_os(&path, &alias)?;
-        fs::link_os(&wal, &format!("{alias}-wal"))?;
+        fs::link_os(&wal, &Str::from(format!("{alias}-wal")))?;
         {
             let db = Database::open(&alias)?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1821,16 +1835,16 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
             })
         );
         assert!(fs::read(&wal)? == test_bytes(&FIXTURE_WAL));
-        fs::remove(&format!("{alias}-wal"))?;
+        fs::remove(&Str::from(format!("{alias}-wal")))?;
         {
             let db = Database::open_rw(&path)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             assert_eq!(connection_int(db, "SELECT count(*) FROM w")?, 4);
         }
-        let rollback = format!("{dir}/rollback");
-        let journal = format!("{rollback}-journal");
-        let empty = format!("{dir}/empty");
+        let rollback = Str::from(format!("{dir}/rollback"));
+        let journal = Str::from(format!("{rollback}-journal"));
+        let empty = Str::from(format!("{dir}/empty"));
         let parked = Database::open_rw(&rollback)?;
         let mut parked_scope = Scoped::new(parked, Database::close);
         let parked = &mut *parked_scope;
@@ -1867,18 +1881,21 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
             let peer = &mut *peer_scope;
             let _ = peer.exec("PRAGMA journal_mode=WAL; INSERT INTO t VALUES(8)")?;
         }
-        if fs::exists(&format!("{rollback}-shm"))? {
-            fs::remove(&format!("{rollback}-shm"))?;
+        if fs::exists(&Str::from(format!("{rollback}-shm")))? {
+            fs::remove(&Str::from(format!("{rollback}-shm")))?;
         }
-        fs::link_os(&outside, &format!("{rollback}-shm"))?;
+        fs::link_os(&outside, &Str::from(format!("{rollback}-shm")))?;
         assert!(matches!(
             parked.query("SELECT count(*) FROM t"),
             Err(Error::Io)
         ));
         assert!(fs::read(&outside)? == before);
-        fs::remove(&format!("{rollback}-shm"))?;
+        fs::remove(&Str::from(format!("{rollback}-shm")))?;
         // The same refusal applies if the aliased index appears on a lock retry.
-        fs::write(&format!("{rollback}-shm"), &zero_image(GUARD_SHM_REGION))?;
+        fs::write(
+            &Str::from(format!("{rollback}-shm")),
+            &zero_image(GUARD_SHM_REGION),
+        )?;
         parked.set_busy_timeout(Duration {
             ns: 200 * 1_000_000,
         });
@@ -1894,7 +1911,7 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
                 got
             };
             {
-                let arg_0 = &format!("{rollback}-shm");
+                let arg_0 = &Str::from(format!("{rollback}-shm"));
                 let got = service(&PL_FS_CTRL).set_shm_swap(arg_0, &outside);
                 got
             };
@@ -1915,25 +1932,27 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
             }
         }
         assert!(fs::read(&outside)? == before);
-        fs::remove(&format!("{rollback}-shm"))?;
+        fs::remove(&Str::from(format!("{rollback}-shm")))?;
         assert_eq!(connection_int(parked, "SELECT count(*) FROM t")?, 2);
-        let lazy = format!("{dir}/lazy");
+        let lazy = Str::from(format!("{dir}/lazy"));
         wr_seed_wal_without_sidecars(&lazy)?;
         let db = Database::open_rw(&lazy)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        fs::link_os(&empty, &format!("{lazy}-wal"))?;
+        fs::link_os(&empty, &Str::from(format!("{lazy}-wal")))?;
         assert!(matches!(
             db.exec("INSERT INTO t VALUES(11)"),
             Err(Error::Io)
         ));
-        assert!(fs::read(&empty)?.is_empty() && fs::stat(&format!("{lazy}-wal"))?.nlink == 2);
-        fs::remove(&format!("{lazy}-wal"))?;
+        assert!(
+            fs::read(&empty)?.is_empty() && fs::stat(&Str::from(format!("{lazy}-wal")))?.nlink == 2
+        );
+        fs::remove(&Str::from(format!("{lazy}-wal")))?;
         let _ = db.exec("INSERT INTO t VALUES(11)")?;
         assert_eq!(connection_int(db, "SELECT x FROM t")?, 11);
         for &suffix in ["-journal", "-wal"].iter() {
-            let missing = format!("{dir}/missing");
-            fs::link_os(&empty, &format!("{missing}{suffix}"))?;
+            let missing = Str::from(format!("{dir}/missing"));
+            fs::link_os(&empty, &Str::from(format!("{missing}{suffix}")))?;
             assert!(
                 (match 'try_29: {
                     let new = match Database::open_rw(&missing) {
@@ -1948,7 +1967,7 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
                 })
             );
             assert!(!fs::exists(&missing)? && fs::read(&empty)?.is_empty());
-            fs::remove(&format!("{missing}{suffix}"))?;
+            fs::remove(&Str::from(format!("{missing}{suffix}")))?;
         }
         Ok(())
     }
@@ -2825,9 +2844,9 @@ fn local_pragmas_empty_pages_setting_rollback_and_all_checkpoint_modes() -> Test
         );
         let len = fs::read("/db-wal")?.len() as u64;
         for &kind in ["PASSIVE", "FULL", "RESTART"].iter() {
-            let output = write_test_script(&format!(
+            let output = write_test_script(&Str::from(format!(
                 "PRAGMA main.wal_checkpoint({kind}); PRAGMA application_id"
-            ))?;
+            )))?;
             assert_eq!(&*output, "0\t2\t2\n44\n");
             assert_eq!(fs::read("/db-wal")?.len() as u64, len);
         }
@@ -2880,13 +2899,15 @@ fn transaction_sparse_integer_indexes_keep_duplicate_rowids_in_order_across_edit
     {
         let _fs = MemRoot::new();
 
-        let mut sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER); CREATE INDEX ix ON t(k DESC); BEGIN; INSERT INTO t VALUES ".to_string();
+        let mut sql = Str::lit(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER); CREATE INDEX ix ON t(k DESC); BEGIN; INSERT INTO t VALUES ",
+        );
         for i in 0..129u64 {
             if i != 0 {
                 sql.push_str(",");
             }
             let k = (i % 4) as i64 * 1_000_000_000 - 2_000_000_000;
-            sql.push_str(&format!("({i},{k},0)"));
+            sql.push_str(&Str::from(format!("({i},{k},0)")));
         }
         sql.push_str("; COMMIT");
         let _ = write_test_script(&sql)?;
@@ -2937,10 +2958,12 @@ fn transaction_wide_integer_indexes_fall_back_before_packing_rank_and_row_positi
 
         // Enough rows to take the sparse-integer path and cross index pages.
         // No NULL on the first pass: the full signed span must reject packing.
-        let mut sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX ix ON t(k DESC); INSERT INTO t VALUES (1,9223372036854775807),(2,-9223372036854775808)".to_string();
+        let mut sql = Str::lit(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX ix ON t(k DESC); INSERT INTO t VALUES (1,9223372036854775807),(2,-9223372036854775808)",
+        );
         for i in 3..643u64 {
             let k = i % 13;
-            sql.push_str(&format!(",({i},{k})"));
+            sql.push_str(&Str::from(format!(",({i},{k})")));
         }
         sql.push_str(",(643,9223372036854775807),(644,-9223372036854775808)");
         let _ = write_test_script(&sql)?;
@@ -2976,9 +2999,11 @@ fn transaction_one_inline_update_commits_just_its_leaf_which_carries_the_commit_
     {
         let _fs = MemRoot::new();
 
-        let mut sql = "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v TEXT CHECK(v!='bad')); CREATE INDEX ix ON t(k,id); INSERT INTO t VALUES (1,1,'one')".to_string();
+        let mut sql = Str::lit(
+            "PRAGMA page_size=512; PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY,k INTEGER,v TEXT CHECK(v!='bad')); CREATE INDEX ix ON t(k,id); INSERT INTO t VALUES (1,1,'one')",
+        );
         for i in 2..501u64 {
-            sql.push_str(&format!(",({i},{i},'old')"));
+            sql.push_str(&Str::from(format!(",({i},{i},'old')")));
         }
         sql.push_str("; PRAGMA wal_checkpoint(TRUNCATE)");
         let _ = write_test_script(&sql)?;
@@ -3094,11 +3119,11 @@ fn transaction_the_first_create_table_formats_an_empty_stock_512_byte_database_a
         let kept = fs::read("/db")?;
         let stock = unformatted_512();
         assert!(&kept == &stock);
-        let mut sql = "CREATE TABLE wide(c0 TEXT".to_string();
+        let mut sql = Str::lit("CREATE TABLE wide(c0 TEXT");
         for i in 1u64..42 {
-            sql = format!("{sql},c{i} TEXT");
+            sql = Str::from(format!("{sql},c{i} TEXT"));
         }
-        sql = format!("{sql})");
+        sql = Str::from(format!("{sql})"));
         assert_eq!(&*write_test_script(&sql)?, "");
         // Stock's result: format 4, UTF-8, cookie 2, and a 410-byte schema
         // cell that no longer fits beside page 1's header, so page 1 becomes
@@ -3139,7 +3164,7 @@ fn transaction_pragma_journal_mode_wal_keeps_synchronous_at_2_until_the_first_pa
         // A database without pages takes the WAL level at once.
         assert_eq!(
             &*write_test_script("PRAGMA journal_mode=WAL; PRAGMA synchronous")?,
-            &*format!("wal\n{wal}\n")
+            &*Str::from(format!("wal\n{wal}\n"))
         );
         assert_eq!(
             &*write_test_script(
@@ -3151,7 +3176,9 @@ fn transaction_pragma_journal_mode_wal_keeps_synchronous_at_2_until_the_first_pa
             &*write_test_script(
                 "PRAGMA journal_mode=DELETE; PRAGMA synchronous; PRAGMA journal_mode=WAL; PRAGMA synchronous; PRAGMA wal_checkpoint; PRAGMA synchronous; PRAGMA page_count; PRAGMA synchronous; PRAGMA journal_mode=DELETE; PRAGMA synchronous"
             )?,
-            &*format!("delete\n2\nwal\n2\n0\t0\t0\n{wal}\n2\n{wal}\ndelete\n2\n")
+            &*Str::from(format!(
+                "delete\n2\nwal\n2\n0\t0\t0\n{wal}\n2\n{wal}\ndelete\n2\n"
+            ))
         );
         // Reads with a table, checkpoints, DML and an immediate BEGIN are page
         // accesses; constant SELECTs and connection settings are not.
@@ -3159,24 +3186,24 @@ fn transaction_pragma_journal_mode_wal_keeps_synchronous_at_2_until_the_first_pa
             &*write_test_script(
                 "PRAGMA journal_mode=WAL; SELECT 1; PRAGMA synchronous; SELECT count(*) FROM t; PRAGMA synchronous"
             )?,
-            &*format!("wal\n1\n2\n0\n{wal}\n")
+            &*Str::from(format!("wal\n1\n2\n0\n{wal}\n"))
         );
         assert_eq!(
             &*write_test_script(
                 "PRAGMA journal_mode=DELETE; PRAGMA journal_mode=WAL; INSERT INTO t VALUES(1); PRAGMA synchronous"
             )?,
-            &*format!("delete\nwal\n{wal}\n")
+            &*Str::from(format!("delete\nwal\n{wal}\n"))
         );
         assert_eq!(
             &*write_test_script(
                 "PRAGMA journal_mode=DELETE; PRAGMA journal_mode=WAL; BEGIN IMMEDIATE; PRAGMA synchronous; COMMIT"
             )?,
-            &*format!("delete\nwal\n{wal}\n")
+            &*Str::from(format!("delete\nwal\n{wal}\n"))
         );
         // An existing WAL opens at the WAL level; an explicit level survives switches.
         assert_eq!(
             &*write_test_script("PRAGMA synchronous")?,
-            &*format!("{wal}\n")
+            &*Str::from(format!("{wal}\n"))
         );
         assert_eq!(
             &*write_test_script(
@@ -3279,7 +3306,7 @@ fn transaction_shallow_1000x_savepoint_rollback_keeps_catalog_layout_and_trigger
                 let _ = execute_one(s, "SAVEPOINT sp", false, &mut out)?;
                 let _ = execute_one(
                     s,
-                    &format!("INSERT INTO t VALUES({}, {i})", i + 2),
+                    &Str::from(format!("INSERT INTO t VALUES({}, {i})", i + 2)),
                     false,
                     &mut out,
                 )?;
@@ -3325,10 +3352,10 @@ fn transaction_deep_savepoint_index_duplicates_case_folding_statement_marks_and_
             for _ in 0u64..10 {
                 let _ = push_mark(&mut s.pager, LevelName::Statement)?;
             }
-            let d0 = push_mark(&mut s.pager, LevelName::Named("dup".to_string()))?;
+            let d0 = push_mark(&mut s.pager, LevelName::Named(Str::lit("dup")))?;
             let mut m1 = LevelId { raw: 0 };
             for i in 1u64..20 {
-                let mk = push_mark(&mut s.pager, LevelName::Named(format!("m{i}")))?;
+                let mk = push_mark(&mut s.pager, LevelName::Named(Str::from(format!("m{i}"))))?;
                 if i == 1 {
                     m1 = mk;
                 }
@@ -3337,18 +3364,18 @@ fn transaction_deep_savepoint_index_duplicates_case_folding_statement_marks_and_
                 }
             }
             assert_eq!(s.pager.edits.named_heads.len() as u64, VS_NAME_BUCKETS);
-            let d1 = push_mark(&mut s.pager, LevelName::Named("DUP".to_string()))?;
+            let d1 = push_mark(&mut s.pager, LevelName::Named(Str::lit("DUP")))?;
             for i in 21u64..63 {
-                let _ = push_mark(&mut s.pager, LevelName::Named(format!("m{i}")))?;
+                let _ = push_mark(&mut s.pager, LevelName::Named(Str::from(format!("m{i}"))))?;
                 for _ in 0u64..3 {
                     let _ = push_mark(&mut s.pager, LevelName::Statement)?;
                 }
             }
-            let d2 = push_mark(&mut s.pager, LevelName::Named("dUp".to_string()))?;
+            let d2 = push_mark(&mut s.pager, LevelName::Named(Str::lit("dUp")))?;
             assert!(s.pager.edits.named_marks == 64 && s.pager.edits.levels.len() > 250);
             let lvl_at_cap = s.pager.edits.levels.len() as u64;
             assert!(matches!(
-                push_mark(&mut s.pager, LevelName::Named("overflow".to_string())),
+                push_mark(&mut s.pager, LevelName::Named(Str::lit("overflow"))),
                 Err(Error::ResourceLimit)
             ));
             assert!(
@@ -3396,7 +3423,7 @@ fn transaction_deep_savepoint_index_duplicates_case_folding_statement_marks_and_
             // COMMIT with open indexed savepoints also clears counters and index cleanly.
             let _ = execute_one(s, "BEGIN", false, &mut out)?;
             for i in 0u64..30 {
-                let _ = execute_one(s, &format!("SAVEPOINT c{i}"), false, &mut out)?;
+                let _ = execute_one(s, &Str::from(format!("SAVEPOINT c{i}")), false, &mut out)?;
             }
             assert!(
                 s.pager.edits.named_marks == 30
@@ -3584,7 +3611,7 @@ fn transaction_read_only_savepoints_preserve_cap_duplicates_and_index_cleanup() 
             let _ = execute_one(s, "BEGIN", false, &mut out)?;
             let _ = execute_one(s, "SAVEPOINT ro0", false, &mut out)?;
             for i in 1u64..30 {
-                let _ = execute_one(s, &format!("SAVEPOINT ro{i}"), false, &mut out)?;
+                let _ = execute_one(s, &Str::from(format!("SAVEPOINT ro{i}")), false, &mut out)?;
             }
             assert!(
                 s.pager.edits.named_marks == 30
@@ -3605,7 +3632,7 @@ fn transaction_read_only_savepoints_preserve_cap_duplicates_and_index_cleanup() 
             // Standalone outer savepoint on a read-only connection and 64-mark cap.
             let _ = execute_one(s, "SAVEPOINT o0", false, &mut out)?;
             for i in 1u64..64 {
-                let _ = execute_one(s, &format!("SAVEPOINT o{i}"), false, &mut out)?;
+                let _ = execute_one(s, &Str::from(format!("SAVEPOINT o{i}")), false, &mut out)?;
             }
             assert!(matches!(
                 execute_one(s, "SAVEPOINT o64", false, &mut out),

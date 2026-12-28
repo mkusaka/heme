@@ -265,7 +265,11 @@ pub fn violation_key(v: &Violation) -> Bytes {
 
 pub fn debt_active(log: &ConstraintLog, v: &Violation) -> bool {
     let b = violation_key(v);
-    log.live.index_of(&b).ok_or(NotFound).ok().is_some()
+    log.live
+        .index_of_slice_opt(&b)
+        .ok_or(NotFound {})
+        .ok()
+        .is_some()
 }
 
 pub fn debt_cost(b: &Bytes) -> u64 {
@@ -326,8 +330,8 @@ pub fn debt_slot_ensure(
     vals: &mut Vec<u64>,
     key: &[u8],
 ) -> u64 {
-    if let Some(pos) = slots.index_of(key) {
-        return slots.values_view()[pos as usize];
+    if let Some(pos) = slots.index_of_slice_opt(key) {
+        return slots.values[pos as usize];
     }
     let slot = vals.len() as u64;
     slots.insert(own_bytes(key), slot);
@@ -402,10 +406,10 @@ pub fn debt_rule_inc(log: &mut ConstraintLog, rk: &[u8]) {
 }
 
 pub fn debt_rule_dec(r: &mut DebtRepair, rk: &[u8]) -> Result<(), Error> {
-    let Some(pos) = r.rule_slots.index_of(rk) else {
+    let Some(pos) = r.rule_slots.index_of_slice_opt(rk) else {
         return Err(Error::Corrupt);
     };
-    let slot = r.rule_slots.values_view()[pos as usize];
+    let slot = r.rule_slots.values[pos as usize];
     if slot >= r.rule_counts.len() as u64 || r.rule_counts[slot as usize] == 0 {
         return Err(Error::Corrupt);
     }
@@ -417,10 +421,10 @@ pub fn debt_rule_count(log: &ConstraintLog, rk: &[u8]) -> u64 {
     if log.repair_idx.is_empty() {
         return 0;
     }
-    let Some(pos) = log.repair_idx[0].rule_slots.index_of(rk) else {
+    let Some(pos) = log.repair_idx[0].rule_slots.index_of_slice_opt(rk) else {
         return 0;
     };
-    let slot = log.repair_idx[0].rule_slots.values_view()[pos as usize];
+    let slot = log.repair_idx[0].rule_slots.values[pos as usize];
     log.repair_idx[0].rule_counts[slot as usize]
 }
 
@@ -438,7 +442,7 @@ pub fn open_debt(log: &mut ConstraintLog, v: Violation, immediate: bool) -> Resu
         return Err(Error::Corrupt);
     }
     let b = violation_key(&v);
-    let active = log.live.index_of(&b).is_some();
+    let active = log.live.index_of_slice_opt(&b).is_some();
     if active {
         return Ok(());
     }
@@ -480,10 +484,10 @@ pub fn resolve_debt(log: &mut ConstraintLog, v: Violation) -> Result<(), Error> 
         return Err(Error::Corrupt);
     }
     let b = violation_key(&v);
-    let Some(pos) = log.live.index_of(&b) else {
+    let Some(pos) = log.live.index_of_slice_opt(&b) else {
         return Ok(());
     };
-    let open_at = log.live.values_view()[pos as usize];
+    let open_at = log.live.values[pos as usize];
     if open_at >= log.delta_immediate.len() as u64 || !log.delta_live[open_at as usize] {
         return Err(Error::Corrupt);
     }
@@ -633,7 +637,7 @@ pub fn debt_rewind(log: &mut ConstraintLog, level: LevelId) -> Result<(), Error>
             if cost > log.retained {
                 return Err(Error::Corrupt);
             }
-            let existed = log.live.index_of(&b).is_some();
+            let existed = log.live.index_of_slice_opt(&b).is_some();
             if existed {
                 return Err(Error::Corrupt);
             }
@@ -687,7 +691,7 @@ pub fn debt_release(log: &mut ConstraintLog, level: LevelId) -> Result<(), Error
     for _ in log.changes.iter() {
         active.push(false);
     }
-    for &i in log.live.values_view().iter() {
+    for &i in log.live.values.iter() {
         active[i as usize] = true;
     }
     let old = std::mem::take(&mut log.changes);
@@ -753,7 +757,7 @@ pub fn clear_debt(log: &mut ConstraintLog) -> Result<(), Error> {
     };
     let run = 'try_1: {
         while log.live.len() > 0 {
-            let at = log.live.values_view()[0];
+            let at = log.live.values[0];
             let DebtDelta::Open(v) = &log.changes[at as usize] else {
                 break 'try_1 Err(Error::Corrupt);
             };
@@ -802,7 +806,7 @@ pub fn check_debt(
         return Err(Error::Corrupt);
     };
     let facts = empty_evidence();
-    for &at in log.live.values_view().iter() {
+    for &at in log.live.values.iter() {
         let DebtDelta::Open(v) = &log.changes[at as usize] else {
             return Err(Error::Corrupt);
         };
@@ -985,8 +989,8 @@ pub fn debt_encode_child(
 }
 
 pub fn debt_hint_rule_slot(r: &mut DebtRepair, rk_tag: &[u8]) -> Option<u64> {
-    if let Some(pos) = r.hint_slots.index_of(rk_tag) {
-        return Some(r.hint_slots.values_view()[pos as usize]);
+    if let Some(pos) = r.hint_slots.index_of_slice_opt(rk_tag) {
+        return Some(r.hint_slots.values[pos as usize]);
     }
     let cost = DEBT_ENTRY_OVERHEAD + rk_tag.len() as u64;
     if cost > DEBT_HINT_MAX_BYTES - r.hint_bytes {
@@ -1066,7 +1070,11 @@ pub fn note_parent_repair(
         state.log.repair_idx[0].hint_vals[rslot as usize] = DEBT_RULE_PROMOTED;
         return Ok(());
     }
-    if state.log.repair_idx[0].hint_slots.index_of(&kbuf).is_some() {
+    if state.log.repair_idx[0]
+        .hint_slots
+        .index_of_slice_opt(&kbuf)
+        .is_some()
+    {
         return Ok(());
     }
     let kcost = DEBT_ENTRY_OVERHEAD + kbuf.len() as u64;
@@ -1086,11 +1094,11 @@ pub fn note_parent_repair(
 }
 
 pub fn debt_index_push(r: &mut DebtRepair, key: &[u8], at: u64) -> bool {
-    if let Some(pos) = r.index_map.index_of(key) {
+    if let Some(pos) = r.index_map.index_of_slice_opt(key) {
         if 8 > DEBT_INDEX_MAX_BYTES - r.index_bytes {
             return false;
         }
-        r.index_buckets[r.index_map.values_view()[pos as usize] as usize].push(at);
+        r.index_buckets[r.index_map.values[pos as usize] as usize].push(at);
         r.index_bytes += 8;
         return true;
     }
@@ -1199,7 +1207,7 @@ pub fn debt_index_sync(
     let mut rbuf = Bytes::with_capacity(13);
     if need_rebuild {
         debt_repair_clear_index(r, false, log.hash_key);
-        for &at in log.live.values_view().iter() {
+        for &at in log.live.values.iter() {
             if at >= target_len {
                 return Err(Error::Corrupt);
             }
@@ -1238,10 +1246,10 @@ pub fn debt_index_sync(
 }
 
 pub fn debt_append_bucket(r: &DebtRepair, live: &[bool], key: &[u8], out: &mut Vec<u64>) {
-    let Some(pos) = r.index_map.index_of(key) else {
+    let Some(pos) = r.index_map.index_of_slice_opt(key) else {
         return;
     };
-    let bi = r.index_map.values_view()[pos as usize];
+    let bi = r.index_map.values[pos as usize];
     for &at in r.index_buckets[bi as usize].iter() {
         if at < live.len() as u64 && live[at as usize] {
             out.push(at);
@@ -1256,8 +1264,8 @@ pub fn debt_collect_candidates(r: &DebtRepair, live: &[bool], out: &mut Vec<u64>
         }
     }
     let mut probe = Bytes::with_capacity(13);
-    let keys = r.hint_slots.keys_view();
-    let vals = r.hint_slots.values_view();
+    let keys = &r.hint_slots.keys;
+    let vals = &r.hint_slots.values;
     for i in 0..keys.len() as u64 {
         let k = &keys[i as usize];
         if k.len() < 13 {
@@ -1277,7 +1285,7 @@ pub fn debt_collect_candidates(r: &DebtRepair, live: &[bool], out: &mut Vec<u64>
             probe.clear();
             probe.push_byte(DEBT_TAG_RULE);
             probe.push_bytes(&k[1..13]);
-            if let Some(rpos) = r.hint_slots.index_of(&probe)
+            if let Some(rpos) = r.hint_slots.index_of_slice_opt(&probe)
                 && r.hint_vals[vals[rpos as usize] as usize] == DEBT_RULE_PROMOTED
             {
                 continue;
@@ -1289,16 +1297,16 @@ pub fn debt_collect_candidates(r: &DebtRepair, live: &[bool], out: &mut Vec<u64>
 
 pub fn debt_promoted_live(r: &DebtRepair) -> u64 {
     let mut total = 0u64;
-    let keys = r.hint_slots.keys_view();
-    let vals = r.hint_slots.values_view();
+    let keys = &r.hint_slots.keys;
+    let vals = &r.hint_slots.values;
     for i in 0..keys.len() as u64 {
         let k = &keys[i as usize];
         if k.len() == 13
             && k[0] == DEBT_TAG_RULE
             && r.hint_vals[vals[i as usize] as usize] == DEBT_RULE_PROMOTED
-            && let Some(rpos) = r.rule_slots.index_of(&k[1..13])
+            && let Some(rpos) = r.rule_slots.index_of_slice_opt(&k[1..13])
         {
-            let rslot = r.rule_slots.values_view()[rpos as usize];
+            let rslot = r.rule_slots.values[rpos as usize];
             total += r.rule_counts[rslot as usize];
         }
     }
@@ -1397,7 +1405,7 @@ pub fn reconcile_debt(
         state.log.repair_idx = rvec;
     }
     if do_full {
-        for &i in state.log.live.values_view().iter() {
+        for &i in state.log.live.values.iter() {
             candidates.push(i);
         }
     }

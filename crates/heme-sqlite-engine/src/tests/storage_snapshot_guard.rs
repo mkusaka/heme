@@ -7,7 +7,7 @@ fn guard_exclusive_writer_blocks_a_second_reader_and_release_permits_a_fresh_sna
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/plain.db");
+    let path = Str::from(format!("{dir}/plain.db"));
     fs::write(&path, &test_bytes(&FIXTURE_BASIC))?;
     let p = acquire(&path, Access::Exclusive, dir)?;
     assert!(
@@ -391,18 +391,18 @@ fn guard_a_later_reader_joins_the_first_reader_s_index_and_only_the_index_s_make
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/w.db");
+    let path = Str::from(format!("{dir}/w.db"));
     fs::write(&path, &test_bytes(&FIXTURE_WAL_DB))?;
-    fs::write(&format!("{path}-wal"), &test_bytes(&FIXTURE_WAL))?;
+    fs::write(&Str::from(format!("{path}-wal")), &test_bytes(&FIXTURE_WAL))?;
     // Alone, the maker removes the index it created when it closes.
     let solo = acquire(&path, Access::Reader, "")?;
     assert!(
         matches!(solo.lease.guard, Guard::Live(_))
             && solo.files.made_shm
-            && fs::exists(&format!("{path}-shm"))?
+            && fs::exists(&Str::from(format!("{path}-shm")))?
     );
     Pager::close(solo);
-    assert!(!fs::exists(&format!("{path}-shm"))?);
+    assert!(!fs::exists(&Str::from(format!("{path}-shm")))?);
     let first = acquire(&path, Access::Reader, "")?;
     let Guard::Live(a) = first.lease.guard else {
         return Err(Error::Busy.into());
@@ -428,9 +428,9 @@ fn guard_a_later_reader_joins_the_first_reader_s_index_and_only_the_index_s_make
         })
     );
     Pager::close(first);
-    assert!(fs::exists(&format!("{path}-shm"))?);
+    assert!(fs::exists(&Str::from(format!("{path}-shm")))?);
     Pager::close(second);
-    assert!(fs::exists(&format!("{path}-shm"))?);
+    assert!(fs::exists(&Str::from(format!("{path}-shm")))?);
     // An idle index left behind is rebuilt by the next first opener.
     let again = acquire(&path, Access::Reader, "")?;
     assert!(
@@ -521,7 +521,7 @@ fn guard_cold_exclusive_wal_commit_records_idle_append_and_still_rejects_shm_tru
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
@@ -544,19 +544,19 @@ fn guard_cold_exclusive_wal_commit_records_idle_append_and_still_rejects_shm_tru
         let _ = db.exec("INSERT INTO t VALUES(1, 10)")?;
         assert!(matches!(db.session.pager.idle_append, Some(_)));
         let _ = db.exec("INSERT INTO t VALUES(2, 20)")?;
-        let shm_bytes = fs::read(&format!("{path}-shm"))?;
+        let shm_bytes = fs::read(&Str::from(format!("{path}-shm")))?;
         for i in 0..96u64 {
             assert_eq!(shm_bytes[i as usize], 0);
         }
-        let wal_len = fs::stat(&format!("{path}-wal"))?.len;
-        let fd = fs::open(&format!("{path}-shm"), OpenHow::ReadWrite)?;
+        let wal_len = fs::stat(&Str::from(format!("{path}-wal")))?.len;
+        let fd = fs::open(&Str::from(format!("{path}-shm")), OpenHow::ReadWrite)?;
         let _fd_guard = Scoped::new(fd, close_quiet);
         fs::truncate(fd, 96)?;
         assert!(matches!(
             db.exec("INSERT INTO t VALUES(3, 30)"),
             Err(Error::Busy)
         ));
-        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, wal_len);
+        assert_eq!(fs::stat(&Str::from(format!("{path}-wal")))?.len, wal_len);
         Ok(())
     }
 }
@@ -1584,7 +1584,7 @@ fn guard_wal_read_write_and_checkpoint_recover_from_areadmark_past_mxframe() -> 
         let _ = keeper.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
         let _ = keeper.exec("CREATE TABLE t(n INT); INSERT INTO t VALUES(1), (2)")?;
         release_read_lock(&mut keeper.session.pager);
-        let shm_path = format!("{path}-shm");
+        let shm_path = Str::from(format!("{path}-shm"));
         let mx1 = le32(&fs::read(&shm_path)?, 16)?;
         assert!(mx1 >= 2);
         // Poke aReadMark[1] past mxFrame while keeper keeps the -shm live.
@@ -1718,7 +1718,7 @@ fn guard_read_prefix_rejects_a_torn_header_through_read_only_and_read_write_mapp
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/index-shm");
+        let path = Str::from(format!("{dir}/index-shm"));
         let init = published_three();
         fs::write(&path, &test_bytes(&init))?;
         let fd = fs::open(&path, OpenHow::ReadWrite)?;
@@ -1807,8 +1807,8 @@ pub struct SgShmRaceReport {
 #[derive(Debug)]
 pub struct SgShmRaceState {
     pub mode: SgShmRaceMode,
-    pub target: String,
-    pub main_path: String,
+    pub target: Str,
+    pub main_path: Str,
     pub peer_raw: i32,
     pub peer_id: Option<FileId>,
     pub removed: bool,
@@ -1822,12 +1822,12 @@ pub struct SgShmRaceState {
 pub trait SgShmRaceControl {
     fn arm(&self, mode: SgShmRaceMode, target: &str, main_path: &str);
     fn mode_for(&self, path: &str) -> SgShmRaceMode;
-    fn target_paths(&self) -> (SgShmRaceMode, String, String);
+    fn target_paths(&self) -> (SgShmRaceMode, Str, Str);
     fn record_peer(&self, raw: i32, id: Option<FileId>) -> bool;
     fn arm_pending_rw(&self);
     fn take_pending_rw(&self, path: &str) -> SgShmRaceMode;
     fn arm_pending_recover(&self);
-    fn take_pending_recover(&self) -> Option<String>;
+    fn take_pending_recover(&self) -> Option<Str>;
     fn record_fault(&self, kind: SgFaultKind);
     fn record_remove(&self, locks: SgRemoveLocks);
     fn snapshot(&self) -> SgShmRaceReport;
@@ -1842,8 +1842,8 @@ impl SgShmRaceControlMemory {
     pub fn provide() -> Rc<Self> {
         let st = Rc::new(RefCell::new(SgShmRaceState {
             mode: SgShmRaceMode::Off,
-            target: String::new(),
-            main_path: String::new(),
+            target: Str::new(),
+            main_path: Str::new(),
             peer_raw: -1,
             peer_id: None,
             removed: false,
@@ -1865,8 +1865,8 @@ impl SgShmRaceControl for SgShmRaceControlMemory {
             assert!(s.peer_raw < 0);
             *s = SgShmRaceState {
                 mode,
-                target: target.to_string(),
-                main_path: main_path.to_string(),
+                target: target.to_text(),
+                main_path: main_path.to_text(),
                 peer_raw: -1,
                 peer_id: None,
                 removed: false,
@@ -1890,8 +1890,8 @@ impl SgShmRaceControl for SgShmRaceControlMemory {
             }
         })(&mut *self.st.borrow_mut())
     }
-    fn target_paths(&self) -> (SgShmRaceMode, String, String) {
-        (|s: &mut SgShmRaceState| (s.mode, s.target.to_string(), s.main_path.to_string()))(
+    fn target_paths(&self) -> (SgShmRaceMode, Str, Str) {
+        (|s: &mut SgShmRaceState| (s.mode, s.target.to_text(), s.main_path.to_text()))(
             &mut *self.st.borrow_mut(),
         )
     }
@@ -1924,11 +1924,11 @@ impl SgShmRaceControl for SgShmRaceControlMemory {
             s.pending_recover = true;
         })(&mut *self.st.borrow_mut());
     }
-    fn take_pending_recover(&self) -> Option<String> {
-        (|s: &mut SgShmRaceState| -> Option<String> {
+    fn take_pending_recover(&self) -> Option<Str> {
+        (|s: &mut SgShmRaceState| -> Option<Str> {
             if s.pending_recover && matches!(s.mode, SgShmRaceMode::PopulateBeforeRecoverLock) {
                 s.pending_recover = false;
-                return Some(s.target.to_string());
+                return Some(s.target.to_text());
             }
             None
         })(&mut *self.st.borrow_mut())
@@ -2241,10 +2241,10 @@ pub fn sg_assert_live_adoption(
     label: &str,
     mode: SgShmRaceMode,
 ) -> Result<(), AnyError> {
-    let db = format!("{dir}/{label}.db");
-    let shm = format!("{db}-shm");
+    let db = Str::from(format!("{dir}/{label}.db"));
+    let shm = Str::from(format!("{db}-shm"));
     fs::write(&db, &test_bytes(&FIXTURE_WAL_DB))?;
-    fs::write(&format!("{db}-wal"), &test_bytes(&FIXTURE_WAL))?;
+    fs::write(&Str::from(format!("{db}-wal")), &test_bytes(&FIXTURE_WAL))?;
     {
         let got = service(&SG_SHM_RACE_CONTROL).arm(mode, &shm, &db);
         got
@@ -2291,7 +2291,7 @@ fn guard_create_shm_distinguishes_created_from_adopted_inodes() -> TestResult {
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let fresh = format!("{dir}/fresh-shm");
+        let fresh = Str::from(format!("{dir}/fresh-shm"));
         assert!(matches!(
             sg_classify_create_shm(&fresh, SgShmRaceMode::Off)?,
             SgShmOpenKind::Created
@@ -2300,7 +2300,7 @@ fn guard_create_shm_distinguishes_created_from_adopted_inodes() -> TestResult {
             sg_classify_create_shm(&fresh, SgShmRaceMode::Off)?,
             SgShmOpenKind::Adopted
         ));
-        let on_create = format!("{dir}/on-create-shm");
+        let on_create = Str::from(format!("{dir}/on-create-shm"));
         assert!(matches!(
             sg_classify_create_shm(&on_create, SgShmRaceMode::PopulateLive)?,
             SgShmOpenKind::Adopted
@@ -2313,7 +2313,7 @@ fn guard_create_shm_distinguishes_created_from_adopted_inodes() -> TestResult {
             .peer_id,
             Some(_)
         ));
-        let on_reopen = format!("{dir}/on-reopen-shm");
+        let on_reopen = Str::from(format!("{dir}/on-reopen-shm"));
         assert!(matches!(
             sg_classify_create_shm(&on_reopen, SgShmRaceMode::PopulateOnReopen)?,
             SgShmOpenKind::Adopted
@@ -2326,7 +2326,7 @@ fn guard_create_shm_distinguishes_created_from_adopted_inodes() -> TestResult {
             .peer_id,
             Some(_)
         ));
-        let fail_reopen = format!("{dir}/fail-reopen-shm");
+        let fail_reopen = Str::from(format!("{dir}/fail-reopen-shm"));
         assert!(matches!(
             sg_classify_create_shm(&fail_reopen, SgShmRaceMode::FailReopen),
             Err(Error::Io)
@@ -2362,10 +2362,13 @@ fn guard_never_unlinks_a_newly_created_shm_adopted_by_a_racing_peer() -> TestRes
         sg_assert_live_adoption(dir, "live-lock", SgShmRaceMode::PopulateBeforeRecoverLock)?;
         // 2. Peer holds exclusive DMS and a partial -shm right after CreateNew:
         //    acquire fails Busy and preserves the peer's inode and bytes.
-        let short_db = format!("{dir}/short.db");
-        let short_shm = format!("{short_db}-shm");
+        let short_db = Str::from(format!("{dir}/short.db"));
+        let short_shm = Str::from(format!("{short_db}-shm"));
         fs::write(&short_db, &test_bytes(&FIXTURE_WAL_DB))?;
-        fs::write(&format!("{short_db}-wal"), &test_bytes(&FIXTURE_WAL))?;
+        fs::write(
+            &Str::from(format!("{short_db}-wal")),
+            &test_bytes(&FIXTURE_WAL),
+        )?;
         {
             let got = service(&SG_SHM_RACE_CONTROL).arm(
                 SgShmRaceMode::PopulateShortExclusive,
@@ -2403,10 +2406,13 @@ fn guard_never_unlinks_a_newly_created_shm_adopted_by_a_racing_peer() -> TestRes
             sg_close_race_peer();
             // 3. Reopen fails with EIO after CreateNew while a peer holds the empty -shm:
             //    acquire fails Io and leaves the peer's inode linked.
-            let io_db = format!("{dir}/io.db");
-            let io_shm = format!("{io_db}-shm");
+            let io_db = Str::from(format!("{dir}/io.db"));
+            let io_shm = Str::from(format!("{io_db}-shm"));
             fs::write(&io_db, &test_bytes(&FIXTURE_WAL_DB))?;
-            fs::write(&format!("{io_db}-wal"), &test_bytes(&FIXTURE_WAL))?;
+            fs::write(
+                &Str::from(format!("{io_db}-wal")),
+                &test_bytes(&FIXTURE_WAL),
+            )?;
             {
                 let got =
                     service(&SG_SHM_RACE_CONTROL).arm(SgShmRaceMode::FailReopen, &io_shm, &io_db);
@@ -2457,8 +2463,8 @@ fn claim_wal_index_removes_a_failed_fresh_shm_only_while_holding_exclusive_locks
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let db_path = format!("{dir}/c.db");
-        let shm_path = format!("{db_path}-shm");
+        let db_path = Str::from(format!("{dir}/c.db"));
+        let shm_path = Str::from(format!("{db_path}-shm"));
         let db = Database::open_writer(&db_path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;

@@ -161,11 +161,11 @@ fn fts5_switching_tables_and_reading_from_a_write_preserve_posting_order() -> Te
 
 // More than one batch of distinct terms, without relying on a particular
 // charge per posting or on the size of a heap object.
-pub fn fts_batch_large_doc() -> String {
+pub fn fts_batch_large_doc() -> Str {
     let pad = "x".repeat(256);
-    let mut text = String::with_capacity(1_100_000);
+    let mut text = Str::with_capacity(1_100_000);
     for i in 0u64..4096 {
-        text.push_str(&format!("term{i}{pad} "));
+        text.push_str(&Str::from(format!("term{i}{pad} ")));
     }
     text
 }
@@ -259,7 +259,7 @@ fn fts5_multiple_spills_preserve_positions_and_weighted_bm25_after_reopen() -> T
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/batch.db");
+    let path = Str::from(format!("{dir}/batch.db"));
     {
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -295,14 +295,16 @@ fn fts5_multiple_spills_preserve_positions_and_weighted_bm25_after_reopen() -> T
         "SELECT rowid, printf('%!.17g',bm25(f,7.0,1.0)) FROM f WHERE f MATCH 'red' ORDER BY rowid";
     let scores = b8_stock(
         &path,
-        &format!("INSERT INTO f(f,rank) VALUES('integrity-check',1); {query}"),
+        &Str::from(format!(
+            "INSERT INTO f(f,rank) VALUES('integrity-check',1); {query}"
+        )),
     )?;
     assert!(!scores.is_empty());
     assert_eq!(
         &*scores,
         &*b8_stock(
             &path,
-            &format!("INSERT INTO f(f) VALUES('rebuild'); {query}")
+            &Str::from(format!("INSERT INTO f(f) VALUES('rebuild'); {query}"))
         )?
     );
     Ok(())

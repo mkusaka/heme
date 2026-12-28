@@ -109,7 +109,7 @@ fn run(db: &str, out: &str, sql: &str) -> Outcome {
     let f = File::create(out).expect("output file");
     let status = match execute_script(db, sql, false, f.as_raw_fd()) {
         Ok(_) => "ok".to_string(),
-        Err(e) => error_text(e),
+        Err(e) => error_text(e).to_string(),
     };
     (status, std::fs::read(out).expect("output file"))
 }

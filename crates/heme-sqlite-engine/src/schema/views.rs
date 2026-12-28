@@ -76,7 +76,7 @@ pub fn bind_view(sql: &str) -> Result<CommonTable, Error> {
     let token = object_name(&mut d)?;
     let name = span_text(sql.as_bytes(), token);
     ddl_reserved(&name, token.off)?;
-    let mut columns: Vec<String> = Vec::new();
+    let mut columns: Vec<Str> = Vec::new();
     if d.punct(b'(') {
         let _ = d.take();
         loop {
@@ -84,7 +84,7 @@ pub fn bind_view(sql: &str) -> Result<CommonTable, Error> {
             if columns.len() >= 2000 {
                 return Err(Error::ResourceLimit);
             }
-            columns.push(span_text(sql.as_bytes(), tok).into());
+            columns.push(span_text(sql.as_bytes(), tok));
             if !d.punct(b',') {
                 break;
             }
@@ -102,10 +102,10 @@ pub fn bind_view(sql: &str) -> Result<CommonTable, Error> {
     let mut statements = 0u64;
     check_read_tree(&body, None, SyntaxSource::Stored, 0, &mut statements)?;
     Ok(CommonTable {
-        name: name.into(),
+        name,
         columns,
         sql: body,
-        definition: sql.to_string(),
+        definition: sql.to_text(),
         body_at: d.at as u32,
         base: None,
     })
@@ -157,9 +157,9 @@ pub fn plan_view(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<Schema
         )?;
         delta.edits.push(LineEdit::Insert(SchemaLine {
             id: new_object(rows)?,
-            kind: "view".to_string(),
-            name: name.to_string(),
-            owner: name.to_string(),
+            kind: Str::lit("view"),
+            name: name.to_text(),
+            owner: name.to_text(),
             root: 0,
             sql: Some(canonical),
         }));

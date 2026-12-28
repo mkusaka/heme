@@ -57,11 +57,11 @@ pub struct SqlObjects {
 #[derive(Clone, Debug)]
 pub struct SchemaLine {
     pub id: ObjectRef,
-    pub kind: String,
-    pub name: String,
-    pub owner: String,
+    pub kind: Str,
+    pub name: Str,
+    pub owner: Str,
     pub root: u32,
-    pub sql: Option<String>,
+    pub sql: Option<Str>,
 }
 
 #[derive(Clone, Debug)]
@@ -146,11 +146,11 @@ pub fn catalog_lines(cat: &Catalog) -> Result<Vec<SchemaLine>, Error> {
                 let t = &cat.schema.tables[table.raw as usize];
                 SchemaLine {
                     id,
-                    kind: "table".to_string(),
-                    name: t.name.to_string(),
-                    owner: t.name.to_string(),
+                    kind: Str::lit("table"),
+                    name: t.name.to_text(),
+                    owner: t.name.to_text(),
                     root: t.root,
-                    sql: Some(t.sql.to_string()),
+                    sql: Some(t.sql.to_text()),
                 }
             }
             ObjectSlot::Index(index) => {
@@ -158,13 +158,13 @@ pub fn catalog_lines(cat: &Catalog) -> Result<Vec<SchemaLine>, Error> {
                 let sql = if ix.sql.is_empty() {
                     None
                 } else {
-                    Some(ix.sql.to_string())
+                    Some(ix.sql.to_text())
                 };
                 SchemaLine {
                     id,
-                    kind: "index".to_string(),
-                    name: ix.name.to_string(),
-                    owner: ix.table.to_string(),
+                    kind: Str::lit("index"),
+                    name: ix.name.to_text(),
+                    owner: ix.table.to_text(),
                     root: ix.root,
                     sql,
                 }
@@ -176,33 +176,33 @@ pub fn catalog_lines(cat: &Catalog) -> Result<Vec<SchemaLine>, Error> {
                 }
                 SchemaLine {
                     id,
-                    kind: "trigger".to_string(),
-                    name: r.name.to_string(),
-                    owner: r.owner.to_string(),
+                    kind: Str::lit("trigger"),
+                    name: r.name.to_text(),
+                    owner: r.owner.to_text(),
                     root: 0,
-                    sql: Some(r.definition.to_string()),
+                    sql: Some(r.definition.to_text()),
                 }
             }
             ObjectSlot::View(i) => {
                 let v = &cat.schema.views[i as usize];
                 SchemaLine {
                     id,
-                    kind: "view".to_string(),
-                    name: v.name.to_string(),
-                    owner: v.name.to_string(),
+                    kind: Str::lit("view"),
+                    name: v.name.to_text(),
+                    owner: v.name.to_text(),
                     root: 0,
-                    sql: Some(v.definition.to_string()),
+                    sql: Some(v.definition.to_text()),
                 }
             }
             ObjectSlot::Virtual(i) => {
                 let ft = &cat.schema.fts[i as usize];
                 SchemaLine {
                     id,
-                    kind: "table".to_string(),
-                    name: ft.name.to_string(),
-                    owner: ft.name.to_string(),
+                    kind: Str::lit("table"),
+                    name: ft.name.to_text(),
+                    owner: ft.name.to_text(),
                     root: 0,
-                    sql: Some(ft.sql.to_string()),
+                    sql: Some(ft.sql.to_text()),
                 }
             }
         };

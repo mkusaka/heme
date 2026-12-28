@@ -58,6 +58,7 @@ pub fn bk_kind(b: &Builder, level: u64) -> NodeKind {
     }
 }
 
+#[inline]
 pub fn bk_copy_cell(src: &Neighborhood, i: u64, dst: &mut Neighborhood) -> Result<(), Error> {
     if i >= src.cells.len() as u64 {
         return Err(Error::Corrupt);
@@ -138,6 +139,7 @@ pub fn bk_push_divider(b: &mut Builder, level: u64, child: PageId) -> Result<(),
 
 /// Maintain the exact cost at the only two append sites. A flush removes
 /// its prefix (including any promoted divider) before the next append.
+#[inline]
 pub fn bk_add(
     lv: &mut BuilderLevel,
     kind: NodeKind,

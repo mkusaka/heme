@@ -1,9 +1,9 @@
 use super::*;
 
-pub fn qp_col_names(rs: &RowSet) -> Vec<String> {
+pub fn qp_col_names(rs: &RowSet) -> Vec<Str> {
     let mut names = Vec::with_capacity(rs.columns.len());
     for c in rs.columns.iter() {
-        names.push(c.name.to_string());
+        names.push(c.name.to_text());
     }
     names
 }
@@ -25,36 +25,36 @@ fn database_query_and_query_params_execute_read_and_setting_pragmas_across_comme
         assert!(
             qp_col_names(&ti)
                 == vec![
-                    "cid".to_string(),
-                    "name".to_string(),
-                    "type".to_string(),
-                    "notnull".to_string(),
-                    "dflt_value".to_string(),
-                    "pk".to_string()
+                    Str::lit("cid"),
+                    Str::lit("name"),
+                    Str::lit("type"),
+                    Str::lit("notnull"),
+                    Str::lit("dflt_value"),
+                    Str::lit("pk")
                 ]
         );
         assert!(matches!(ti.cell(0, 0), Some(c00) if c00.as_i64() == Some(0)));
-        assert!(matches!(ti.cell(0, 1), Some(c01) if c01.as_str() == Some("id".to_string())));
-        assert!(matches!(ti.cell(0, 2), Some(c02) if c02.as_str() == Some("INTEGER".to_string())));
+        assert!(matches!(ti.cell(0, 1), Some(c01) if c01.as_str() == Some(Str::lit("id"))));
+        assert!(matches!(ti.cell(0, 2), Some(c02) if c02.as_str() == Some(Str::lit("INTEGER"))));
         assert!(matches!(ti.cell(0, 5), Some(c05) if c05.as_i64() == Some(1)));
-        assert!(matches!(ti.cell(2, 1), Some(c21) if c21.as_str() == Some("name".to_string())));
+        assert!(matches!(ti.cell(2, 1), Some(c21) if c21.as_str() == Some(Str::lit("name"))));
         assert!(matches!(ti.cell(2, 3), Some(c23) if c23.as_i64() == Some(1)));
-        assert!(matches!(ti.cell(2, 4), Some(c24) if c24.as_str() == Some("'anon'".to_string())));
+        assert!(matches!(ti.cell(2, 4), Some(c24) if c24.as_str() == Some(Str::lit("'anon'"))));
         let ti_commented = db.query_params("  \n\t-- leading line comment\n  /* block comment */ pragma main.table_info('items') ; /* trailing */ -- end\n", &[])?;
         assert_eq!(ti_commented.len(), 3);
         assert!(
             qp_col_names(&ti_commented)
                 == vec![
-                    "cid".to_string(),
-                    "name".to_string(),
-                    "type".to_string(),
-                    "notnull".to_string(),
-                    "dflt_value".to_string(),
-                    "pk".to_string()
+                    Str::lit("cid"),
+                    Str::lit("name"),
+                    Str::lit("type"),
+                    Str::lit("notnull"),
+                    Str::lit("dflt_value"),
+                    Str::lit("pk")
                 ]
         );
         assert!(
-            matches!(ti_commented.cell(1, 1), Some(pcol) if pcol.as_str() == Some("parent_id".to_string()))
+            matches!(ti_commented.cell(1, 1), Some(pcol) if pcol.as_str() == Some(Str::lit("parent_id")))
         );
         // Missing table in `table_info` returns 0 rows while preserving the 6 column definitions.
         let ti_empty = db.query("PRAGMA table_info(no_such_table)")?;
@@ -62,12 +62,12 @@ fn database_query_and_query_params_execute_read_and_setting_pragmas_across_comme
         assert!(
             qp_col_names(&ti_empty)
                 == vec![
-                    "cid".to_string(),
-                    "name".to_string(),
-                    "type".to_string(),
-                    "notnull".to_string(),
-                    "dflt_value".to_string(),
-                    "pk".to_string()
+                    Str::lit("cid"),
+                    Str::lit("name"),
+                    Str::lit("type"),
+                    Str::lit("notnull"),
+                    Str::lit("dflt_value"),
+                    Str::lit("pk")
                 ]
         );
         // 2. index_list, foreign_key_list, database_list, journal_mode, page_size, integrity_check.
@@ -76,41 +76,35 @@ fn database_query_and_query_params_execute_read_and_setting_pragmas_across_comme
         assert!(
             qp_col_names(&il)
                 == vec![
-                    "seq".to_string(),
-                    "name".to_string(),
-                    "unique".to_string(),
-                    "origin".to_string(),
-                    "partial".to_string()
+                    Str::lit("seq"),
+                    Str::lit("name"),
+                    Str::lit("unique"),
+                    Str::lit("origin"),
+                    Str::lit("partial")
                 ]
         );
         assert!(
-            matches!(il.cell(0, 1), Some(iname) if iname.as_str() == Some("idx_items_name".to_string()))
+            matches!(il.cell(0, 1), Some(iname) if iname.as_str() == Some(Str::lit("idx_items_name")))
         );
         let fkl = db.query_params("PRAGMA foreign_key_list(items);", &[])?;
         assert_eq!(fkl.len(), 1);
-        assert!(
-            matches!(fkl.cell(0, 2), Some(ftbl) if ftbl.as_str() == Some("parents".to_string()))
-        );
-        assert!(
-            matches!(fkl.cell(0, 6), Some(fdel) if fdel.as_str() == Some("CASCADE".to_string()))
-        );
+        assert!(matches!(fkl.cell(0, 2), Some(ftbl) if ftbl.as_str() == Some(Str::lit("parents"))));
+        assert!(matches!(fkl.cell(0, 6), Some(fdel) if fdel.as_str() == Some(Str::lit("CASCADE"))));
         let dbl = db.query("PRAGMA database_list")?;
         assert_eq!(dbl.len(), 1);
-        assert!(matches!(dbl.cell(0, 1), Some(dbn) if dbn.as_str() == Some("main".to_string())));
+        assert!(matches!(dbl.cell(0, 1), Some(dbn) if dbn.as_str() == Some(Str::lit("main"))));
         let jm_mem = db.query("PRAGMA journal_mode")?;
         assert_eq!(jm_mem.len(), 1);
-        assert!(qp_col_names(&jm_mem) == vec!["journal_mode".to_string()]);
-        assert!(
-            matches!(jm_mem.cell(0, 0), Some(jmv) if jmv.as_str() == Some("memory".to_string()))
-        );
+        assert!(qp_col_names(&jm_mem) == vec![Str::lit("journal_mode")]);
+        assert!(matches!(jm_mem.cell(0, 0), Some(jmv) if jmv.as_str() == Some(Str::lit("memory"))));
         let ps = db.query("PRAGMA page_size;")?;
         assert_eq!(ps.len(), 1);
-        assert!(qp_col_names(&ps) == vec!["page_size".to_string()]);
+        assert!(qp_col_names(&ps) == vec![Str::lit("page_size")]);
         assert!(matches!(ps.cell(0, 0), Some(psv) if psv.as_i64() == Some(4096)));
         let ic = db.query("PRAGMA integrity_check")?;
         assert_eq!(ic.len(), 1);
-        assert!(qp_col_names(&ic) == vec!["integrity_check".to_string()]);
-        assert!(matches!(ic.cell(0, 0), Some(icv) if icv.as_str() == Some("ok".to_string())));
+        assert!(qp_col_names(&ic) == vec![Str::lit("integrity_check")]);
+        assert!(matches!(ic.cell(0, 0), Some(icv) if icv.as_str() == Some(Str::lit("ok"))));
         // 3. user_version and foreign_keys getters and setters via `query` / `query_params`.
         let uv0 = db.query("PRAGMA user_version")?;
         assert!(uv0.len() == 1 && matches!(uv0.cell(0, 0), Some(uv0v) if uv0v.as_i64() == Some(0)));
@@ -137,15 +131,15 @@ fn database_query_on_file_and_read_only_connections_enforces_writer_rules_tsv_ou
     let mut td_scope = Scoped::new(td, TempDir::close_quiet);
     let td = &mut *td_scope;
     let dir = td.path();
-    let db_path = format!("{dir}/test.db");
-    let tsv_path = format!("{dir}/pragma.tsv");
+    let db_path = Str::from(format!("{dir}/test.db"));
+    let tsv_path = Str::from(format!("{dir}/pragma.tsv"));
     {
         let rw = Database::open_rw(&db_path)?;
         let mut rw_scope = Scoped::new(rw, Database::close);
         let rw = &mut *rw_scope;
         let _ = rw.exec("CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items VALUES(1, 'alpha');")?;
         let jm0 = rw.query("PRAGMA journal_mode")?;
-        assert!(matches!(jm0.cell(0, 0), Some(j0) if j0.as_str() == Some("delete".to_string())));
+        assert!(matches!(jm0.cell(0, 0), Some(j0) if j0.as_str() == Some(Str::lit("delete"))));
         let _ = rw.query("PRAGMA user_version = 19")?;
         // Verify `write_tsv` also supports `PRAGMA` with headers.
         let tsv_fd = match fs::open_mode_os(&tsv_path, OpenHow::Truncate, 384) {
@@ -172,11 +166,11 @@ fn database_query_on_file_and_read_only_connections_enforces_writer_rules_tsv_ou
         let uv = ro.query("PRAGMA user_version")?;
         assert!(matches!(uv.cell(0, 0), Some(uvv) if uvv.as_i64() == Some(19)));
         let jm = ro.query("PRAGMA journal_mode")?;
-        assert!(matches!(jm.cell(0, 0), Some(jmv) if jmv.as_str() == Some("delete".to_string())));
+        assert!(matches!(jm.cell(0, 0), Some(jmv) if jmv.as_str() == Some(Str::lit("delete"))));
         let ps = ro.query("PRAGMA page_size")?;
         assert!(matches!(ps.cell(0, 0), Some(psv) if psv.as_i64() == Some(4096)));
         let ic = ro.query("PRAGMA integrity_check")?;
-        assert!(matches!(ic.cell(0, 0), Some(icv) if icv.as_str() == Some("ok".to_string())));
+        assert!(matches!(ic.cell(0, 0), Some(icv) if icv.as_str() == Some(Str::lit("ok"))));
         let ti = ro.query_params("PRAGMA table_info(items)", &[])?;
         assert_eq!(ti.len(), 2);
         // Connection-local foreign_keys toggle is allowed on read-only connection.
@@ -206,7 +200,7 @@ fn database_query_on_file_and_read_only_connections_enforces_writer_rules_tsv_ou
         let rw2 = &mut *rw2_scope;
         let wal_rs = rw2.query("PRAGMA journal_mode = WAL")?;
         assert_eq!(wal_rs.len(), 1);
-        assert!(matches!(wal_rs.cell(0, 0), Some(wv) if wv.as_str() == Some("wal".to_string())));
+        assert!(matches!(wal_rs.cell(0, 0), Some(wv) if wv.as_str() == Some(Str::lit("wal"))));
         // Invalid PRAGMAs, parameter arity mismatches, multi-statement SQL, and non-query DML/DDL
         // are all rejected cleanly.
         assert!(matches!(

@@ -55,9 +55,9 @@ assert!(matches!(write_test_script(sql), Err(_)));
         .iter()
         {
             assert!(matches!(
-                write_test_script(&format!(
+                write_test_script(&Str::from(format!(
                     "CREATE TRIGGER z AFTER INSERT ON t BEGIN {body}; END"
-                )),
+                ))),
                 Err(Error::Unsupported)
             ));
         }
@@ -275,7 +275,7 @@ fn open_rw_enforces_a_case_raise_trigger_stored_by_sqlite() -> TestResult {
     let tmp = TempDir::with_prefix("trigger-raise")?;
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
-    let path = format!("{}/seats.db", tmp.path());
+    let path = Str::from(format!("{}/seats.db", tmp.path()));
     let _ = b8_stock(
         &path,
         "CREATE TABLE seats(room); INSERT INTO seats VALUES(1),(2);
@@ -519,8 +519,8 @@ fn raise_distinguishes_statement_prefix_row_and_root_boundaries() -> TestResult 
             ]
             .iter()
             {
-                let _ = match db.exec(&format!("CREATE TRIGGER cut BEFORE INSERT ON t WHEN NEW.i=2 BEGIN
-                    INSERT INTO a VALUES(NEW.i); SELECT RAISE({action}); END; BEGIN; INSERT INTO t VALUES(9); SAVEPOINT inner1")) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+                let _ = match db.exec(&Str::from(format!("CREATE TRIGGER cut BEFORE INSERT ON t WHEN NEW.i=2 BEGIN
+                    INSERT INTO a VALUES(NEW.i); SELECT RAISE({action}); END; BEGIN; INSERT INTO t VALUES(9); SAVEPOINT inner1"))) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
                 if action == "IGNORE" {
                     assert!(
                         (match st.step(db) {
@@ -630,7 +630,7 @@ fn failed_or_ignored_cascade_work_cannot_publish_an_untracked_orphan() -> TestRe
             CREATE TRIGGER pa AFTER DELETE ON p BEGIN INSERT INTO a VALUES(20); END; BEGIN",
         )?;
         for &action in ["ABORT,'x'", "FAIL,'x'", "IGNORE"].iter() {
-            let _ = db.exec(&format!("CREATE TRIGGER cb BEFORE DELETE ON c WHEN OLD.id=3 BEGIN SELECT RAISE({action}); END"))?;
+            let _ = db.exec(&Str::from(format!("CREATE TRIGGER cb BEFORE DELETE ON c WHEN OLD.id=3 BEGIN SELECT RAISE({action}); END")))?;
             assert!(matches!(
                 statement_run(db, "DELETE FROM p RETURNING i"),
                 Err(Error::Constraint)
@@ -800,7 +800,7 @@ fn physical_trigger_admission_requires_root_zero_matching_header_and_a_real_owne
     }
 }
 
-pub fn trig_seq_text(db: &mut Database, sql: &str) -> Result<String, Error> {
+pub fn trig_seq_text(db: &mut Database, sql: &str) -> Result<Str, Error> {
     let res = db.query(sql)?;
     let mut out = Bytes::new();
     for r in res.rows.iter() {
@@ -818,11 +818,11 @@ pub fn trig_seq_text(db: &mut Database, sql: &str) -> Result<String, Error> {
         }
         out.push(b'\n');
     }
-    Ok(bytes_to_str(&out).unwrap_or_default().to_string())
+    Ok(bytes_to_str(&out).unwrap_or_default().to_text())
 }
 
-pub fn trig_integrity_ok(path: &str) -> Result<String, Error> {
-    let out = format!("{path}.ic-out");
+pub fn trig_integrity_ok(path: &str) -> Result<Str, Error> {
+    let out = Str::from(format!("{path}.ic-out"));
     let fd = fs::open(&out, OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     if let Err(e) = 'try_4: {
@@ -837,7 +837,7 @@ pub fn trig_integrity_ok(path: &str) -> Result<String, Error> {
     }
     close_quiet(Fd { raw });
     let bytes = fs::read(&out).map_err(|_| Error::Io)?;
-    Ok(bytes_to_str(&bytes).unwrap_or_default().to_string())
+    Ok(bytes_to_str(&bytes).unwrap_or_default().to_text())
 }
 
 #[test]
@@ -862,7 +862,7 @@ fn autoincrement_tx_cache_tracks_serial_width_growth_explicit_ids_rollback_and_s
                         Ok(v) => v,
                         Err(e) => break 'try_5 Err(e),
                     };
-                    match st.bind(2, &ss_text(&format!("k{i}"))) {
+                    match st.bind(2, &ss_text(&Str::from(format!("k{i}")))) {
                         Ok(v) => v,
                         Err(e) => break 'try_5 Err(e),
                     };
@@ -921,7 +921,7 @@ fn autoincrement_tx_cache_tracks_serial_width_growth_explicit_ids_rollback_and_s
             // Savepoint rollback across a serial-width boundary (1..200).
             let _ = db.exec("SAVEPOINT sp1")?;
             for i in 1u64..140 {
-                let _ = db.exec(&format!("INSERT INTO a(x) VALUES({i})"))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO a(x) VALUES({i})")))?;
             }
             assert_eq!(
                 connection_int(db, "SELECT seq FROM sqlite_sequence WHERE name='a'")?,
@@ -939,9 +939,9 @@ fn autoincrement_tx_cache_tracks_serial_width_growth_explicit_ids_rollback_and_s
             );
             // Interleave multiple AUTOINCREMENT tables while one changes serial width.
             for i in 1u64..140 {
-                let _ = db.exec(&format!(
+                let _ = db.exec(&Str::from(format!(
                     "INSERT INTO a(x) VALUES({i}); INSERT INTO b(x) VALUES({i})"
-                ))?;
+                )))?;
             }
             assert_eq!(
                 connection_int(db, "SELECT seq FROM sqlite_sequence WHERE name='a'")?,
@@ -993,7 +993,7 @@ fn autoincrement_tx_cache_invalidates_on_direct_sqlite_sequence_dml_triggers_noc
             // Seed 140 items and update inside one tx (audit crosses serial 1 -> 2).
             let _ = db.exec("BEGIN")?;
             for i in 1u64..141 {
-                let _ = db.exec(&format!("INSERT INTO items VALUES({i}, {i})"))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO items VALUES({i}, {i})")))?;
             }
             let _ = db.exec("UPDATE items SET v = v + 10")?;
             assert_eq!(
@@ -1309,10 +1309,10 @@ fn trigger_and_autoincrement_fast_paths_match_fast_paths_disabled() -> TestResul
     {
         let _fs = MemRoot::new();
 
-        let mut out_fast = String::new();
-        let mut out_slow = String::new();
+        let mut out_fast = Str::new();
+        let mut out_slow = Str::new();
         for run in 0u64..2 {
-            let db = Database::open_writer(&format!("/db-parity-{run}"), "")?;
+            let db = Database::open_writer(&Str::from(format!("/db-parity-{run}")), "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             if run == 1 {
@@ -1327,7 +1327,7 @@ fn trigger_and_autoincrement_fast_paths_match_fast_paths_disabled() -> TestResul
                 INSERT INTO p VALUES(1);
                 BEGIN;")?;
             for i in 1u64..20 {
-                let _ = db.exec(&format!("INSERT INTO c VALUES({i}, 1, {i})"))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO c VALUES({i}, 1, {i})")))?;
             }
             let _ = db.exec(
                 "UPDATE c SET v = v + 2;
@@ -1339,9 +1339,9 @@ fn trigger_and_autoincrement_fast_paths_match_fast_paths_disabled() -> TestResul
             let snap = trig_seq_text(db, "SELECT id, cid, ov, nv, tag FROM l ORDER BY id")?;
             let seq = trig_seq_text(db, "SELECT name, seq FROM sqlite_sequence ORDER BY name")?;
             if run == 0 {
-                out_fast = format!("{snap}--{seq}");
+                out_fast = Str::from(format!("{snap}--{seq}"));
             } else {
-                out_slow = format!("{snap}--{seq}");
+                out_slow = Str::from(format!("{snap}--{seq}"));
             }
         }
         assert_eq!(&*out_fast, &*out_slow);
@@ -1354,10 +1354,10 @@ fn trigger_direct_insert_kind_1_matches_fast_paths_disabled() -> TestResult {
     {
         let _fs = MemRoot::new();
 
-        let mut out_fast = String::new();
-        let mut out_slow = String::new();
+        let mut out_fast = Str::new();
+        let mut out_slow = Str::new();
         for run in 0u64..2 {
-            let path = format!("/db-parity-k1-{run}");
+            let path = Str::from(format!("/db-parity-k1-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1383,9 +1383,9 @@ fn trigger_direct_insert_kind_1_matches_fast_paths_disabled() -> TestResult {
                 )?;
                 let snap2 = trig_seq_text(db, "SELECT id, v FROM dst_id ORDER BY id")?;
                 if run == 0 {
-                    out_fast = format!("{snap}--{snap2}");
+                    out_fast = Str::from(format!("{snap}--{snap2}"));
                 } else {
-                    out_slow = format!("{snap}--{snap2}");
+                    out_slow = Str::from(format!("{snap}--{snap2}"));
                 }
             }
             assert_eq!(&*trig_integrity_ok(&path)?, "ok\n");
@@ -1400,10 +1400,10 @@ fn prepared_drop_direct_trigger_insert_refreshes_injected_clock() -> TestResult 
     {
         let _fs = MemRoot::new();
 
-        let mut out_fast = String::new();
-        let mut out_slow = String::new();
+        let mut out_fast = Str::new();
+        let mut out_slow = Str::new();
         for run in 0u64..2 {
-            let path = format!("/db-drop-clk-{run}");
+            let path = Str::from(format!("/db-drop-clk-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1454,10 +1454,10 @@ fn prepared_drop_standalone_kind_2_direct_trigger_insert_refreshes_injected_cloc
     let mut ttmp_scope = Scoped::new(ttmp, TempDir::close_quiet);
     let ttmp = &mut *ttmp_scope;
     let tdir = ttmp.path();
-    let mut out_fast = String::new();
-    let mut out_slow = String::new();
+    let mut out_fast = Str::new();
+    let mut out_slow = Str::new();
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-drop-clk-k2-{run}");
+        let path = Str::from(format!("{tdir}/db-drop-clk-k2-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1504,7 +1504,7 @@ fn trigger_direct_insert_kind_2_enforces_cumulative_row_scratch_limit() -> TestR
         let _fs = MemRoot::new();
 
         for run in 0u64..2 {
-            let path = format!("/db-trig-k2-scratch-{run}");
+            let path = Str::from(format!("/db-trig-k2-scratch-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1534,7 +1534,7 @@ fn trigger_direct_insert_kind_1_preserves_resourcelimit_precedence_over_mismatch
         let _fs = MemRoot::new();
 
         for run in 0u64..2 {
-            let path = format!("/db-trig-k1-prec-{run}");
+            let path = Str::from(format!("/db-trig-k1-prec-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1568,7 +1568,7 @@ fn failed_prepared_drop_does_not_leak_injected_clock_before_operand_resolution()
         let mut out_fast = -1i64;
         let mut out_slow = -1i64;
         for run in 0u64..2 {
-            let path = format!("/db-drop-clk-leak-{run}");
+            let path = Str::from(format!("/db-drop-clk-leak-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1642,18 +1642,18 @@ fn trigger_direct_insert_preserves_resourcelimit_precedence_near_retained_stack_
                 "coalesce(NEW.x, X'')"
             };
             for run in 0u64..2 {
-                let path = format!("/db-trig-stack-prec-{mode}-{run}");
+                let path = Str::from(format!("/db-trig-stack-prec-{mode}-{run}"));
                 {
                     let db = Database::open_writer(&path, "")?;
                     let mut db_scope = Scoped::new(db, Database::close);
                     let db = &mut *db_scope;
                     db.session.pager.fast_paths = run == 0;
-                    let _ = db.exec(&format!("CREATE TABLE s(x BLOB, pad BLOB GENERATED ALWAYS AS (zeroblob(67043328)) VIRTUAL);
+                    let _ = db.exec(&Str::from(format!("CREATE TABLE s(x BLOB, pad BLOB GENERATED ALWAYS AS (zeroblob(67043328)) VIRTUAL);
                         INSERT INTO s(x) VALUES(zeroblob(32768));
                         CREATE TABLE d(id INTEGER PRIMARY KEY, a, b);
                         CREATE TRIGGER u BEFORE UPDATE ON s BEGIN
                             INSERT INTO d VALUES('bad', {expr}, NEW.x);
-                        END;"))?;
+                        END;")))?;
                     assert!(matches!(
                         db.exec("UPDATE s SET x = x"),
                         Err(Error::ResourceLimit)
@@ -1677,7 +1677,7 @@ fn failed_prepared_drop_kind_1_does_not_leak_injected_clock_before_operand_resol
         let mut out_fast = -1i64;
         let mut out_slow = -1i64;
         for run in 0u64..2 {
-            let path = format!("/db-drop-clk-leak-k1-{run}");
+            let path = Str::from(format!("/db-drop-clk-leak-k1-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1759,18 +1759,18 @@ fn trigger_direct_insert_accounts_for_64_to_240_spool_slab_doubling_near_retaine
         let mut cnt_fast = -1i64;
         let mut cnt_slow = -1i64;
         for run in 0u64..2 {
-            let path = format!("{tdir}/db-trig-slab-mm-{mode}-{run}");
+            let path = Str::from(format!("{tdir}/db-trig-slab-mm-{mode}-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 db.session.pager.fast_paths = run == 0;
-                let _ = db.exec(&format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67107788)) VIRTUAL);
+                let _ = db.exec(&Str::from(format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67107788)) VIRTUAL);
                         INSERT INTO s(xx) VALUES('{s55}');
                         CREATE TABLE d(id INTEGER PRIMARY KEY);
                         CREATE TRIGGER u BEFORE UPDATE ON s BEGIN
                             INSERT INTO d(id) VALUES({expr});
-                        END;"))?;
+                        END;")))?;
                 let res = trig_exec_outcome(db, "UPDATE s SET xx = xx");
                 let cnt = connection_int(db, "SELECT count(*) FROM d")?;
                 if run == 0 {
@@ -1809,18 +1809,18 @@ fn trigger_direct_insert_accounts_for_64_to_240_spool_slab_doubling_ok_case() ->
         let mut cnt_fast = -1i64;
         let mut cnt_slow = -1i64;
         for run in 0u64..2 {
-            let path = format!("{tdir}/db-trig-slab-ok-{mode}-{run}");
+            let path = Str::from(format!("{tdir}/db-trig-slab-ok-{mode}-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 db.session.pager.fast_paths = run == 0;
-                let _ = db.exec(&format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67106958)) VIRTUAL);
+                let _ = db.exec(&Str::from(format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67106958)) VIRTUAL);
                         INSERT INTO s(xx) VALUES('{s55}');
                         CREATE TABLE d(x TEXT);
                         CREATE TRIGGER u BEFORE UPDATE ON s BEGIN
                             INSERT INTO d(x) VALUES({expr});
-                        END;"))?;
+                        END;")))?;
                 let res = trig_exec_outcome(db, "UPDATE s SET xx = xx");
                 let cnt = connection_int(db, "SELECT count(*) FROM d")?;
                 if run == 0 {
@@ -1853,7 +1853,7 @@ fn trigger_direct_insert_accounts_for_64_to_240_spool_slab_doubling_width_2_case
     let mut w2_cf = -1i64;
     let mut w2_cs = -1i64;
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-trig-slab-w2-{run}");
+        let path = Str::from(format!("{tdir}/db-trig-slab-w2-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1900,18 +1900,18 @@ fn trigger_direct_insert_enforces_guard_mode_128_byte_spool_boundary() -> TestRe
             "coalesce(NEW.xx, '')"
         };
         for run in 0u64..2 {
-            let p_mm = format!("{tdir}/db-trig-guard-mm-{mode}-{run}");
+            let p_mm = Str::from(format!("{tdir}/db-trig-guard-mm-{mode}-{run}"));
             {
                 let db = Database::open_writer(&p_mm, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 db.session.pager.fast_paths = run == 0;
-                let _ = db.exec(&format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67107828)) VIRTUAL);
+                let _ = db.exec(&Str::from(format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67107828)) VIRTUAL);
                         INSERT INTO s(xx) VALUES('{s55}');
                         CREATE TABLE d(id INTEGER PRIMARY KEY);
                         CREATE TRIGGER u BEFORE UPDATE ON s BEGIN
                             INSERT INTO d(id) VALUES({expr});
-                        END;"))?;
+                        END;")))?;
                 assert_eq!(trig_exec_outcome(db, "UPDATE s SET xx = xx"), 2);
                 assert_eq!(connection_int(db, "SELECT count(*) FROM d")?, 0);
             }
@@ -1936,18 +1936,18 @@ fn trigger_direct_insert_enforces_guard_mode_128_byte_spool_frame_boundary() -> 
             "coalesce(NEW.xx, '')"
         };
         for run in 0u64..2 {
-            let p_ok = format!("{tdir}/db-trig-guard-ok-{mode}-{run}");
+            let p_ok = Str::from(format!("{tdir}/db-trig-guard-ok-{mode}-{run}"));
             {
                 let db = Database::open_writer(&p_ok, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 db.session.pager.fast_paths = run == 0;
-                let _ = db.exec(&format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67106997)) VIRTUAL);
+                let _ = db.exec(&Str::from(format!("CREATE TABLE s(xx TEXT, pad BLOB GENERATED ALWAYS AS (zeroblob(67106997)) VIRTUAL);
                         INSERT INTO s(xx) VALUES('{s55}');
                         CREATE TABLE d(x TEXT);
                         CREATE TRIGGER u BEFORE UPDATE ON s BEGIN
                             INSERT INTO d(x) VALUES({expr});
-                        END;"))?;
+                        END;")))?;
                 assert_eq!(trig_exec_outcome(db, "UPDATE s SET xx = xx"), 2);
                 assert_eq!(connection_int(db, "SELECT count(*) FROM d")?, 0);
             }
@@ -1970,7 +1970,7 @@ fn trigger_direct_insert_falls_back_for_nested_triggers_to_preserve_cursor_retai
     // to BK_STREAM_BUF (65536), so skipping cursor1 (32768) leaves 82017 >= 65536 and
     // returns Mismatch; charging cursor1 leaves 49249 < 65536 and fails with ResourceLimit.
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-trig-nest-mm-{run}");
+        let path = Str::from(format!("{tdir}/db-trig-nest-mm-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1999,7 +1999,7 @@ fn trigger_direct_insert_falls_back_for_nested_triggers_to_preserve_cursor_retai
     }
     // Case 1: Ok vs ResourceLimit (P=66992000, headroom=166351; fits without cursor1.retained, overflows with it).
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-trig-nest-ok-{run}");
+        let path = Str::from(format!("{tdir}/db-trig-nest-ok-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2051,20 +2051,20 @@ fn trigger_direct_insert_falls_back_for_replace_default_expansion_and_generated_
             "UPDATE OR REPLACE"
         };
         for run in 0u64..2 {
-            let path = format!("{tdir}/db-trig-rep-dflt-{outer}-{run}");
+            let path = Str::from(format!("{tdir}/db-trig-rep-dflt-{outer}-{run}"));
             {
                 let db = Database::open_writer(&path, "")?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 db.session.pager.fast_paths = run == 0;
-                let _ = db.exec(&format!("CREATE TABLE s(x INT, pad BLOB GENERATED ALWAYS AS (zeroblob(67106968)) VIRTUAL);
+                let _ = db.exec(&Str::from(format!("CREATE TABLE s(x INT, pad BLOB GENERATED ALWAYS AS (zeroblob(67106968)) VIRTUAL);
                         INSERT INTO s(x) VALUES(1);
                         CREATE TABLE d(id INTEGER PRIMARY KEY, v TEXT NOT NULL DEFAULT '{d260}');
                         CREATE TRIGGER u BEFORE UPDATE ON s BEGIN
                             {ins_kw} INTO d(id, v) VALUES(1, NULL);
-                        END;"))?;
+                        END;")))?;
                 assert!(matches!(
-                    db.exec(&format!("{upd_kw} s SET x = x")),
+                    db.exec(&Str::from(format!("{upd_kw} s SET x = x"))),
                     Err(Error::ResourceLimit)
                 ));
                 assert_eq!(connection_int(db, "SELECT count(*) FROM d")?, 0);
@@ -2074,7 +2074,7 @@ fn trigger_direct_insert_falls_back_for_replace_default_expansion_and_generated_
     }
     // Case 2: generated column on target expanding after automatic rowid assignment.
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-trig-gen-target-{run}");
+        let path = Str::from(format!("{tdir}/db-trig-gen-target-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2095,10 +2095,10 @@ fn trigger_direct_insert_falls_back_for_replace_default_expansion_and_generated_
         assert_eq!(&*trig_integrity_ok(&path)?, "ok\n");
     }
     // Case 3: UNIQUE conflict REPLACE victim deletion parity + DDL UNIQUE ON CONFLICT REPLACE rejected.
-    let mut out_fast = String::new();
-    let mut out_slow = String::new();
+    let mut out_fast = Str::new();
+    let mut out_slow = Str::new();
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-trig-uniq-rep-{run}");
+        let path = Str::from(format!("{tdir}/db-trig-uniq-rep-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2168,7 +2168,7 @@ fn trigger_direct_insert_excludes_volatile_calls_from_kind_2() -> TestResult {
     let ttmp = &mut *ttmp_scope;
     let tdir = ttmp.path();
     {
-        let db = Database::open_writer(&format!("{tdir}/db-trig-vol-kind"), "")?;
+        let db = Database::open_writer(&Str::from(format!("{tdir}/db-trig-vol-kind")), "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec(
@@ -2189,11 +2189,11 @@ fn trigger_direct_insert_excludes_volatile_calls_from_kind_2() -> TestResult {
         assert_eq!(trig_step_kind(db, "ai_det")?, 2);
     }
     assert_eq!(
-        &*trig_integrity_ok(&format!("{tdir}/db-trig-vol-kind"))?,
+        &*trig_integrity_ok(&Str::from(format!("{tdir}/db-trig-vol-kind")))?,
         "ok\n"
     );
     for run in 0u64..2 {
-        let path = format!("{tdir}/db-trig-vol-run-{run}");
+        let path = Str::from(format!("{tdir}/db-trig-vol-run-{run}"));
         {
             let db = Database::open_writer(&path, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2212,7 +2212,7 @@ fn trigger_direct_insert_excludes_volatile_calls_from_kind_2() -> TestResult {
             assert!((got == "blob|33554432\n" || got == "integer|1\n"));
         }
         assert_eq!(&*trig_integrity_ok(&path)?, "ok\n");
-        let rpath = format!("{tdir}/db-trig-rblob-run-{run}");
+        let rpath = Str::from(format!("{tdir}/db-trig-rblob-run-{run}"));
         {
             let db = Database::open_writer(&rpath, "")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2241,7 +2241,7 @@ pub struct TrigLeaseState {
     pub mode: u8,
     pub on_probe: u64,
     pub probes: u64,
-    pub target: String,
+    pub target: Str,
 }
 
 pub trait TrigLeaseCtrl {
@@ -2260,7 +2260,7 @@ impl TrigLeaseCtrlMem {
             mode: 0,
             on_probe: 0,
             probes: 0,
-            target: String::new(),
+            target: Str::new(),
         }));
         Rc::new(Self { state })
     }
@@ -2271,7 +2271,7 @@ impl TrigLeaseCtrl for TrigLeaseCtrlMem {
             s.mode = mode;
             s.on_probe = on_probe;
             s.probes = 0;
-            s.target = path.to_string();
+            s.target = path.to_text();
         })(&mut *self.state.borrow_mut());
     }
     fn disarm(&self) -> u64 {
@@ -2279,7 +2279,7 @@ impl TrigLeaseCtrl for TrigLeaseCtrlMem {
             let n = s.probes;
             s.mode = 0;
             s.on_probe = 0;
-            s.target = String::new();
+            s.target = Str::new();
             n
         })(&mut *self.state.borrow_mut())
     }
@@ -2423,8 +2423,10 @@ fn trigger_direct_insert_falls_back_on_absent_and_watch_lease_guards() -> TestRe
             assert!(slow_code == 2 && fast_code == 2);
             assert!(slow_n >= 2 && fast_n == slow_n);
             for k in 1u64..(slow_n + 2) {
-                let (sc, sp) = trig_lease_absent_probe(&format!("/db-tl-abs-s-{k}"), false, 1, k)?;
-                let (fc, fp) = trig_lease_absent_probe(&format!("/db-tl-abs-f-{k}"), true, 1, k)?;
+                let (sc, sp) =
+                    trig_lease_absent_probe(&Str::from(format!("/db-tl-abs-s-{k}")), false, 1, k)?;
+                let (fc, fp) =
+                    trig_lease_absent_probe(&Str::from(format!("/db-tl-abs-f-{k}")), true, 1, k)?;
                 assert!(fc == sc && fp == sp);
                 if k <= slow_n {
                     assert!(fc == 1 && fp == k);
@@ -2438,8 +2440,10 @@ fn trigger_direct_insert_falls_back_on_absent_and_watch_lease_guards() -> TestRe
             assert!(ws_code == 2 && wf_code == 2);
             assert!(ws_n >= 2 && wf_n == ws_n);
             for k in 1u64..(ws_n + 2) {
-                let (sc, sp) = trig_lease_watch_probe(&format!("/db-tl-wat-s-{k}"), false, 2, k)?;
-                let (fc, fp) = trig_lease_watch_probe(&format!("/db-tl-wat-f-{k}"), true, 2, k)?;
+                let (sc, sp) =
+                    trig_lease_watch_probe(&Str::from(format!("/db-tl-wat-s-{k}")), false, 2, k)?;
+                let (fc, fp) =
+                    trig_lease_watch_probe(&Str::from(format!("/db-tl-wat-f-{k}")), true, 2, k)?;
                 assert!(fc == sc && fp == sp);
                 if k <= ws_n {
                     assert!(fc == 1 && fp == k);
@@ -2499,8 +2503,8 @@ fn trigger_alter_and_view_hash_tables_stay_stamped_with_the_session_sipkey() -> 
     {
         let _fs = MemRoot::new();
 
-        let mut outs: Vec<String> = Vec::new();
-        for &key in [SipKey::from_bytes(&[11; 16]), SipKey::from_bytes(&[22; 16])].iter() {
+        let mut outs: Vec<Str> = Vec::new();
+        for &key in [SipKey::from_bytes([11; 16]), SipKey::from_bytes([22; 16])].iter() {
             {
                 let db = Database::open_memory_rw_with_key(key)?;
                 let mut db_scope = Scoped::new(db, Database::close);

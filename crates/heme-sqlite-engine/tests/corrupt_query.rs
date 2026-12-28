@@ -113,7 +113,7 @@ type Outcome = Result<Vec<u8>, String>;
 fn run(dir: &Scratch, db: &Path, sql: &str) -> Outcome {
     let out = dir.file("out");
     let f = File::create(&out).expect("output file");
-    execute_script(text(db), sql, false, f.as_raw_fd()).map_err(error_text)?;
+    execute_script(text(db), sql, false, f.as_raw_fd()).map_err(|e| error_text(e).to_string())?;
     Ok(std::fs::read(&out).expect("output file"))
 }
 
@@ -534,7 +534,7 @@ fn rows(db: &mut Database, st: &mut Statement, bounds: &[i64]) -> Rows {
         }
         Ok(got)
     })();
-    r.map_err(error_text)
+    r.map_err(|e| error_text(e).to_string())
 }
 
 /// The sum or count from the cached pages alone, when those are enough.

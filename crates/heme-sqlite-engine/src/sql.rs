@@ -388,7 +388,7 @@ pub enum TvfKind {
 pub enum IndexHint {
     Auto,
     Table,
-    Force(String),
+    Force(Str),
 }
 
 #[derive(Clone, Debug)]
@@ -407,21 +407,21 @@ pub struct Source {
     pub is_base_table: bool,
     pub after_with: bool,
     pub cross: bool,
-    pub name: String,
-    pub alias: Option<String>,
-    pub sql: String,
+    pub name: Str,
+    pub alias: Option<Str>,
+    pub sql: Str,
     pub join: JoinKind,
     pub on: Option<ExprId>,
-    pub using_cols: Vec<String>,
+    pub using_cols: Vec<Str>,
 }
 
 #[derive(Clone, Debug)]
 pub struct CommonTable {
-    pub name: String,
-    pub columns: Vec<String>,
-    pub sql: String,
+    pub name: Str,
+    pub columns: Vec<Str>,
+    pub sql: Str,
     pub base: Option<u64>,
-    pub definition: String,
+    pub definition: Str,
     pub body_at: u32,
 }
 
@@ -434,7 +434,7 @@ pub enum SubqueryKind {
 
 #[derive(Clone, Debug)]
 pub struct Subquery {
-    pub sql: String,
+    pub sql: Str,
     pub base: Option<u64>,
     pub probe: ExprId,
     pub target: ExprId,
@@ -479,9 +479,9 @@ pub struct StrSpan {
 #[derive(Clone, Debug)]
 pub struct ProjCol {
     pub expr: ExprId,
-    pub alias: Option<String>,
+    pub alias: Option<Str>,
     pub is_star: bool,
-    pub label: String,
+    pub label: Str,
 }
 
 /// One `ORDER BY` term. `ord` is the 1-based select-list position when the term was
@@ -515,7 +515,7 @@ pub struct ColDefault {
 /// A parsed, unbound `SELECT`.
 #[derive(Clone, Debug)]
 pub struct OuterScope {
-    pub name: String,
+    pub name: Str,
     pub cols: Vec<ColSpec>,
     pub vals: Vec<OwnedVal>,
     pub rowid: i64,
@@ -967,28 +967,28 @@ impl Parser<'_> {
 }
 
 impl Parser<'_> {
-    pub fn ident(&mut self) -> Result<String, Error> {
+    pub fn ident(&mut self) -> Result<Str, Error> {
         let t = self.take();
         if !is_ident_token(t)
             || (self.syntax != SyntaxUse::Direct && ddl_word_in(self.b, t, &DDL_NAME_WORDS))
         {
             return Err(Error::Sql(t.off));
         }
-        Ok(span_text(self.b, t).into())
+        Ok(span_text(self.b, t))
     }
 }
 
 impl Parser<'_> {
-    pub fn fragment(&self, start: u64) -> String {
+    pub fn fragment(&self, start: u64) -> Str {
         if self.pos == 0 {
-            return String::new();
+            return Str::new();
         }
         let mut end = self.peek().off;
         while end > start && is_space(self.b[(end - 1) as usize]) {
             end -= 1;
         }
         if end <= start {
-            return String::new();
+            return Str::new();
         }
         bytes_to_str(&self.b[start as usize..end as usize]).unwrap_or_default()
     }
@@ -1078,7 +1078,7 @@ pub fn with_scan_step(s: &mut WithScan, p: &mut Parser<'_>) {
 impl Parser<'_> {
     /// Capture the exact source of a nested SELECT. Its own statement arena is
     /// prepared under the parent scope before the parent starts scanning.
-    pub fn nested(&mut self) -> Result<String, Error> {
+    pub fn nested(&mut self) -> Result<Str, Error> {
         if !self.word("SELECT") && !self.word("WITH") && !self.word("VALUES") {
             return Err(Error::Unsupported);
         }
@@ -1109,7 +1109,7 @@ impl Parser<'_> {
 
 pub fn push_subquery(
     q: &mut Query,
-    sql: String,
+    sql: Str,
     base: Option<u64>,
     kind: SubqueryKind,
     uses: Vec<SlotUse>,
@@ -1442,7 +1442,7 @@ pub fn parse_case(p: &mut Parser<'_>, q: &mut Query) -> Result<ExprId, Error> {
     Ok(scalar_call(q, func, args))
 }
 
-pub fn parse_type_num(p: &mut Parser<'_>, out: &mut String) -> Result<(), Error> {
+pub fn parse_type_num(p: &mut Parser<'_>, out: &mut Str) -> Result<(), Error> {
     if p.punct(b'+') || p.punct(b'-') {
         let s = p.take();
         out.push_str(&raw_text(p.b, s));
@@ -1455,7 +1455,7 @@ pub fn parse_type_num(p: &mut Parser<'_>, out: &mut String) -> Result<(), Error>
     Ok(())
 }
 
-pub fn type_word(p: &mut Parser<'_>) -> Result<String, Error> {
+pub fn type_word(p: &mut Parser<'_>) -> Result<Str, Error> {
     let t = p.peek();
     if p.syntax != SyntaxUse::Direct && ddl_word_in(p.b, t, &DDL_TYPE_WORDS) {
         return Err(Error::Sql(t.off));
@@ -1463,7 +1463,7 @@ pub fn type_word(p: &mut Parser<'_>) -> Result<String, Error> {
     p.ident()
 }
 
-pub fn parse_type_name(p: &mut Parser<'_>) -> Result<String, Error> {
+pub fn parse_type_name(p: &mut Parser<'_>) -> Result<Str, Error> {
     let mut decl = type_word(p)?;
     while is_ident_token(p.peek()) {
         decl.push(' ');

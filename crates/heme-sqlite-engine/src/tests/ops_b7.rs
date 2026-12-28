@@ -1,10 +1,10 @@
 use super::*;
 
-pub fn b7_sql(sql: &str) -> Result<String, Error> {
+pub fn b7_sql(sql: &str) -> Result<Str, Error> {
     write_test_script(sql)
 }
 
-pub fn b7_pager_run(path: &str, frames: u64, sql: &str) -> Result<(Outcome, String), Error> {
+pub fn b7_pager_run(path: &str, frames: u64, sql: &str) -> Result<(Outcome, Str), Error> {
     let p = Pager::open(path)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
@@ -17,11 +17,11 @@ pub fn b7_pager_run(path: &str, frames: u64, sql: &str) -> Result<(Outcome, Stri
     let res = execute(p, &mut q, &s, &mut out)?;
     Ok((
         res,
-        bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()),
+        bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")),
     ))
 }
 
-pub fn b7_pager_sql(path: &str, frames: u64, sql: &str) -> Result<String, Error> {
+pub fn b7_pager_sql(path: &str, frames: u64, sql: &str) -> Result<Str, Error> {
     let (_, text) = b7_pager_run(path, frames, sql)?;
     Ok(text)
 }
@@ -181,7 +181,9 @@ fn b7_join_flat_int_hash_preserves_duplicate_order_nulls_residuals_and_cross_lef
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE l(id INTEGER PRIMARY KEY, k INTEGER, c1 TEXT, c2 TEXT, c3 TEXT, c4 TEXT, c5 TEXT, keep INTEGER);".to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE l(id INTEGER PRIMARY KEY, k INTEGER, c1 TEXT, c2 TEXT, c3 TEXT, c4 TEXT, c5 TEXT, keep INTEGER);",
+        );
         ddl.push_str("INSERT INTO l VALUES (1,10,'a','b','c','d','e',1),(2,NULL,'a','b','c','d','e',1),(3,20,'a','b','c','d','e',1),(4,30,'a','b','c','d','e',0),(5,-9223372036854775808,'a','b','c','d','e',1),(6,9223372036854775807,'a','b','c','d','e',1);");
         ddl.push_str("CREATE TABLE r(rid INTEGER PRIMARY KEY, k INTEGER, tag TEXT);");
         ddl.push_str("INSERT INTO r VALUES (1,10,'first'),(2,NULL,'nil'),(3,10,'second'),(4,10,'third'),(5,20,'only'),(6,30,'skip'),(7,-9223372036854775808,'min'),(8,9223372036854775807,'max');");
@@ -257,7 +259,7 @@ fn b7_join_affinity_real_text_nocase_and_multi_key_fallbacks() -> TestResult {
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE a(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("INSERT INTO a VALUES (1,1),(2,1.0),(3,1.5),(4,'1'),(5,'01'),(6,'abc'),(7,9223372036854775808.0),(8,9223372036854775807),(9,-0.0),(10,NULL);");
         // Strictly integer right side (exercises ProbeInt with real/text probes).
         ddl.push_str("CREATE TABLE b_int(id INTEGER PRIMARY KEY, k INTEGER);");
@@ -346,9 +348,9 @@ fn b7_join_a_stripped_equality_keeps_three_valued_residual_evaluation() -> TestR
         let _fs = MemRoot::new();
 
         // `a.f` is NULL, so ON must still evaluate `abs(b.v)` and overflow.
-        let mut cte =
-            "WITH a(k,f) AS (VALUES(1,NULL)), b(k,v) AS (VALUES(1,-9223372036854775808)) "
-                .to_string();
+        let mut cte = Str::lit(
+            "WITH a(k,f) AS (VALUES(1,NULL)), b(k,v) AS (VALUES(1,-9223372036854775808)) ",
+        );
         cte.push_str("SELECT a.k FROM a LEFT JOIN b ON a.k=b.k AND a.f AND abs(b.v)");
         assert!(matches!(b7_sql(&cte), Err(Error::IntegerOverflow)));
         let _ = b7_sql(
@@ -461,9 +463,9 @@ fn b7_subquery_int_set_3vl_nulls_empty_set_mixed_types_and_scratch_reuse() -> Te
     {
         let _fs = MemRoot::new();
 
-        let mut ddl =
-            "CREATE TABLE s_null(x INTEGER); INSERT INTO s_null VALUES (1),(NULL),(3),(1);"
-                .to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE s_null(x INTEGER); INSERT INTO s_null VALUES (1),(NULL),(3),(1);",
+        );
         ddl.push_str("CREATE TABLE s_int(x INTEGER); INSERT INTO s_int VALUES (1),(0),(-9223372036854775808),(9223372036854775807);");
         ddl.push_str("CREATE TABLE s_empty(x INTEGER);");
         ddl.push_str("CREATE TABLE s_only_null(x INTEGER); INSERT INTO s_only_null VALUES (NULL);");
@@ -533,11 +535,11 @@ fn b7_subquery_int_set_3vl_nulls_empty_set_mixed_types_and_scratch_reuse() -> Te
             "Hel-lo \t1\t1\t1\t1\nwor-ld\t1\t0\t0\t0\nno-pe\t0\t\t0\t0\n"
         );
         // Multiple IN probes across 100 rows reusing scratch Bytes.
-        let mut seed =
-            "CREATE TABLE big(id INTEGER PRIMARY KEY, k INTEGER); INSERT INTO big VALUES (1,1)"
-                .to_string();
+        let mut seed = Str::lit(
+            "CREATE TABLE big(id INTEGER PRIMARY KEY, k INTEGER); INSERT INTO big VALUES (1,1)",
+        );
         for i in 2..101u64 {
-            seed.push_str(&format!(",({i},{})", i % 5));
+            seed.push_str(&Str::from(format!(",({i},{})", i % 5)));
         }
         let _ = b7_sql(&seed)?;
         assert_eq!(
@@ -564,20 +566,22 @@ fn b7_topk_and_predicates_nulls_offset_limit_0_overflow_and_defaults() -> TestRe
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "PRAGMA page_size=512; CREATE TABLE items(id INTEGER PRIMARY KEY, grp INTEGER, active INTEGER, score INTEGER, tag TEXT, bio TEXT);".to_string();
+        let mut ddl = Str::lit(
+            "PRAGMA page_size=512; CREATE TABLE items(id INTEGER PRIMARY KEY, grp INTEGER, active INTEGER, score INTEGER, tag TEXT, bio TEXT);",
+        );
         ddl.push_str("INSERT INTO items VALUES (1,1,1,NULL,'Hi','short')");
         for i in 2..160u64 {
             let grp: u64 = i % 3;
             let act: u64 = if i % 4 == 0 { 0 } else { 1 };
             let score: u64 = (i * 37) % 23;
             let tag = if i % 2 == 0 {
-                "Hi".to_string()
+                Str::lit("Hi")
             } else {
-                "lo".to_string()
+                Str::lit("lo")
             };
-            ddl.push_str(&format!(
+            ddl.push_str(&Str::from(format!(
                 ",({i},{grp},{act},{score},'{tag}','row-{i}-payload')"
-            ));
+            )));
         }
         ddl.push_str("; INSERT INTO items VALUES (200,1,1,-500,'Hi',printf('%2000s','OVER'));");
         let _ = b7_sql(&ddl)?;
@@ -684,16 +688,16 @@ fn b7_topk_an_overflowing_row_hands_the_scan_back_to_the_generic_loader() -> Tes
         // Each shape reads `payload` (projected or filtered) on a row it may evict.
         let shapes = [
             (
-                "SELECT payload FROM t WHERE k > 0 ORDER BY k LIMIT 1".to_string(),
-                "SELECT payload FROM t WHERE k > 0 ORDER BY k+0 LIMIT 1".to_string(),
+                Str::lit("SELECT payload FROM t WHERE k > 0 ORDER BY k LIMIT 1"),
+                Str::lit("SELECT payload FROM t WHERE k > 0 ORDER BY k+0 LIMIT 1"),
             ),
             (
-                "SELECT rowid FROM t WHERE payload IS NULL ORDER BY k LIMIT 1".to_string(),
-                "SELECT rowid FROM t WHERE payload IS NULL ORDER BY k+0 LIMIT 1".to_string(),
+                Str::lit("SELECT rowid FROM t WHERE payload IS NULL ORDER BY k LIMIT 1"),
+                Str::lit("SELECT rowid FROM t WHERE payload IS NULL ORDER BY k+0 LIMIT 1"),
             ),
             (
-                "SELECT k, payload FROM t ORDER BY k".to_string(),
-                "SELECT k, payload FROM t ORDER BY k+0".to_string(),
+                Str::lit("SELECT k, payload FROM t ORDER BY k"),
+                Str::lit("SELECT k, payload FROM t ORDER BY k+0"),
             ),
         ];
         for (fast, generic) in shapes.iter() {
@@ -712,7 +716,7 @@ fn b7_topk_an_overflowing_row_hands_the_scan_back_to_the_generic_loader() -> Tes
 
 /// Which fast path answers `sql` over "/db": "topk", "agg", or "generic" when
 /// each declines the shape or hands a row back.
-pub fn b7_route(sql: &str) -> Result<String, Error> {
+pub fn b7_route(sql: &str) -> Result<Str, Error> {
     let p = Pager::open("/db")?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
@@ -774,7 +778,7 @@ pub fn b7_route(sql: &str) -> Result<String, Error> {
         trusted_indexes: false,
     };
     if matches!(fast_topk(p, &q, t, mode, &mut rel, &mut out)?, Some(_)) {
-        return Ok("topk".to_string());
+        return Ok(Str::lit("topk"));
     }
     if q.has_agg
         && matches!(
@@ -782,9 +786,9 @@ pub fn b7_route(sql: &str) -> Result<String, Error> {
             FastAggRun::Done(_)
         )
     {
-        return Ok("agg".to_string());
+        return Ok(Str::lit("agg"));
     }
-    Ok("generic".to_string())
+    Ok(Str::lit("generic"))
 }
 
 #[test]
@@ -894,10 +898,12 @@ fn b7_results_flat_int_sort_matches_order_cmp_on_nulls_extremes_ties_and_fallbac
     {
         let _fs = MemRoot::new();
 
-        let mut seed = "CREATE TABLE d(id INTEGER PRIMARY KEY, a TEXT, b INTEGER); INSERT INTO d VALUES (1,'dup-0',0)".to_string();
+        let mut seed = Str::lit(
+            "CREATE TABLE d(id INTEGER PRIMARY KEY, a TEXT, b INTEGER); INSERT INTO d VALUES (1,'dup-0',0)",
+        );
         for i in 2..120u64 {
             let m: u64 = i % 7;
-            seed.push_str(&format!(",({i},'dup-{m}',{m})"));
+            seed.push_str(&Str::from(format!(",({i},'dup-{m}',{m})")));
         }
         let _ = b7_sql(&seed)?;
         assert_eq!(
@@ -918,15 +924,17 @@ fn b7_index_prefix_search_wide_trailing_cols_overflow_ties_without_rowid_and_tin
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "PRAGMA page_size=512; CREATE TABLE wide(id INTEGER PRIMARY KEY, k INTEGER, p1 TEXT, p2 TEXT, p3 TEXT);".to_string();
+        let mut ddl = Str::lit(
+            "PRAGMA page_size=512; CREATE TABLE wide(id INTEGER PRIMARY KEY, k INTEGER, p1 TEXT, p2 TEXT, p3 TEXT);",
+        );
         ddl.push_str("CREATE INDEX ix_wide_asc ON wide(k, p1, p2, p3);");
         ddl.push_str("CREATE INDEX ix_wide_desc ON wide(k DESC, p1, p2, p3);");
         ddl.push_str("INSERT INTO wide VALUES (1,0,'aaaaaaaaaa','bbbbbbbbbb','cccccccccc')");
         for i in 2..180u64 {
             let k: u64 = i / 5;
-            ddl.push_str(&format!(
+            ddl.push_str(&Str::from(format!(
                 ",({i},{k},'pad1-{i}-xxxxxxxxxxxx','pad2-{i}-yyyyyyyyyyyy','pad3-{i}-zzzzzzzzzzzz')"
-            ));
+            )));
         }
         // Trailing column overflow while leading key `k` stays local.
         ddl.push_str("; INSERT INTO wide VALUES (200, 17, printf('%1000s','T1'), 'y', 'z');");
@@ -939,9 +947,9 @@ fn b7_index_prefix_search_wide_trailing_cols_overflow_ties_without_rowid_and_tin
         ddl.push_str("INSERT INTO wr VALUES (1,'a',10,'w1'),(2,'b',10,'w2'),(3,'c',20,printf('%900s','W3')),(4,'d',10,'w4');");
         for i in 5..80u64 {
             let sk: u64 = i % 15;
-            ddl.push_str(&format!(
+            ddl.push_str(&Str::from(format!(
                 "; INSERT INTO wr VALUES ({i},'k{i}',{sk},'padding-value-{i}-long-text')"
-            ));
+            )));
         }
         let _ = b7_sql(&ddl)?;
         // Range and equality on composite wide index vs NOT INDEXED, including tiny 4-frame pool!
@@ -983,7 +991,7 @@ fn b7_index_prefix_search_wide_trailing_cols_overflow_ties_without_rowid_and_tin
                 )?
             );
             // Overflowing leading index key via literal bound so narrow_index picks bounded IndexEq binary search.
-            let mut ov_q = "SELECT v FROM ovk INDEXED BY ix_ovk WHERE k = '".to_string();
+            let mut ov_q = Str::lit("SELECT v FROM ovk INDEXED BY ix_ovk WHERE k = '");
             for _ in 0..1199u64 {
                 ov_q.push_str(" ");
             }
@@ -1022,16 +1030,18 @@ fn b7b_order_an_unbounded_integer_order_owns_each_row_once_and_matches_the_boxed
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE o(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER, s TEXT, raw BLOB, r REAL);".to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE o(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER, s TEXT, raw BLOB, r REAL);",
+        );
         ddl.push_str("INSERT INTO o VALUES (1,10,10,'a',X'0102',1.5),(2,NULL,20,'b',X'',NULL),(3,-9223372036854775808,30,'min',NULL,0.5),");
         ddl.push_str("(4,10,40,NULL,X'6869',2.0),(5,9223372036854775807,50,'max',X'41',-0.5),(6,NULL,60,'n',NULL,3.0),");
         ddl.push_str("(7,-8796093022209,70,'lo',NULL,4.0),(8,8796093022208,80,'hi',NULL,5.0),(9,10,90,'tie',NULL,6.0),(10,0,100,'z',NULL,7.0);");
         ddl.push_str("CREATE TABLE p(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER);");
         ddl.push_str("INSERT INTO p(id, k, v) SELECT id, (id * 37) % 23 - 11, id FROM o;");
         for i in 0..8u64 {
-            ddl.push_str(&format!(
+            ddl.push_str(&Str::from(format!(
                 "INSERT INTO p(k, v) SELECT (v * 37 + {i}) % 23 - 11, v + 1000 FROM p;"
-            ));
+            )));
         }
         let _ = b7_sql(&ddl)?;
         for &clause in [
@@ -1048,7 +1058,7 @@ fn b7b_order_an_unbounded_integer_order_owns_each_row_once_and_matches_the_boxed
         ]
         .iter()
         {
-            let sql = format!("SELECT id, v, s, r FROM o {clause}");
+            let sql = Str::from(format!("SELECT id, v, s, r FROM o {clause}"));
             assert_eq!(&*b7_route(&sql)?, "topk");
             assert_eq!(
                 &*b7_sql(&sql)?,
@@ -1135,7 +1145,9 @@ fn b7b_order_a_late_row_the_registers_cannot_order_hands_back_and_large_limits_s
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE m(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER); INSERT INTO m(id, k, v) VALUES (1, 5, 1);".to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE m(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER); INSERT INTO m(id, k, v) VALUES (1, 5, 1);",
+        );
         for _ in 0..9u64 {
             ddl.push_str("INSERT INTO m(k, v) SELECT (k * 7 + v) % 13, v + 1 FROM m;");
         }
@@ -1162,16 +1174,16 @@ fn b7b_order_a_late_row_the_registers_cannot_order_hands_back_and_large_limits_s
         let _ = b7_sql("INSERT INTO m(k, v) VALUES ('zz', 0);")?;
         for (sql, tied) in [
             (
-                "SELECT id, k FROM m ORDER BY k".to_string(),
-                "SELECT id, k FROM m ORDER BY k, id".to_string(),
+                Str::lit("SELECT id, k FROM m ORDER BY k"),
+                Str::lit("SELECT id, k FROM m ORDER BY k, id"),
             ),
             (
-                "SELECT id, k FROM m ORDER BY k LIMIT 5".to_string(),
-                "SELECT id, k FROM m ORDER BY k, id LIMIT 5".to_string(),
+                Str::lit("SELECT id, k FROM m ORDER BY k LIMIT 5"),
+                Str::lit("SELECT id, k FROM m ORDER BY k, id LIMIT 5"),
             ),
             (
-                "SELECT id FROM m ORDER BY k DESC LIMIT 3".to_string(),
-                "SELECT id FROM m ORDER BY k DESC, id LIMIT 3".to_string(),
+                Str::lit("SELECT id FROM m ORDER BY k DESC LIMIT 3"),
+                Str::lit("SELECT id FROM m ORDER BY k DESC, id LIMIT 3"),
             ),
         ]
         .iter()
@@ -1193,7 +1205,9 @@ fn b7b_in_count_over_integer_membership_answers_in_and_not_in_exactly() -> TestR
         let _fs = MemRoot::new();
 
         // 1,000 integer keys 0..99 ten times each, then ten NULL keys.
-        let mut ddl = "CREATE TABLE src(id INTEGER PRIMARY KEY, k INTEGER, r REAL); INSERT INTO src(id, k) VALUES (1, 1);".to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE src(id INTEGER PRIMARY KEY, k INTEGER, r REAL); INSERT INTO src(id, k) VALUES (1, 1);",
+        );
         ddl.push_str("INSERT INTO src(k) SELECT k FROM src; INSERT INTO src(k) SELECT k FROM src; INSERT INTO src(k) SELECT k FROM src;");
         for _ in 0..7u64 {
             ddl.push_str("INSERT INTO src(k) SELECT k FROM src;");
@@ -1213,64 +1227,64 @@ fn b7b_in_count_over_integer_membership_answers_in_and_not_in_exactly() -> TestR
         let _ = b7_sql(&ddl)?;
         for (sql, want) in [
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM s30)".to_string(),
-                "300\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM s30)"),
+                Str::lit("300\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM s30)".to_string(),
-                "700\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM s30)"),
+                Str::lit("700\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE id <= 500 AND k IN (SELECT x FROM s30)".to_string(),
-                "150\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE id <= 500 AND k IN (SELECT x FROM s30)"),
+                Str::lit("150\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM dup)".to_string(),
-                "20\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM dup)"),
+                Str::lit("20\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM sparse)".to_string(),
-                "10\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM sparse)"),
+                Str::lit("10\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM sparse)".to_string(),
-                "990\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM sparse)"),
+                Str::lit("990\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM snull)".to_string(),
-                "10\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM snull)"),
+                Str::lit("10\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM snull)".to_string(),
-                "0\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM snull)"),
+                Str::lit("0\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM empty)".to_string(),
-                "0\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM empty)"),
+                Str::lit("0\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM empty)".to_string(),
-                "1010\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k NOT IN (SELECT x FROM empty)"),
+                Str::lit("1010\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE r IN (SELECT x FROM s30)".to_string(),
-                "300\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE r IN (SELECT x FROM s30)"),
+                Str::lit("300\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE id IN (SELECT x FROM s30)".to_string(),
-                "30\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE id IN (SELECT x FROM s30)"),
+                Str::lit("30\n"),
             ),
             (
-                "SELECT COUNT(*) FROM ext WHERE k IN (SELECT x FROM lo2)".to_string(),
-                "2\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM ext WHERE k IN (SELECT x FROM lo2)"),
+                Str::lit("2\n"),
             ),
             (
-                "SELECT COUNT(*) FROM ext WHERE k NOT IN (SELECT x FROM lo2)".to_string(),
-                "2\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM ext WHERE k NOT IN (SELECT x FROM lo2)"),
+                Str::lit("2\n"),
             ),
             (
-                "SELECT COUNT(*) FROM ext WHERE k IN (SELECT x FROM hi2)".to_string(),
-                "1\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM ext WHERE k IN (SELECT x FROM hi2)"),
+                Str::lit("1\n"),
             ),
         ]
         .iter()
@@ -1281,17 +1295,16 @@ fn b7b_in_count_over_integer_membership_answers_in_and_not_in_exactly() -> TestR
         // Declined shapes: a TEXT set, NOT EXISTS, a disjunction, and LIMIT/OFFSET on the count still answer exactly.
         for (sql, want) in [
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM words)".to_string(),
-                "10\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM words)"),
+                Str::lit("10\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE NOT EXISTS (SELECT 1 FROM s30 WHERE s30.x = src.k)"
-                    .to_string(),
-                "710\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE NOT EXISTS (SELECT 1 FROM s30 WHERE s30.x = src.k)"),
+                Str::lit("710\n"),
             ),
             (
-                "SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM s30) OR id = 1000".to_string(),
-                "301\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM src WHERE k IN (SELECT x FROM s30) OR id = 1000"),
+                Str::lit("301\n"),
             ),
         ]
         .iter()
@@ -1382,7 +1395,7 @@ fn b7_join_indexed_4_way_left_affinity_collation_without_rowid_partial_desc_and_
         let _fs = MemRoot::new();
 
         // Populate >= 80 rows per indexed table so direct index probes are exercised.
-        let mut ddl = "CREATE TABLE t1(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE t1(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);");
         ddl.push_str("CREATE TABLE t2(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);");
         ddl.push_str("CREATE TABLE t3(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);");
         ddl.push_str("CREATE TABLE t4(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);");
@@ -1394,21 +1407,21 @@ fn b7_join_indexed_4_way_left_affinity_collation_without_rowid_partial_desc_and_
         ddl.push_str("CREATE INDEX u1c ON u1(c); CREATE INDEX u2c ON u2(c DESC);");
         ddl.push_str("INSERT INTO t1 VALUES (1,10,'alpha'),(2,20,'beta'),(3,30,'alpha'),(4,40,'gamma'),(5,50,'delta')");
         for i in 6..101u64 {
-            ddl.push_str(&format!(",({i},{},'pad{i}')", i * 10));
+            ddl.push_str(&Str::from(format!(",({i},{},'pad{i}')", i * 10)));
         }
         ddl.push_str("; INSERT INTO t2 VALUES (1,2,'alpha'),(2,3,'beta'),(3,4,'gamma'),(4,5,'missing'),(5,1,'delta')");
         for i in 6..101u64 {
-            ddl.push_str(&format!(",({i},{},'pad{i}')", i + 1));
+            ddl.push_str(&Str::from(format!(",({i},{},'pad{i}')", i + 1)));
         }
         ddl.push_str("; INSERT INTO t3 VALUES (1,1,'x'),(2,2,'y'),(3,3,'z'),(4,4,'w'),(5,999,'n')");
         for i in 6..101u64 {
-            ddl.push_str(&format!(",({i},{i},'p')"));
+            ddl.push_str(&Str::from(format!(",({i},{i},'p')")));
         }
         ddl.push_str(
             "; INSERT INTO t4 VALUES (1,1,'a'),(2,2,'b'),(3,3,'c'),(4,4,'d'),(5,5,'e'),(6,999,'f')",
         );
         for i in 7..101u64 {
-            ddl.push_str(&format!(",({i},{i},'q')"));
+            ddl.push_str(&Str::from(format!(",({i},{i},'q')")));
         }
         ddl.push_str("; INSERT INTO u1 SELECT a * 10, b, c FROM t1 WHERE a <= 80; INSERT INTO u1 VALUES (NULL, 4, 'alpha');");
         ddl.push_str("INSERT INTO u2 SELECT a, b, c FROM t2 WHERE a <= 80; INSERT INTO u2 VALUES (NULL, 99, 'missing');");
@@ -1477,7 +1490,7 @@ fn b7_join_left_join_filter_placement_partial_index_wide_columns_and_defaults() 
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE lj_l(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE lj_l(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str(
             "CREATE TABLE lj_r(id INTEGER PRIMARY KEY, k INTEGER, flag INTEGER, pad TEXT);",
         );
@@ -1485,7 +1498,7 @@ fn b7_join_left_join_filter_placement_partial_index_wide_columns_and_defaults() 
         ddl.push_str("INSERT INTO lj_l VALUES (1,10),(2,20),(3,30),(4,NULL),(5,40);");
         ddl.push_str("INSERT INTO lj_r VALUES (1,10,1,'p1'),(2,10,0,'p2'),(3,20,0,'p3'),(4,30,NULL,'p4'),(5,NULL,1,'p5')");
         for i in 6..90u64 {
-            ddl.push_str(&format!(",({i},{},1,'pad{i}')", 100 + i));
+            ddl.push_str(&Str::from(format!(",({i},{},1,'pad{i}')", 100 + i)));
         }
         ddl.push_str("; CREATE TABLE pi_l(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("CREATE TABLE pi_r(id INTEGER PRIMARY KEY, k INTEGER, active INTEGER);");
@@ -1493,14 +1506,14 @@ fn b7_join_left_join_filter_placement_partial_index_wide_columns_and_defaults() 
         ddl.push_str("INSERT INTO pi_l VALUES (1,10),(2,20);");
         ddl.push_str("INSERT INTO pi_r VALUES (1,10,1),(2,10,0),(3,20,0)");
         for i in 4..90u64 {
-            ddl.push_str(&format!(",({i},{},1)", 100 + i));
+            ddl.push_str(&Str::from(format!(",({i},{},1)", 100 + i)));
         }
         ddl.push_str("; CREATE TABLE sr_l(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("CREATE TABLE sr_r(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("INSERT INTO sr_l VALUES (1,10),(2,20);");
         ddl.push_str("INSERT INTO sr_r VALUES (1,10)");
         for i in 3..80u64 {
-            ddl.push_str(&format!(",({i},{})", 100 + i));
+            ddl.push_str(&Str::from(format!(",({i},{})", 100 + i)));
         }
         ddl.push_str("; ALTER TABLE sr_r ADD COLUMN label TEXT DEFAULT 'def_lbl';");
         ddl.push_str("ALTER TABLE sr_r ADD COLUMN num INTEGER DEFAULT 42;");
@@ -1578,11 +1591,11 @@ fn b7_join_left_join_filter_placement_partial_index_wide_columns_and_defaults() 
         );
         // Wide unused TEXT and BLOB columns with SELECT COUNT(*) and SELECT t.*.
         let mut wide =
-            "CREATE TABLE w1(id INTEGER PRIMARY KEY, k INTEGER, big TEXT, raw BLOB);".to_string();
+            Str::lit("CREATE TABLE w1(id INTEGER PRIMARY KEY, k INTEGER, big TEXT, raw BLOB);");
         wide.push_str("CREATE TABLE w2(id INTEGER PRIMARY KEY, k INTEGER, big TEXT, raw BLOB);");
         wide.push_str("CREATE TABLE w3(id INTEGER PRIMARY KEY, k INTEGER, v INTEGER, big TEXT);");
         let _ = b7_sql(&wide)?;
-        let mut ins = "INSERT INTO w1 VALUES (1,10,zeroblob(0),''),".to_string();
+        let mut ins = Str::lit("INSERT INTO w1 VALUES (1,10,zeroblob(0),''),");
         ins.push_str("(2,20,'long_text_payload_unused',x'deadbeef');");
         ins.push_str(
             "INSERT INTO w2 VALUES (1,10,'unused_w2',x'01020304'),(2,20,'unused_w2_b',x'0506');",
@@ -1612,60 +1625,62 @@ fn b7_join_indexed_affinity_boundaries_collations_without_rowid_self_join_and_ev
         let _ = b7_sql(
             "CREATE TABLE af_int(id INTEGER PRIMARY KEY, k INTEGER); CREATE INDEX af_int_k ON af_int(k); CREATE TABLE af_txt(id INTEGER PRIMARY KEY, k TEXT); CREATE INDEX af_txt_k ON af_txt(k); CREATE TABLE af_real(id INTEGER PRIMARY KEY, k REAL); CREATE INDEX af_real_k ON af_real(k); CREATE TABLE af_none(id INTEGER PRIMARY KEY, k); CREATE INDEX af_none_k ON af_none(k);",
         )?;
-        let mut s1 = "INSERT INTO af_int VALUES (1,1),(2,0),(3,9007199254740992),(4,9007199254740993),(5,9223372036854775807),(6,NULL)".to_string();
+        let mut s1 = Str::lit(
+            "INSERT INTO af_int VALUES (1,1),(2,0),(3,9007199254740992),(4,9007199254740993),(5,9223372036854775807),(6,NULL)",
+        );
         for i in 7..90u64 {
-            s1.push_str(&format!(",({i},{})", 1000 + i));
+            s1.push_str(&Str::from(format!(",({i},{})", 1000 + i)));
         }
         let _ = b7_sql(&s1)?;
         let mut s2 =
-            "INSERT INTO af_txt VALUES (1,'1'),(2,'01'),(3,'0'),(4,'abc'),(5,NULL)".to_string();
+            Str::lit("INSERT INTO af_txt VALUES (1,'1'),(2,'01'),(3,'0'),(4,'abc'),(5,NULL)");
         for i in 6..90u64 {
-            s2.push_str(&format!(",({i},'z{i}')"));
+            s2.push_str(&Str::from(format!(",({i},'z{i}')")));
         }
         let _ = b7_sql(&s2)?;
-        let mut s3 = "INSERT INTO af_real VALUES (1,1.0),(2,-0.0),(3,1.5),(4,9007199254740992.0),(5,9223372036854775808.0),(6,NULL)".to_string();
+        let mut s3 = Str::lit(
+            "INSERT INTO af_real VALUES (1,1.0),(2,-0.0),(3,1.5),(4,9007199254740992.0),(5,9223372036854775808.0),(6,NULL)",
+        );
         for i in 7..90u64 {
-            s3.push_str(&format!(",({i},{}.5)", 2000 + i));
+            s3.push_str(&Str::from(format!(",({i},{}.5)", 2000 + i)));
         }
         let _ = b7_sql(&s3)?;
-        let mut s4 = "INSERT INTO af_none VALUES (1,1),(2,'1'),(3,1.0),(4,NULL)".to_string();
+        let mut s4 = Str::lit("INSERT INTO af_none VALUES (1,1),(2,'1'),(3,1.0),(4,NULL)");
         for i in 5..90u64 {
-            s4.push_str(&format!(",({i},{})", 3000 + i));
+            s4.push_str(&Str::from(format!(",({i},{})", 3000 + i)));
         }
         let _ = b7_sql(&s4)?;
         let _ = b7_sql(
             "CREATE TABLE col_b(id INTEGER PRIMARY KEY, k TEXT); CREATE INDEX col_b_k ON col_b(k); CREATE TABLE col_nc(id INTEGER PRIMARY KEY, k TEXT COLLATE NOCASE); CREATE INDEX col_nc_k ON col_nc(k); CREATE TABLE col_rt(id INTEGER PRIMARY KEY, k TEXT COLLATE RTRIM); CREATE INDEX col_rt_k ON col_rt(k);",
         )?;
-        let mut s5 =
-            "INSERT INTO col_b VALUES (1,'Abc'),(2,'abc'),(3,'abc  '),(4,NULL)".to_string();
+        let mut s5 = Str::lit("INSERT INTO col_b VALUES (1,'Abc'),(2,'abc'),(3,'abc  '),(4,NULL)");
         for i in 5..90u64 {
-            s5.push_str(&format!(",({i},'xb{i}')"));
+            s5.push_str(&Str::from(format!(",({i},'xb{i}')")));
         }
         let _ = b7_sql(&s5)?;
-        let mut s6 =
-            "INSERT INTO col_nc VALUES (1,'abc'),(2,'ABC'),(3,'abc  '),(4,NULL)".to_string();
+        let mut s6 = Str::lit("INSERT INTO col_nc VALUES (1,'abc'),(2,'ABC'),(3,'abc  '),(4,NULL)");
         for i in 5..90u64 {
-            s6.push_str(&format!(",({i},'xn{i}')"));
+            s6.push_str(&Str::from(format!(",({i},'xn{i}')")));
         }
         let _ = b7_sql(&s6)?;
         let mut s7 =
-            "INSERT INTO col_rt VALUES (1,'abc'),(2,'abc   '),(3,'ABC'),(4,NULL)".to_string();
+            Str::lit("INSERT INTO col_rt VALUES (1,'abc'),(2,'abc   '),(3,'ABC'),(4,NULL)");
         for i in 5..90u64 {
-            s7.push_str(&format!(",({i},'xr{i}')"));
+            s7.push_str(&Str::from(format!(",({i},'xr{i}')")));
         }
         let _ = b7_sql(&s7)?;
         let _ = b7_sql(
             "CREATE TABLE wr1(k INTEGER PRIMARY KEY, v TEXT) WITHOUT ROWID; CREATE TABLE wr2(k INTEGER, s INTEGER, tag TEXT, PRIMARY KEY(k, s)) WITHOUT ROWID; CREATE INDEX wr2_tag ON wr2(tag);",
         )?;
-        let mut s8 = "INSERT INTO wr1 VALUES (1,'a'),(2,'b'),(3,'c')".to_string();
+        let mut s8 = Str::lit("INSERT INTO wr1 VALUES (1,'a'),(2,'b'),(3,'c')");
         for i in 4..90u64 {
-            s8.push_str(&format!(",({i},'w{i}')"));
+            s8.push_str(&Str::from(format!(",({i},'w{i}')")));
         }
         let _ = b7_sql(&s8)?;
         let mut s9 =
-            "INSERT INTO wr2 VALUES (1,10,'x'),(1,20,'y'),(2,10,'x'),(999,10,'z')".to_string();
+            Str::lit("INSERT INTO wr2 VALUES (1,10,'x'),(1,20,'y'),(2,10,'x'),(999,10,'z')");
         for i in 4..90u64 {
-            s9.push_str(&format!(",({},1,'t{i}')", 100 + i));
+            s9.push_str(&Str::from(format!(",({},1,'t{i}')", 100 + i)));
         }
         let _ = b7_sql(&s9)?;
         assert_eq!(
@@ -1762,9 +1777,9 @@ fn b7_join_indexed_affinity_boundaries_collations_without_rowid_self_join_and_ev
         let _ = b7_sql(
             "CREATE TABLE mm(k INTEGER, v INTEGER); CREATE INDEX mm_k ON mm(k); INSERT INTO mm VALUES (1,10),(1,20),(1,30),(2,40);",
         )?;
-        let mut mm_pad = "INSERT INTO mm VALUES (100,100)".to_string();
+        let mut mm_pad = Str::lit("INSERT INTO mm VALUES (100,100)");
         for i in 101..180u64 {
-            mm_pad.push_str(&format!(",({i},{i})"));
+            mm_pad.push_str(&Str::from(format!(",({i},{i})")));
         }
         let _ = b7_sql(&mm_pad)?;
         assert_eq!(
@@ -1810,14 +1825,14 @@ fn b7_join_indexed_affinity_boundaries_collations_without_rowid_self_join_and_ev
     }
 }
 
-pub fn b7_schema_sql(path: &str, s: &Schema, sql: &str) -> Result<String, Error> {
+pub fn b7_schema_sql(path: &str, s: &Schema, sql: &str) -> Result<Str, Error> {
     let p = Pager::open(path)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     let mut q = parse_select(sql)?;
     let mut out = Bytes::with_capacity(128);
     let _ = execute(p, &mut q, s, &mut out)?;
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 #[test]
@@ -1912,7 +1927,7 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
         let _fs = MemRoot::new();
 
         // (a) Expression indexes (lower(c), a + 1) on >= 64 rows must be skipped.
-        let mut ddl = "CREATE TABLE ei_l(id INTEGER PRIMARY KEY, a INTEGER, c TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE ei_l(id INTEGER PRIMARY KEY, a INTEGER, c TEXT);");
         ddl.push_str("CREATE TABLE ei_r(id INTEGER PRIMARY KEY, a INTEGER, c TEXT);");
         ddl.push_str("CREATE INDEX ix_c ON ei_r(c); CREATE INDEX ix_a ON ei_r(a);");
         ddl.push_str("INSERT INTO ei_l VALUES (1,10,'alpha'),(2,20,'BETA'),(3,30,'Gamma');");
@@ -1920,7 +1935,7 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
             "INSERT INTO ei_r VALUES (1,10,'alpha'),(2,20,'beta'),(3,30,'BETA'),(4,10,'other')",
         );
         for i in 5..86u64 {
-            ddl.push_str(&format!(",({i},{},'p{i}')", 1000 + i));
+            ddl.push_str(&Str::from(format!(",({i},{},'p{i}')", 1000 + i)));
         }
         // (b) Virtual generated columns in >= 64-row join (SELECT, ON, WHERE).
         ddl.push_str("; CREATE TABLE vg_l(id INTEGER PRIMARY KEY, a INTEGER);");
@@ -1929,7 +1944,7 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
         ddl.push_str("INSERT INTO vg_l VALUES (1,10),(2,20),(3,30),(4,5);");
         ddl.push_str("INSERT INTO vg_r(id, k, a) VALUES (1,10,1),(2,20,2),(3,30,3)");
         for i in 4..81u64 {
-            ddl.push_str(&format!(",({i},{},{i})", 100 + i));
+            ddl.push_str(&Str::from(format!(",({i},{},{i})", 100 + i)));
         }
         let _ = b7_sql(&ddl)?;
         let p = Pager::open("/db")?;
@@ -1945,13 +1960,13 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
             index_layout(
                 &s,
                 &DbIndex {
-                    name: "ix_low".to_string(),
-                    table: "ei_r".to_string(),
+                    name: Str::lit("ix_low"),
+                    table: Str::lit("ei_r"),
                     root: 99,
                     unique: false,
                     layout: empty_lay.clone(),
-                    sql: "CREATE INDEX ix_low ON ei_r(lower(c))".to_string(),
-                    predicate: String::new()
+                    sql: Str::lit("CREATE INDEX ix_low ON ei_r(lower(c))"),
+                    predicate: Str::new()
                 },
                 4,
                 &mut defs
@@ -1964,13 +1979,13 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
             index_layout(
                 &s,
                 &DbIndex {
-                    name: "ix_add".to_string(),
-                    table: "ei_r".to_string(),
+                    name: Str::lit("ix_add"),
+                    table: Str::lit("ei_r"),
                     root: 99,
                     unique: false,
                     layout: empty_lay,
-                    sql: "CREATE INDEX ix_add ON ei_r(a + 1)".to_string(),
-                    predicate: String::new()
+                    sql: Str::lit("CREATE INDEX ix_add ON ei_r(a + 1)"),
+                    predicate: Str::new()
                 },
                 4,
                 &mut defs
@@ -2101,7 +2116,7 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
         let _fs = MemRoot::new();
 
         // (d) Genuine multi-page (> 5,000 B on 4 KiB pages) overflowing rows.
-        let mut ddl = "CREATE TABLE ov_drv(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE ov_drv(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("CREATE TABLE ov_ipk(id INTEGER PRIMARY KEY, k INTEGER, big TEXT, raw BLOB);");
         ddl.push_str("INSERT INTO ov_drv VALUES (1,1),(2,2),(3,3),(4,50),(5,999);");
         ddl.push_str("INSERT INTO ov_ipk VALUES (1,1,printf('%6000s','A'),zeroblob(6000)),(2,2,printf('%6000s','B'),zeroblob(5500)),(3,3,'small',x'01')");
@@ -2109,7 +2124,7 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
             if i == 50 {
                 ddl.push_str(",(50,50,printf('%5200s','M'),x'00')");
             } else {
-                ddl.push_str(&format!(",({i},{},'p{i}',x'00')", 1000 + i));
+                ddl.push_str(&Str::from(format!(",({i},{},'p{i}',x'00')", 1000 + i)));
             }
         }
         ddl.push_str("; CREATE INDEX ov_ipk_k ON ov_ipk(k);");
@@ -2118,7 +2133,7 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
         );
         ddl.push_str("INSERT INTO ov_wr VALUES (1,1,printf('%6000s','W1')),(2,2,'sm'),(3,3,printf('%5500s','W3'))");
         for i in 4..85u64 {
-            ddl.push_str(&format!(",({i},{},'wp{i}')", 1000 + i));
+            ddl.push_str(&Str::from(format!(",({i},{},'wp{i}')", 1000 + i)));
         }
         ddl.push_str("; CREATE INDEX ov_wr_sk ON ov_wr(sk);");
         let _ = b7_sql(&ddl)?;
@@ -2180,9 +2195,11 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
         let _ = b7_sql(
             "CREATE TABLE ipk(id INTEGER PRIMARY KEY, v TEXT); CREATE TABLE rl(id INTEGER PRIMARY KEY, r REAL);",
         )?;
-        let mut si = "INSERT INTO ipk VALUES (1,'one'),(2,'two'),(0,'zero'),(-5,'neg'),(9007199254740992,'p53'),(9007199254740993,'p53p1'),(9223372036854774784,'near_max'),(9223372036854775807,'max'),(-9223372036854775808,'min')".to_string();
+        let mut si = Str::lit(
+            "INSERT INTO ipk VALUES (1,'one'),(2,'two'),(0,'zero'),(-5,'neg'),(9007199254740992,'p53'),(9007199254740993,'p53p1'),(9223372036854774784,'near_max'),(9223372036854775807,'max'),(-9223372036854775808,'min')",
+        );
         for i in 10..90u64 {
-            si.push_str(&format!(",({i},'p{i}')"));
+            si.push_str(&Str::from(format!(",({i},'p{i}')")));
         }
         let _ = b7_sql(&si)?;
         let _ = b7_sql(
@@ -2203,9 +2220,11 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
         )?;
         let _ =
             b7_sql("INSERT INTO bb1 VALUES (1,x'0102'),(2,x''),(3,x'00'),(4,'1'),(5,1),(6,NULL);")?;
-        let mut sb = "INSERT INTO bb2 VALUES (1,x'0102'),(2,x''),(3,x'00'),(4,'1'),(5,1),(6,1.0),(7,'01'),(8,NULL)".to_string();
+        let mut sb = Str::lit(
+            "INSERT INTO bb2 VALUES (1,x'0102'),(2,x''),(3,x'00'),(4,'1'),(5,1),(6,1.0),(7,'01'),(8,NULL)",
+        );
         for i in 10..90u64 {
-            sb.push_str(&format!(",({i},zeroblob({i}))"));
+            sb.push_str(&Str::from(format!(",({i},zeroblob({i}))")));
         }
         let _ = b7_sql(&sb)?;
         assert_eq!(
@@ -2220,9 +2239,11 @@ fn b7_join_multi_page_overflow_across_probe_paths_and_real_blob_text_affinity_bo
         let _ = b7_sql(
             "INSERT INTO tt1 VALUES (1,'1'),(2,'01'),(3,'1.0'),(4,1),(5,'2'),(6,'10'),(7,'15'),(8,'3'),(9,NULL);",
         )?;
-        let mut st = "INSERT INTO tt2 VALUES (1,'1'),(2,'01'),(3,'1.0'),(4,1),(5,'2'),(6,'10'),(7,'15'),(8,'3'),(9,NULL)".to_string();
+        let mut st = Str::lit(
+            "INSERT INTO tt2 VALUES (1,'1'),(2,'01'),(3,'1.0'),(4,1),(5,'2'),(6,'10'),(7,'15'),(8,'3'),(9,NULL)",
+        );
         for i in 10..90u64 {
-            st.push_str(&format!(",({i},'z{i}')"));
+            st.push_str(&Str::from(format!(",({i},'z{i}')")));
         }
         let _ = b7_sql(&st)?;
         assert_eq!(
@@ -2252,14 +2273,14 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE mr_s(id INTEGER PRIMARY KEY, k INTEGER);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE mr_s(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("CREATE TABLE mr_m(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("CREATE TABLE mr_b(id INTEGER PRIMARY KEY, k INTEGER);");
         ddl.push_str("INSERT INTO mr_s VALUES (1,1),(2,2);");
         ddl.push_str("INSERT INTO mr_m VALUES (1,1),(2,2);");
         ddl.push_str("INSERT INTO mr_b VALUES (1,1)");
         for i in 2..120u64 {
-            ddl.push_str(&format!(",({i},{i})"));
+            ddl.push_str(&Str::from(format!(",({i},{i})")));
         }
         let _ = b7_sql(&ddl)?;
         let p = Pager::open("/db")?;
@@ -2624,10 +2645,10 @@ fn b7_join_fallible_on_predicates_preserve_left_to_right_order() -> TestResult {
         assert!(matches!(b7_sql(l_inner_where), Err(Error::IntegerOverflow)));
         // Indexed base table must also not probe a later key past a fallible ON conjunct.
         let mut ddl =
-            "CREATE TABLE fo_l(t TEXT, k INTEGER); INSERT INTO fo_l VALUES ('x', 0);".to_string();
+            Str::lit("CREATE TABLE fo_l(t TEXT, k INTEGER); INSERT INTO fo_l VALUES ('x', 0);");
         ddl.push_str("CREATE TABLE fo_r(t TEXT, k INTEGER); INSERT INTO fo_r VALUES ('x', -9223372036854775808)");
         for i in 1..85u64 {
-            ddl.push_str(&format!(",('p{i}', {i})"));
+            ddl.push_str(&Str::from(format!(",('p{i}', {i})")));
         }
         ddl.push_str("; CREATE INDEX fo_rk ON fo_r(k);");
         let _ = b7_sql(&ddl)?;
@@ -2658,7 +2679,9 @@ fn b7_join_cross_join_ordering_fences_and_streaming_unindexed_outer() -> TestRes
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE ca(k INTEGER); CREATE TABLE cai(k INTEGER); CREATE INDEX cai_k ON cai(k);".to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE ca(k INTEGER); CREATE TABLE cai(k INTEGER); CREATE INDEX cai_k ON cai(k);",
+        );
         ddl.push_str("CREATE TABLE cb(k INTEGER); CREATE INDEX cb_k ON cb(k);");
         ddl.push_str("CREATE TABLE cc(k INTEGER);");
         ddl.push_str("INSERT INTO ca VALUES (1)");
@@ -2671,11 +2694,11 @@ fn b7_join_cross_join_ordering_fences_and_streaming_unindexed_outer() -> TestRes
         }
         ddl.push_str("; INSERT INTO cb VALUES (1)");
         for i in 2..85u64 {
-            ddl.push_str(&format!(",({i})"));
+            ddl.push_str(&Str::from(format!(",({i})")));
         }
         ddl.push_str("; INSERT INTO cc VALUES (1)");
         for i in 2..85u64 {
-            ddl.push_str(&format!(",({i})"));
+            ddl.push_str(&Str::from(format!(",({i})")));
         }
         ddl.push_str(";");
         let _ = b7_sql(&ddl)?;
@@ -2783,7 +2806,9 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE fa(k INTEGER); CREATE TABLE fb(k INTEGER); CREATE TABLE fc(k INTEGER); CREATE TABLE fd(k INTEGER);".to_string();
+        let mut ddl = Str::lit(
+            "CREATE TABLE fa(k INTEGER); CREATE TABLE fb(k INTEGER); CREATE TABLE fc(k INTEGER); CREATE TABLE fd(k INTEGER);",
+        );
         ddl.push_str("INSERT INTO fa VALUES (1)");
         for _ in 2..121u64 {
             ddl.push_str(",(1)");
@@ -3234,11 +3259,11 @@ pub fn int_lookup_contains(lookup: &IntLookup, target: i64) -> bool {
 
 #[test]
 fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResult {
-    let key_a = SipKey::from_bytes(&[
+    let key_a = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x00,
     ]);
-    let key_b = SipKey::from_bytes(&[
+    let key_b = SipKey::from_bytes([
         0xa5, 0x5a, 0xc3, 0x3c, 0x96, 0x69, 0x0f, 0xf0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde,
         0xf1,
     ]);
@@ -3532,19 +3557,24 @@ pub fn b7_lookup_run_idx(lookup: &Lookup, k: JoinKey, v: &OwnedVal) -> Option<u6
         },
         &mut bytes,
     );
-    let Some(slot) = lookup.positions.index_of(&bytes).ok_or(NotFound).ok() else {
+    let Some(slot) = lookup
+        .positions
+        .index_of_slice_opt(&bytes)
+        .ok_or(NotFound {})
+        .ok()
+    else {
         return None;
     };
-    Some(lookup.positions.values_view()[slot as usize])
+    Some(lookup.positions.values[slot as usize])
 }
 
 #[test]
 fn lookup_positions_keys_text_and_blob_rows_identically_across_distinct_sipkeys() -> TestResult {
-    let key_a = SipKey::from_bytes(&[
+    let key_a = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x00,
     ]);
-    let key_b = SipKey::from_bytes(&[
+    let key_b = SipKey::from_bytes([
         0xa5, 0x5a, 0xc3, 0x3c, 0x96, 0x69, 0x0f, 0xf0, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde,
         0xf1,
     ]);

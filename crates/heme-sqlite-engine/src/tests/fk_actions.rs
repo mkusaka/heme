@@ -375,10 +375,10 @@ pub fn fk_debt_test_rec(ordinal: u32, tag: &str) -> Violation {
 
 pub fn fk_debt_test_live_at(log: &ConstraintLog, v: &Violation) -> Option<u64> {
     let b = violation_key(v);
-    let Some(pos) = log.live.index_of(&b) else {
+    let Some(pos) = log.live.index_of_slice_opt(&b) else {
         return None;
     };
-    Some(log.live.values_view()[pos as usize])
+    Some(log.live.values[pos as usize])
 }
 
 #[test]
@@ -396,13 +396,16 @@ fn deferred_fk_backlog_keeps_immediate_live_zero_across_dml_and_failing_immediat
             CREATE TABLE other(id INTEGER PRIMARY KEY);
             PRAGMA foreign_keys=ON; BEGIN")?;
         for i in 1u64..49 {
-            let _ = db.exec(&format!("INSERT INTO dc VALUES({i}, {})", i + 1000))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO dc VALUES({i}, {})",
+                i + 1000
+            )))?;
         }
         assert!(db.session.rules.log.live.len() == 48 && db.session.rules.log.immediate_live == 0);
         let base_retained = db.session.rules.log.retained;
         let base_changes = db.session.rules.log.changes.len() as u64;
         for i in 1u64..17 {
-            let _ = db.exec(&format!("INSERT INTO other VALUES({i})"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO other VALUES({i})")))?;
         }
         check_session(&mut db.session, CheckTime::Statement)?;
         let commit_err = matches!(
@@ -449,14 +452,14 @@ fn deferred_fk_backlog_keeps_immediate_live_zero_across_dml_and_failing_immediat
         let _ = db.exec("ALTER TABLE dc ADD COLUMN extra INTEGER REFERENCES p(id)")?;
         assert_eq!(db.session.rules.log.changes.len() as u64, alt_changes + 2);
         assert!(db.session.rules.log.live.len() == 1 && db.session.rules.log.immediate_live == 0);
-        let alt_at = db.session.rules.log.live.values_view()[0];
+        let alt_at = db.session.rules.log.live.values[0];
         assert!(
             matches!(&db.session.rules.log.changes[alt_at as usize], DebtDelta::Open(v1) if v1.rule.ordinal == 1)
         );
         let _ = db.exec("ROLLBACK TO alt")?;
         assert_eq!(db.session.rules.log.changes.len() as u64, alt_changes);
         assert!(db.session.rules.log.live.len() == 1 && db.session.rules.log.immediate_live == 0);
-        let rest_at = db.session.rules.log.live.values_view()[0];
+        let rest_at = db.session.rules.log.live.values[0];
         assert!(
             matches!(&db.session.rules.log.changes[rest_at as usize], DebtDelta::Open(v2) if v2.rule.ordinal == 0)
         );
@@ -486,14 +489,17 @@ fn nested_savepoints_and_failing_dml_rewind_interleaved_open_and_resolve_deltas_
             CREATE TABLE ic(id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p(id));
             PRAGMA foreign_keys=ON; BEGIN")?;
         for i in 1u64..41 {
-            let _ = db.exec(&format!("INSERT INTO c VALUES({i}, {})", i + 1000))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO c VALUES({i}, {})",
+                i + 1000
+            )))?;
         }
         let _ = db.exec("SAVEPOINT s1")?;
         let ret_s1 = db.session.rules.log.retained;
         let chg_s1 = db.session.rules.log.changes.len() as u64;
         assert!(db.session.rules.log.live.len() == 40 && db.session.rules.log.immediate_live == 0);
         for &id in [1i64, 2i64, 10i64, 20i64].iter() {
-            let _ = db.exec(&format!("DELETE FROM c WHERE id={id}"))?;
+            let _ = db.exec(&Str::from(format!("DELETE FROM c WHERE id={id}")))?;
         }
         let _ = db.exec(
             "INSERT INTO p VALUES(1005); INSERT INTO c VALUES(41, 1041), (42, 1042), (1, 2001)",
@@ -534,7 +540,7 @@ fn nested_savepoints_and_failing_dml_rewind_interleaved_open_and_resolve_deltas_
         let bad_commit = matches!(db.exec("COMMIT"), Err(Error::Constraint));
         assert!(bad_commit);
         for i in 1u64..41 {
-            let _ = db.exec(&format!("INSERT INTO p VALUES({})", i + 1000))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO p VALUES({})", i + 1000)))?;
         }
         assert!(db.session.rules.log.live.len() == 0 && db.session.rules.log.immediate_live == 0);
         let _ = db.exec("RELEASE s1")?;
@@ -640,7 +646,7 @@ fn constraint_log_rewind_compaction_and_clear_debt_recovery_preserve_exact_state
 
 #[test]
 fn constraint_log_with_key_tracks_rewinds_and_compacts_debt_with_a_non_zero_sipkey() -> TestResult {
-    let key = SipKey::from_bytes(&[
+    let key = SipKey::from_bytes([
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
         0x01,
     ]);
@@ -695,7 +701,7 @@ fn constraint_log_with_key_tracks_rewinds_and_compacts_debt_with_a_non_zero_sipk
 
 #[test]
 fn keyed_writer_admission_preserve_classes_and_fk_reset_accept_a_non_zero_sipkey() -> TestResult {
-    let key = SipKey::from_bytes(&[
+    let key = SipKey::from_bytes([
         0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x18, 0x29, 0x3a, 0x4b, 0x5c, 0x6d, 0x7e, 0x8f,
         0x90,
     ]);
@@ -704,7 +710,7 @@ fn keyed_writer_admission_preserve_classes_and_fk_reset_accept_a_non_zero_sipkey
 
         let mut script = Bytes::with_capacity(4096);
         for i in 0u64..20 {
-            script.extend_from_slice(format!("CREATE TABLE T_{i}(id INTEGER PRIMARY KEY, u INT UNIQUE, k INT); CREATE INDEX Ix_{i} ON t_{i}(k);").as_bytes());
+            script.extend_from_slice(Str::from(format!("CREATE TABLE T_{i}(id INTEGER PRIMARY KEY, u INT UNIQUE, k INT); CREATE INDEX Ix_{i} ON t_{i}(k);")).as_bytes());
         }
         assert_eq!(&*write_test_script(&bytes_to_str(&script)?)?, "");
         {
@@ -763,7 +769,10 @@ fn deferred_fk_reconciliation_indexes_parent_keys_and_skips_unrelated_or_non_key
             CREATE TABLE other(id INTEGER PRIMARY KEY);
             PRAGMA foreign_keys=ON; BEGIN")?;
         for i in 1u64..101 {
-            let _ = db.exec(&format!("INSERT INTO c VALUES({i}, {})", i + 1000))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO c VALUES({i}, {})",
+                i + 1000
+            )))?;
         }
         assert!(db.session.rules.log.live.len() == 100 && db.session.rules.log.repair_checks == 0);
         assert!(
@@ -771,9 +780,9 @@ fn deferred_fk_reconciliation_indexes_parent_keys_and_skips_unrelated_or_non_key
                 && !db.session.rules.log.repair_idx[0].index_valid
         );
         for i in 1u64..17 {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO other VALUES({i}); INSERT INTO p2 VALUES({i})"
-            ))?;
+            )))?;
         }
         assert!(
             db.session.rules.log.repair_checks == 0
@@ -786,17 +795,20 @@ fn deferred_fk_reconciliation_indexes_parent_keys_and_skips_unrelated_or_non_key
                 && db.session.rules.log.repair_idx[0].index_scans == 100
         );
         for i in 2u64..18 {
-            let _ = db.exec(&format!("INSERT INTO p VALUES({i}, 'a')"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO p VALUES({i}, 'a')")))?;
         }
         for i in 1u64..18 {
-            let _ = db.exec(&format!("UPDATE p SET note='b' WHERE id={i}"))?;
+            let _ = db.exec(&Str::from(format!("UPDATE p SET note='b' WHERE id={i}")))?;
         }
         assert!(
             db.session.rules.log.repair_checks == 0
                 && db.session.rules.log.repair_idx[0].index_scans == 100
         );
         for i in 1u64..101 {
-            let _ = db.exec(&format!("INSERT INTO p VALUES({}, 'ok')", i + 1000))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO p VALUES({}, 'ok')",
+                i + 1000
+            )))?;
         }
         assert!(db.session.rules.log.live.len() == 0 && db.session.rules.log.repair_checks == 100);
         assert!(db.session.rules.log.repair_idx[0].index_scans <= 320);
@@ -899,7 +911,10 @@ fn deferred_fk_reconciliation_handles_composite_keys_savepoints_bulk_promotion_a
         assert!(statement_run(db, "PRAGMA foreign_key_check")? == StepResult::Done);
         let _ = db.exec("BEGIN")?;
         for i in 1u64..21 {
-            let _ = db.exec(&format!("INSERT INTO cs VALUES({i}, {})", i + 100))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO cs VALUES({i}, {})",
+                i + 100
+            )))?;
         }
         let _ = db.exec("INSERT INTO ps VALUES(1); SAVEPOINT s1; INSERT INTO ps VALUES(105)")?;
         assert!(
@@ -935,14 +950,14 @@ fn deferred_fk_reconciliation_handles_composite_keys_savepoints_bulk_promotion_a
         let _ = db.exec("ROLLBACK")?;
         let _ = db.exec("BEGIN")?;
         for i in 1u64..21 {
-            let _ = db.exec(&format!("INSERT INTO cs VALUES({i}, {i})"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO cs VALUES({i}, {i})")))?;
         }
         let _ = db.exec("INSERT INTO ps VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),(13),(14),(15),(16),(17),(18),(19),(20)")?;
         assert!(db.session.rules.log.live.len() == 0 && db.session.rules.log.repair_checks == 20);
         assert_eq!(db.session.rules.log.repair_idx[0].index_scans, 0);
         let _ = db.exec("COMMIT; BEGIN")?;
         for i in 21u64..41 {
-            let _ = db.exec(&format!("INSERT INTO cs VALUES({i}, {i})"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO cs VALUES({i}, {i})")))?;
         }
         let _ = db.exec("INSERT INTO ps VALUES(999)")?;
         assert!(
@@ -1061,7 +1076,7 @@ fn deferred_fk_reconciliation_preserves_override_state_across_savepoints_and_res
 #[test]
 fn deferred_fk_debtrepair_maps_work_past_sm_small_max_with_a_non_zero_sipkey_across_clear_and_reset()
 -> TestResult {
-    let key = SipKey::from_bytes(&[
+    let key = SipKey::from_bytes([
         0x31, 0x42, 0x53, 0x64, 0x75, 0x86, 0x97, 0xa8, 0xb9, 0xca, 0xdb, 0xec, 0xfd, 0x0e, 0x1f,
         0x20,
     ]);
@@ -1072,13 +1087,16 @@ fn deferred_fk_debtrepair_maps_work_past_sm_small_max_with_a_non_zero_sipkey_acr
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         for i in 0u64..8 {
-            let _ = db.exec(&format!("CREATE TABLE p{i}(id INTEGER PRIMARY KEY);
-                CREATE TABLE c{i}(id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p{i}(id) DEFERRABLE INITIALLY DEFERRED)"))?;
+            let _ = db.exec(&Str::from(format!("CREATE TABLE p{i}(id INTEGER PRIMARY KEY);
+                CREATE TABLE c{i}(id INTEGER PRIMARY KEY, pid INTEGER REFERENCES p{i}(id) DEFERRABLE INITIALLY DEFERRED)")))?;
         }
         // Populate rule_slots past SM_SMALL_MAX (4), then roll back to 0 to trigger debt_repair_reset.
         let _ = db.exec("PRAGMA foreign_keys=ON; BEGIN; SAVEPOINT s0")?;
         for i in 0u64..8 {
-            let _ = db.exec(&format!("INSERT INTO c{i} VALUES(1, {})", 500 + i))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO c{i} VALUES(1, {})",
+                500 + i
+            )))?;
         }
         assert!(
             db.session.rules.log.live.len() == 8
@@ -1091,10 +1109,16 @@ fn deferred_fk_debtrepair_maps_work_past_sm_small_max_with_a_non_zero_sipkey_acr
         assert_eq!(db.session.rules.log.repair_idx[0].index_map.len(), 0);
         // Promote rule_slots (8), hint_slots (1 rule + 8 keys = 9), and index_map (13 + 14 = 27) past SM_SMALL_MAX.
         for i in 1u64..13 {
-            let _ = db.exec(&format!("INSERT INTO c0 VALUES({i}, {})", 100 + i))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO c0 VALUES({i}, {})",
+                100 + i
+            )))?;
         }
         for i in 1u64..8 {
-            let _ = db.exec(&format!("INSERT INTO c{i} VALUES(1, {})", 100 + i))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO c{i} VALUES(1, {})",
+                100 + i
+            )))?;
         }
         assert!(
             db.session.rules.log.live.len() == 19
@@ -1122,14 +1146,17 @@ fn deferred_fk_debtrepair_maps_work_past_sm_small_max_with_a_non_zero_sipkey_acr
         );
         // Drain remaining debt to trigger debt_repair_reset (drop_storage = true), then repopulate past SM_SMALL_MAX and commit.
         for i in 1u64..8 {
-            let _ = db.exec(&format!("INSERT INTO p{i} VALUES({})", 100 + i))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO p{i} VALUES({})", 100 + i)))?;
         }
         assert!(db.session.rules.log.live.len() == 0 && db.session.rules.log.repair_checks == 19);
         assert_eq!(db.session.rules.log.repair_idx[0].rule_slots.len(), 0);
         assert_eq!(db.session.rules.log.repair_idx[0].hint_slots.len(), 0);
         assert_eq!(db.session.rules.log.repair_idx[0].index_map.len(), 0);
         for i in 0u64..8 {
-            let _ = db.exec(&format!("INSERT INTO c{i} VALUES(20, {})", 200 + i))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO c{i} VALUES(20, {})",
+                200 + i
+            )))?;
         }
         assert!(
             db.session.rules.log.live.len() == 8
@@ -1142,7 +1169,7 @@ fn deferred_fk_debtrepair_maps_work_past_sm_small_max_with_a_non_zero_sipkey_acr
                 && db.session.rules.log.repair_idx[0].index_map.len() == 16
         );
         for i in 1u64..8 {
-            let _ = db.exec(&format!("INSERT INTO p{i} VALUES({})", 200 + i))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO p{i} VALUES({})", 200 + i)))?;
         }
         let _ = db.exec("COMMIT")?;
         assert!(statement_run(db, "PRAGMA foreign_key_check")? == StepResult::Done);
@@ -1158,7 +1185,7 @@ fn incoming_fk_checks_and_actions_on_parent_delete_and_update_seek_without_rowid
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     // 1. O(log N) page-request proof for parent DELETE with WITHOUT ROWID child PK prefix AND rowid child index vs unindexed child.
-    let db = Database::open_rw(&format!("{dir}/fk.db"))?;
+    let db = Database::open_rw(&Str::from(format!("{dir}/fk.db")))?;
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
     let _ = db.exec("    PRAGMA page_size = 512;

@@ -90,8 +90,8 @@ pub fn ww_backfill_safe(
         return Err(Error::Corrupt);
     }
     write_shm_u32(p, GUARD_SHM_ATTEMPTED, mx_safe)?;
-    let keys = latest.keys_view();
-    let vals = latest.values_view();
+    let keys = &latest.keys;
+    let vals = &latest.values;
     let mut one: Option<u32> = None;
     for i in 0..keys.len() as u64 {
         let page = keys[i as usize];

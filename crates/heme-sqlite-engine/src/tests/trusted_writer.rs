@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn tw_format_rows(rs: &RowSet) -> String {
+pub fn tw_format_rows(rs: &RowSet) -> Str {
     let mut text = Bytes::new();
     for r in 0..rs.rows.len() as u64 {
         for c in 0..rs.rows[r as usize].vals.len() as u64 {
@@ -11,10 +11,10 @@ pub fn tw_format_rows(rs: &RowSet) -> String {
         }
         text.push(b'\n');
     }
-    bytes_to_str(&text).unwrap_or_else(|_| "<bad>".to_string())
+    bytes_to_str(&text).unwrap_or_else(|_| Str::lit("<bad>"))
 }
 
-pub fn tw_query_tsv(db: &mut Database, sql: &str) -> Result<(String, Plan), Error> {
+pub fn tw_query_tsv(db: &mut Database, sql: &str) -> Result<(Str, Plan), Error> {
     let rs = db.query(sql)?;
     let plan = rs.outcome.plan;
     Ok((tw_format_rows(&rs), plan))
@@ -24,7 +24,7 @@ pub fn tw_query_params_tsv(
     db: &mut Database,
     sql: &str,
     params: &[OwnedVal],
-) -> Result<(String, Plan), Error> {
+) -> Result<(Str, Plan), Error> {
     let rs = db.query_params(sql, params)?;
     let plan = rs.outcome.plan;
     Ok((tw_format_rows(&rs), plan))
@@ -353,13 +353,13 @@ fn trusted_writer_count_parity_vs_open_writer_and_fast_path_gating() -> TestResu
                  (6, 10, 2, 8, 'dave', '40', 2, 1);
              CREATE TABLE cmulti(id INTEGER PRIMARY KEY, k INT, pad TEXT);
              CREATE INDEX ix_cm ON cmulti(k);";
-        let mut ins_m = "INSERT INTO cmulti VALUES".to_string();
+        let mut ins_m = Str::lit("INSERT INTO cmulti VALUES");
         for i in 1i64..201 {
             if i > 1 {
                 ins_m.push_str(",");
             }
             let k = i % 7;
-            ins_m.push_str(&format!("({i},{k},'pppppppppppppppppppp')"));
+            ins_m.push_str(&Str::from(format!("({i},{k},'pppppppppppppppppppp')")));
         }
         {
             let seed = Database::open_writer("/tw_cnt_seed.db", "")?;
@@ -416,8 +416,8 @@ fn trusted_writer_count_parity_vs_open_writer_and_fast_path_gating() -> TestResu
             "SELECT count(*) FROM cmulti WHERE k = 3",
         ];
         for &fp in [1u64, 0u64].iter() {
-            let _ = dbu.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}"))?;
-            let _ = dbt.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}"))?;
+            let _ = dbu.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}")))?;
+            let _ = dbt.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}")))?;
             for &sql in queries.iter() {
                 let (wu, _) = tw_query_tsv(dbu, sql)?;
                 let (wt, _) = tw_query_tsv(dbt, sql)?;
@@ -1027,7 +1027,7 @@ fn trusted_writer_untrusted_open_and_open_writer_never_use_stale_or_short_second
             let h = &mut *h_scope;
             assert!(!h.session.trusted && !h.session.facts.trusted);
             for &fp in [1u64, 0u64].iter() {
-                let _ = h.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}"))?;
+                let _ = h.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}")))?;
                 assert_eq!(
                     connection_int(h, "SELECT count(*) FROM cs WHERE k = 'ztag1'")?,
                     1
@@ -1069,7 +1069,7 @@ fn trusted_writer_untrusted_open_and_open_writer_never_use_stale_or_short_second
             let h = &mut *h_scope;
             assert!(!h.session.trusted && !h.session.facts.trusted);
             for &fp in [1u64, 0u64].iter() {
-                let _ = h.exec(&format!("PRAGMA bsqlite_fast_paths = {fp}"))?;
+                let _ = h.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths = {fp}")))?;
                 assert_eq!(connection_int(h, "SELECT count(*) FROM cm")?, 3);
             }
         }
@@ -1122,9 +1122,9 @@ fn partial_index_qualified_predicate_update_maintenance_and_implied_indexed_by()
                 } else {
                     "PRAGMA foreign_keys = OFF;"
                 };
-                let _ = db.exec(&format!(
+                let _ = db.exec(&Str::from(format!(
                     "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; {fk_sql}"
-                ))?;
+                )))?;
                 let _ = db.exec("CREATE TABLE project (id TEXT PRIMARY KEY);")?;
                 let _ = db.exec("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, time_updated INTEGER NOT NULL, time_suspended INTEGER, revert TEXT, doorbell INTEGER DEFAULT 0 NOT NULL, FOREIGN KEY (project_id) REFERENCES project(id) ON DELETE CASCADE);")?;
                 let _ = db.exec("CREATE INDEX IF NOT EXISTS session_v2_doorbell_idx ON session_v2 (id) WHERE `session_v2`.`doorbell` = 1;")?;

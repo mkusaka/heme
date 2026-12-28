@@ -27,7 +27,7 @@ pub fn mem_run(sql: &str) -> Result<Outcome, Error> {
     execute(p, &mut q, &s, &mut out)
 }
 
-pub fn mem_sql(sql: &str) -> Result<String, Error> {
+pub fn mem_sql(sql: &str) -> Result<Str, Error> {
     let p = Pager::open("/m.db")?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
@@ -35,22 +35,22 @@ pub fn mem_sql(sql: &str) -> Result<String, Error> {
     let mut q = parse_select(sql)?;
     let mut out = Bytes::with_capacity(512);
     let _ = execute(p, &mut q, &s, &mut out)?;
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 /// The failure text of one query, or `"ok"`.
-pub fn mem_error(sql: &str) -> String {
+pub fn mem_error(sql: &str) -> Str {
     (match 'try_1: {
         let _ = match mem_sql(sql) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
-        Ok("ok".to_string())
+        Ok(Str::lit("ok"))
     } {
         Ok(v) => v,
         Err(e) => error_text(e),
     })
-    .to_string()
+    .to_text()
 }
 
 // Adapted helper: the frozen Pager's page_size and usable fields are the
@@ -351,7 +351,7 @@ fn a_clipped_projection_can_advance_revisit_a_real_and_rewind_the_overflow_chain
         let text = bytes_to_str(&z)?;
         assert_eq!(
             &*bytes_to_str(&out)?,
-            &*format!("{text}\t5.0\t5.0\t{text}\t5.0\n")
+            &*Str::from(format!("{text}\t5.0\t5.0\t{text}\t5.0\n"))
         );
         // Root once, overflow twice (one backward projection).
         assert_eq!(p.requests, before + 1 + 2 * 7);
@@ -359,22 +359,22 @@ fn a_clipped_projection_can_advance_revisit_a_real_and_rewind_the_overflow_chain
     }
 }
 
-pub fn mem_repeat_str(n: u64, ch: u8) -> String {
-    let mut out = String::new();
+pub fn mem_repeat_str(n: u64, ch: u8) -> Str {
+    let mut out = Str::new();
     let unit = match ch {
-        b'a' => "a".to_string(),
-        b'b' => "b".to_string(),
-        b'd' => "d".to_string(),
-        b'k' => "k".to_string(),
-        b'm' => "m".to_string(),
-        b'p' => "p".to_string(),
-        b'q' => "q".to_string(),
-        b'r' => "r".to_string(),
-        b'x' => "x".to_string(),
-        b'y' => "y".to_string(),
-        b'Y' => "Y".to_string(),
-        b'Z' => "Z".to_string(),
-        _ => "?".to_string(),
+        b'a' => Str::lit("a"),
+        b'b' => Str::lit("b"),
+        b'd' => Str::lit("d"),
+        b'k' => Str::lit("k"),
+        b'm' => Str::lit("m"),
+        b'p' => Str::lit("p"),
+        b'q' => Str::lit("q"),
+        b'r' => Str::lit("r"),
+        b'x' => Str::lit("x"),
+        b'y' => Str::lit("y"),
+        b'Y' => Str::lit("Y"),
+        b'Z' => Str::lit("Z"),
+        _ => Str::lit("?"),
     };
     for _ in 0..n {
         out.push_str(&unit);
@@ -463,10 +463,12 @@ fn push_span_reuses_numeric_scratch_across_spilled_widths_boundaries_and_rows() 
             parse_select("SELECT i8, fv, i2, i1, rf, i6, i1, i8 FROM sp ORDER BY id+0")?;
         let mut out_mat = Bytes::new();
         let _ = execute(p, &mut q_mat, &s, &mut out_mat)?;
-        let got_stream = bytes_to_str(&out_stream).unwrap_or_else(|_| "<bad>".to_string());
-        let got_mat = bytes_to_str(&out_mat).unwrap_or_else(|_| "<bad>".to_string());
+        let got_stream = bytes_to_str(&out_stream).unwrap_or_else(|_| Str::lit("<bad>"));
+        let got_mat = bytes_to_str(&out_mat).unwrap_or_else(|_| Str::lit("<bad>"));
         assert_eq!(&*got_stream, &*got_mat);
-        let want = "-9223372036854775807\t-123456.789\t-12345\t-42\t7.0\t140737488355327\t-42\t-9223372036854775807\n9223372036854775807\t3.25\t32000\t12\t-9.0\t-140737488355328\t12\t9223372036854775807\n0\t-0.5\t1\t0\t1.0\t4611686018427387903\t0\t0\n".to_string();
+        let want = Str::lit(
+            "-9223372036854775807\t-123456.789\t-12345\t-42\t7.0\t140737488355327\t-42\t-9223372036854775807\n9223372036854775807\t3.25\t32000\t12\t-9.0\t-140737488355328\t12\t9223372036854775807\n0\t-0.5\t1\t0\t1.0\t4611686018427387903\t0\t0\n",
+        );
         assert_eq!(&*got_stream, &*want);
         Ok(())
     }

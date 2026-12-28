@@ -2,9 +2,13 @@ use super::*;
 
 // Rowids 1..16384, each with a 10-byte name: about 70 table pages.
 pub fn cache_rows() -> Result<(), Error> {
-    let mut script = "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, name TEXT); INSERT INTO t VALUES(1, 0, 'name000001');".to_string();
+    let mut script = Str::lit(
+        "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT, name TEXT); INSERT INTO t VALUES(1, 0, 'name000001');",
+    );
     for i in 0u64..14 {
-        script = format!("{script} INSERT INTO t(v, name) SELECT v, name FROM t;");
+        script = Str::from(format!(
+            "{script} INSERT INTO t(v, name) SELECT v, name FROM t;"
+        ));
     }
     let _ = write_test_script(&script)?;
     Ok(())
@@ -56,7 +60,7 @@ fn cache_size_answers_the_default_budget_takes_pages_or_kib_and_shrinks_a_warm_r
             assert_eq!(
                 connection_int(
                     db,
-                    &format!("SELECT length(name) FROM t WHERE k={}", k * 263)
+                    &Str::from(format!("SELECT length(name) FROM t WHERE k={}", k * 263))
                 )?,
                 10
             );
@@ -67,7 +71,10 @@ fn cache_size_answers_the_default_budget_takes_pages_or_kib_and_shrinks_a_warm_r
         assert_eq!(cache_setting(db, "PRAGMA main.cache_size")?, -40);
         for k in 1..61i64 {
             assert_eq!(
-                connection_int(db, &format!("SELECT k FROM t WHERE k={}", k * 263))?,
+                connection_int(
+                    db,
+                    &Str::from(format!("SELECT k FROM t WHERE k={}", k * 263))
+                )?,
                 k * 263
             );
             assert!(db.session.pager.pool.frames.len() <= 10);

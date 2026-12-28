@@ -584,7 +584,7 @@ pub fn sub_in_tvf_arg(q: &Query, target: ExprId) -> bool {
 
 pub fn clone_outer_null(o: &OuterScope) -> OuterScope {
     OuterScope {
-        name: o.name.to_string(),
+        name: o.name.to_text(),
         cols: o.cols.clone(),
         vals: vec![OwnedVal::Null; o.cols.len()],
         rowid: 0,
@@ -717,7 +717,7 @@ pub fn sub_refs_enclosing_alias(
             }
             let nc = scols.len() as u64;
             probe_extra.push(OuterScope {
-                name: sname.to_string(),
+                name: sname.to_text(),
                 cols: scols,
                 vals: vec![OwnedVal::Null; nc as usize],
                 rowid: 0,
@@ -772,7 +772,7 @@ pub fn sub_refs_enclosing_alias(
                 }
                 if !clash {
                     sib_cols.push(result_column(
-                        CompactString::from(sal),
+                        Str::from(sal),
                         Affinity::None,
                         Collation::Binary,
                         sib_cols.len() as u64,
@@ -783,7 +783,7 @@ pub fn sub_refs_enclosing_alias(
         if !sib_cols.is_empty() {
             let nc = sib_cols.len() as u64;
             probe_extra.push(OuterScope {
-                name: String::new(),
+                name: Str::new(),
                 cols: sib_cols,
                 vals: vec![OwnedVal::Null; nc as usize],
                 rowid: 0,
@@ -800,9 +800,9 @@ pub fn sub_refs_enclosing_alias(
             });
         }
         let synth = OuterScope {
-            name: String::new(),
+            name: Str::new(),
             cols: vec![result_column(
-                CompactString::from(alias),
+                Str::from(alias),
                 Affinity::None,
                 Collation::Binary,
                 0,

@@ -16,7 +16,7 @@ pub enum UpsertEffect {
 pub struct UpsertArm {
     pub unique: Option<TreeId>,
     pub effect: UpsertEffect,
-    pub mentioned: Vec<String>,
+    pub mentioned: Vec<Str>,
     pub indexes: Vec<TreeId>,
     pub touches_pk: bool,
     pub fast_terms: bool,
@@ -432,9 +432,9 @@ pub fn upsert_source(q: &mut Query, alias: &str) -> Result<(), Error> {
         return Err(Error::Unsupported);
     }
     q.sources.push(Source {
-        name: alias.to_string(),
+        name: alias.to_text(),
         alias: None,
-        sql: String::new(),
+        sql: Str::new(),
         join: JoinKind::First,
         on: None,
         using_cols: Vec::new(),
@@ -471,7 +471,7 @@ pub fn conflict_target(
             expr: e,
             alias: None,
             is_star: false,
-            label: String::new(),
+            label: Str::new(),
         });
         let _ = p.consume("ASC") || p.consume("DESC");
         if !p.punct(b',') {
@@ -620,7 +620,7 @@ pub fn plan_upsert(
         };
         p.expect("DO")?;
         charge(&mut bytes, 1024)?;
-        let mut mentioned: Vec<String> = Vec::new();
+        let mut mentioned: Vec<Str> = Vec::new();
         let mut indexes: Vec<TreeId> = Vec::new();
         let mut touches_pk = false;
         let mut fast_terms = false;

@@ -127,7 +127,7 @@ fn wal_shm_map_commits_publish_through_the_writable_map_keep_a_writer_locked_pin
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w1 = Database::open_writer(&path, dir)?;
         let mut w1_scope = Scoped::new(w1, Database::close);
@@ -148,7 +148,7 @@ fn wal_shm_map_commits_publish_through_the_writable_map_keep_a_writer_locked_pin
             round += 1;
             let w: u8 = if round % 2 == 0 { 1 } else { 2 };
             if w == 1 {
-                let _ = w1.exec(&format!("INSERT INTO t VALUES({}, {round}, zeroblob(600)); UPDATE t SET v=v+1 WHERE k=1", round + 10))?;
+                let _ = w1.exec(&Str::from(format!("INSERT INTO t VALUES({}, {round}, zeroblob(600)); UPDATE t SET v=v+1 WHERE k=1", round + 10)))?;
                 assert!(!w1.session.pager.read_lock_held && !w1.session.pager.tx_write_lock);
                 let fd = wr_fd_published(&mut w1.session.pager)?;
                 assert!(matches!(fd, Some(_)) && fd == w1.session.pager.wal_token);
@@ -156,7 +156,7 @@ fn wal_shm_map_commits_publish_through_the_writable_map_keep_a_writer_locked_pin
                     matches!(w1.session.pager.lease.guard, Guard::Live(pin) if fd == Some(pin.published))
                 );
             } else {
-                let _ = w2.exec(&format!("BEGIN; INSERT INTO t VALUES({}, {round}, zeroblob(900)); UPDATE t SET v=v+1 WHERE k=1; COMMIT", round + 10))?;
+                let _ = w2.exec(&Str::from(format!("BEGIN; INSERT INTO t VALUES({}, {round}, zeroblob(900)); UPDATE t SET v=v+1 WHERE k=1; COMMIT", round + 10)))?;
                 let fd = wr_fd_published(&mut w2.session.pager)?;
                 assert!(matches!(fd, Some(_)) && fd == w2.session.pager.wal_token);
             }
@@ -189,7 +189,7 @@ fn wal_shm_map_an_aborted_writer_s_leftover_slots_are_cleaned_before_the_next_ma
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -255,7 +255,7 @@ fn wal_shm_map_commits_past_region_zero_a_truncating_checkpoint_and_a_mode_round
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -265,10 +265,10 @@ fn wal_shm_map_commits_past_region_zero_a_truncating_checkpoint_and_a_mode_round
         let mut i = 0i64;
         while i < 2100 {
             i += 1;
-            let _ = w.exec(&format!(
+            let _ = w.exec(&Str::from(format!(
                 "INSERT INTO t VALUES({}, {i}, zeroblob(3000))",
                 i + 10
-            ))?;
+            )))?;
         }
         let Some(tok) = w.session.pager.wal_token else {
             return Err(Error::Corrupt.into());
@@ -316,7 +316,7 @@ fn wal_shm_map_locking_mode_exclusive_holds_the_lease_across_statements_and_norm
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -330,7 +330,7 @@ fn wal_shm_map_locking_mode_exclusive_holds_the_lease_across_statements_and_norm
         let mut k = 0i64;
         while k < 5 {
             k += 1;
-            let _ = w.exec(&format!("UPDATE t SET v={k} WHERE k=1"))?;
+            let _ = w.exec(&Str::from(format!("UPDATE t SET v={k} WHERE k=1")))?;
             assert_eq!(wr_int(w, "SELECT v FROM t WHERE k=1")?, k);
             assert!(
                 !w.session.pager.read_lock_held
@@ -383,7 +383,7 @@ fn wal_shm_map_locking_mode_exclusive_holds_the_lease_across_statements_and_norm
 /// read-only reader attach at its mxFrame (> 0): one at or below it, or with
 /// `exact`, one equal to it.
 pub fn wr_mark(path: &str, exact: bool) -> Result<bool, Error> {
-    let shm = wc_read(&format!("{path}-shm"))?;
+    let shm = wc_read(&Str::from(format!("{path}-shm")))?;
     let mx = le32(&shm, 16)?;
     if mx == 0 {
         return Ok(false);
@@ -429,7 +429,7 @@ fn wal_shm_map_the_first_mapped_commit_after_a_reset_installs_a_read_mark_at_mxf
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -466,7 +466,7 @@ fn wal_shm_map_restart_then_exclusive_and_normal_reloads_the_snapshot_and_keeps_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -513,7 +513,7 @@ fn wal_shm_map_an_exclusive_writer_s_auto_checkpoint_truncates_the_log() -> Test
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -525,10 +525,10 @@ fn wal_shm_map_an_exclusive_writer_s_auto_checkpoint_truncates_the_log() -> Test
         let mut k = 0i64;
         while k < 10 {
             k += 1;
-            let _ = w.exec(&format!(
+            let _ = w.exec(&Str::from(format!(
                 "INSERT INTO t VALUES({}, {k}, zeroblob(300))",
                 k + 10
-            ))?;
+            )))?;
             let len = slot_len(w.session.pager.files.wal)?;
             if len == 0 {
                 emptied += 1;
@@ -559,7 +559,7 @@ fn wal_shm_map_exclusive_then_journal_mode_wal_on_a_rollback_database_keeps_the_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
@@ -670,7 +670,7 @@ fn wal_shm_map_an_exclusive_wal_lease_reads_writes_and_commits_through_its_held_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -681,7 +681,7 @@ fn wal_shm_map_an_exclusive_wal_lease_reads_writes_and_commits_through_its_held_
                 && matches!(w.session.pager.lease.guard, Guard::IdleLocked)
         );
         let _ = w.exec("UPDATE t SET v=1 WHERE k=1; BEGIN; UPDATE t SET v=2 WHERE k=1")?;
-        fs::rename(&path, &format!("{dir}/old"))?;
+        fs::rename(&path, &Str::from(format!("{dir}/old")))?;
         fs::write(&path, &[])?;
         // Like stock SQLite, the lease keeps to its held descriptors, in and
         // out of the transaction: its DMS and main locks bar any retirement.
@@ -704,7 +704,7 @@ fn wal_shm_map_an_exclusive_wal_lease_reads_writes_and_commits_through_its_held_
         // The replacement name is never touched.
         assert_eq!(fs::stat(&path)?.len, 0);
         fs::remove(&path)?;
-        fs::rename(&format!("{dir}/old"), &path)?;
+        fs::rename(&Str::from(format!("{dir}/old")), &path)?;
         assert!(
             wr_int(w, "SELECT count(*) FROM t")? == 4
                 && wr_int(w, "SELECT v FROM t WHERE k=1")? == 2
@@ -857,7 +857,7 @@ fn wal_shm_map_a_shared_writer_s_prepared_autocommit_insert_commits_through_its_
 
 /// Whether both 48-byte index header copies on disk are zero.
 pub fn wr_headers_zero(path: &str) -> Result<bool, Error> {
-    let shm = wc_read(&format!("{path}-shm"))?;
+    let shm = wc_read(&Str::from(format!("{path}-shm")))?;
     if shm.len() < 96 {
         return Ok(false);
     }
@@ -882,7 +882,7 @@ fn wal_shm_map_exclusive_commits_leave_both_index_header_copies_zero_and_a_handb
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -891,7 +891,7 @@ fn wal_shm_map_exclusive_commits_leave_both_index_header_copies_zero_and_a_handb
         assert!(wr_text(w, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         let mut k = 10i64;
         while k < 14 {
-            let _ = w.exec(&format!("INSERT INTO t VALUES({k}, {k}, '')"))?;
+            let _ = w.exec(&Str::from(format!("INSERT INTO t VALUES({k}, {k}, '')")))?;
             assert!(wr_headers_zero(&path)?);
             k += 1;
         }
@@ -916,11 +916,11 @@ fn wal_shm_map_exclusive_commits_leave_both_index_header_copies_zero_and_a_handb
 /// Move the database name aside and leave an empty file in its place, or put it back.
 pub fn wr_move(path: &str, dir: &str, away: bool) -> Result<(), IoError> {
     if away {
-        fs::rename(path, &format!("{dir}/old"))?;
+        fs::rename(path, &Str::from(format!("{dir}/old")))?;
         fs::write(path, &[])
     } else {
         fs::remove(path)?;
-        fs::rename(&format!("{dir}/old"), path)
+        fs::rename(&Str::from(format!("{dir}/old")), path)
     }
 }
 
@@ -935,7 +935,7 @@ fn wal_shm_map_an_exclusive_wal_lease_runs_commit_rollback_and_pragmas_under_a_m
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -997,7 +997,7 @@ fn wal_shm_map_retrying_pragma_locking_mode_normal_after_a_moved_name_busy_hands
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -1048,7 +1048,7 @@ fn wal_shm_map_an_exclusive_commit_refuses_a_held_index_truncated_to_its_zeroed_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -1056,16 +1056,16 @@ fn wal_shm_map_an_exclusive_commit_refuses_a_held_index_truncated_to_its_zeroed_
         assert!(wr_text(w, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         let _ = w.exec("INSERT INTO t VALUES(10, 10, '')")?;
         assert!(wr_headers_zero(&path)?);
-        let full = fs::stat(&format!("{path}-shm"))?.len;
-        let log = fs::stat(&format!("{path}-wal"))?.len;
-        wr_truncate(&format!("{path}-shm"), 96)?;
+        let full = fs::stat(&Str::from(format!("{path}-shm")))?.len;
+        let log = fs::stat(&Str::from(format!("{path}-wal")))?.len;
+        wr_truncate(&Str::from(format!("{path}-shm")), 96)?;
         assert!(wr_headers_zero(&path)?);
         assert!(matches!(
             w.exec("INSERT INTO t VALUES(11, 11, '')"),
             Err(Error::Busy)
         ));
-        assert_eq!(fs::stat(&format!("{path}-wal"))?.len, log);
-        wr_truncate(&format!("{path}-shm"), full)?;
+        assert_eq!(fs::stat(&Str::from(format!("{path}-wal")))?.len, log);
+        wr_truncate(&Str::from(format!("{path}-shm")), full)?;
         Ok(())
     }
 }
@@ -1081,17 +1081,19 @@ fn wal_shm_map_an_exclusive_wal_lease_reads_warm_and_evicted_leaves_alike_under_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
         // About seventy 4 KiB leaves behind a ten-page cache.
-        let mut sql =
-            "PRAGMA cache_size=10; CREATE TABLE big(k INTEGER PRIMARY KEY, b BLOB); BEGIN;"
-                .to_string();
+        let mut sql = Str::lit(
+            "PRAGMA cache_size=10; CREATE TABLE big(k INTEGER PRIMARY KEY, b BLOB); BEGIN;",
+        );
         for i in 0..600u64 {
-            sql.push_str(&format!(" INSERT INTO big VALUES({i}, zeroblob(400));"));
+            sql.push_str(&Str::from(format!(
+                " INSERT INTO big VALUES({i}, zeroblob(400));"
+            )));
         }
         sql.push_str(" COMMIT");
         let _ = w.exec(&sql)?;
@@ -1214,7 +1216,7 @@ fn wal_shm_map_exclusive_commits_in_one_hold_keep_the_log_at_its_frontier_and_a_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -1223,21 +1225,21 @@ fn wal_shm_map_exclusive_commits_in_one_hold_keep_the_log_at_its_frontier_and_a_
         assert!(wr_text(w, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         let mut k = 10i64;
         while k < 14 {
-            let _ = w.exec(&format!(
+            let _ = w.exec(&Str::from(format!(
                 "INSERT INTO t VALUES({k}, {k}, ''); PRAGMA wal_checkpoint(PASSIVE)"
-            ))?;
+            )))?;
             assert!(
-                (fs::stat(&format!("{path}-wal"))?.len - WAL_HEADER_LEN) % stride == 0
+                (fs::stat(&Str::from(format!("{path}-wal")))?.len - WAL_HEADER_LEN) % stride == 0
                     && wr_headers_zero(&path)?
             );
             k += 1;
         }
         assert!(wr_text(w, "PRAGMA locking_mode=NORMAL", "normal")?);
-        let log = fs::stat(&format!("{path}-wal"))?.len;
-        wr_truncate(&format!("{path}-wal"), log + 8 * stride + 100)?;
+        let log = fs::stat(&Str::from(format!("{path}-wal")))?.len;
+        wr_truncate(&Str::from(format!("{path}-wal")), log + 8 * stride + 100)?;
         assert!(wr_text(w, "PRAGMA locking_mode=EXCLUSIVE", "exclusive")?);
         let _ = w.exec("INSERT INTO t VALUES(20, 20, '')")?;
-        let after = fs::stat(&format!("{path}-wal"))?.len;
+        let after = fs::stat(&Str::from(format!("{path}-wal")))?.len;
         assert!(
             after < log + 8 * stride
                 && (after - WAL_HEADER_LEN) % stride == 0
@@ -1294,7 +1296,7 @@ fn wal_shm_map_shm_pin_append_wide_scan_handles_alignment_phases_and_wrap_around
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -1383,11 +1385,11 @@ pub fn wr_seed_wal_without_sidecars(path: &str) -> Result<(), AnyError> {
     if let Err(e) = res {
         return Err(e.into());
     }
-    if matches!(fs::stat(&format!("{path}-wal")), Ok(_)) {
-        fs::remove(&format!("{path}-wal"))?;
+    if matches!(fs::stat(&Str::from(format!("{path}-wal"))), Ok(_)) {
+        fs::remove(&Str::from(format!("{path}-wal")))?;
     }
-    if matches!(fs::stat(&format!("{path}-shm")), Ok(_)) {
-        fs::remove(&format!("{path}-shm"))?;
+    if matches!(fs::stat(&Str::from(format!("{path}-shm"))), Ok(_)) {
+        fs::remove(&Str::from(format!("{path}-shm")))?;
     };
     Ok(())
 }
@@ -1396,7 +1398,7 @@ pub fn wr_peer_insert_once(path: &str, val: i64) -> Result<(), Error> {
     let peer = Database::open_rw(path)?;
     let mut peer_scope = Scoped::new(peer, Database::close);
     let peer = &mut *peer_scope;
-    let _ = peer.exec(&format!("INSERT INTO t VALUES({val})"))?;
+    let _ = peer.exec(&Str::from(format!("INSERT INTO t VALUES({val})")))?;
     Ok(())
 }
 
@@ -1412,7 +1414,7 @@ fn wal_shm_map_shared_writer_adopts_empty_wal_created_after_open_rw_across_autoc
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
         // 1. Autocommit writes after an external reader creates an empty 0-byte -wal (#655 exact flow).
-        let p1 = format!("{dir}/d1.db");
+        let p1 = Str::from(format!("{dir}/d1.db"));
         wr_seed_wal_without_sidecars(&p1)?;
         let db1 = Database::open_rw(&p1)?;
         let mut db1_scope = Scoped::new(db1, Database::close);
@@ -1422,9 +1424,9 @@ fn wal_shm_map_shared_writer_adopts_empty_wal_created_after_open_rw_across_autoc
             Access::SharedWriter
         ));
         assert!(matches!(db1.session.pager.files.wal, None));
-        fs::write(&format!("{p1}-wal"), &[])?;
+        fs::write(&Str::from(format!("{p1}-wal")), &[])?;
         for i in 1i64..6 {
-            let _ = db1.exec(&format!("INSERT INTO t VALUES({i})"))?;
+            let _ = db1.exec(&Str::from(format!("INSERT INTO t VALUES({i})")))?;
             assert!(!matches!(db1.session.pager.phase, Phase::Poisoned));
         }
         assert!(matches!(db1.session.pager.files.wal, Some(_)));
@@ -1432,35 +1434,35 @@ fn wal_shm_map_shared_writer_adopts_empty_wal_created_after_open_rw_across_autoc
         assert_eq!(wr_int(db1, "SELECT sum(x) FROM t")?, 15);
         assert!(wr_text(db1, "PRAGMA integrity_check", "ok")?);
         // 2. synchronous=FULL + BEGIN IMMEDIATE after an empty 0-byte -wal appears.
-        let p2 = format!("{dir}/d2.db");
+        let p2 = Str::from(format!("{dir}/d2.db"));
         wr_seed_wal_without_sidecars(&p2)?;
         let db2 = Database::open_rw(&p2)?;
         let mut db2_scope = Scoped::new(db2, Database::close);
         let db2 = &mut *db2_scope;
         let _ = db2.exec("PRAGMA synchronous=FULL")?;
-        fs::write(&format!("{p2}-wal"), &[])?;
+        fs::write(&Str::from(format!("{p2}-wal")), &[])?;
         let _ = db2.exec("BEGIN IMMEDIATE; INSERT INTO t VALUES(42); COMMIT")?;
         assert!(!matches!(db2.session.pager.phase, Phase::Poisoned));
         assert_eq!(wr_int(db2, "SELECT sum(x) FROM t")?, 42);
         // 3. Deferred read-to-write transaction upgrade when 0-byte -wal appears mid-transaction.
-        let p3 = format!("{dir}/d3.db");
+        let p3 = Str::from(format!("{dir}/d3.db"));
         wr_seed_wal_without_sidecars(&p3)?;
         let db3 = Database::open_rw(&p3)?;
         let mut db3_scope = Scoped::new(db3, Database::close);
         let db3 = &mut *db3_scope;
         let _ = db3.exec("BEGIN")?;
         assert_eq!(wr_int(db3, "SELECT count(*) FROM t")?, 0);
-        fs::write(&format!("{p3}-wal"), &[])?;
+        fs::write(&Str::from(format!("{p3}-wal")), &[])?;
         let _ = db3.exec("INSERT INTO t VALUES(77); COMMIT")?;
         assert!(!matches!(db3.session.pager.phase, Phase::Poisoned));
         assert_eq!(wr_int(db3, "SELECT sum(x) FROM t")?, 77);
         // 4. Checkpoint (PASSIVE + TRUNCATE) and journal_mode=DELETE after 0-byte -wal appears.
-        let p4 = format!("{dir}/d4.db");
+        let p4 = Str::from(format!("{dir}/d4.db"));
         wr_seed_wal_without_sidecars(&p4)?;
         let db4 = Database::open_rw(&p4)?;
         let mut db4_scope = Scoped::new(db4, Database::close);
         let db4 = &mut *db4_scope;
-        fs::write(&format!("{p4}-wal"), &[])?;
+        fs::write(&Str::from(format!("{p4}-wal")), &[])?;
         let _ = db4.exec("PRAGMA wal_checkpoint(PASSIVE)")?;
         let _ = db4.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
         assert!(wr_text(db4, "PRAGMA journal_mode=DELETE", "delete")?);
@@ -1483,7 +1485,7 @@ fn wal_shm_map_peer_wal_write_between_open_rw_and_first_write_refreshes_cleanly_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/shared.db");
+        let path = Str::from(format!("{dir}/shared.db"));
         wr_seed_wal_without_sidecars(&path)?;
         let w1 = Database::open_rw(&path)?;
         let mut w1_scope = Scoped::new(w1, Database::close);
@@ -1528,7 +1530,7 @@ pub fn wr_has_stock_sqlite3() -> bool {
     }
 }
 
-pub fn wr_run_stock_sqlite3(db: &str, sql: &str) -> Result<String, Error> {
+pub fn wr_run_stock_sqlite3(db: &str, sql: &str) -> Result<Str, Error> {
     let mut cmd = command("/usr/bin/env");
     arg(&mut cmd, "sqlite3");
     arg(&mut cmd, "-batch");
@@ -1558,7 +1560,7 @@ fn wal_shm_map_cross_process_stock_sqlite3_read_and_write_between_open_rw_and_fi
         let dir = tmp.path();
         // 1. Exact #655 cross-process repro: sqlite3 creates WAL DB (removing sidecars on close),
         //    bsqlite calls open_rw, child sqlite3 runs SELECT (leaving 0-byte -wal), bsqlite writes 5x.
-        let p_ro = format!("{dir}/stock_ro.db");
+        let p_ro = Str::from(format!("{dir}/stock_ro.db"));
         assert_eq!(
             &*wr_run_stock_sqlite3(&p_ro, "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT);")?,
             "wal\n"
@@ -1572,7 +1574,7 @@ fn wal_shm_map_cross_process_stock_sqlite3_read_and_write_between_open_rw_and_fi
             "0\n"
         );
         for i in 1i64..6 {
-            let _ = db_ro.exec(&format!("INSERT INTO t VALUES({i})"))?;
+            let _ = db_ro.exec(&Str::from(format!("INSERT INTO t VALUES({i})")))?;
             assert!(!matches!(db_ro.session.pager.phase, Phase::Poisoned));
         }
         assert_eq!(
@@ -1583,7 +1585,7 @@ fn wal_shm_map_cross_process_stock_sqlite3_read_and_write_between_open_rw_and_fi
             "5\t15\nok\n"
         );
         // 2. Cross-process stock sqlite3 write between open_rw and bsqlite's first write.
-        let p_rw = format!("{dir}/stock_rw.db");
+        let p_rw = Str::from(format!("{dir}/stock_rw.db"));
         assert_eq!(
             &*wr_run_stock_sqlite3(&p_rw, "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT);")?,
             "wal\n"

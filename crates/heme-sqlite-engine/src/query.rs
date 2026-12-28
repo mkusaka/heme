@@ -129,18 +129,18 @@ pub struct Run {
     pub trusted_indexes: bool,
 }
 
-pub fn column_label(c: &ProjCol) -> CompactString {
+pub fn column_label(c: &ProjCol) -> Str {
     if let Some(name) = &c.alias {
-        CompactString::from(name.as_str())
+        Str::from(name.as_str())
     } else {
-        CompactString::from(c.label.as_str())
+        Str::from(c.label.as_str())
     }
 }
 
-pub fn result_column(name: CompactString, aff: Affinity, coll: Collation, slot: u64) -> ColSpec {
+pub fn result_column(name: Str, aff: Affinity, coll: Collation, slot: u64) -> ColSpec {
     ColSpec {
         name,
-        decl: CompactString::default(),
+        decl: Str::default(),
         affinity: aff,
         coll,
         slot: slot as i64,
@@ -154,7 +154,7 @@ pub fn result_column(name: CompactString, aff: Affinity, coll: Collation, slot: 
         not_null: false,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
         is_json_tvf_val: false,
     }
@@ -165,7 +165,7 @@ pub fn schema_columns() -> Vec<ColSpec> {
     for &name in ["type", "name", "tbl_name", "rootpage", "sql"].iter() {
         let numeric = cols.len() == 3;
         let mut col = result_column(
-            CompactString::from(name),
+            Str::from(name),
             if numeric {
                 Affinity::Integer
             } else {
@@ -402,7 +402,7 @@ pub fn deliver(
     } else if matches!(mode.destination, Destination::Typed) {
         rows.truncate(end as usize);
         while rows.len() as u64 > start {
-            let Some(mut row) = rows.pop().ok_or(NotFound).ok() else {
+            let Some(mut row) = rows.pop().ok_or(NotFound {}).ok() else {
                 return Err(Error::Corrupt);
             };
             charge(&mut rel.retained, row.bytes)?;
@@ -621,7 +621,7 @@ pub fn run_bound(
                 expr: key_expr,
                 alias: None,
                 is_star: false,
-                label: String::new(),
+                label: Str::new(),
             });
             record_need(q, key_expr, false);
         }
@@ -630,7 +630,7 @@ pub fn run_bound(
                 expr: key_expr,
                 alias: None,
                 is_star: false,
-                label: String::new(),
+                label: Str::new(),
             });
             {
                 let sample = q.has_agg;

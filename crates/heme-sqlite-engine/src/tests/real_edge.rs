@@ -1,6 +1,6 @@
 use super::*;
 
-pub fn fmt_lit(x: f64) -> String {
+pub fn fmt_lit(x: f64) -> Str {
     let mut out = Bytes::with_capacity(32);
     fmt_real_literal(x, &mut out);
     bytes_to_str(&out).unwrap_or_default()
@@ -616,61 +616,65 @@ fn json1_simd_string_scanner_handles_plain_escaped_json5_single_quoted_tail_and_
     {
         let _fs = MemRoot::new();
 
-        let s32 = "01234567890123456789012345678901".to_string();
-        let s33 = "012345678901234567890123456789012".to_string();
-        let s40 = "0123456789012345678901234567890123456789".to_string();
-        let s64 = format!("{s32}{s32}");
-        let s65 = format!("{s32}{s33}");
+        let s32 = Str::lit("01234567890123456789012345678901");
+        let s33 = Str::lit("012345678901234567890123456789012");
+        let s40 = Str::lit("0123456789012345678901234567890123456789");
+        let s64 = Str::from(format!("{s32}{s32}"));
+        let s65 = Str::from(format!("{s32}{s33}"));
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json('{{\"a\":\"{s32}\",\"b\":\"{s33}\",\"c\":\"{s40}\"}}')"
-            ))?,
-            &*format!("{{\"a\":\"{s32}\",\"b\":\"{s33}\",\"c\":\"{s40}\"}}\n")
+            )))?,
+            &*Str::from(format!(
+                "{{\"a\":\"{s32}\",\"b\":\"{s33}\",\"c\":\"{s40}\"}}\n"
+            ))
         );
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json_extract('{{\"a\":\"{s64}\",\"b\":\"{s65}\"}}', '$.b')"
-            ))?,
-            &*format!("{s65}\n")
+            )))?,
+            &*Str::from(format!("{s65}\n"))
         );
         // Multiple plain runs separated by escapes (SQLite keeps backslashes verbatim inside '...').
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json('{{\"k\":\"{s40}\\n{s40}\\\"{s40}\"}}')"
-            ))?,
-            &*format!("{{\"k\":\"{s40}\\n{s40}\\\"{s40}\"}}\n")
+            )))?,
+            &*Str::from(format!("{{\"k\":\"{s40}\\n{s40}\\\"{s40}\"}}\n"))
         );
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json_extract('{{\"k\":\"{s40}\\t{s40}\"}}', '$.k')"
-            ))?,
-            &*format!("{s40}\t{s40}\n")
+            )))?,
+            &*Str::from(format!("{s40}\t{s40}\n"))
         );
         // JSON5 single-quoted string with unescaped double quote at tail offset 35 (35 digits before '"') and escape inside >=32 B run.
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json('{{k:''01234567890123456789012345678901234\"6789'',e:''{s33}\\n{s33}''}}')"
-            ))?,
-            &*format!(
+            )))?,
+            &*Str::from(format!(
                 "{{\"k\":\"01234567890123456789012345678901234\\\"6789\",\"e\":\"{s33}\\n{s33}\"}}\n"
-            )
+            ))
         );
         // Surrogate pair and lone high surrogate followed by a plain run (prev_hi reset).
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json_extract('{{\"k\":\"{s33}\\uD83D\\uDE00{s33}\"}}', '$.k')"
-            ))?,
-            &*format!("{s33}\u{1F600}{s33}\n")
+            )))?,
+            &*Str::from(format!("{s33}\u{1F600}{s33}\n"))
         );
         assert_eq!(
-            &*write_test_script(&format!("SELECT json('{{\"k\":\"\\uD83D{s33}\\uDE00\"}}')"))?,
-            &*format!("{{\"k\":\"\\uD83D{s33}\\uDE00\"}}\n")
+            &*write_test_script(&Str::from(format!(
+                "SELECT json('{{\"k\":\"\\uD83D{s33}\\uDE00\"}}')"
+            )))?,
+            &*Str::from(format!("{{\"k\":\"\\uD83D{s33}\\uDE00\"}}\n"))
         );
         // j_fast_skip_str / json_valid: valid with escapes at SIMD boundaries; invalid with raw control in first block (off 5) and overlap tail (off 37).
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT json_valid('\"{s32}\\n{s33}\"'), json_valid('\"01234' || char(1) || '{s40}\"'), json_valid('\"{s33}0123' || char(1) || 'xy\"')"
-            ))?,
+            )))?,
             "1\t0\t0\n"
         );
         Ok(())
@@ -1108,7 +1112,7 @@ fn script_insert_values_parses_standalone_expressions_directly_c123_and_rename_k
             .iter()
             {
                 assert!(matches!(
-                    drop_script(&format!("{verb} v_c123 VALUES {bad};")),
+                    drop_script(&Str::from(format!("{verb} v_c123 VALUES {bad};"))),
                     Err(Error::Sql(..))
                 ));
             }
@@ -1121,7 +1125,7 @@ fn script_insert_values_parses_standalone_expressions_directly_c123_and_rename_k
             .iter()
             {
                 assert!(matches!(
-                    drop_script(&format!("{verb} v_c123 VALUES {bad_u};")),
+                    drop_script(&Str::from(format!("{verb} v_c123 VALUES {bad_u};"))),
                     Err(Error::Unsupported)
                 ));
             }

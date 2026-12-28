@@ -232,10 +232,10 @@ fn wal_concurrency_simultaneous_wal_creation_preserves_the_winning_commit() -> T
 }
 
 pub struct FsSidecarOnWalUnlink {
-    sidecar: String,
+    sidecar: Str,
 }
 impl FsSidecarOnWalUnlink {
-    pub fn provide(sidecar: String) -> Rc<Self> {
+    pub fn provide(sidecar: Str) -> Rc<Self> {
         Rc::new(Self { sidecar })
     }
 }
@@ -259,7 +259,7 @@ fn wal_concurrency_a_sidecar_appearing_after_the_probe_blocks_page_one_publicati
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             {
-                let _layer_0 = provide_fs(FsSidecarOnWalUnlink::provide(sidecar.to_string()));
+                let _layer_0 = provide_fs(FsSidecarOnWalUnlink::provide(sidecar.to_text()));
 
                 assert!(matches!(
                     db.exec("PRAGMA journal_mode=WAL"),
@@ -515,7 +515,7 @@ fn wal_concurrency_busy_timeout_retries_a_live_wal_write_lock_and_times_out_clea
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wc_seed(&path, dir)?;
         {
             let waited = wc_contend_elapsed(&path, dir, 2_000, 180_000_000)?;
@@ -1130,8 +1130,8 @@ fn wal_concurrency_read_only_shm_fails_closed_instead_of_joining_unserialized() 
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
-        let shm_path = format!("{path}-shm");
+        let path = Str::from(format!("{dir}/db"));
+        let shm_path = Str::from(format!("{path}-shm"));
         wc_seed(&path, dir)?;
         // Leave a valid-looking index on disk with no live DMS owner.
         let setup = Database::open(&path)?;
@@ -1476,17 +1476,17 @@ fn wal_concurrency_prepared_dml_behind_concurrent_ddl_rebinds_to_the_refreshed_c
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
         {
-            wc_seed(&format!("{dir}/a.db"), dir)?;
+            wc_seed(&Str::from(format!("{dir}/a.db")), dir)?;
             assert!(wc_prepared_ddl_check(
-                &format!("{dir}/a.db"),
+                &Str::from(format!("{dir}/a.db")),
                 dir,
                 "ALTER TABLE t ADD COLUMN z INT DEFAULT 0",
                 "SELECT z FROM t WHERE k=1",
                 0
             )?);
-            wc_seed(&format!("{dir}/b.db"), dir)?;
+            wc_seed(&Str::from(format!("{dir}/b.db")), dir)?;
             assert!(wc_prepared_ddl_check(
-                &format!("{dir}/b.db"),
+                &Str::from(format!("{dir}/b.db")),
                 dir,
                 "CREATE INDEX ix_v ON t(v)",
                 "SELECT count(*) FROM sqlite_schema WHERE name='ix_v'",
@@ -1629,7 +1629,7 @@ fn wal_concurrency_a_systemfs_connection_samples_its_pin_through_one_live_index_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wc_seed(&path, dir)?;
         let reader = Database::open(&path)?;
         let mut reader_scope = Scoped::new(reader, Database::close);
@@ -1644,7 +1644,7 @@ fn wal_concurrency_a_systemfs_connection_samples_its_pin_through_one_live_index_
             let mut round = 0i64;
             while round < 6 {
                 round += 1;
-                let _ = match writer.exec(&format!("UPDATE t SET v={round} WHERE k=1")) {
+                let _ = match writer.exec(&Str::from(format!("UPDATE t SET v={round} WHERE k=1"))) {
                     Ok(v) => v,
                     Err(e) => break 'try_24 Err(e),
                 };
@@ -1727,7 +1727,7 @@ fn wal_concurrency_a_virtual_fs_index_snapshot_is_never_cached_as_a_live_map_acr
             let mut round = 0i64;
             while round < 4 {
                 round += 1;
-                let _ = match writer.exec(&format!("UPDATE t SET v={round} WHERE k=1")) {
+                let _ = match writer.exec(&Str::from(format!("UPDATE t SET v={round} WHERE k=1"))) {
                     Ok(v) => v,
                     Err(e) => break 'try_25 Err(e),
                 };
@@ -1772,14 +1772,14 @@ fn wal_concurrency_a_retired_and_recreated_index_drops_the_old_map_and_maps_the_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wc_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
         assert!(shm_map_fits(&w.shm, &w.session.pager) && w.session.pager.files.made_shm);
         let _ = w.exec("PRAGMA journal_mode=DELETE")?;
-        assert!(w.shm.is_empty() && !fs::exists(&format!("{path}-shm"))?);
+        assert!(w.shm.is_empty() && !fs::exists(&Str::from(format!("{path}-shm")))?);
         let _ = w.exec("PRAGMA journal_mode=WAL; UPDATE t SET v=42 WHERE k=2")?;
         assert!(shm_map_fits(&w.shm, &w.session.pager));
         assert_eq!(wc_int(w, "SELECT v FROM t WHERE k=2")?, 42);
@@ -1841,7 +1841,7 @@ fn wal_concurrency_prepared_and_failing_scripted_journal_mode_switches_keep_the_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wc_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
@@ -1881,7 +1881,7 @@ fn wal_concurrency_a_poisoned_connection_drops_its_index_map_and_refuses_to_use_
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wc_seed(&path, dir)?;
         let db = Database::open(&path)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -1902,7 +1902,9 @@ fn wal_concurrency_a_poisoned_connection_drops_its_index_map_and_refuses_to_use_
 /// through the pinned files, as in stock SQLite, and leaves no transaction or
 /// write lock behind.
 pub fn wc_returning_completed(db: &mut Database, end: u8, key: i64) -> bool {
-    let mut st = match db.prepare(&format!("INSERT INTO t VALUES({key}, 9) RETURNING k")) {
+    let mut st = match db.prepare(&Str::from(format!(
+        "INSERT INTO t VALUES({key}, 9) RETURNING k"
+    ))) {
         Ok(st) => st,
         Err(_) => return false,
     };
@@ -1972,7 +1974,7 @@ pub fn wc_direct_published(db: &mut Database, fail_prefix: bool) -> bool {
         destination: Destination::Discard,
         cells: Vec::new(),
         returning: spool_new(),
-        scratch: String::new(),
+        scratch: Str::new(),
         spill: None,
         spilled: 0,
         sent: 0,
@@ -1997,7 +1999,7 @@ pub fn wc_direct_published(db: &mut Database, fail_prefix: bool) -> bool {
         let moved =
             matches!(fs::rename("/db", "/old"), Ok(_)) && matches!(fs::write("/db", &[]), Ok(_));
         let published = if fail_prefix {
-            db.session.rules.flow = TriggerFlow::Raise(RaiseAction::Fail(String::new()));
+            db.session.rules.flow = TriggerFlow::Raise(RaiseAction::Fail(Str::new()));
             matches!(failed_change(&mut db.session, boundary), Ok(true))
         } else {
             matches!(accept_statement(&mut db.session, boundary), Ok(_))
@@ -2348,9 +2350,9 @@ fn wal_concurrency_unowned_non_region_length_truncated_shm_repairs_on_both_reade
                             && inspect_index(&repaired_w)?.end > 0
                     );
                     let val = next_key * 10;
-                    let _ = writer.exec(&format!(
+                    let _ = writer.exec(&Str::from(format!(
                         "PRAGMA wal_autocheckpoint=0; INSERT INTO t VALUES({next_key}, {val})"
-                    ))?;
+                    )))?;
                     expected_sum += val;
                     next_key += 1;
                     assert_eq!(wc_int(&mut writer, "SELECT count(*) FROM t")?, next_key - 1);
@@ -2386,8 +2388,8 @@ fn wal_concurrency_contended_truncated_shm_refuses_busy_without_clobbering_and_r
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
-        let shm_path = format!("{path}-shm");
+        let path = Str::from(format!("{dir}/db"));
+        let shm_path = Str::from(format!("{path}-shm"));
         wc_seed(&path, dir)?;
         {
             let w0 = Database::open_writer(&path, dir)?;
@@ -2774,9 +2776,9 @@ fn wal_concurrency_shm_helpers_reject_region_0_past_shm_first_underflow_frames_a
         return Ok(());
     }
     {
-        let base = env_var("TMPDIR").unwrap_or_else(|| "/tmp".to_string());
+        let base = env_var("TMPDIR").unwrap_or_else(|| Str::lit("/tmp"));
         let (pid, nonce) = fs::temp_seed("bsq-shm-bounds");
-        let path = format!("{base}/bsq-shm-bounds-{pid}-{nonce}");
+        let path = Str::from(format!("{base}/bsq-shm-bounds-{pid}-{nonce}"));
         fs::write(&path, &vec![0; SHM_BYTES as usize])?;
         let result: Result<_, AnyError> = (|| {
             let fd = fs::open(&path, OpenHow::ReadWrite)?;
@@ -2847,7 +2849,9 @@ fn wal_concurrency_partial_passive_backfill_keeps_pages_within_mxsafe_db_size_af
         let _ = writer.exec("BEGIN")?;
         let mut i = 1i64;
         while i <= rows {
-            let _ = writer.exec(&format!("INSERT INTO t VALUES({i}, hex(zeroblob(120)))"))?;
+            let _ = writer.exec(&Str::from(format!(
+                "INSERT INTO t VALUES({i}, hex(zeroblob(120)))"
+            )))?;
             i += 1;
         }
         let _ = writer.exec("COMMIT")?;
@@ -2872,7 +2876,7 @@ fn wal_concurrency_partial_passive_backfill_keeps_pages_within_mxsafe_db_size_af
         let pages2 = log2.committed.pages;
         assert!(mx2 > mx1);
         assert!(pages2 < pages1 / 2);
-        let raw = wc_read(&format!("{path}-wal"))?;
+        let raw = wc_read(&Str::from(format!("{path}-wal")))?;
         let h = parse_wal_header(&raw)?;
         assert_eq!(h.page_size, 1024);
         let stride = WAL_FRAME_HEADER_LEN + h.page_size;
@@ -3088,12 +3092,12 @@ pub fn wc_passive_rejects_bad_mark(
         return Err(Error::Busy);
     };
     write_shm_u32(&reader.session.pager, GUARD_SHM_MARKS + slot as u64 * 4, k)?;
-    let shm_before = wc_read(&format!("{path}-shm"))?;
+    let shm_before = wc_read(&Str::from(format!("{path}-shm")))?;
     let att_before = le32(&shm_before, GUARD_SHM_ATTEMPTED)?;
     let bf_before = le32(&shm_before, GUARD_SHM_BACKFILL)?;
     let cp = checkpoint(&mut writer.session.pager, Checkpoint::Passive);
     let is_corrupt = matches!(cp, Err(Error::Corrupt));
-    let shm_after = wc_read(&format!("{path}-shm"))?;
+    let shm_after = wc_read(&Str::from(format!("{path}-shm")))?;
     let att_after = le32(&shm_after, GUARD_SHM_ATTEMPTED)?;
     let bf_after = le32(&shm_after, GUARD_SHM_BACKFILL)?;
     Ok((seen, att_before, bf_before, is_corrupt, att_after, bf_after))
@@ -3117,7 +3121,9 @@ fn wal_concurrency_passive_checkpoint_rejects_non_commit_areadmark_without_writi
         let _ = writer.exec("BEGIN")?;
         let mut i = 1i64;
         while i <= rows {
-            let _ = writer.exec(&format!("INSERT INTO t VALUES({i}, hex(zeroblob(120)))"))?;
+            let _ = writer.exec(&Str::from(format!(
+                "INSERT INTO t VALUES({i}, hex(zeroblob(120)))"
+            )))?;
             i += 1;
         }
         let _ = writer.exec("COMMIT")?;
@@ -3126,7 +3132,7 @@ fn wal_concurrency_passive_checkpoint_rejects_non_commit_areadmark_without_writi
         };
         let frames = log.committed.frames;
         assert!(frames >= 2 && log.committed.pages >= 8);
-        let raw = wc_read(&format!("{path}-wal"))?;
+        let raw = wc_read(&Str::from(format!("{path}-wal")))?;
         let h = parse_wal_header(&raw)?;
         let mut k = 1u32;
         let mut found = false;
@@ -3154,7 +3160,10 @@ fn wal_concurrency_passive_checkpoint_rejects_non_commit_areadmark_without_writi
         let (busy, logn, installed) = wc_checkpoint(writer, "PRAGMA wal_checkpoint(PASSIVE)")?;
         assert!(busy == 0 && logn == frames as u64 as i64 && installed == logn);
         assert_eq!(
-            le32(&wc_read(&format!("{path}-shm"))?, GUARD_SHM_BACKFILL)?,
+            le32(
+                &wc_read(&Str::from(format!("{path}-shm")))?,
+                GUARD_SHM_BACKFILL
+            )?,
             frames
         );
         let peer = Database::open_writer(path, "/")?;

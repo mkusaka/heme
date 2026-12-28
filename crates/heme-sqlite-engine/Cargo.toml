@@ -8,7 +8,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-compact_str = "0.9"
 heme-math = { path = "../heme-math", version = "0.1.0" }
 heme-rt = { path = "../heme-rt", version = "0.1.0" }
 heme-simd = { path = "../heme-simd", version = "0.1.0" }

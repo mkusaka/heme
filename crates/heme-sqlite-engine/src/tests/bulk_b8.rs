@@ -6,8 +6,8 @@ use super::*;
 // integrity_check and row listing (our integrity_check certifies only small
 // secondary indexes).
 /// Run sql against db with dir as scratch and return its text output.
-pub fn b8_run(dir: &str, db: &str, sql: &str) -> Result<String, Error> {
-    let path = format!("{dir}/out");
+pub fn b8_run(dir: &str, db: &str, sql: &str) -> Result<Str, Error> {
+    let path = Str::from(format!("{dir}/out"));
     let fd = fs::open(&path, OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     if let Err(e) = 'try_1: {
@@ -22,7 +22,7 @@ pub fn b8_run(dir: &str, db: &str, sql: &str) -> Result<String, Error> {
     }
     close_quiet(Fd { raw });
     let bytes = fs::read(&path).map_err(|_| Error::Io)?;
-    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&bytes).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 /// Whether a stock sqlite3 binary can be run at all.
@@ -38,7 +38,7 @@ pub fn b8_has_stock() -> bool {
 }
 
 /// Stock sqlite3's tab-separated answer; any failure to run it is Io.
-pub fn b8_stock(db: &str, sql: &str) -> Result<String, Error> {
+pub fn b8_stock(db: &str, sql: &str) -> Result<Str, Error> {
     let mut cmd = command("/usr/bin/env");
     arg(&mut cmd, "sqlite3");
     arg(&mut cmd, "-batch");
@@ -61,8 +61,8 @@ pub fn b8_num(s: &str) -> Result<u64, Error> {
 }
 
 /// A 3,000-byte text that always spills to overflow pages.
-pub fn b8_long() -> String {
-    let mut s = String::new();
+pub fn b8_long() -> Str {
+    let mut s = Str::new();
     for _ in 0u64..300 {
         s.push_str("qwertyuiop");
     }
@@ -71,22 +71,22 @@ pub fn b8_long() -> String {
 
 /// Seed sqlite_schema with an AUTOINCREMENT table, an index, a trigger and
 /// rows 1..n (every 50th overflowing), then delete every third row.
-pub fn b8_seed_sql(n: u64, pre: &str) -> String {
+pub fn b8_seed_sql(n: u64, pre: &str) -> Str {
     let long = b8_long();
-    let mut sql = format!(
+    let mut sql = Str::from(format!(
         "{pre}CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT, b BLOB); CREATE INDEX t_v ON t(v); CREATE TABLE log(n INTEGER); CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN INSERT INTO log VALUES(new.id); END; BEGIN;"
-    );
+    ));
     for i in 1..n + 1 {
         if i % 50 == 0 {
-            sql.push_str(&format!(
+            sql.push_str(&Str::from(format!(
                 " INSERT INTO t(v, b) VALUES('{long}{i}', zeroblob({}));",
                 i % 7
-            ));
+            )));
         } else {
-            sql.push_str(&format!(
+            sql.push_str(&Str::from(format!(
                 " INSERT INTO t(v, b) VALUES('row-{i}-abcdefghijklmnopqrstuvwxyz', x'0{}ff');",
                 i % 10
-            ));
+            )));
         }
     }
     sql.push_str(" COMMIT; DELETE FROM t WHERE id % 3 = 0;");
@@ -111,7 +111,7 @@ pub fn b8_vacuum_parity(dir: &str, db: &str, stock: bool) -> Result<(), Error> {
     assert_eq!(&*b8_run(dir, db, B8_DIGEST)?, &*before);
     let after = b8_run(dir, db, "PRAGMA page_count")?;
     assert!(b8_num(&after)? <= b8_num(&pages)?);
-    assert!(!fs::exists(&format!("{db}-journal")).map_err(|_| Error::Io)?);
+    assert!(!fs::exists(&Str::from(format!("{db}-journal"))).map_err(|_| Error::Io)?);
     if stock {
         assert_eq!(&*b8_stock(db, "PRAGMA integrity_check")?, "ok\n");
         assert_eq!(&*b8_stock(db, B8_ROWS)?, &*b8_run(dir, db, B8_ROWS)?);
@@ -124,7 +124,7 @@ pub fn b8_vacuum_parity(dir: &str, db: &str, stock: bool) -> Result<(), Error> {
             db,
             "INSERT INTO t(v) VALUES('after'); SELECT max(id) FROM t"
         )?,
-        &*format!("{next}\n")
+        &*Str::from(format!("{next}\n"))
     );
     if stock {
         assert_eq!(&*b8_stock(db, "PRAGMA integrity_check")?, "ok\n");
@@ -146,7 +146,7 @@ fn b8_vacuum_main_keeps_exact_rows_across_one_page_medium_and_multi_run_tables_i
                 continue;
             }
             let mode = if wal { "w" } else { "d" };
-            let db = format!("{dir}/t{n}{mode}");
+            let db = Str::from(format!("{dir}/t{n}{mode}"));
             let pre = if wal { "PRAGMA journal_mode=WAL; " } else { "" };
             let _ = b8_run(dir, &db, &b8_seed_sql(n, pre))?;
             b8_vacuum_parity(dir, &db, stock)?;
@@ -163,32 +163,38 @@ fn b8_vacuum_main_at_512_4096_and_65536_byte_pages_empties_a_real_freelist() -> 
     let dir = tmp.path();
     let stock = b8_has_stock();
     for &ps in [512u64, 4096, 65536].iter() {
-        let db = format!("{dir}/p{ps}");
-        let mut junk = "CREATE TABLE junk(x BLOB); BEGIN;".to_string();
+        let db = Str::from(format!("{dir}/p{ps}"));
+        let mut junk = Str::lit("CREATE TABLE junk(x BLOB); BEGIN;");
         for i in 0..120u64 {
-            junk.push_str(&format!(
+            junk.push_str(&Str::from(format!(
                 " INSERT INTO junk VALUES(zeroblob({}));",
                 2000 + i
-            ));
+            )));
         }
         junk.push_str(" COMMIT;");
         let _ = b8_run(
             dir,
             &db,
-            &b8_seed_sql(600, &format!("PRAGMA page_size={ps}; {junk} ")),
+            &b8_seed_sql(600, &Str::from(format!("PRAGMA page_size={ps}; {junk} "))),
         )?;
         let _ = b8_run(dir, &db, "DROP TABLE junk")?;
         let free = b8_run(dir, &db, "PRAGMA freelist_count")?;
         assert!(b8_num(&free)? > 0);
-        assert_eq!(&*b8_run(dir, &db, "PRAGMA page_size")?, &*format!("{ps}\n"));
+        assert_eq!(
+            &*b8_run(dir, &db, "PRAGMA page_size")?,
+            &*Str::from(format!("{ps}\n"))
+        );
         b8_vacuum_parity(dir, &db, stock)?;
-        assert_eq!(&*b8_run(dir, &db, "PRAGMA page_size")?, &*format!("{ps}\n"));
+        assert_eq!(
+            &*b8_run(dir, &db, "PRAGMA page_size")?,
+            &*Str::from(format!("{ps}\n"))
+        );
     }
     Ok(())
 }
 
 /// Run sql against the simulated /db.
-pub fn b8_sim(sql: &str) -> Result<String, Error> {
+pub fn b8_sim(sql: &str) -> Result<Str, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
     let raw = fd.raw;
     if let Err(e) = 'try_2: {
@@ -327,16 +333,16 @@ fn b8_create_index_and_spilled_update_targets_agree_with_stock_on_extreme_keys_n
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let db = format!("{dir}/db");
+    let db = Str::from(format!("{dir}/db"));
     let stock = b8_has_stock();
     let long = b8_long();
-    let mut sql = format!(
+    let mut sql = Str::from(format!(
         "CREATE TABLE c(id INTEGER PRIMARY KEY, v TEXT, b BLOB); INSERT INTO c VALUES(-9223372036854775808, '', x''), (9223372036854775807, NULL, NULL), (-5, 'Abc', x'00ff'), (0, 'abc', zeroblob(4000)), (1, 'ABD', x'7f'), (2, '{long}', NULL), (3, 'abd', x''), (-1, NULL, x'00');"
-    );
+    ));
     sql.push_str(" CREATE TABLE big(id INTEGER PRIMARY KEY, v TEXT); BEGIN;");
     for i in 0..3000u64 {
         let id = (i * 7919) % 3001;
-        sql.push_str(&format!(" INSERT INTO big VALUES({}, 'k{}-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad');", id as i64 - 1500, (i * 37) % 997));
+        sql.push_str(&Str::from(format!(" INSERT INTO big VALUES({}, 'k{}-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad-pad');", id as i64 - 1500, (i * 37) % 997)));
     }
     sql.push_str(" COMMIT;");
     let _ = b8_run(dir, &db, &sql)?;
@@ -383,7 +389,7 @@ fn b8_create_index_and_spilled_update_targets_agree_with_stock_on_extreme_keys_n
             &db,
             "SELECT id, v IS NULL, length(v), hex(b) FROM c INDEXED BY c_v WHERE v IS NOT NULL ORDER BY v COLLATE NOCASE, id",
         )?;
-        assert!(mine.starts_with(&theirs));
+        assert!(mine.starts_with(&*theirs));
     };
     Ok(())
 }
@@ -424,7 +430,7 @@ fn b8_undo_runs_journal_every_band_page_once_with_exact_preimages_at_512_4096_an
     for c in 0..3u64 {
         let size = sizes[c as usize];
         let n = counts[c as usize];
-        let path = format!("{dir}/db{size}");
+        let path = Str::from(format!("{dir}/db{size}"));
         let image = lp_pages(size, n)?;
         lp_seed(&path, &image)?;
         let old = lp_read(&path)?;
@@ -434,7 +440,7 @@ fn b8_undo_runs_journal_every_band_page_once_with_exact_preimages_at_512_4096_an
         abort_sealed(&mut p, batch);
         Pager::close(p);
         assert!(matches!(armed, Ok(_)));
-        let j = lp_read(&format!("{path}-journal"))?;
+        let j = lp_read(&Str::from(format!("{path}-journal")))?;
         let want = b8_band_pages(size, n, &touches[c as usize]);
         let stride = size + 8;
         assert!(j[0] == 0xd9 && be32(&j, 8)? as u64 == want.len() as u64);
@@ -449,7 +455,7 @@ fn b8_undo_runs_journal_every_band_page_once_with_exact_preimages_at_512_4096_an
             assert_eq!(be32(&j, off + 4 + size)?, uj_sum(nonce, body));
         }
         // A full publication installs consecutive runs and page 1 last.
-        let pub_path = format!("{dir}/pub{size}");
+        let pub_path = Str::from(format!("{dir}/pub{size}"));
         lp_seed(&pub_path, &old)?;
         let mut q = lp_open(&pub_path, dir, 4)?;
         let sealed = uj_seal_pages(&mut q, &touches[c as usize])?;
@@ -466,7 +472,7 @@ fn b8_undo_runs_journal_every_band_page_once_with_exact_preimages_at_512_4096_an
         )?;
         Pager::close(q);
         let main = lp_read(&pub_path)?;
-        assert!(main.len() == old.len() && !lp_exists(&format!("{pub_path}-journal"))?);
+        assert!(main.len() == old.len() && !lp_exists(&Str::from(format!("{pub_path}-journal")))?);
         for k in 2..n + 1 {
             let at = (k - 1) * size;
             let mut hit = false;
@@ -795,12 +801,12 @@ fn b8b_truncated_spool_fails_cleanly_and_simdisk_eio_at_protects_spilled_create_
     if target_os() as u8 == 2 {
         return Ok(());
     }
-    let mut seed_sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); BEGIN;".to_string();
+    let mut seed_sql = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT); BEGIN;");
     for i in 1..1601u64 {
-        seed_sql.push_str(&format!(
+        seed_sql.push_str(&Str::from(format!(
             " INSERT INTO t VALUES({i}, 'k{}-abcdefghijklmnopqrstuvwxyz0123456789');",
             (i * 37) % 997
-        ));
+        )));
     }
     seed_sql.push_str(" COMMIT;");
     let check_sql = "SELECT count(*), sum(id), sum(length(v)) FROM t";
@@ -875,7 +881,9 @@ fn b8b_truncated_spool_fails_cleanly_and_simdisk_eio_at_protects_spilled_create_
                 }
                 if has == "1\n" {
                     assert_eq!(
-                        &*b8_sim(&format!("{check_sql} INDEXED BY t_v WHERE v >= ''"))?,
+                        &*b8_sim(&Str::from(format!(
+                            "{check_sql} INDEXED BY t_v WHERE v >= ''"
+                        )))?,
                         &*digest
                     );
                 } else {
@@ -940,39 +948,39 @@ fn b8i_put_index_int_record_is_put_record_byte_for_byte_on_every_integer_width_b
 
 /// t(id, a, s) with n rows in scrambled rowid order; s cycles through NULL,
 /// ties and integer-width boundaries spanning exactly 2^44 - 1. Then tail.
-pub fn b8i_seed(n: u64, tail: &str) -> String {
-    let keys: Vec<String> = vec![
-        "NULL".to_string(),
-        "0".to_string(),
-        "1".to_string(),
-        "-1".to_string(),
-        "127".to_string(),
-        "128".to_string(),
-        "-128".to_string(),
-        "-129".to_string(),
-        "32767".to_string(),
-        "32768".to_string(),
-        "-32768".to_string(),
-        "-32769".to_string(),
-        "8388608".to_string(),
-        "-8388609".to_string(),
-        "2147483648".to_string(),
-        "-2147483649".to_string(),
-        "8796093022207".to_string(),
-        "-8796093022208".to_string(),
-        "5".to_string(),
-        "5".to_string(),
+pub fn b8i_seed(n: u64, tail: &str) -> Str {
+    let keys: Vec<Str> = vec![
+        Str::lit("NULL"),
+        Str::lit("0"),
+        Str::lit("1"),
+        Str::lit("-1"),
+        Str::lit("127"),
+        Str::lit("128"),
+        Str::lit("-128"),
+        Str::lit("-129"),
+        Str::lit("32767"),
+        Str::lit("32768"),
+        Str::lit("-32768"),
+        Str::lit("-32769"),
+        Str::lit("8388608"),
+        Str::lit("-8388609"),
+        Str::lit("2147483648"),
+        Str::lit("-2147483649"),
+        Str::lit("8796093022207"),
+        Str::lit("-8796093022208"),
+        Str::lit("5"),
+        Str::lit("5"),
     ];
-    let mut sql = "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, s INT); BEGIN;".to_string();
+    let mut sql = Str::lit("CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT, s INT); BEGIN;");
     for i in 0..n {
         let id = (i * 7919) % n;
-        sql.push_str(&format!(
+        sql.push_str(&Str::from(format!(
             " INSERT INTO t VALUES({}, 'r{i}', {});",
             id as i64 - 50,
             keys[(i % keys.len() as u64) as usize]
-        ));
+        )));
     }
-    sql.push_str(&format!("{tail} COMMIT;"));
+    sql.push_str(&Str::from(format!("{tail} COMMIT;")));
     sql
 }
 
@@ -1010,35 +1018,41 @@ pub fn b8i_case(
     col: &str,
     fast: bool,
 ) -> Result<(), Error> {
-    let db = format!("{dir}/{name}");
+    let db = Str::from(format!("{dir}/{name}"));
     let _ = b8_run(dir, &db, seed)?;
-    let _ = b8_run(dir, &db, &format!("CREATE INDEX ix ON t({def})"))?;
+    let _ = b8_run(dir, &db, &Str::from(format!("CREATE INDEX ix ON t({def})")))?;
     let (ids, took) = b8i_index(dir, &db)?;
     assert!(took == fast);
-    let mut got = String::new();
+    let mut got = Str::new();
     for &id in ids.iter() {
-        got.push_str(&format!("{id}\n"));
+        got.push_str(&Str::from(format!("{id}\n")));
     }
     assert_eq!(
         &*got,
         &*b8_run(
             dir,
             &db,
-            &format!("SELECT id FROM t NOT INDEXED ORDER BY {order}, id")
+            &Str::from(format!("SELECT id FROM t NOT INDEXED ORDER BY {order}, id"))
         )?
     );
     if col != "" {
-        let range = format!("WHERE {col} >= -9000000000000 AND {col} <= 9000000000000");
+        let range = Str::from(format!(
+            "WHERE {col} >= -9000000000000 AND {col} <= 9000000000000"
+        ));
         assert_eq!(
             &*b8_run(
                 dir,
                 &db,
-                &format!("SELECT count(*), sum(id) FROM t INDEXED BY ix {range}")
+                &Str::from(format!(
+                    "SELECT count(*), sum(id) FROM t INDEXED BY ix {range}"
+                ))
             )?,
             &*b8_run(
                 dir,
                 &db,
-                &format!("SELECT count(*), sum(id) FROM t NOT INDEXED {range}")
+                &Str::from(format!(
+                    "SELECT count(*), sum(id) FROM t NOT INDEXED {range}"
+                ))
             )?
         );
     }
@@ -1054,7 +1068,7 @@ fn glob_partial_indexes_survive_reopen_and_track_writes_across_sqlite_engines() 
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let db = format!("{dir}/files.db");
+    let db = Str::from(format!("{dir}/files.db"));
     let setup = "CREATE TABLE files(name TEXT);
 INSERT INTO files VALUES('old.txt'),('keep.TXT'),(NULL);
 CREATE INDEX docs ON files(name) WHERE name GLOB '*.txt';
@@ -1093,7 +1107,7 @@ fn glob_partial_indexes_keep_malformed_utf_8_entries_on_backfill_and_insert() ->
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let db = format!("{dir}/files.db");
+    let db = Str::from(format!("{dir}/files.db"));
     let stock = b8_has_stock();
     // Some distributions build SQLite with SQLITE_LIKE_DOESNT_MATCH_BLOBS.
     let name = if stock && b8_stock(&db, "SELECT X'61' GLOB 'a'")? == "0\n" {
@@ -1104,12 +1118,12 @@ fn glob_partial_indexes_keep_malformed_utf_8_entries_on_backfill_and_insert() ->
     let _ = b8_run(
         dir,
         &db,
-        &format!(
+        &Str::from(format!(
             "CREATE TABLE files(name TEXT);
 INSERT INTO files VALUES(CAST(X'C32E747874' AS TEXT));
 CREATE INDEX docs ON files(name) WHERE name GLOB '*.txt';
 INSERT INTO files VALUES({name}),(CAST(X'FF2E747874' AS TEXT)),(X'C22E6D64');"
-        ),
+        )),
     )?;
     let indexed =
         "SELECT hex(name) FROM files INDEXED BY docs WHERE name GLOB '*.txt' ORDER BY rowid";
@@ -1183,7 +1197,7 @@ fn b8i_create_index_on_one_integer_key_sorts_in_memory_with_null_ends_and_rowid_
         "spill",
         &b8i_seed(
             300,
-            &format!(" INSERT INTO t VALUES(9000, '{long}{long}', 3);"),
+            &Str::from(format!(" INSERT INTO t VALUES(9000, '{long}{long}', 3);")),
         ),
         "s",
         "s",
@@ -1201,11 +1215,19 @@ fn b8i_create_index_on_one_integer_key_sorts_in_memory_with_null_ends_and_rowid_
     )?;
     let old = "CREATE TABLE t(id INTEGER PRIMARY KEY, a TEXT); INSERT INTO t VALUES(4, 'a'), (2, 'b'); ALTER TABLE t ADD COLUMN s INT";
     let rest = "; INSERT INTO t VALUES(3, 'c', -4), (1, 'd', NULL), (5, 'e', 9), (6, 'f', 7)";
-    b8i_case(dir, "added", &format!("{old}{rest}"), "s", "s", "s", true)?;
+    b8i_case(
+        dir,
+        "added",
+        &Str::from(format!("{old}{rest}")),
+        "s",
+        "s",
+        "s",
+        true,
+    )?;
     b8i_case(
         dir,
         "dflt",
-        &format!("{old} DEFAULT 7{rest}"),
+        &Str::from(format!("{old} DEFAULT 7{rest}")),
         "s",
         "s",
         "s",

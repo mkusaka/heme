@@ -1603,7 +1603,7 @@ pub fn trim_seen_check_unique(ts: &mut TrimSeen, extra: Option<u64>) -> Result<(
     let n = ts.locators.len() as u64;
     if n > 1 {
         let sorted = &mut ts.locators[..n as usize];
-        sort_unstable_u64(sorted);
+        sort_unstable(sorted);
         for i in 1..n {
             if sorted[i as usize] == sorted[(i - 1) as usize] {
                 return Err(Error::Corrupt);

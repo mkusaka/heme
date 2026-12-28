@@ -1304,7 +1304,7 @@ impl IndexCursor {
 #[cold]
 pub fn release_frames_owned(c: &mut IndexCursor) {
     while !c.frames.is_empty() {
-        if let Some(frame) = c.frames.pop().ok_or(NotFound).ok()
+        if let Some(frame) = c.frames.pop().ok_or(NotFound {}).ok()
             && frame.bytes.capacity() > 0
         {
             c.spare = frame.bytes;
@@ -1314,7 +1314,7 @@ pub fn release_frames_owned(c: &mut IndexCursor) {
 
 #[cold]
 pub fn pop_frame_owned(c: &mut IndexCursor) -> Result<(), Error> {
-    let Some(frame) = c.frames.pop().ok_or(NotFound).ok() else {
+    let Some(frame) = c.frames.pop().ok_or(NotFound {}).ok() else {
         return Err(Error::Corrupt);
     };
     if frame.bytes.capacity() > 0 {

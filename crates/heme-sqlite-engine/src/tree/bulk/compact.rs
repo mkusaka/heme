@@ -848,7 +848,7 @@ pub fn bk_rebuild_table(
             next_pg = Some(child);
         } else {
             let right_id = page_id(g, f.right as u64, old)?;
-            let _ = stack.pop().ok_or(NotFound).ok();
+            let _ = stack.pop().ok_or(NotFound {}).ok();
             next_pg = Some(right_id);
         }
     }

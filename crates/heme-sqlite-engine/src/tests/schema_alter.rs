@@ -150,7 +150,7 @@ fn add_column_empty_exceptions_and_existing_row_validation_never_commit_partial_
         .iter()
         {
             assert!(matches!(
-                statement_run(db, &format!("ALTER TABLE t ADD COLUMN {part}")),
+                statement_run(db, &Str::from(format!("ALTER TABLE t ADD COLUMN {part}"))),
                 Err(_)
             ));
         }
@@ -217,7 +217,7 @@ fn t_3_55_alter_check_and_column_nullability_rebind_rules_and_validate_pending_r
         let _ = db.exec("ALTER TABLE t ALTER b SET NOT NULL")?;
         for &row in ["(1,NULL)", "(2,2)", "(-1,1)"].iter() {
             assert!(matches!(
-                db.exec(&format!("INSERT INTO t VALUES{row}")),
+                db.exec(&Str::from(format!("INSERT INTO t VALUES{row}"))),
                 Err(Error::Constraint)
             ));
         }
@@ -245,9 +245,9 @@ fn drop_column_preserves_rowids_implicit_indexes_and_clustered_composite_primary
         let _fs = MemRoot::new();
 
         for &tail in ["", " WITHOUT ROWID"].iter() {
-            let _ = write_test_script(&format!(
+            let _ = write_test_script(&Str::from(format!(
                 "CREATE TABLE t(first TEXT,a INT,mid BLOB,b TEXT UNIQUE,last INT, PRIMARY KEY(b DESC,a)){tail}; CREATE INDEX j ON t(a,b); INSERT INTO t VALUES('hi',1,NULL,'a',3),('bye',2,x'02','b',4)"
-            ))?;
+            )))?;
             if tail.is_empty() {
                 let _ = write_test_script("UPDATE t SET rowid=rowid+100")?;
             }
@@ -300,7 +300,7 @@ fn drop_column_checks_the_projected_catalog_for_dependencies_even_without_rows()
         let before = db.session.layout;
         for &col in ["v", "y", "z", "id", "k", "missing"].iter() {
             assert!(matches!(
-                statement_run(db, &format!("ALTER TABLE t DROP COLUMN {col}")),
+                statement_run(db, &Str::from(format!("ALTER TABLE t DROP COLUMN {col}"))),
                 Err(_)
             ));
         }
@@ -369,7 +369,7 @@ fn alter_literal_defaults_distinguish_bare_names_strings_null_and_clock_expressi
         .iter()
         {
             assert!(matches!(
-                write_test_script(&format!("ALTER TABLE t {bad}")),
+                write_test_script(&Str::from(format!("ALTER TABLE t {bad}"))),
                 Err(_)
             ));
         }

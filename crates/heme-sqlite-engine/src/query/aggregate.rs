@@ -592,7 +592,7 @@ pub fn add_distinct(
         return Ok(true);
     }
     let si: u64 = state.seen_id as u64 - 1;
-    if aux.seen[si as usize].index_of(kv).is_some() {
+    if aux.seen[si as usize].index_of_slice_opt(kv).is_some() {
         return Ok(false);
     }
     charge(retained, kv.len() as u64 + 64)?;

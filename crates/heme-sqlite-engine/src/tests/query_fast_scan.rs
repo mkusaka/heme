@@ -4,7 +4,7 @@ use super::*;
 // bounds, bound point projections and register aggregates. Every expected answer
 // is written out here, never read back through the scan under test.
 /// Which way `fast_agg` answers `sql` over "/db".
-pub fn fs_route(sql: &str) -> Result<String, Error> {
+pub fn fs_route(sql: &str) -> Result<Str, Error> {
     let p = Pager::open("/db")?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
@@ -40,9 +40,9 @@ pub fn fs_route(sql: &str) -> Result<String, Error> {
         &mut rel,
         &mut out,
     )? {
-        FastAggRun::Done(_) => Ok("done".to_string()),
-        FastAggRun::Ineligible => Ok("ineligible".to_string()),
-        FastAggRun::BailToGeneric => Ok("bail".to_string()),
+        FastAggRun::Done(_) => Ok(Str::lit("done")),
+        FastAggRun::Ineligible => Ok(Str::lit("ineligible")),
+        FastAggRun::BailToGeneric => Ok(Str::lit("bail")),
     }
 }
 
@@ -72,7 +72,7 @@ pub fn fs_cell(v: &OwnedVal, text: &mut Bytes) {
 }
 
 /// Every row of one prepared execution, as TSV.
-pub fn fs_prepared(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Result<String, Error> {
+pub fn fs_prepared(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Result<Str, Error> {
     let mut st = db.prepare(sql)?;
     let mut text = Bytes::new();
     let run = 'try_1: {
@@ -107,21 +107,24 @@ pub fn fs_prepared(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Result<
     if let Err(e) = run {
         return Err(e);
     }
-    Ok(bytes_to_str(&text).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&text).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 /// A script that fills `id` 1..=n of an empty table by doubling.
-pub fn fs_fill(table: &str, n: u64) -> String {
+pub fn fs_fill(table: &str, n: u64) -> Str {
     let mut s = Bytes::new();
-    s.extend_from_slice(format!("INSERT INTO {table}(id) VALUES(1);").as_bytes());
+    s.extend_from_slice(Str::from(format!("INSERT INTO {table}(id) VALUES(1);")).as_bytes());
     let mut step = 1u64;
     while step < n {
         s.extend_from_slice(
-            format!("INSERT INTO {table}(id) SELECT id + {step} FROM {table};").as_bytes(),
+            Str::from(format!(
+                "INSERT INTO {table}(id) SELECT id + {step} FROM {table};"
+            ))
+            .as_bytes(),
         );
         step *= 2;
     }
-    s.extend_from_slice(format!("DELETE FROM {table} WHERE id > {n};").as_bytes());
+    s.extend_from_slice(Str::from(format!("DELETE FROM {table} WHERE id > {n};")).as_bytes());
     bytes_to_str(&s).unwrap_or_default()
 }
 
@@ -166,26 +169,23 @@ fn typed_count_counts_borrowed_leaves_on_empty_one_leaf_and_multi_level_tables()
         // Each excluded shape still counts exactly, through the general executor.
         for (sql, want) in [
             (
-                "SELECT COUNT(*) FROM t WHERE id > 1990".to_string(),
-                "10\n".to_string(),
+                Str::lit("SELECT COUNT(*) FROM t WHERE id > 1990"),
+                Str::lit("10\n"),
             ),
             (
-                "SELECT COUNT(*) FROM t HAVING COUNT(*) > 5000".to_string(),
-                String::new(),
+                Str::lit("SELECT COUNT(*) FROM t HAVING COUNT(*) > 5000"),
+                Str::new(),
+            ),
+            (Str::lit("SELECT COUNT(*) + 1 FROM t"), Str::lit("2001\n")),
+            (
+                Str::lit("SELECT COUNT(*) FROM t LIMIT 1 OFFSET 1"),
+                Str::new(),
             ),
             (
-                "SELECT COUNT(*) + 1 FROM t".to_string(),
-                "2001\n".to_string(),
+                Str::lit("SELECT COUNT(*) FILTER (WHERE id < 3) FROM t"),
+                Str::lit("2\n"),
             ),
-            (
-                "SELECT COUNT(*) FROM t LIMIT 1 OFFSET 1".to_string(),
-                String::new(),
-            ),
-            (
-                "SELECT COUNT(*) FILTER (WHERE id < 3) FROM t".to_string(),
-                "2\n".to_string(),
-            ),
-            ("SELECT COUNT(*) FROM w".to_string(), "2\n".to_string()),
+            (Str::lit("SELECT COUNT(*) FROM w"), Str::lit("2\n")),
         ]
         .iter()
         {
@@ -205,33 +205,32 @@ fn rowid_bounds_fold_fractional_textual_null_and_extreme_operands_exactly() -> T
             "CREATE TABLE t(id INTEGER PRIMARY KEY, v); INSERT INTO t VALUES(-9223372036854775808,'min'),(-1,'m'),(0,'z'),(1,'a'),(2,'b'),(3,'c'),(4,'d'),(5,'e'),(9223372036854775807,'max')",
         )?;
         for (filter, want) in [
-            ("id > 2.5 AND id < 4.5".to_string(), "c,d".to_string()),
-            ("id >= -0.5 AND id <= 1.5".to_string(), "z,a".to_string()),
-            ("id BETWEEN '2' AND '4.0'".to_string(), "b,c,d".to_string()),
-            ("id BETWEEN 1.5 AND 3".to_string(), "b,c".to_string()),
-            ("id < 'x'".to_string(), "min,m,z,a,b,c,d,e,max".to_string()),
-            ("id > x'00'".to_string(), String::new()),
-            ("id = 2.0".to_string(), "b".to_string()),
-            ("id = 2.5".to_string(), String::new()),
-            ("id > NULL".to_string(), String::new()),
-            ("id BETWEEN NULL AND 3".to_string(), String::new()),
-            ("id >= 9223372036854775807".to_string(), "max".to_string()),
-            ("id > 9223372036854775807".to_string(), String::new()),
-            ("id <= -9223372036854775808".to_string(), "min".to_string()),
-            ("id < -9223372036854775808".to_string(), String::new()),
-            ("id > 9.3e18".to_string(), String::new()),
-            ("id < -9.3e18".to_string(), String::new()),
-            (
-                "id > -9.3e18 AND id < -0.5".to_string(),
-                "min,m".to_string(),
-            ),
-            ("id > 4 AND id < 2".to_string(), String::new()),
+            (Str::lit("id > 2.5 AND id < 4.5"), Str::lit("c,d")),
+            (Str::lit("id >= -0.5 AND id <= 1.5"), Str::lit("z,a")),
+            (Str::lit("id BETWEEN '2' AND '4.0'"), Str::lit("b,c,d")),
+            (Str::lit("id BETWEEN 1.5 AND 3"), Str::lit("b,c")),
+            (Str::lit("id < 'x'"), Str::lit("min,m,z,a,b,c,d,e,max")),
+            (Str::lit("id > x'00'"), Str::new()),
+            (Str::lit("id = 2.0"), Str::lit("b")),
+            (Str::lit("id = 2.5"), Str::new()),
+            (Str::lit("id > NULL"), Str::new()),
+            (Str::lit("id BETWEEN NULL AND 3"), Str::new()),
+            (Str::lit("id >= 9223372036854775807"), Str::lit("max")),
+            (Str::lit("id > 9223372036854775807"), Str::new()),
+            (Str::lit("id <= -9223372036854775808"), Str::lit("min")),
+            (Str::lit("id < -9223372036854775808"), Str::new()),
+            (Str::lit("id > 9.3e18"), Str::new()),
+            (Str::lit("id < -9.3e18"), Str::new()),
+            (Str::lit("id > -9.3e18 AND id < -0.5"), Str::lit("min,m")),
+            (Str::lit("id > 4 AND id < 2"), Str::new()),
         ]
         .iter()
         {
             assert_eq!(
-                &*write_test_script(&format!("SELECT group_concat(v) FROM t WHERE {filter}"))?,
-                &*format!("{want}\n")
+                &*write_test_script(&Str::from(format!(
+                    "SELECT group_concat(v) FROM t WHERE {filter}"
+                )))?,
+                &*Str::from(format!("{want}\n"))
             );
         }
         let (_, inner) = fs_run("SELECT v FROM t WHERE id > 1.5 AND id <= 3")?;
@@ -354,19 +353,19 @@ fn register_aggregates_match_sqlite_on_empty_null_mixed_overflowing_and_filtered
         )?;
         let all = "COUNT(*), COUNT(v), SUM(v), TOTAL(v), AVG(v), MIN(v), MAX(v)";
         assert_eq!(
-            &*write_test_script(&format!("SELECT {all} FROM e"))?,
+            &*write_test_script(&Str::from(format!("SELECT {all} FROM e")))?,
             "0\t0\t\t0.0\t\t\t\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("SELECT {all} FROM n"))?,
+            &*write_test_script(&Str::from(format!("SELECT {all} FROM n")))?,
             "2\t0\t\t0.0\t\t\t\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("SELECT {all} FROM m"))?,
+            &*write_test_script(&Str::from(format!("SELECT {all} FROM m")))?,
             "7\t6\t20.5\t20.5\t3.4166666666666665\t-3\tabc\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("SELECT {all} FROM m WHERE k = 1"))?,
+            &*write_test_script(&Str::from(format!("SELECT {all} FROM m WHERE k = 1")))?,
             "3\t2\t10.0\t10.0\t5.0\t10\tabc\n"
         );
         assert_eq!(
@@ -395,9 +394,9 @@ fn register_aggregates_match_sqlite_on_empty_null_mixed_overflowing_and_filtered
         };
         assert!(overflow);
         for sql in [
-            format!("SELECT {all} FROM m"),
-            "SELECT TOTAL(v), AVG(v) FROM o".to_string(),
-            "SELECT COUNT(*), SUM(v) FROM m WHERE k = 1 AND id < 6".to_string(),
+            Str::from(format!("SELECT {all} FROM m")),
+            Str::lit("SELECT TOTAL(v), AVG(v) FROM o"),
+            Str::lit("SELECT COUNT(*), SUM(v) FROM m WHERE k = 1 AND id < 6"),
         ]
         .iter()
         {
@@ -451,19 +450,21 @@ fn register_grouping_keeps_null_and_negative_keys_ordering_and_unbounded_group_c
         let sql = "SELECT k, COUNT(*), SUM(v), MIN(v) FROM g GROUP BY k";
         assert_eq!(&*fs_route(sql)?, "done");
         assert_eq!(
-            &*write_test_script(&format!("{sql} ORDER BY k"))?,
+            &*write_test_script(&Str::from(format!("{sql} ORDER BY k")))?,
             "\t2\t4\t1\n-4\t2\t6\t-1\n0\t1\t0\t0\n2\t2\t5\t5\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("{sql} ORDER BY k DESC"))?,
+            &*write_test_script(&Str::from(format!("{sql} ORDER BY k DESC")))?,
             "2\t2\t5\t5\n0\t1\t0\t0\n-4\t2\t6\t-1\n\t2\t4\t1\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("{sql} ORDER BY k NULLS LAST"))?,
+            &*write_test_script(&Str::from(format!("{sql} ORDER BY k NULLS LAST")))?,
             "-4\t2\t6\t-1\n0\t1\t0\t0\n2\t2\t5\t5\n\t2\t4\t1\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("{sql} ORDER BY k DESC NULLS FIRST LIMIT 2"))?,
+            &*write_test_script(&Str::from(format!(
+                "{sql} ORDER BY k DESC NULLS FIRST LIMIT 2"
+            )))?,
             "\t2\t4\t1\n2\t2\t5\t5\n"
         );
         assert_eq!(
@@ -506,7 +507,7 @@ fn a_late_text_group_key_goes_straight_to_the_general_executor_with_exact_rows()
         let sql = "SELECT k, COUNT(*), SUM(v) FROM x GROUP BY k";
         assert_eq!(&*fs_route(sql)?, "bail");
         assert_eq!(
-            &*write_test_script(&format!("{sql} ORDER BY k"))?,
+            &*write_test_script(&Str::from(format!("{sql} ORDER BY k")))?,
             "0\t1000\t1501500\n1\t1000\t1499500\n2\t1000\t1500500\nz\t1\t1\n"
         );
         // One borrowed scan up to the late key, then one general scan: never a third.
@@ -757,10 +758,10 @@ fn proven_range_scan_reuses_localfields_skips_out_of_range_cells_and_survives_mi
             if i == 15 {
                 let _ = db.exec("INSERT INTO t VALUES(15, NULL, NULL, 2.5)")?;
             } else if i % 5 != 0 {
-                let _ = db.exec(&format!(
+                let _ = db.exec(&Str::from(format!(
                     "INSERT INTO t VALUES({i}, {}, 's{i}', {i}.5)",
                     i * 3
-                ))?;
+                )))?;
             }
         }
         let _ = db.exec("ALTER TABLE t ADD extra INT")?;
@@ -870,63 +871,60 @@ fn index_equality_stripping_preserves_null_affinity_collation_desc_point_seek_an
         let _ = db.exec("PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY, val INT, pad TEXT, k INT, s TEXT COLLATE NOCASE, r REAL); CREATE INDEX ik_desc ON t(k DESC); CREATE INDEX is_nc ON t(s COLLATE NOCASE); CREATE INDEX ir ON t(r); CREATE INDEX ipart ON t(k) WHERE val > 100;")?;
         let _ = db.exec("INSERT INTO t VALUES(1,10,'a',1,'abc',5.0),(2,20,'b',2,'ABC',5.0),(3,200,'c',2,'Abc',6.5),(4,40,'d',NULL,'xyz',NULL),(5,50,'e',2,'abc',9007199254740992.0);")?;
         // Basic literal and parameterized equality where key sits after projected column (DESC index).
-        let checks: Vec<(String, String)> = vec![
+        let checks: Vec<(Str, Str)> = vec![
             (
-                "SELECT id, val FROM t WHERE k = 2".to_string(),
-                "2\t20\n3\t200\n5\t50\n".to_string(),
+                Str::lit("SELECT id, val FROM t WHERE k = 2"),
+                Str::lit("2\t20\n3\t200\n5\t50\n"),
             ),
-            ("SELECT id FROM t WHERE k = NULL".to_string(), String::new()),
+            (Str::lit("SELECT id FROM t WHERE k = NULL"), Str::new()),
             (
-                "SELECT id FROM t WHERE k IS NULL".to_string(),
-                "4\n".to_string(),
-            ),
-            (
-                "SELECT id FROM t WHERE k = 2 AND k = 3".to_string(),
-                String::new(),
+                Str::lit("SELECT id FROM t WHERE k IS NULL"),
+                Str::lit("4\n"),
             ),
             (
-                "SELECT id FROM t WHERE k = 2 AND k = 2".to_string(),
-                "2\n3\n5\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE k = 2 AND k = 3"),
+                Str::new(),
             ),
             (
-                "SELECT id FROM t WHERE id = 1 AND k = 2".to_string(),
-                String::new(),
+                Str::lit("SELECT id FROM t WHERE k = 2 AND k = 2"),
+                Str::lit("2\n3\n5\n"),
             ),
             (
-                "SELECT id FROM t WHERE id = 2 AND k = 2".to_string(),
-                "2\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE id = 1 AND k = 2"),
+                Str::new(),
             ),
             (
-                "SELECT id, val FROM t WHERE k = 2 AND val = 200".to_string(),
-                "3\t200\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE id = 2 AND k = 2"),
+                Str::lit("2\n"),
             ),
             (
-                "SELECT id FROM t WHERE k = 2 LIMIT 10 OFFSET 1".to_string(),
-                "3\n5\n".to_string(),
+                Str::lit("SELECT id, val FROM t WHERE k = 2 AND val = 200"),
+                Str::lit("3\t200\n"),
             ),
             (
-                "SELECT id FROM t WHERE k = 2 ORDER BY id".to_string(),
-                "2\n3\n5\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE k = 2 LIMIT 10 OFFSET 1"),
+                Str::lit("3\n5\n"),
             ),
             (
-                "SELECT id FROM t WHERE k = '2'".to_string(),
-                "2\n3\n5\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE k = 2 ORDER BY id"),
+                Str::lit("2\n3\n5\n"),
             ),
             (
-                "SELECT id FROM t WHERE s = 'abc'".to_string(),
-                "1\n2\n3\n5\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE k = '2'"),
+                Str::lit("2\n3\n5\n"),
             ),
             (
-                "SELECT id FROM t WHERE s = 'abc' AND s = 'abc' COLLATE BINARY".to_string(),
-                "1\n5\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE s = 'abc'"),
+                Str::lit("1\n2\n3\n5\n"),
             ),
             (
-                "SELECT id FROM t WHERE r = 5".to_string(),
-                "1\n2\n".to_string(),
+                Str::lit("SELECT id FROM t WHERE s = 'abc' AND s = 'abc' COLLATE BINARY"),
+                Str::lit("1\n5\n"),
             ),
+            (Str::lit("SELECT id FROM t WHERE r = 5"), Str::lit("1\n2\n")),
             (
-                "SELECT id FROM t WHERE r = 9007199254740993".to_string(),
-                String::new(),
+                Str::lit("SELECT id FROM t WHERE r = 9007199254740993"),
+                Str::new(),
             ),
         ];
         for i in 0..checks.len() as u64 {
@@ -1004,9 +1002,9 @@ pub fn fs_corrupt_two_leaf(overflow_mid: bool) -> Result<(), Error> {
     } else {
         "zeroblob(40)"
     };
-    let _ = write_test_script(&format!(
+    let _ = write_test_script(&Str::from(format!(
         "PRAGMA page_size=512; CREATE TABLE t(id INTEGER PRIMARY KEY, v); INSERT INTO t VALUES(15, zeroblob(40)), (20, {mid}), (100, zeroblob(40)), (110, zeroblob(380));"
-    ))?;
+    )))?;
     let mut p = Pager::open("/db")?;
     let s = load_schema(&mut p)?;
     let Some(ti) = s.table_index("t") else {
@@ -1719,7 +1717,7 @@ fn specialized_arithmetic_scans_and_eval_leaves_match_sqlite_on_overflow_null_te
 }
 
 /// Run `sql` on `db` with `bsqlite_fast_paths` set to `fast` and return TSV.
-pub fn fs_query_mode(db: &mut Database, fast: bool, sql: &str) -> Result<String, Error> {
+pub fn fs_query_mode(db: &mut Database, fast: bool, sql: &str) -> Result<Str, Error> {
     db.session.pager.fast_paths = fast;
     fs_prepared(db, sql, &[])
 }
@@ -1889,12 +1887,77 @@ assert_eq!(&*fs_route(sql)?, "done");
             "CREATE TABLE tg(id INTEGER PRIMARY KEY, k INT, pad TEXT, grp INT); INSERT INTO tg VALUES (1, -3, 'xyz', -5), (2, 4, 'a', -5), (3, -9, 'ok', 1), (4, NULL, NULL, NULL);",
         )?;
         // Bounded rowid unary queries decline to canonical scans (.Ineligible).
-        let direct_checks: [(String, String); 11] = [("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id = 1".to_string(), "1\t3\n".to_string()), ("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id >= 2 AND id <= 4".to_string(), "3\t9\n".to_string()), ("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id >= 5 AND id <= 6".to_string(), "2\t2\n".to_string()), ("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id >= 7 AND id <= 8".to_string(), "5\t5\n".to_string()), ("SELECT count(length(v)), sum(length(v)), sum(octet_length(v)) FROM mix WHERE id <= 11".to_string(), "10\t18\t26\n".to_string()), ("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id = 12".to_string(), "3\t4\n".to_string()), ("SELECT sum(length(r)), sum(octet_length(r)) FROM rf WHERE id = 1".to_string(), "3\t3\n".to_string()), ("SELECT sum(length(r)), sum(octet_length(r)) FROM rf WHERE id = 4".to_string(), "5\t5\n".to_string()), ("SELECT sum(abs(r)), min(abs(r)) FROM rf WHERE id = 2".to_string(), "5.0\t5.0\n".to_string()), ("SELECT sum(abs(v)) FROM ab WHERE id = 4".to_string(), "5.0\n".to_string()), ("SELECT sum(abs(v)) FROM ab WHERE id = 5".to_string(), "0.0\n".to_string())];
+        let direct_checks: [(Str, Str); 11] = [
+            (
+                Str::lit("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id = 1"),
+                Str::lit("1\t3\n"),
+            ),
+            (
+                Str::lit(
+                    "SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id >= 2 AND id <= 4",
+                ),
+                Str::lit("3\t9\n"),
+            ),
+            (
+                Str::lit(
+                    "SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id >= 5 AND id <= 6",
+                ),
+                Str::lit("2\t2\n"),
+            ),
+            (
+                Str::lit(
+                    "SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id >= 7 AND id <= 8",
+                ),
+                Str::lit("5\t5\n"),
+            ),
+            (
+                Str::lit(
+                    "SELECT count(length(v)), sum(length(v)), sum(octet_length(v)) FROM mix WHERE id <= 11",
+                ),
+                Str::lit("10\t18\t26\n"),
+            ),
+            (
+                Str::lit("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id = 12"),
+                Str::lit("3\t4\n"),
+            ),
+            (
+                Str::lit("SELECT sum(length(r)), sum(octet_length(r)) FROM rf WHERE id = 1"),
+                Str::lit("3\t3\n"),
+            ),
+            (
+                Str::lit("SELECT sum(length(r)), sum(octet_length(r)) FROM rf WHERE id = 4"),
+                Str::lit("5\t5\n"),
+            ),
+            (
+                Str::lit("SELECT sum(abs(r)), min(abs(r)) FROM rf WHERE id = 2"),
+                Str::lit("5.0\t5.0\n"),
+            ),
+            (
+                Str::lit("SELECT sum(abs(v)) FROM ab WHERE id = 4"),
+                Str::lit("5.0\n"),
+            ),
+            (
+                Str::lit("SELECT sum(abs(v)) FROM ab WHERE id = 5"),
+                Str::lit("0.0\n"),
+            ),
+        ];
         for (sql, _) in direct_checks.iter() {
             assert_eq!(&*fs_route(sql)?, "ineligible");
         }
         // Unbounded unary queries (including non-range rowid != and grouped scans) stay .Done.
-        let unbounded_checks: [String; 5] = ["SELECT grp, count(*), sum(length(pad)), sum(octet_length(pad)), sum(abs(k)) FROM tg GROUP BY grp ORDER BY grp".to_string(), "SELECT count(length(v)), sum(length(v)), sum(octet_length(v)) FROM mix".to_string(), "SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id <> 12".to_string(), "SELECT count(length(r)), sum(length(r)), sum(octet_length(r)), sum(abs(r)) FROM rf".to_string(), "SELECT sum(abs(v)), sum(abs(id)), sum(length(id)), sum(octet_length(id)) FROM ab".to_string()];
+        let unbounded_checks: [Str; 5] = [
+            Str::lit(
+                "SELECT grp, count(*), sum(length(pad)), sum(octet_length(pad)), sum(abs(k)) FROM tg GROUP BY grp ORDER BY grp",
+            ),
+            Str::lit("SELECT count(length(v)), sum(length(v)), sum(octet_length(v)) FROM mix"),
+            Str::lit("SELECT sum(length(v)), sum(octet_length(v)) FROM mix WHERE id <> 12"),
+            Str::lit(
+                "SELECT count(length(r)), sum(length(r)), sum(octet_length(r)), sum(abs(r)) FROM rf",
+            ),
+            Str::lit(
+                "SELECT sum(abs(v)), sum(abs(id)), sum(length(id)), sum(octet_length(id)) FROM ab",
+            ),
+        ];
         for sql in unbounded_checks.iter() {
             assert_eq!(&*fs_route(sql)?, "done");
         }
@@ -2216,8 +2279,8 @@ fn fast_agg_declines_sampled_grouped_unary_min_max_and_matches_retention_limits(
             push_i64_text(&mut want_max, g);
             want_max.extend_from_slice(b"\t1\n");
         }
-        let exp_min = bytes_to_str(&want_min).unwrap_or_else(|_| "<bad>".to_string());
-        let exp_max = bytes_to_str(&want_max).unwrap_or_else(|_| "<bad>".to_string());
+        let exp_min = bytes_to_str(&want_min).unwrap_or_else(|_| Str::lit("<bad>"));
+        let exp_max = bytes_to_str(&want_max).unwrap_or_else(|_| Str::lit("<bad>"));
         {
             let db = Database::open("/db")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2489,30 +2552,31 @@ fn fast_agg_declines_bounded_unary_scans_and_matches_baseline_error_semantics() 
             let w = &mut *w_scope;
             let _ = w.exec("CREATE TABLE u(x INT, s TEXT); INSERT INTO u VALUES(-3, 'ab'), (4, 'xyz'), (NULL, NULL)")?;
         }
-        let declined: [String; 12] = [
-            "SELECT SUM(length(s)) FROM u WHERE rowid <= 1".to_string(),
-            "SELECT SUM(octet_length(s)) FROM u WHERE rowid <= 1".to_string(),
-            "SELECT SUM(abs(x)) FROM u WHERE rowid <= 1".to_string(),
-            "SELECT SUM(length(s)) FROM u WHERE rowid BETWEEN 1 AND 2".to_string(),
-            "SELECT SUM(octet_length(s)) FROM u WHERE rowid BETWEEN 1 AND 2".to_string(),
-            "SELECT SUM(abs(x)) FROM u WHERE rowid BETWEEN 1 AND 2".to_string(),
-            "SELECT SUM(length(s)) FROM u WHERE rowid >= 2".to_string(),
-            "SELECT SUM(abs(x)) FROM u WHERE rowid = 1".to_string(),
-            "SELECT SUM(length(s)) FROM u WHERE rowid > 2 AND rowid < 1".to_string(),
-            "SELECT SUM(abs(x)) FROM u WHERE rowid = -9223372036854775808".to_string(),
-            "SELECT SUM(abs(x)) FROM u WHERE rowid = 9223372036854775807".to_string(),
-            "SELECT x, SUM(length(s)) FROM u WHERE rowid BETWEEN 1 AND 2 GROUP BY x ORDER BY x"
-                .to_string(),
+        let declined: [Str; 12] = [
+            Str::lit("SELECT SUM(length(s)) FROM u WHERE rowid <= 1"),
+            Str::lit("SELECT SUM(octet_length(s)) FROM u WHERE rowid <= 1"),
+            Str::lit("SELECT SUM(abs(x)) FROM u WHERE rowid <= 1"),
+            Str::lit("SELECT SUM(length(s)) FROM u WHERE rowid BETWEEN 1 AND 2"),
+            Str::lit("SELECT SUM(octet_length(s)) FROM u WHERE rowid BETWEEN 1 AND 2"),
+            Str::lit("SELECT SUM(abs(x)) FROM u WHERE rowid BETWEEN 1 AND 2"),
+            Str::lit("SELECT SUM(length(s)) FROM u WHERE rowid >= 2"),
+            Str::lit("SELECT SUM(abs(x)) FROM u WHERE rowid = 1"),
+            Str::lit("SELECT SUM(length(s)) FROM u WHERE rowid > 2 AND rowid < 1"),
+            Str::lit("SELECT SUM(abs(x)) FROM u WHERE rowid = -9223372036854775808"),
+            Str::lit("SELECT SUM(abs(x)) FROM u WHERE rowid = 9223372036854775807"),
+            Str::lit(
+                "SELECT x, SUM(length(s)) FROM u WHERE rowid BETWEEN 1 AND 2 GROUP BY x ORDER BY x",
+            ),
         ];
         for sql in declined.iter() {
             assert_eq!(&*fs_route(sql)?, "ineligible");
         }
-        let kept: [String; 5] = [
-            "SELECT SUM(length(s)), SUM(octet_length(s)), SUM(abs(x)) FROM u".to_string(),
-            "SELECT SUM(length(s)) FROM u WHERE rowid >= -9223372036854775808".to_string(),
-            "SELECT SUM(x) FROM u WHERE rowid <= 2".to_string(),
-            "SELECT SUM(x) FROM u WHERE rowid BETWEEN 1 AND 2".to_string(),
-            "SELECT COUNT(x) FROM u WHERE rowid = 1".to_string(),
+        let kept: [Str; 5] = [
+            Str::lit("SELECT SUM(length(s)), SUM(octet_length(s)), SUM(abs(x)) FROM u"),
+            Str::lit("SELECT SUM(length(s)) FROM u WHERE rowid >= -9223372036854775808"),
+            Str::lit("SELECT SUM(x) FROM u WHERE rowid <= 2"),
+            Str::lit("SELECT SUM(x) FROM u WHERE rowid BETWEEN 1 AND 2"),
+            Str::lit("SELECT COUNT(x) FROM u WHERE rowid = 1"),
         ];
         for sql in kept.iter() {
             assert_eq!(&*fs_route(sql)?, "done");
@@ -2868,17 +2932,17 @@ fn eval_quote_stack_simd_paths_eval_zeroblob_direct_fill_and_printf_bulk_pad() -
             "NULL\t0\t-9223372036854775808\tX''\tX'000AFF'\n"
         );
         // 62 B (stack boundary) and 63 B (heap boundary) plain text, embedded NUL, and doubled quotes.
-        let s62 = "01234567890123456789012345678901234567890123456789012345678901".to_string();
-        let s63 = format!("{s62}2");
+        let s62 = Str::lit("01234567890123456789012345678901234567890123456789012345678901");
+        let s63 = Str::from(format!("{s62}2"));
         assert_eq!(
-            &*write_test_script(&format!("SELECT quote('{s62}'), quote('{s63}')"))?,
-            &*format!("'{s62}'\t'{s63}'\n")
+            &*write_test_script(&Str::from(format!("SELECT quote('{s62}'), quote('{s63}')")))?,
+            &*Str::from(format!("'{s62}'\t'{s63}'\n"))
         );
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT quote(''), quote('a''b''''c'), quote('''' || '{s62}' || '''')"
-            ))?,
-            &*format!("''\t'a''b''''c'\t'''{s62}'''\n")
+            )))?,
+            &*Str::from(format!("''\t'a''b''''c'\t'''{s62}'''\n"))
         );
         assert_eq!(
             &*write_test_script("SELECT quote('ab' || char(0) || 'cd')")?,
@@ -2928,12 +2992,12 @@ fn eval_replace_eval_trim_sqlite_version_and_randomblob_fast_paths_preserve_edge
             "6162006364\tHELLO\thi\ta--b--c\t\n"
         );
         let s70 =
-            "0123456789012345678901234567890123456789012345678901234567890123456789".to_string();
+            Str::lit("0123456789012345678901234567890123456789012345678901234567890123456789");
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT replace('{s70}', 'z', 'X'), replace('a' || '{s70}', 'a', 'BB')"
-            ))?,
-            &*format!("{s70}\tBB{s70}\n")
+            )))?,
+            &*Str::from(format!("{s70}\tBB{s70}\n"))
         );
         // trim/ltrim/rtrim: untouched, single-byte fast path (space & '0', including UTF-8 café), empty result, multi-char UTF-8 set, blob, embedded NUL.
         assert_eq!(
@@ -2949,10 +3013,10 @@ fn eval_replace_eval_trim_sqlite_version_and_randomblob_fast_paths_preserve_edge
             "hi\txy\ttext\t61\ttext\t6162006364\n"
         );
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT trim('   ' || '{s70}' || '   '), trim(upper('  hi  '))"
-            ))?,
-            &*format!("{s70}\tHI\n")
+            )))?,
+            &*Str::from(format!("{s70}\tHI\n"))
         );
         // randomblob: clamped <=0 -> 1, 7 (tail), 8 (exact), 100 (mixed), 4096 (large).
         assert_eq!(
@@ -3056,19 +3120,21 @@ fn sqlite_scalar_results_replace_uses_full_byte_lengths_except_for_a_leading_nul
 
         let s = "'a' || char(0) || 'b'";
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT hex(replace({s}, '', 'x')), hex(replace({s}, char(0), '-')), hex(replace({s}, 'x', char(0)))"
-            ))?,
+            )))?,
             "610062\t610062\t610062\n"
         );
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT hex(replace({s}, 'a', 'A')), hex(replace({s}, 'b', 'B'))"
-            ))?,
+            )))?,
             "410062\t610042\n"
         );
         assert_eq!(
-            &*write_test_script(&format!("SELECT hex(replace({s}, 'b', char(0) || 'c'))"))?,
+            &*write_test_script(&Str::from(format!(
+                "SELECT hex(replace({s}, 'b', char(0) || 'c'))"
+            )))?,
             "61000063\n"
         );
         assert_eq!(
@@ -3172,19 +3238,19 @@ fn eval_substr_and_eval_instr_simd_find_non_ascii_paths_preserve_utf_8_nul_blob_
             )?,
             "fé\tfé\téb🔥c\t🔥c中\té\n"
         );
-        let pad = "0123456789012345678901234567890123456789".to_string();
-        let p280 = format!("{pad}{pad}{pad}{pad}{pad}{pad}{pad}");
+        let pad = Str::lit("0123456789012345678901234567890123456789");
+        let p280 = Str::from(format!("{pad}{pad}{pad}{pad}{pad}{pad}{pad}"));
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT substr('{pad}é{pad}', 40, 3), substr('{pad}é{pad}', 41, 1), substr('{pad}{pad}', 79, 2), substr('{p280}', 279, 2), substr('{p280}é', 281, 1)"
-            ))?,
+            )))?,
             "9é0\té\t89\t89\té\n"
         );
         // instr on ASCII, multi-byte UTF-8 prefix, empty needle, missing, and blob.
         assert_eq!(
-            &*write_test_script(&format!(
+            &*write_test_script(&Str::from(format!(
                 "SELECT instr('hello', ''), instr('hello', 'll'), instr('hello', 'z'), instr('café!', '!'), instr('{pad}🔥xyz', 'xyz'), instr(x'00c3a901', x'01')"
-            ))?,
+            )))?,
             "1\t3\t0\t5\t42\t4\n"
         );
         // printf %!s uses utf8_noncont_count for character width.
@@ -3808,11 +3874,11 @@ fn fast_topk_singleton_rowid_range_matches_scan_point_on_corrupt_interior_siblin
         let _ = write_test_script("CREATE TABLE sb(id INTEGER PRIMARY KEY, k INTEGER, pad TEXT)")?;
         let _ = write_test_script(&fs_fill("sb", 80))?;
         let _ = write_test_script("UPDATE sb SET k = id, pad = hex(zeroblob(150))")?;
-        let queries: Vec<String> = vec![
-            "SELECT pad FROM sb WHERE id = 1 ORDER BY pad".to_string(),
-            "SELECT id FROM sb WHERE id = 1 ORDER BY k".to_string(),
-            "SELECT pad FROM sb WHERE id = 1 ORDER BY pad LIMIT 1 OFFSET 1".to_string(),
-            "SELECT pad FROM sb WHERE id = 1 ORDER BY pad LIMIT 1".to_string(),
+        let queries: Vec<Str> = vec![
+            Str::lit("SELECT pad FROM sb WHERE id = 1 ORDER BY pad"),
+            Str::lit("SELECT id FROM sb WHERE id = 1 ORDER BY k"),
+            Str::lit("SELECT pad FROM sb WHERE id = 1 ORDER BY pad LIMIT 1 OFFSET 1"),
+            Str::lit("SELECT pad FROM sb WHERE id = 1 ORDER BY pad LIMIT 1"),
         ];
         assert_eq!(&*b7_route("SELECT pad FROM sb ORDER BY pad")?, "topk");
         assert_eq!(&*b7_route("SELECT id FROM sb ORDER BY k")?, "topk");
@@ -3877,11 +3943,11 @@ fn fast_topk_singleton_rowid_range_matches_scan_point_on_corrupt_interior_siblin
         let _ = write_test_script("CREATE TABLE lf(id INTEGER PRIMARY KEY, k INTEGER, pad TEXT)")?;
         let _ = write_test_script(&fs_fill("lf", 4))?;
         let _ = write_test_script("UPDATE lf SET k = id, pad = hex(zeroblob(40))")?;
-        let queries: Vec<String> = vec![
-            "SELECT pad FROM lf WHERE id = 1 ORDER BY pad".to_string(),
-            "SELECT id FROM lf WHERE id = 1 ORDER BY k".to_string(),
-            "SELECT pad FROM lf WHERE id = 1 ORDER BY pad LIMIT 1 OFFSET 1".to_string(),
-            "SELECT pad FROM lf WHERE id = 1 ORDER BY pad LIMIT 1".to_string(),
+        let queries: Vec<Str> = vec![
+            Str::lit("SELECT pad FROM lf WHERE id = 1 ORDER BY pad"),
+            Str::lit("SELECT id FROM lf WHERE id = 1 ORDER BY k"),
+            Str::lit("SELECT pad FROM lf WHERE id = 1 ORDER BY pad LIMIT 1 OFFSET 1"),
+            Str::lit("SELECT pad FROM lf WHERE id = 1 ORDER BY pad LIMIT 1"),
         ];
         assert_eq!(&*b7_route("SELECT pad FROM lf ORDER BY pad")?, "topk");
         assert_eq!(&*b7_route("SELECT id FROM lf ORDER BY k")?, "topk");

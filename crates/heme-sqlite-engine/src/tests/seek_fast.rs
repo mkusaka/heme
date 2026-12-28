@@ -441,7 +441,7 @@ fn a_committed_leaf_keeps_its_proof_across_eviction_while_a_new_main_generation_
     }
 }
 
-pub fn ix_rows(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Result<String, Error> {
+pub fn ix_rows(db: &mut Database, sql: &str, params: &[OwnedVal]) -> Result<Str, Error> {
     fs_prepared(db, sql, params)
 }
 
@@ -475,7 +475,7 @@ fn index_without_rowid_clustered_seek_composite_pk_hints_overflow_and_tiny_pool(
     {
         let _fs = MemRoot::new();
 
-        let mut big = "z".to_string();
+        let mut big = Str::lit("z");
         for _ in 0..600u64 {
             big.push_str("x");
         }
@@ -484,16 +484,16 @@ fn index_without_rowid_clustered_seek_composite_pk_hints_overflow_and_tiny_pool(
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let _ = db.exec("PRAGMA page_size=512; CREATE TABLE wr1(k TEXT PRIMARY KEY, v INT) WITHOUT ROWID; CREATE TABLE wr_nc(k TEXT COLLATE NOCASE PRIMARY KEY, v INT) WITHOUT ROWID; CREATE TABLE wr_comp(a INT, b TEXT COLLATE NOCASE, c INT, v TEXT, PRIMARY KEY(a ASC, b DESC, c ASC)) WITHOUT ROWID; CREATE INDEX i_wrc ON wr_comp(c); CREATE TABLE wr_desc(k INT PRIMARY KEY DESC, v INT) WITHOUT ROWID;")?;
-            let _ = db.exec(&format!("BEGIN; INSERT INTO wr1 VALUES('a',1),('b',2),('k001',10),('k002',20),('k003',30),('{big}',99); INSERT INTO wr_nc VALUES('Alpha',1),('beta',2),('Zebra',3),('@tag',4),(x'6162',5),(x'4142',6); INSERT INTO wr_desc VALUES(-10,1),(0,2),(5,3),(10,4),(20,5); COMMIT;"))?;
+            let _ = db.exec(&Str::from(format!("BEGIN; INSERT INTO wr1 VALUES('a',1),('b',2),('k001',10),('k002',20),('k003',30),('{big}',99); INSERT INTO wr_nc VALUES('Alpha',1),('beta',2),('Zebra',3),('@tag',4),(x'6162',5),(x'4142',6); INSERT INTO wr_desc VALUES(-10,1),(0,2),(5,3),(10,4),(20,5); COMMIT;")))?;
             for i in 10..90u64 {
-                let _ = db.exec(&format!("INSERT INTO wr1 VALUES('m{i}', {i})"))?;
+                let _ = db.exec(&Str::from(format!("INSERT INTO wr1 VALUES('m{i}', {i})")))?;
             }
             for &a in [1i64, 2].iter() {
                 for &b in ["a", "b", "c", "D"].iter() {
                     for &c in [1i64, 2, 3].iter() {
-                        let _ = db.exec(&format!(
+                        let _ = db.exec(&Str::from(format!(
                             "INSERT INTO wr_comp VALUES({a}, '{b}', {c}, '{a}:{b}:{c}')"
-                        ))?;
+                        )))?;
                     }
                 }
             }
@@ -673,9 +673,9 @@ fn index_without_rowid_clustered_seek_composite_pk_hints_overflow_and_tiny_pool(
         }
         // Tiny 4-frame pool parity on multi-page WITHOUT ROWID tree.
         for sql in [
-            "SELECT v FROM wr1 WHERE k = 'm55'".to_string(),
-            "SELECT v FROM wr1 WHERE k BETWEEN 'm20' AND 'm30' ORDER BY v".to_string(),
-            format!("SELECT v FROM wr1 WHERE k = '{big}'"),
+            Str::lit("SELECT v FROM wr1 WHERE k = 'm55'"),
+            Str::lit("SELECT v FROM wr1 WHERE k BETWEEN 'm20' AND 'm30' ORDER BY v"),
+            Str::from(format!("SELECT v FROM wr1 WHERE k = '{big}'")),
         ]
         .iter()
         {
@@ -705,30 +705,30 @@ fn index_composite_narrowing_covers_asc_desc_nulls_scoring_5_columns_and_bound_p
             for &b in [-1i64, 5, 10, 15, 20].iter() {
                 for &c in ["N", "a1", "A2", "b1", "ab_x"].iter() {
                     let av = if a < 0 {
-                        "NULL".to_string()
+                        Str::lit("NULL")
                     } else {
-                        format!("{a}")
+                        Str::from(format!("{a}"))
                     };
                     let bv = if b < 0 {
-                        "NULL".to_string()
+                        Str::lit("NULL")
                     } else {
-                        format!("{b}")
+                        Str::from(format!("{b}"))
                     };
                     let cv = if c == "N" {
-                        "NULL".to_string()
+                        Str::lit("NULL")
                     } else {
-                        format!("'{c}'")
+                        Str::from(format!("'{c}'"))
                     };
-                    let _ = db.exec(&format!(
+                    let _ = db.exec(&Str::from(format!(
                         "INSERT INTO t VALUES({rid}, {av}, {bv}, {cv}, 'r{rid}')"
-                    ))?;
+                    )))?;
                     rid += 1;
                 }
             }
         }
         let _ = db.exec("INSERT INTO t VALUES(900, 1, 10, x'6133', 'blob');")?;
         for i in 1..25i64 {
-            let _ = db.exec(&format!("INSERT INTO t5 VALUES({i}, {i} % 2, ({i} / 2) % 2, ({i} / 4) % 2, ({i} / 8) % 2, {i})"))?;
+            let _ = db.exec(&Str::from(format!("INSERT INTO t5 VALUES({i}, {i} % 2, ({i} / 2) % 2, ({i} / 4) % 2, ({i} / 8) % 2, {i})")))?;
         }
         // Scoring prefers iabc (eq + range or 2-eq) over single-column ia even though ia is first.
         fresh_catalog(&mut db.session)?;
@@ -773,7 +773,9 @@ fn index_composite_narrowing_covers_asc_desc_nulls_scoring_5_columns_and_bound_p
         for &pred in preds.iter() {
             let base = ix_rows(
                 db,
-                &format!("SELECT id FROM t NOT INDEXED WHERE {pred} ORDER BY id"),
+                &Str::from(format!(
+                    "SELECT id FROM t NOT INDEXED WHERE {pred} ORDER BY id"
+                )),
                 &[],
             )?;
             for &hint in [
@@ -788,7 +790,7 @@ fn index_composite_narrowing_covers_asc_desc_nulls_scoring_5_columns_and_bound_p
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT id FROM t {hint} WHERE {pred} ORDER BY id"),
+                        &Str::from(format!("SELECT id FROM t {hint} WHERE {pred} ORDER BY id")),
                         &[]
                     )?,
                     &*base
@@ -1091,13 +1093,13 @@ fn index_like_prefix_narrowing_covers_ascii_1_127_utf_8_blobs_desc_concat_bounds
         {
             let ref_sql = sql.replace("FROM t WHERE", "FROM t NOT INDEXED WHERE");
             assert_eq!(
-                &*ix_rows(db, &format!("{sql} ORDER BY id"), &[])?,
-                &*ix_rows(db, &format!("{ref_sql} ORDER BY id"), &[])?
+                &*ix_rows(db, &Str::from(format!("{sql} ORDER BY id")), &[])?,
+                &*ix_rows(db, &Str::from(format!("{ref_sql} ORDER BY id")), &[])?
             );
             let desc_sql = sql.replace("FROM t WHERE", "FROM t INDEXED BY i_desc WHERE");
             assert_eq!(
-                &*ix_rows(db, &format!("{desc_sql} ORDER BY id"), &[])?,
-                &*ix_rows(db, &format!("{ref_sql} ORDER BY id"), &[])?
+                &*ix_rows(db, &Str::from(format!("{desc_sql} ORDER BY id")), &[])?,
+                &*ix_rows(db, &Str::from(format!("{ref_sql} ORDER BY id")), &[])?
             );
         }
         assert_eq!(
@@ -1175,7 +1177,9 @@ fn index_like_prefix_narrowing_covers_ascii_1_127_utf_8_blobs_desc_concat_bounds
             );
             seen += 1;
             for k in 5000..5030i64 {
-                let _ = match db.exec(&format!("INSERT INTO t VALUES({k}, 'zzzz_pad_{k}')")) {
+                let _ = match db.exec(&Str::from(format!(
+                    "INSERT INTO t VALUES({k}, 'zzzz_pad_{k}')"
+                ))) {
                     Ok(v) => v,
                     Err(e) => break 'try_14 Err(e),
                 };
@@ -1849,9 +1853,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT id FROM t {hint} WHERE x < ?1 AND x LIKE 'a%' ORDER BY id"
-                        ),
+                        )),
                         &[OwnedVal::Text(hi.as_bytes().to_vec())]
                     )?,
                     &*expected
@@ -1873,9 +1877,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT id FROM t {hint} WHERE x < ?1 AND x LIKE 'a%' ORDER BY id"
-                        ),
+                        )),
                         &[param.clone()]
                     )?,
                     &*expected
@@ -1888,7 +1892,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*) FROM t {hint} WHERE x < ?1 AND x LIKE 'a%'"),
+                        &Str::from(format!(
+                            "SELECT count(*) FROM t {hint} WHERE x < ?1 AND x LIKE 'a%'"
+                        )),
                         &[param.clone()]
                     )?,
                     &*exp_cnt
@@ -1922,9 +1928,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT id FROM t {hint} WHERE x BETWEEN ?1 AND ?2 AND x LIKE 'a%' ORDER BY id"
-                        ),
+                        )),
                         &[lo.clone(), hi.clone()]
                     )?,
                     &*expected
@@ -1937,9 +1943,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT count(*) FROM t {hint} WHERE x BETWEEN ?1 AND ?2 AND x LIKE 'a%'"
-                        ),
+                        )),
                         &[lo.clone(), hi.clone()]
                     )?,
                     &*exp_cnt
@@ -1954,7 +1960,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
             assert_eq!(
                 &*ix_rows(
                     db,
-                    &format!("SELECT id FROM t {hint} WHERE x > ?1 AND x LIKE 'a%' ORDER BY id"),
+                    &Str::from(format!(
+                        "SELECT id FROM t {hint} WHERE x > ?1 AND x LIKE 'a%' ORDER BY id"
+                    )),
                     &[OwnedVal::Blob(own_bytes(b"\x60"))]
                 )?,
                 &*exp_gt
@@ -1973,18 +1981,20 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
             {
                 let exp_ids = ix_rows(
                     db,
-                    &format!("SELECT id FROM t NOT INDEXED WHERE {pred} ORDER BY id"),
+                    &Str::from(format!(
+                        "SELECT id FROM t NOT INDEXED WHERE {pred} ORDER BY id"
+                    )),
                     &[],
                 )?;
                 let exp_cnt = ix_rows(
                     db,
-                    &format!("SELECT count(*) FROM t NOT INDEXED WHERE {pred}"),
+                    &Str::from(format!("SELECT count(*) FROM t NOT INDEXED WHERE {pred}")),
                     &[],
                 )?;
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT id FROM t {hint} WHERE {pred} ORDER BY id"),
+                        &Str::from(format!("SELECT id FROM t {hint} WHERE {pred} ORDER BY id")),
                         &[]
                     )?,
                     &*exp_ids
@@ -1992,7 +2002,7 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*) FROM t {hint} WHERE {pred}"),
+                        &Str::from(format!("SELECT count(*) FROM t {hint} WHERE {pred}")),
                         &[]
                     )?,
                     &*exp_cnt
@@ -2010,24 +2020,30 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
         {
             let exp_ids = ix_rows(
                 db,
-                &format!("SELECT id FROM twr NOT INDEXED WHERE {pred} ORDER BY id"),
+                &Str::from(format!(
+                    "SELECT id FROM twr NOT INDEXED WHERE {pred} ORDER BY id"
+                )),
                 &[],
             )?;
             let exp_cnt = ix_rows(
                 db,
-                &format!("SELECT count(*) FROM twr NOT INDEXED WHERE {pred}"),
+                &Str::from(format!("SELECT count(*) FROM twr NOT INDEXED WHERE {pred}")),
                 &[],
             )?;
             assert_eq!(
                 &*ix_rows(
                     db,
-                    &format!("SELECT id FROM twr WHERE {pred} ORDER BY id"),
+                    &Str::from(format!("SELECT id FROM twr WHERE {pred} ORDER BY id")),
                     &[]
                 )?,
                 &*exp_ids
             );
             assert_eq!(
-                &*ix_rows(db, &format!("SELECT count(*) FROM twr WHERE {pred}"), &[])?,
+                &*ix_rows(
+                    db,
+                    &Str::from(format!("SELECT count(*) FROM twr WHERE {pred}")),
+                    &[]
+                )?,
                 &*exp_cnt
             );
         }
@@ -2174,7 +2190,7 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
         let mut big_db_scope = Scoped::new(big_db, Database::close);
         let big_db = &mut *big_db_scope;
         let _ = big_db.exec("PRAGMA page_size=512; CREATE TABLE tb(id INTEGER PRIMARY KEY, x TEXT COLLATE NOCASE, pad TEXT); CREATE INDEX ixb ON tb(x); CREATE INDEX ixbd ON tb(x DESC);")?;
-        let mut pad = String::new();
+        let mut pad = Str::new();
         for _ in 0..420u64 {
             pad.push_str("p");
         }
@@ -2200,7 +2216,7 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
                 "INSERT INTO tb VALUES(?1, ?2, ?3)",
                 &[
                     OwnedVal::Int((400 + i) as i64),
-                    OwnedVal::Text(format!("a{i}").as_bytes().to_vec()),
+                    OwnedVal::Text(Str::from(format!("a{i}")).as_bytes().to_vec()),
                     OwnedVal::Text(pad.as_bytes().to_vec()),
                 ],
             )?;
@@ -2220,7 +2236,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
             assert_eq!(
                 &*ix_rows(
                     big_db,
-                    &format!("SELECT count(*) FROM tb {hint} WHERE x < X'62' AND x LIKE 'a%'"),
+                    &Str::from(format!(
+                        "SELECT count(*) FROM tb {hint} WHERE x < X'62' AND x LIKE 'a%'"
+                    )),
                     &[]
                 )?,
                 "320\n"
@@ -2228,7 +2246,9 @@ fn index_two_phase_like_keeps_range_filters_and_disjoint_text_blob_bounds() -> T
             assert_eq!(
                 &*ix_rows(
                     big_db,
-                    &format!("SELECT count(*) FROM tb {hint} WHERE x < ?1 AND x LIKE 'a%'"),
+                    &Str::from(format!(
+                        "SELECT count(*) FROM tb {hint} WHERE x < ?1 AND x LIKE 'a%'"
+                    )),
                     &[OwnedVal::Blob(own_bytes(b"\x50"))]
                 )?,
                 "170\n"
@@ -2437,18 +2457,24 @@ fn schema_formats_1_3_normalize_without_rowid_and_secondary_index_directions() -
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             for &want in [1i64, 2, 3].iter() {
-                let r = db.query(&format!("SELECT k FROM w WHERE k = {want}"))?;
+                let r = db.query(&Str::from(format!("SELECT k FROM w WHERE k = {want}")))?;
                 assert!(matches!(r.outcome.plan, Plan::IndexEq));
                 assert!(
                     r.rows.len() == 1
                         && matches!(&r.rows[0].vals[0], OwnedVal::Int(v) if *v == want)
                 );
-                let rv = db.query(&format!("SELECT k FROM w WHERE v = {}", want * 10))?;
+                let rv = db.query(&Str::from(format!(
+                    "SELECT k FROM w WHERE v = {}",
+                    want * 10
+                )))?;
                 assert!(
                     rv.rows.len() == 1
                         && matches!(&rv.rows[0].vals[0], OwnedVal::Int(v) if *v == want)
                 );
-                let rx = db.query(&format!("SELECT k FROM w WHERE x = {}", want * 100))?;
+                let rx = db.query(&Str::from(format!(
+                    "SELECT k FROM w WHERE x = {}",
+                    want * 100
+                )))?;
                 assert!(
                     rx.rows.len() == 1
                         && matches!(&rx.rows[0].vals[0], OwnedVal::Int(v) if *v == want)
@@ -2539,7 +2565,9 @@ fn index_cursor_budget_resets_across_same_extent_page_reuse() -> TestResult {
         let mut k: i64 = 100;
         let mut total: i64 = 0;
         while k <= 5000 {
-            let _ = db.exec(&format!("INSERT INTO w VALUES({k}, zeroblob(20));"))?;
+            let _ = db.exec(&Str::from(format!(
+                "INSERT INTO w VALUES({k}, zeroblob(20));"
+            )))?;
             k += 10;
             total += 1;
         }
@@ -2575,10 +2603,10 @@ fn index_cursor_budget_resets_across_same_extent_page_reuse() -> TestResult {
                     // Free one leaf per earlier subtree, then split leaves ahead reusing
                     // those pages while keeping page_count and the parked path unchanged.
                     for &base in [200i64, 1100, 2000].iter() {
-                        let _ = match db.exec(&format!(
+                        let _ = match db.exec(&Str::from(format!(
                             "DELETE FROM w WHERE k BETWEEN {base} AND {};",
                             base + 70
-                        )) {
+                        ))) {
                             Ok(v) => v,
                             Err(e) => break 'try_21 Err(e),
                         };
@@ -2588,9 +2616,9 @@ fn index_cursor_budget_resets_across_same_extent_page_reuse() -> TestResult {
                     let mut ik: i64 = 4501;
                     while ik <= 4990 {
                         if ik % 10 != 0 {
-                            let _ = match db
-                                .exec(&format!("INSERT INTO w VALUES({ik}, zeroblob(20));"))
-                            {
+                            let _ = match db.exec(&Str::from(format!(
+                                "INSERT INTO w VALUES({ik}, zeroblob(20));"
+                            ))) {
                                 Ok(v) => v,
                                 Err(e) => break 'try_21 Err(e),
                             };
@@ -3538,8 +3566,8 @@ fn index_cursor_park_and_reopen_recycle_owned_buffer_and_preserve_like_phase_par
         let run = 'try_28: {
             for i in 0..40i64 {
                 let m = i % 5;
-                let b1 = format!("k_{m}");
-                let d1 = format!("s_{i}");
+                let b1 = Str::from(format!("k_{m}"));
+                let d1 = Str::from(format!("s_{i}"));
                 match st.bind(1, &OwnedVal::Int(i % 3)) {
                     Ok(v) => v,
                     Err(e) => break 'try_28 Err(e),
@@ -3648,13 +3676,17 @@ fn index_cursor_park_and_reopen_recycle_owned_buffer_and_preserve_like_phase_par
             for &pat in ["aaa%", "zzz%", "nomatch%", "a%"].iter() {
                 let want = ix_rows(
                     db,
-                    &format!("SELECT id FROM t NOT INDEXED WHERE x LIKE '{pat}' ORDER BY id"),
+                    &Str::from(format!(
+                        "SELECT id FROM t NOT INDEXED WHERE x LIKE '{pat}' ORDER BY id"
+                    )),
                     &[],
                 )?;
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT id FROM t {hint} WHERE x LIKE '{pat}' ORDER BY id"),
+                        &Str::from(format!(
+                            "SELECT id FROM t {hint} WHERE x LIKE '{pat}' ORDER BY id"
+                        )),
                         &[]
                     )?,
                     &*want
@@ -3909,7 +3941,7 @@ fn index_fast_seek_without_rowid_text_lengths_0_64_high_bit_utf_8_nul_prefix_and
             let lv = len as i64;
             assert_eq!(
                 &*ix_rows(db, "SELECT v FROM wr WHERE k = ?1", &[OwnedVal::Text(k1)])?,
-                &*format!("{lv}\n")
+                &*Str::from(format!("{lv}\n"))
             );
             let mut km = ix_make_key(len, b'm', 999, 0);
             km.push(b'!');
@@ -3923,7 +3955,7 @@ fn index_fast_seek_without_rowid_text_lengths_0_64_high_bit_utf_8_nul_prefix_and
             let pv = 1000 + pos as i64;
             assert_eq!(
                 &*ix_rows(db, "SELECT v FROM wr WHERE k = ?1", &[OwnedVal::Text(k)])?,
-                &*format!("{pv}\n")
+                &*Str::from(format!("{pv}\n"))
             );
             let km = ix_make_key(20, b'm', pos, b'o');
             assert_eq!(
@@ -3936,7 +3968,7 @@ fn index_fast_seek_without_rowid_text_lengths_0_64_high_bit_utf_8_nul_prefix_and
             let pv = 2000 + pos as i64;
             assert_eq!(
                 &*ix_rows(db, "SELECT v FROM wr WHERE k = ?1", &[OwnedVal::Text(k)])?,
-                &*format!("{pv}\n")
+                &*Str::from(format!("{pv}\n"))
             );
         }
         assert_eq!(&*ix_rows(db, "SELECT v FROM wr WHERE k = ''", &[])?, "0\n");
@@ -4470,7 +4502,9 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*), sum(v) FROM c {hint} WHERE a = 1 AND b = 333"),
+                        &Str::from(format!(
+                            "SELECT count(*), sum(v) FROM c {hint} WHERE a = 1 AND b = 333"
+                        )),
                         &[]
                     )?,
                     "1\t999\n"
@@ -4478,7 +4512,7 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*) FROM c {hint} WHERE a = 1"),
+                        &Str::from(format!("SELECT count(*) FROM c {hint} WHERE a = 1")),
                         &[]
                     )?,
                     "600\n"
@@ -4486,9 +4520,9 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT count(*) FROM c {hint} WHERE a = 1 AND b BETWEEN 50 AND 549"
-                        ),
+                        )),
                         &[]
                     )?,
                     "500\n"
@@ -4496,9 +4530,9 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!(
+                        &Str::from(format!(
                             "SELECT count(*) FROM c {hint} WHERE a = 1 AND b > 50 AND b < 549"
-                        ),
+                        )),
                         &[]
                     )?,
                     "498\n"
@@ -4506,7 +4540,9 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*) FROM c {hint} WHERE a = 1 AND b > 600"),
+                        &Str::from(format!(
+                            "SELECT count(*) FROM c {hint} WHERE a = 1 AND b > 600"
+                        )),
                         &[]
                     )?,
                     "0\n"
@@ -4514,7 +4550,9 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*) FROM c {hint} WHERE a = 1 AND b < 0"),
+                        &Str::from(format!(
+                            "SELECT count(*) FROM c {hint} WHERE a = 1 AND b < 0"
+                        )),
                         &[]
                     )?,
                     "0\n"
@@ -4522,7 +4560,7 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 assert_eq!(
                     &*ix_rows(
                         db,
-                        &format!("SELECT count(*) FROM c {hint} WHERE a = 99"),
+                        &Str::from(format!("SELECT count(*) FROM c {hint} WHERE a = 99")),
                         &[]
                     )?,
                     "0\n"
@@ -4549,7 +4587,7 @@ fn index_fast_seek_composite_multi_leaf_range_alter_table_add_column_eviction_an
                 let want = i as i64 + 1;
                 assert_eq!(
                     &*ix_rows(db, "SELECT id FROM ov WHERE k = ?1", &[OwnedVal::Text(q)])?,
-                    &*format!("{want}\n")
+                    &*Str::from(format!("{want}\n"))
                 );
             }
             let qm = ix_make_key(1200, b'x', 1199, b'z');
@@ -5409,9 +5447,9 @@ pub fn ix_step_int_reseek(
         let db = Database::open_writer(path, "")?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
-        let _ = db.exec(&format!(
+        let _ = db.exec(&Str::from(format!(
             "PRAGMA bsqlite_fast_paths={fp}; CREATE TABLE t(id INTEGER PRIMARY KEY, k INT UNIQUE);"
-        ))?;
+        )))?;
     }
     ix_insert_raw(
         path,
@@ -5432,7 +5470,7 @@ pub fn ix_step_int_reseek(
     let db = Database::open_writer(path, "")?;
     let mut db_scope = Scoped::new(db, Database::close);
     let db = &mut *db_scope;
-    let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={fp};"))?;
+    let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={fp};")))?;
     let sql = if use_param {
         "SELECT id FROM t WHERE k = ?1"
     } else {
@@ -6099,10 +6137,10 @@ pub fn ix_check_param_reuse(
     st.reset(db)?;
     st.clear_bindings()?;
     st.bind(1, val)?;
-    let mut out = String::new();
+    let mut out = Str::new();
     while st.step(db)? == StepResult::Row {
         let id = test_integer(st, 0)?;
-        out.push_str(&format!("{id}\n"));
+        out.push_str(&Str::from(format!("{id}\n")));
     }
     assert_eq!(&*out, &*want);
     Ok(())

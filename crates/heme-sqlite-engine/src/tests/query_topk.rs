@@ -21,7 +21,7 @@ pub fn tk_run(sql: &str) -> Result<Outcome, Error> {
     execute(p, &mut q, &s, &mut out)
 }
 
-pub fn tk_sql(sql: &str) -> Result<String, Error> {
+pub fn tk_sql(sql: &str) -> Result<Str, Error> {
     let p = Pager::open("/tk.db")?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
@@ -29,7 +29,7 @@ pub fn tk_sql(sql: &str) -> Result<String, Error> {
     let mut q = parse_select(sql)?;
     let mut out = Bytes::with_capacity(256);
     let _ = execute(p, &mut q, &s, &mut out)?;
-    Ok(bytes_to_str(&out).unwrap_or_else(|_| "<bad>".to_string()))
+    Ok(bytes_to_str(&out).unwrap_or_else(|_| Str::lit("<bad>")))
 }
 
 #[test]
@@ -550,7 +550,7 @@ fn mixed_storage_classes_and_exact_2_53_2_63_int_real_ordering_preserve_tags() -
                 ]
                 .iter()
                 {
-                    tk_assert_parity(db, &format!("SELECT id, x FROM {tbl} {clause}"))?;
+                    tk_assert_parity(db, &Str::from(format!("SELECT id, x FROM {tbl} {clause}")))?;
                 }
             }
             // Verify exact int vs real ordering around 2^63 and -0.0 preservation.
@@ -1297,7 +1297,7 @@ fn unified_radix_sort_matches_order_cmp_on_large_msd_runs_all_equal_ties_aliases
     {
         let _fs = MemRoot::new();
 
-        let mut ddl = "CREATE TABLE oa(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);".to_string();
+        let mut ddl = Str::lit("CREATE TABLE oa(a INTEGER PRIMARY KEY, b INTEGER, c TEXT);");
         ddl.push_str("INSERT INTO oa VALUES(1,50,'Beta'),(2,10,'alpha'),(3,50,'ALPHA'),(4,30,''),(5,20,NULL),(6,40,'a' || char(0) || 'Z'),(7,40,'A' || char(0) || 'a'),(8,10,'long_prefix_12345_B'),(9,10,'LONG_PREFIX_12345_a');");
         let _ = write_test_script(&ddl)?;
         assert_eq!(

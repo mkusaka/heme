@@ -1799,7 +1799,7 @@ fn in_place_remove_swap_and_fragmented_insert_match_the_full_image_planner() -> 
     .iter()
     {
         property(
-            &format!("fd_churn_{id}_{usable}"),
+            &Str::from(format!("fd_churn_{id}_{usable}")),
             seed,
             1,
             |t: &mut Tape| {
@@ -1867,9 +1867,9 @@ pub fn fd_mirror(a: &mut Database, b: &mut Database, ops: u64, t: &mut Tape) -> 
                     Err(e) => break 'try_23 Err(e),
                 };
                 let one = fd_step(&mut ins, a);
-                let two = b.exec(&format!(
+                let two = b.exec(&Str::from(format!(
                     "INSERT INTO t VALUES({id}, {k}, '{text}', {k} / 4.0)"
-                ));
+                )));
                 if one.is_ok() != two.is_ok() {
                     t.show("i", i);
                     t.show("id", id);
@@ -1893,9 +1893,9 @@ pub fn fd_mirror(a: &mut Database, b: &mut Database, ops: u64, t: &mut Tape) -> 
                     Ok(v) => v,
                     Err(e) => break 'try_23 Err(e),
                 };
-                let _ = match b.exec(&format!(
+                let _ = match b.exec(&Str::from(format!(
                     "UPDATE t SET a = a + {k}, b = '{text}' WHERE id = {id}"
-                )) {
+                ))) {
                     Ok(v) => v,
                     Err(e) => break 'try_23 Err(e),
                 };
@@ -1908,7 +1908,7 @@ pub fn fd_mirror(a: &mut Database, b: &mut Database, ops: u64, t: &mut Tape) -> 
                     Ok(v) => v,
                     Err(e) => break 'try_23 Err(e),
                 };
-                let _ = match b.exec(&format!("DELETE FROM t WHERE id = {id}")) {
+                let _ = match b.exec(&Str::from(format!("DELETE FROM t WHERE id = {id}"))) {
                     Ok(v) => v,
                     Err(e) => break 'try_23 Err(e),
                 };
@@ -1965,9 +1965,10 @@ pub fn fd_mirror(a: &mut Database, b: &mut Database, ops: u64, t: &mut Tape) -> 
     Ok(())
 }
 
-pub fn fd_digest() -> String {
-    "SELECT group_concat(id || ':' || quote(a) || ':' || quote(b) || ':' || quote(c), ',') FROM t"
-        .to_string()
+pub fn fd_digest() -> Str {
+    Str::lit(
+        "SELECT group_concat(id || ':' || quote(a) || ':' || quote(b) || ':' || quote(c), ',') FROM t",
+    )
 }
 
 pub fn fd_mirror_rollback_run(t: &mut Tape) -> Result<bool, Error> {
@@ -2632,9 +2633,9 @@ pub fn fd_w_pair(mode: u64, n: i64) -> Result<FdPair, Error> {
                     &mut st,
                     a,
                     b,
-                    &format!(
+                    &Str::from(format!(
                         "INSERT INTO w(id, kind, score, val) VALUES({id}, {kind}, {score}, {val})"
-                    ),
+                    )),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_31 Err(e),
@@ -2655,7 +2656,9 @@ pub fn fd_w_pair(mode: u64, n: i64) -> Result<FdPair, Error> {
                     &mut st,
                     a,
                     b,
-                    &format!("UPDATE w SET val = {v}, txt = '{text}' WHERE id = {id}"),
+                    &Str::from(format!(
+                        "UPDATE w SET val = {v}, txt = '{text}' WHERE id = {id}"
+                    )),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_31 Err(e),
@@ -2669,13 +2672,13 @@ pub fn fd_w_pair(mode: u64, n: i64) -> Result<FdPair, Error> {
                     Err(e) => break 'try_31 Err(e),
                 };
                 let kind = if i == ops - 1 {
-                    "1.5".to_string()
+                    Str::lit("1.5")
                 } else if i % 11 == 3 {
-                    "NULL".to_string()
+                    Str::lit("NULL")
                 } else if i % 5 == 0 {
-                    "70000".to_string()
+                    Str::lit("70000")
                 } else {
-                    format!("{}", i % 13)
+                    Str::from(format!("{}", i % 13))
                 };
                 if i == ops - 1 {
                     // Before the REAL retires kind, both histograms are whole.
@@ -2705,13 +2708,20 @@ pub fn fd_w_pair(mode: u64, n: i64) -> Result<FdPair, Error> {
                     &mut st,
                     a,
                     b,
-                    &format!("UPDATE w SET kind = {kind}, score = score + {k} WHERE id = {id}"),
+                    &Str::from(format!(
+                        "UPDATE w SET kind = {kind}, score = score + {k} WHERE id = {id}"
+                    )),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_31 Err(e),
                 };
             } else {
-                fast += match fd_w_one(&mut st, a, b, &format!("DELETE FROM w WHERE id = {id}")) {
+                fast += match fd_w_one(
+                    &mut st,
+                    a,
+                    b,
+                    &Str::from(format!("DELETE FROM w WHERE id = {id}")),
+                ) {
                     Ok(v) => v,
                     Err(e) => break 'try_31 Err(e),
                 };
@@ -2874,10 +2884,10 @@ pub fn fd_p_seed(path: &str) -> Result<(), Error> {
         let word = fd_word(r.len);
         let text = bytes_to_str(&word).unwrap_or_default();
         for &table in ["w", "d"].iter() {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO {table} VALUES({id}, {kind}, {}, {}, '{text}')",
                 r.score, r.tag
-            ))?;
+            )))?;
         }
     }
     let _ = db.exec("COMMIT")?;
@@ -2904,17 +2914,19 @@ pub fn fd_p_run(
     t: &mut Tape,
     model: &mut Vec<FdRow>,
 ) -> Result<(), Error> {
-    let mut ins = a.prepare(&format!("INSERT INTO {table} VALUES(?1, ?2, ?3, ?4, ?5)"))?;
-    let mut up = match a.prepare(&format!(
+    let mut ins = a.prepare(&Str::from(format!(
+        "INSERT INTO {table} VALUES(?1, ?2, ?3, ?4, ?5)"
+    )))?;
+    let mut up = match a.prepare(&Str::from(format!(
         "UPDATE {table} SET kind = ?2, score = score + ?3, txt = ?4 WHERE id = ?1"
-    )) {
+    ))) {
         Ok(st) => st,
         Err(e) => {
             checked_finish(ins, a)?;
             return Err(e);
         }
     };
-    let mut del = match a.prepare(&format!("DELETE FROM {table} WHERE id = ?1")) {
+    let mut del = match a.prepare(&Str::from(format!("DELETE FROM {table} WHERE id = ?1"))) {
         Ok(st) => st,
         Err(e) => {
             let _ = checked_finish(ins, a);
@@ -2969,10 +2981,10 @@ pub fn fd_p_run(
                     Ok(v) => v,
                     Err(e) => break 'try_32 Err(e),
                 };
-                let _ = match b.exec(&format!(
+                let _ = match b.exec(&Str::from(format!(
                     "INSERT INTO {table} VALUES({id}, {kind}, {k}, {}, '{text}')",
                     k + 50
-                )) {
+                ))) {
                     Ok(v) => v,
                     Err(e) => break 'try_32 Err(e),
                 };
@@ -3014,11 +3026,11 @@ pub fn fd_p_run(
                     Err(e) => break 'try_32 Err(e),
                 };
                 let set = if null {
-                    "NULL".to_string()
+                    Str::lit("NULL")
                 } else {
-                    format!("{kind}")
+                    Str::from(format!("{kind}"))
                 };
-                let _ = match b.exec(&format!("UPDATE {table} SET kind = {set}, score = score + {k}, txt = '{text}' WHERE id = {id}")) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
+                let _ = match b.exec(&Str::from(format!("UPDATE {table} SET kind = {set}, score = score + {k}, txt = '{text}' WHERE id = {id}"))) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
                 if row.live {
                     model[id as u64 as usize] = FdRow {
                         live: true,
@@ -3037,7 +3049,7 @@ pub fn fd_p_run(
                     Ok(v) => v,
                     Err(e) => break 'try_32 Err(e),
                 };
-                let _ = match b.exec(&format!("DELETE FROM {table} WHERE id = {id}")) {
+                let _ = match b.exec(&Str::from(format!("DELETE FROM {table} WHERE id = {id}"))) {
                     Ok(v) => v,
                     Err(e) => break 'try_32 Err(e),
                 };
@@ -3109,9 +3121,9 @@ pub fn fd_p_run(
 /// Every row of table equals the live rows of model in rowid order, and the
 /// count and score total, and a tag range (an index scan on w), agree.
 pub fn fd_p_rows(db: &mut Database, table: &str, model: &[FdRow]) -> Result<bool, Error> {
-    let result = db.query(&format!(
+    let result = db.query(&Str::from(format!(
         "SELECT id, kind, score, tag, length(txt) FROM {table} ORDER BY id"
-    ))?;
+    )))?;
     let mut r = 0u64;
     let mut total = 0i64;
     let mut ranged = 0i64;
@@ -3138,15 +3150,17 @@ pub fn fd_p_rows(db: &mut Database, table: &str, model: &[FdRow]) -> Result<bool
         r += 1;
     }
     if r != result.rows.len() as u64
-        || connection_int(db, &format!("SELECT count(*) FROM {table}"))? != r as i64
+        || connection_int(db, &Str::from(format!("SELECT count(*) FROM {table}")))? != r as i64
     {
         return Ok(false);
     }
     Ok(
-        connection_int(db, &format!("SELECT sum(score) FROM {table}"))? == total
+        connection_int(db, &Str::from(format!("SELECT sum(score) FROM {table}")))? == total
             && connection_int(
                 db,
-                &format!("SELECT count(*) FROM {table} WHERE tag BETWEEN 10 AND 40"),
+                &Str::from(format!(
+                    "SELECT count(*) FROM {table} WHERE tag BETWEEN 10 AND 40"
+                )),
             )? == ranged,
     )
 }
@@ -3584,7 +3598,7 @@ pub fn fd_s_ordinary(db: &mut Database, lit: &str) -> Result<(), Error> {
         buf: Bytes::new(),
         cells: Vec::new(),
         returning: spool_new(),
-        scratch: String::new(),
+        scratch: Str::new(),
         spill: None,
         spilled: 0,
         sent: 0,
@@ -3677,7 +3691,7 @@ fn fast_update_scans_grow_shrink_split_and_rebalance_leaves_like_ordinary_dml() 
                 b,
                 "UPDATE w SET txt = ?1 WHERE kind < 9",
                 &[OwnedVal::Text(word.clone())],
-                &format!("UPDATE w SET txt = '{text}' WHERE kind < 9")
+                &Str::from(format!("UPDATE w SET txt = '{text}' WHERE kind < 9"))
             )?);
         }
         assert_eq!(fd_w_classes(a, b, 1)?, 2 * CLASS_BUCKETS);
@@ -3968,7 +3982,7 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
             for i in 1..121i64 {
                 let w = fd_word(12 + (i % 5) as u64);
                 let s = bytes_to_str(&w).unwrap_or_default();
-                let q = format!("INSERT INTO t VALUES({i}, {i}, '{s}')");
+                let q = Str::from(format!("INSERT INTO t VALUES({i}, {i}, '{s}')"));
                 let _ = match a.exec(&q) {
                     Ok(v) => v,
                     Err(e) => break 'try_38 Err(e),
@@ -3985,7 +3999,12 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
                         Ok(v) => v,
                         Err(e) => break 'try_38 Err(e),
                     };
-                    match fd_exec_pair(&mut del, a, b, &format!("DELETE FROM t WHERE id = {i}")) {
+                    match fd_exec_pair(
+                        &mut del,
+                        a,
+                        b,
+                        &Str::from(format!("DELETE FROM t WHERE id = {i}")),
+                    ) {
                         Ok(v) => v,
                         Err(e) => break 'try_38 Err(e),
                     };
@@ -3997,7 +4016,12 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
                         Ok(v) => v,
                         Err(e) => break 'try_38 Err(e),
                     };
-                    match fd_exec_pair(&mut del, a, b, &format!("DELETE FROM t WHERE id = {i}")) {
+                    match fd_exec_pair(
+                        &mut del,
+                        a,
+                        b,
+                        &Str::from(format!("DELETE FROM t WHERE id = {i}")),
+                    ) {
                         Ok(v) => v,
                         Err(e) => break 'try_38 Err(e),
                     };
@@ -4030,10 +4054,10 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
                     &mut upd,
                     a,
                     b,
-                    &format!(
+                    &Str::from(format!(
                         "UPDATE t SET a = {v}, b = '{s}' WHERE id = {}",
                         ids[k as usize]
-                    ),
+                    )),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_38 Err(e),
@@ -4045,7 +4069,12 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
                     Ok(v) => v,
                     Err(e) => break 'try_38 Err(e),
                 };
-                match fd_exec_pair(&mut del, a, b, &format!("DELETE FROM t WHERE id = {i}")) {
+                match fd_exec_pair(
+                    &mut del,
+                    a,
+                    b,
+                    &Str::from(format!("DELETE FROM t WHERE id = {i}")),
+                ) {
                     Ok(v) => v,
                     Err(e) => break 'try_38 Err(e),
                 };
@@ -4106,7 +4135,7 @@ fn fast_dml_direct_slab_diff_size_swap_freeblock_coalescing_and_delete_to_empty_
                     &mut ins,
                     a,
                     b,
-                    &format!("INSERT INTO t VALUES({i}, {}, 'abcdefgh')", i * 2),
+                    &Str::from(format!("INSERT INTO t VALUES({i}, {}, 'abcdefgh')", i * 2)),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_38 Err(e),
@@ -4152,7 +4181,7 @@ fn fast_update_same_width_integer_boundaries_multi_set_and_overflow_fallback() -
         let mut b_scope = Scoped::new(b, Database::close);
         let b = &mut *b_scope;
         let ddl = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, r REAL, s TEXT); CREATE TABLE st(id INTEGER PRIMARY KEY, a INT) STRICT";
-        for sql in [ddl.to_string(), "BEGIN".to_string()].iter() {
+        for sql in [ddl.to_text(), Str::lit("BEGIN")].iter() {
             let _ = a.exec(sql)?;
             let _ = b.exec(sql)?;
         }
@@ -4174,10 +4203,10 @@ fn fast_update_same_width_integer_boundaries_multi_set_and_overflow_fallback() -
         for k in 0..seed.len() as u64 {
             let id = (k + 1) as i64;
             let v = seed[k as usize];
-            let q = format!("INSERT INTO t VALUES({id}, {v}, {v}, 1.5, 'ok')");
+            let q = Str::from(format!("INSERT INTO t VALUES({id}, {v}, {v}, 1.5, 'ok')"));
             let _ = a.exec(&q)?;
             let _ = b.exec(&q)?;
-            let qs = format!("INSERT INTO st VALUES({id}, {v})");
+            let qs = Str::from(format!("INSERT INTO st VALUES({id}, {v})"));
             let _ = a.exec(&qs)?;
             let _ = b.exec(&qs)?;
         }
@@ -4227,7 +4256,7 @@ fn fast_update_same_width_integer_boundaries_multi_set_and_overflow_fallback() -
                     &mut u1,
                     a,
                     b,
-                    &format!("UPDATE t SET a = {v} WHERE id = {id}"),
+                    &Str::from(format!("UPDATE t SET a = {v} WHERE id = {id}")),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_39 Err(e),
@@ -4508,9 +4537,9 @@ fn fast_update_scan_same_serial_integer_path_handles_filters_swaps_duplicates_sh
         let b = &mut *b_scope;
         let ddl = "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, k INT, pad TEXT); CREATE TABLE sb(id INTEGER PRIMARY KEY, x BLOB) STRICT";
         for sql in [
-            "PRAGMA page_size = 512".to_string(),
-            ddl.to_string(),
-            "BEGIN".to_string(),
+            Str::lit("PRAGMA page_size = 512"),
+            ddl.to_text(),
+            Str::lit("BEGIN"),
         ]
         .iter()
         {
@@ -4535,11 +4564,11 @@ fn fast_update_scan_same_serial_integer_path_handles_filters_swaps_duplicates_sh
             let v = seed_vals[((i as u64 - 1) % seed_vals.len() as u64) as usize];
             let w = fd_word(60 + (i % 7) as u64);
             let s = bytes_to_str(&w).unwrap_or_default();
-            let q = format!(
+            let q = Str::from(format!(
                 "INSERT INTO t VALUES({i}, {v}, {}, {}, '{s}')",
                 v / 2,
                 i % 3
-            );
+            ));
             let _ = a.exec(&q)?;
             let _ = b.exec(&q)?;
         }
@@ -4624,9 +4653,9 @@ fn fast_insert_single_pass_and_direct_leaf_payload_match_ordinary_dml_across_tab
         let b = &mut *b_scope;
         let ddl = "CREATE TABLE no_pk(x INT NOT NULL, y TEXT DEFAULT 'd'); CREATE TABLE pk(id INTEGER PRIMARY KEY, a INT, b TEXT) STRICT";
         for sql in [
-            "PRAGMA page_size = 512".to_string(),
-            ddl.to_string(),
-            "BEGIN".to_string(),
+            Str::lit("PRAGMA page_size = 512"),
+            ddl.to_text(),
+            Str::lit("BEGIN"),
         ]
         .iter()
         {
@@ -4668,7 +4697,9 @@ fn fast_insert_single_pass_and_direct_leaf_payload_match_ordinary_dml_across_tab
                 );
                 let w1 = fd_word(4 + (i % 9) as u64);
                 let s = bytes_to_str(&w1).unwrap_or_default();
-                let _ = match b.exec(&format!("INSERT INTO no_pk(x, y) VALUES({i}, '{s}')")) {
+                let _ = match b.exec(&Str::from(format!(
+                    "INSERT INTO no_pk(x, y) VALUES({i}, '{s}')"
+                ))) {
                     Ok(v) => v,
                     Err(e) => break 'try_41 Err(e),
                 };
@@ -4700,7 +4731,10 @@ fn fast_insert_single_pass_and_direct_leaf_payload_match_ordinary_dml_across_tab
                     &mut ins2,
                     a,
                     b,
-                    &format!("INSERT INTO pk(id, a, b) VALUES({i}, {}, '{s}')", i * 3),
+                    &Str::from(format!(
+                        "INSERT INTO pk(id, a, b) VALUES({i}, {}, '{s}')",
+                        i * 3
+                    )),
                 ) {
                     Ok(v) => v,
                     Err(e) => break 'try_41 Err(e),
@@ -4901,7 +4935,7 @@ pub fn fd_try_one(db: &mut Database, sql: &str, vals: &[OwnedVal]) -> Result<boo
 }
 
 pub fn fd_key_bytes(prefix: &[u8], n: i64) -> Vec<u8> {
-    let s = format!("{n}");
+    let s = Str::from(format!("{n}"));
     let mut out: Vec<u8> = Vec::new();
     for &b in prefix.iter() {
         out.push(b);
@@ -5168,11 +5202,11 @@ fn fast_without_rowid_insert_matches_fast_paths_0_across_splits_collations_secon
         let ddl1 = "CREATE TABLE w(k TEXT PRIMARY KEY, v INT NOT NULL DEFAULT 7, pad TEXT DEFAULT 'd') WITHOUT ROWID; CREATE TABLE comp(a INT, b TEXT COLLATE NOCASE, c TEXT COLLATE RTRIM, v INT, PRIMARY KEY(a DESC, b ASC, c)) WITHOUT ROWID";
         let ddl2 = "CREATE TABLE ws(k TEXT PRIMARY KEY, v INT, u INT UNIQUE, pad TEXT) WITHOUT ROWID; CREATE INDEX ix_ws_v ON ws(v); CREATE INDEX ix_ws_vk ON ws(v DESC, pad); CREATE TABLE st(k TEXT PRIMARY KEY, v INT) STRICT, WITHOUT ROWID";
         for sql in [
-            "PRAGMA page_size = 512".to_string(),
-            "PRAGMA cache_size = 4".to_string(),
-            ddl1.to_string(),
-            ddl2.to_string(),
-            "BEGIN".to_string(),
+            Str::lit("PRAGMA page_size = 512"),
+            Str::lit("PRAGMA cache_size = 4"),
+            ddl1.to_text(),
+            ddl2.to_text(),
+            Str::lit("BEGIN"),
         ]
         .iter()
         {
@@ -5194,12 +5228,12 @@ fn fast_without_rowid_insert_matches_fast_paths_0_across_splits_collations_secon
             }
         };
         let run1 = 'try_43: {
-            let mut rng = Rng::seeded(0x12345678);
+            let mut rng = Rng { state: 0x12345678 };
             for i in 1..140i64 {
                 let key = if i <= 70 {
                     fd_key_bytes(b"s", i)
                 } else {
-                    fd_key_bytes(b"r", (rng.next_u64() % 5000) as i64)
+                    fd_key_bytes(b"r", (rng.next() % 5000) as i64)
                 };
                 let pad = fd_word(4 + (i % 19) as u64);
                 match fd_pair_step(
@@ -5514,11 +5548,11 @@ fn fast_upsert_ipk_matches_fast_paths_0_across_insert_update_do_nothing_overflow
         let ddl1 = "CREATE TABLE u(id INTEGER PRIMARY KEY, v INT, tag TEXT); CREATE TABLE nn(id INTEGER PRIMARY KEY, v INT NOT NULL) STRICT";
         let ddl2 = "CREATE TABLE p(id INTEGER PRIMARY KEY); INSERT INTO p VALUES(1); CREATE TABLE ch(id INTEGER PRIMARY KEY, pid INT REFERENCES p(id)); CREATE TABLE tr(id INTEGER PRIMARY KEY, v INT); CREATE TABLE lg(x INT); CREATE TRIGGER tr_u AFTER UPDATE ON tr BEGIN INSERT INTO lg VALUES(new.v); END";
         for sql in [
-            "PRAGMA page_size = 512".to_string(),
-            "PRAGMA cache_size = 4".to_string(),
-            ddl1.to_string(),
-            ddl2.to_string(),
-            "BEGIN".to_string(),
+            Str::lit("PRAGMA page_size = 512"),
+            Str::lit("PRAGMA cache_size = 4"),
+            ddl1.to_text(),
+            ddl2.to_text(),
+            Str::lit("BEGIN"),
         ]
         .iter()
         {
@@ -5552,9 +5586,9 @@ fn fast_upsert_ipk_matches_fast_paths_0_across_insert_update_do_nothing_overflow
                     Err(e) => break 'try_45 Err(e),
                 };
             }
-            let mut rng = Rng::seeded(0x9e3779b9);
+            let mut rng = Rng { state: 0x9e3779b9 };
             for i in 1..160i64 {
-                let id = (rng.next_u64() % 120) as i64 + 1;
+                let id = (rng.next() % 120) as i64 + 1;
                 let len = if i % 5 == 0 {
                     4 + (id % 6) as u64
                 } else {
@@ -5879,10 +5913,10 @@ fn fast_upsert_unique_index_matches_fast_paths_0_across_nulls_desc_nocase_splits
         let b = &mut *b_scope;
         let ddl = "CREATE TABLE u(id INT PRIMARY KEY, v INT, tag TEXT); CREATE TABLE nc(k TEXT COLLATE NOCASE, v INT); CREATE UNIQUE INDEX ix_nc ON nc(k DESC)";
         for sql in [
-            "PRAGMA page_size = 512".to_string(),
-            "PRAGMA cache_size = 4".to_string(),
-            ddl.to_string(),
-            "BEGIN".to_string(),
+            Str::lit("PRAGMA page_size = 512"),
+            Str::lit("PRAGMA cache_size = 4"),
+            ddl.to_text(),
+            Str::lit("BEGIN"),
         ]
         .iter()
         {
@@ -5916,9 +5950,9 @@ fn fast_upsert_unique_index_matches_fast_paths_0_across_nulls_desc_nocase_splits
                     Err(e) => break 'try_46 Err(e),
                 };
             }
-            let mut rng = Rng::seeded(0xfeedface);
+            let mut rng = Rng { state: 0xfeedface };
             for i in 1..180i64 {
-                let id = (rng.next_u64() % 120) as i64 + 1;
+                let id = (rng.next() % 120) as i64 + 1;
                 let len = 2 + (i % 25) as u64;
                 match fd_pair_step(
                     &mut sua,
@@ -6129,10 +6163,10 @@ fn fast_upsert_without_rowid_matches_fast_paths_0_across_composite_pk_desc_nocas
         let b = &mut *b_scope;
         let ddl = "CREATE TABLE anchor(id INTEGER PRIMARY KEY); INSERT INTO anchor VALUES(77); CREATE TABLE wr(k TEXT PRIMARY KEY, v INT, tag TEXT) WITHOUT ROWID; CREATE TABLE wc(a INT, b TEXT COLLATE NOCASE, v INT, PRIMARY KEY(a DESC, b ASC)) WITHOUT ROWID";
         for sql in [
-            "PRAGMA page_size = 512".to_string(),
-            "PRAGMA cache_size = 4".to_string(),
-            ddl.to_string(),
-            "BEGIN".to_string(),
+            Str::lit("PRAGMA page_size = 512"),
+            Str::lit("PRAGMA cache_size = 4"),
+            ddl.to_text(),
+            Str::lit("BEGIN"),
         ]
         .iter()
         {
@@ -6166,9 +6200,9 @@ fn fast_upsert_without_rowid_matches_fast_paths_0_across_composite_pk_desc_nocas
                     Err(e) => break 'try_47 Err(e),
                 };
             }
-            let mut rng = Rng::seeded(0xcafebabe);
+            let mut rng = Rng { state: 0xcafebabe };
             for i in 1..200i64 {
-                let k = (rng.next_u64() % 140) as i64 + 1;
+                let k = (rng.next() % 140) as i64 + 1;
                 let tag = if i % 7 == 0 {
                     OwnedVal::Blob(fd_word(4 + (k % 6) as u64))
                 } else if i % 11 == 0 {
@@ -6468,10 +6502,10 @@ fn fast_upsert_enforces_not_null_when_excluded_column_is_omitted_nullable_defaul
         let ddl3 = "CREATE TABLE uw(k TEXT PRIMARY KEY, opt INT, opt_d INT DEFAULT NULL, v INT NOT NULL) WITHOUT ROWID; CREATE TABLE uws(k TEXT PRIMARY KEY, opt INT, opt_d INT DEFAULT NULL, v INT NOT NULL) STRICT, WITHOUT ROWID";
         let seed = "BEGIN; INSERT INTO ui VALUES(1, 0, 0, 10); INSERT INTO uis VALUES(1, 0, 0, 10); INSERT INTO uq VALUES('a', 0, 0, 10); INSERT INTO uqs VALUES('a', 0, 0, 10); INSERT INTO uw VALUES('a', 0, 0, 10); INSERT INTO uws VALUES('a', 0, 0, 10)";
         for sql in [
-            ddl1.to_string(),
-            ddl2.to_string(),
-            ddl3.to_string(),
-            seed.to_string(),
+            ddl1.to_text(),
+            ddl2.to_text(),
+            ddl3.to_text(),
+            seed.to_text(),
         ]
         .iter()
         {
@@ -6564,11 +6598,11 @@ fn fast_upsert_unique_index_rejects_rowid_alias_in_secondary_index_and_keeps_non
         let ddl4 = "CREATE TABLE u_ok(id INTEGER PRIMARY KEY, k TEXT UNIQUE, v INT)";
         let seed = "BEGIN; INSERT INTO u_hit VALUES(1, 10, 1); INSERT INTO u_miss VALUES(2, 10, 1); INSERT INTO u2_hit VALUES(1, 10, 1); INSERT INTO u2_miss VALUES(2, 10, 1); INSERT INTO u3_hit VALUES(1, 10); INSERT INTO u3_miss VALUES(2, 10); INSERT INTO u_ok VALUES(1, 'seed', 5)";
         for sql in [
-            ddl1.to_string(),
-            ddl2.to_string(),
-            ddl3.to_string(),
-            ddl4.to_string(),
-            seed.to_string(),
+            ddl1.to_text(),
+            ddl2.to_text(),
+            ddl3.to_text(),
+            ddl4.to_text(),
+            seed.to_text(),
         ]
         .iter()
         {
@@ -6691,9 +6725,9 @@ assert_eq!(fd_kind(a, sql)?, 0);
             assert!(fd_same(
                 a,
                 b,
-                &format!(
+                &Str::from(format!(
                     "SELECT group_concat(id || ':' || v || ':' || w, ',') FROM (SELECT id, v, w FROM {tbl} ORDER BY id)"
-                )
+                ))
             )?);
         }
         assert!(fd_same(
@@ -6733,7 +6767,7 @@ fn fast_upsert_excluded_re_coerces_i64_min_boundary_real_text_matching_fast_path
         let ddl1 = "CREATE TABLE ui(id INTEGER PRIMARY KEY, v INT); CREATE TABLE un(id INTEGER PRIMARY KEY, v NUMERIC); CREATE TABLE ud1(id INTEGER PRIMARY KEY, v INT DEFAULT '-9223372036854775808.0'); CREATE TABLE ud2(id INTEGER PRIMARY KEY, v INT DEFAULT '-9223372036854775809')";
         let ddl2 = "CREATE TABLE uq(k TEXT UNIQUE, v INT); CREATE TABLE uw(k TEXT PRIMARY KEY, v INT) WITHOUT ROWID";
         let seed = "BEGIN; INSERT INTO ui VALUES(1, 0),(2, 0),(3, 0),(4, 0),(5, 0),(6, 0),(7, 0); INSERT INTO un VALUES(1, 0); INSERT INTO ud1 VALUES(1, 0); INSERT INTO ud2 VALUES(1, 0); INSERT INTO uq VALUES('a', 0); INSERT INTO uw VALUES('a', 0)";
-        for sql in [ddl1.to_string(), ddl2.to_string(), seed.to_string()].iter() {
+        for sql in [ddl1.to_text(), ddl2.to_text(), seed.to_text()].iter() {
             let _ = a.exec(sql)?;
             let _ = b.exec(sql)?;
         }
@@ -6930,7 +6964,7 @@ fn fast_wrinsert_and_upsert_direct_edge_paths_no_op_mutation_arith_overflow_and_
         let a = &mut *a_scope;
         let ddl1 = "CREATE TABLE wr(k TEXT PRIMARY KEY, v INT) WITHOUT ROWID; CREATE TABLE wr2(k TEXT PRIMARY KEY, v INT, u INT UNIQUE) WITHOUT ROWID; CREATE INDEX ix_wr2_v ON wr2(v)";
         let ddl2 = "CREATE TABLE ipk(id INTEGER PRIMARY KEY, x INT, y INT, v INT); CREATE TABLE clk(k TEXT PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP) WITHOUT ROWID; CREATE TABLE clku(id INTEGER PRIMARY KEY, v INT, ts TEXT DEFAULT CURRENT_TIMESTAMP)";
-        for sql in [ddl1.to_string(), ddl2.to_string(), "BEGIN".to_string()].iter() {
+        for sql in [ddl1.to_text(), ddl2.to_text(), Str::lit("BEGIN")].iter() {
             let _ = a.exec(sql)?;
         }
         // Clock defaults decline fast path.
@@ -7110,17 +7144,21 @@ fn fast_wrinsert_and_upsert_preserve_tracked_class_histograms_like_fast_paths_0(
             let _ = db.exec(ddl)?;
             let _ = db.exec("BEGIN")?;
             for i in 1..11i64 {
-                let _ = db.exec(&format!("INSERT INTO w VALUES({i}, {}, {})", i % 5, i * 10))?;
-                let _ = db.exec(&format!(
+                let _ = db.exec(&Str::from(format!(
+                    "INSERT INTO w VALUES({i}, {}, {})",
+                    i % 5,
+                    i * 10
+                )))?;
+                let _ = db.exec(&Str::from(format!(
                     "INSERT INTO uq VALUES('k{i}', {}, {})",
                     i % 5,
                     i * 10
-                ))?;
-                let _ = db.exec(&format!(
+                )))?;
+                let _ = db.exec(&Str::from(format!(
                     "INSERT INTO wr VALUES('k{i}', {}, {})",
                     i % 5,
                     i * 10
-                ))?;
+                )))?;
             }
             let _ = db.exec("COMMIT")?;
         }
@@ -7529,10 +7567,10 @@ fn fast_wrinsert_and_upsert_enforce_raw_values_tuple_budget_before_coercion() ->
         assert_eq!(fd_kind(a, q_uq)?, 6);
         assert_eq!(fd_kind(a, q_uwr)?, 6);
         for sql in [
-            q_wr.to_string(),
-            q_ipk.to_string(),
-            q_uq.to_string(),
-            q_uwr.to_string(),
+            q_wr.to_text(),
+            q_ipk.to_text(),
+            q_uq.to_text(),
+            q_uwr.to_text(),
         ]
         .iter()
         {
@@ -10640,18 +10678,20 @@ fn fast_update_checked_in_place_and_fallback_unique_index_updates_preserve_parit
             let _ = a.exec("BEGIN;")?;
             let _ = b.exec("BEGIN;")?;
             for i in 1..40i64 {
-                let s = format!("INSERT INTO parent VALUES({i});");
+                let s = Str::from(format!("INSERT INTO parent VALUES({i});"));
                 let _ = a.exec(&s)?;
                 let _ = b.exec(&s)?;
             }
             for i in 1..60i64 {
                 let tag = if i < 10 {
-                    format!("c00{i}")
+                    Str::from(format!("c00{i}"))
                 } else {
-                    format!("c0{i}")
+                    Str::from(format!("c0{i}"))
                 };
                 let pid = (i % 39) + 1;
-                let s = format!("INSERT INTO child VALUES({i}, {pid}, '{tag}a', {i});");
+                let s = Str::from(format!(
+                    "INSERT INTO child VALUES({i}, {pid}, '{tag}a', {i});"
+                ));
                 let _ = a.exec(&s)?;
                 let _ = b.exec(&s)?;
             }
@@ -11561,20 +11601,20 @@ fn fast_update_checked_populates_rt2_gen_via_fd_try_and_tr_lc_sync_slow_clears_o
         let _ = a.exec("BEGIN;")?;
         let _ = b.exec("BEGIN;")?;
         for i in 1..201i64 {
-            let s = format!("INSERT INTO par VALUES({i});");
+            let s = Str::from(format!("INSERT INTO par VALUES({i});"));
             let _ = a.exec(&s)?;
             let _ = b.exec(&s)?;
         }
         for i in 1..201i64 {
             let pid = ((i * 7) % 200) + 1;
             let tag = if i < 10 {
-                format!("c00{i}")
+                Str::from(format!("c00{i}"))
             } else if i < 100 {
-                format!("c0{i}")
+                Str::from(format!("c0{i}"))
             } else {
-                format!("c{i}")
+                Str::from(format!("c{i}"))
             };
-            let s = format!("INSERT INTO ch VALUES({i}, {pid}, '{tag}a', {i});");
+            let s = Str::from(format!("INSERT INTO ch VALUES({i}, {pid}, '{tag}a', {i});"));
             let _ = a.exec(&s)?;
             let _ = b.exec(&s)?;
         }
@@ -12011,25 +12051,25 @@ fn fast_paths_and_boundary_guards() -> TestResult {
         let _ = db.exec("BEGIN;")?;
         for i in 1..220i64 {
             let d = if i < 10 {
-                format!("00{i}")
+                Str::from(format!("00{i}"))
             } else if i < 100 {
-                format!("0{i}")
+                Str::from(format!("0{i}"))
             } else {
-                format!("{i}")
+                Str::from(format!("{i}"))
             };
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO ut6 VALUES({i},'k6_{d}','xxxxxxxxxxxxxxxxxxxx');"
-            ))?;
-            let _ = db.exec(&format!(
+            )))?;
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO ut10 VALUES({i},'k10_000{d}','xxxxxxxxxxxxxxxxxxxx');"
-            ))?;
-            let _ = db.exec(&format!(
+            )))?;
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO ut20 VALUES({i},'k20_0000000000000{d}','xxxxxxxxxxxxxxxxxxxx');"
-            ))?;
+            )))?;
             let v = i * 3;
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "INSERT INTO wrw VALUES('k10_000{d}',{v},'yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy');"
-            ))?;
+            )))?;
         }
         let _ = db.exec("COMMIT;")?;
         assert!(fd_w9_cert_fast(db, "ut6", 0)?);
@@ -12468,14 +12508,22 @@ fn fast_update_plans_and_executes_text_blob_literals_with_parity() -> TestResult
         let _ = a.exec(ddl)?;
         let _ = b.exec(ddl)?;
         for i in 1..6i64 {
-            let _ = a.exec(&format!("INSERT INTO wf VALUES({i}, 'started', 1, X'aa')"))?;
-            let _ = b.exec(&format!("INSERT INTO wf VALUES({i}, 'started', 1, X'aa')"))?;
-            let _ = a.exec(&format!("INSERT INTO st VALUES({i}, {i})"))?;
-            let _ = b.exec(&format!("INSERT INTO st VALUES({i}, {i})"))?;
-            let _ = a.exec(&format!("INSERT INTO ix VALUES({i}, 'k{i}')"))?;
-            let _ = b.exec(&format!("INSERT INTO ix VALUES({i}, 'k{i}')"))?;
-            let _ = a.exec(&format!("INSERT INTO ck VALUES({i}, 1, 'started', X'aa')"))?;
-            let _ = b.exec(&format!("INSERT INTO ck VALUES({i}, 1, 'started', X'aa')"))?;
+            let _ = a.exec(&Str::from(format!(
+                "INSERT INTO wf VALUES({i}, 'started', 1, X'aa')"
+            )))?;
+            let _ = b.exec(&Str::from(format!(
+                "INSERT INTO wf VALUES({i}, 'started', 1, X'aa')"
+            )))?;
+            let _ = a.exec(&Str::from(format!("INSERT INTO st VALUES({i}, {i})")))?;
+            let _ = b.exec(&Str::from(format!("INSERT INTO st VALUES({i}, {i})")))?;
+            let _ = a.exec(&Str::from(format!("INSERT INTO ix VALUES({i}, 'k{i}')")))?;
+            let _ = b.exec(&Str::from(format!("INSERT INTO ix VALUES({i}, 'k{i}')")))?;
+            let _ = a.exec(&Str::from(format!(
+                "INSERT INTO ck VALUES({i}, 1, 'started', X'aa')"
+            )))?;
+            let _ = b.exec(&Str::from(format!(
+                "INSERT INTO ck VALUES({i}, 1, 'started', X'aa')"
+            )))?;
         }
         // CHECK + AFTER UPDATE trigger plans as UpdateChecked (7) with literal text/blob.
         let _ = a.exec("BEGIN")?;
@@ -12716,10 +12764,16 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
         let _ = db.exec("CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT NOT NULL)")?;
         let a40 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         let b40 = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
-        let old_v = format!("{a40}{a40}{a40}{a40}{a40}{a40}{a40}{a40}{a40}{a40}");
-        let new_v = format!("{b40}{b40}{b40}{b40}{b40}{b40}{b40}{b40}{b40}{b40}");
+        let old_v = Str::from(format!(
+            "{a40}{a40}{a40}{a40}{a40}{a40}{a40}{a40}{a40}{a40}"
+        ));
+        let new_v = Str::from(format!(
+            "{b40}{b40}{b40}{b40}{b40}{b40}{b40}{b40}{b40}{b40}"
+        ));
         let _ = db.exec("BEGIN")?;
-        let mut ins = db.prepare(&format!("INSERT INTO t(id, v) VALUES (?1, '{old_v}')"))?;
+        let mut ins = db.prepare(&Str::from(format!(
+            "INSERT INTO t(id, v) VALUES (?1, '{old_v}')"
+        )))?;
         let ri: Result<(), Error> = 'try_82: {
             for i in 1..121i64 {
                 match ins.bind(1, &OwnedVal::Int(i)) {
@@ -12749,7 +12803,9 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
         }
         db.session.pager.io.proof_run = None;
         let _ = db.exec("BEGIN IMMEDIATE")?;
-        let _ = db.exec(&format!("UPDATE t SET v = '{old_v}' WHERE id = 1"))?;
+        let _ = db.exec(&Str::from(format!(
+            "UPDATE t SET v = '{old_v}' WHERE id = 1"
+        )))?;
         // Preload page 1 and page 2 so seal's header write hits the pool instead of clearing proof_run via fill_single.
         let _ = fetch(
             &mut db.session.pager,
@@ -12773,7 +12829,9 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
         }
         assert!(hit_win && matches!(db.session.pager.io.proof_run, Some(_)));
         // Update rows while p.io.proof_run stays live and confirm both page 1 and proof_run stay armed right before COMMIT.
-        let mut upd = db.prepare(&format!("UPDATE t SET v = '{new_v}' WHERE id = ?1"))?;
+        let mut upd = db.prepare(&Str::from(format!(
+            "UPDATE t SET v = '{new_v}' WHERE id = ?1"
+        )))?;
         let ru: Result<(), Error> = 'try_83: {
             for i in 20..121i64 {
                 match upd.bind(1, &OwnedVal::Int(i)) {
@@ -12849,16 +12907,24 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
         }
         assert!(seen_b >= 400 && max_a_run < 400);
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM t WHERE v = '{new_v}'"))?,
+            connection_int(
+                db,
+                &Str::from(format!("SELECT count(*) FROM t WHERE v = '{new_v}'"))
+            )?,
             101
         );
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM t WHERE v = '{old_v}'"))?,
+            connection_int(
+                db,
+                &Str::from(format!("SELECT count(*) FROM t WHERE v = '{old_v}'"))
+            )?,
             19
         );
         // SAVEPOINT / ROLLBACK TO + growing extent keeps main_epoch stable and unchanged pages intact.
-        let _ = db.exec(&format!("BEGIN; SAVEPOINT s1; UPDATE t SET v = '{old_v}' WHERE id >= 20; ROLLBACK TO s1; RELEASE s1;"))?;
-        let mut grow = db.prepare(&format!("INSERT INTO t(id, v) VALUES (?1, '{new_v}')"))?;
+        let _ = db.exec(&Str::from(format!("BEGIN; SAVEPOINT s1; UPDATE t SET v = '{old_v}' WHERE id >= 20; ROLLBACK TO s1; RELEASE s1;")))?;
+        let mut grow = db.prepare(&Str::from(format!(
+            "INSERT INTO t(id, v) VALUES (?1, '{new_v}')"
+        )))?;
         let rg: Result<(), Error> = 'try_84: {
             for i in 121..261i64 {
                 match grow.bind(1, &OwnedVal::Int(i)) {
@@ -12883,11 +12949,17 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
         assert!(db.session.pager.snap.main_epoch == ep0);
         assert!(matches!(db.session.pager.io.proof_run, None));
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM t WHERE v = '{new_v}'"))?,
+            connection_int(
+                db,
+                &Str::from(format!("SELECT count(*) FROM t WHERE v = '{new_v}'"))
+            )?,
             241
         );
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM t WHERE v = '{old_v}'"))?,
+            connection_int(
+                db,
+                &Str::from(format!("SELECT count(*) FROM t WHERE v = '{old_v}'"))
+            )?,
             19
         );
         // Sibling active reader stepped across a keep_main autocommit finishes cleanly.
@@ -12903,7 +12975,9 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
             seen += 1;
             let snap_before = db.session.pager.snap.id;
             let succ_before = db.session.pager.observed.successors;
-            let _ = match db.exec(&format!("UPDATE t SET v = '{new_v}' WHERE id = 1")) {
+            let _ = match db.exec(&Str::from(format!(
+                "UPDATE t SET v = '{new_v}' WHERE id = 1"
+            ))) {
                 Ok(v) => v,
                 Err(e) => break 'try_85 Err(e),
             };
@@ -12927,7 +13001,10 @@ fn open_memory_keep_main_commit_retires_read_ahead_window_and_handles_savepoint_
         let total_seen = rr?;
         assert_eq!(total_seen, 260);
         assert_eq!(
-            connection_int(db, &format!("SELECT count(*) FROM t WHERE v = '{new_v}'"))?,
+            connection_int(
+                db,
+                &Str::from(format!("SELECT count(*) FROM t WHERE v = '{new_v}'"))
+            )?,
             242
         );
         assert!(fd_ok(db)?);
@@ -14381,14 +14458,18 @@ pub fn fd_append_ints_case(fast: &mut Database, slow: &mut Database) -> Result<(
                 && fast.session.tree.lc_mutation == fast.session.pager.mutation;
             let fast_val = match connection_int(
                 fast,
-                &format!("SELECT a * 1000000 + b * 1000 + c FROM t WHERE id = {dup_id}"),
+                &Str::from(format!(
+                    "SELECT a * 1000000 + b * 1000 + c FROM t WHERE id = {dup_id}"
+                )),
             ) {
                 Ok(v) => v,
                 Err(e) => break 'try_100 Err(e),
             };
             let slow_val = match connection_int(
                 slow,
-                &format!("SELECT a * 1000000 + b * 1000 + c FROM t WHERE id = {dup_id}"),
+                &Str::from(format!(
+                    "SELECT a * 1000000 + b * 1000 + c FROM t WHERE id = {dup_id}"
+                )),
             ) {
                 Ok(v) => v,
                 Err(e) => break 'try_100 Err(e),
@@ -14633,10 +14714,10 @@ fn fast_append_ints_handles_out_of_order_inserts_with_root_cache_splits_and_conf
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let fast = Database::open_writer(&format!("{dir}/fast.db"), dir)?;
+        let fast = Database::open_writer(&Str::from(format!("{dir}/fast.db")), dir)?;
         let mut fast_scope = Scoped::new(fast, Database::close);
         let fast = &mut *fast_scope;
-        let slow = Database::open_writer(&format!("{dir}/slow.db"), dir)?;
+        let slow = Database::open_writer(&Str::from(format!("{dir}/slow.db")), dir)?;
         let mut slow_scope = Scoped::new(slow, Database::close);
         let slow = &mut *slow_scope;
         let _ = fast.exec("PRAGMA page_size=512; PRAGMA journal_mode=WAL")?;

@@ -975,7 +975,7 @@ pub fn parse_row_tuple(p: &mut Parser<'_>, q: &mut Query) -> Result<Vec<ExprId>,
 
 #[derive(Debug)]
 pub struct RawSub {
-    pub sql: String,
+    pub sql: Str,
     pub base: Option<u64>,
     pub uses: Vec<SlotUse>,
     pub at: u32,
@@ -1043,7 +1043,7 @@ pub fn push_row_sub(q: &mut Query, raw: RawSub, first_probe: ExprId, spec: RowSu
     target
 }
 
-pub fn parse_bare_in_table(p: &mut Parser<'_>) -> Result<(String, Option<u64>, u32), Error> {
+pub fn parse_bare_in_table(p: &mut Parser<'_>) -> Result<(Str, Option<u64>, u32), Error> {
     let first = p.peek();
     let name = p.ident()?;
     if first.kind == TK_IDENT && ddl_word_in(p.b, first, &DDL_NAME_WORDS) {
@@ -1086,7 +1086,11 @@ pub fn parse_bare_in_table(p: &mut Parser<'_>) -> Result<(String, Option<u64>, u
     } else {
         None
     };
-    Ok((format!("SELECT * FROM {raw}"), base, first.off as u32))
+    Ok((
+        heme_rt::text(&[&"SELECT * FROM ", &raw]),
+        base,
+        first.off as u32,
+    ))
 }
 
 pub fn parse_row_cmp_rhs(

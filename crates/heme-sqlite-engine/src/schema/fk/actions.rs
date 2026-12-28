@@ -760,10 +760,16 @@ pub fn child_effect(
             if debt_active(&state.log, &prev) {
                 if rule.timing == RefTime::Immediate && !state.defer_all {
                     let key = violation_key(&prev);
-                    let Some(pos) = state.log.live.index_of(&key).ok_or(NotFound).ok() else {
+                    let Some(pos) = state
+                        .log
+                        .live
+                        .index_of_slice_opt(&key)
+                        .ok_or(NotFound {})
+                        .ok()
+                    else {
                         return Err(Error::Corrupt);
                     };
-                    let at = state.log.live.values_view()[pos as usize];
+                    let at = state.log.live.values[pos as usize];
                     if let DebtDelta::Open(item) = &state.log.changes[at as usize]
                         && item.overridden
                     {
@@ -859,7 +865,7 @@ pub fn action_event(
     let t = &cat.schema.tables[rule.owner.raw as usize];
     let mut next = child.clone();
     let mut assigned: Vec<Target> = Vec::new();
-    let mut mentioned: Vec<String> = Vec::new();
+    let mut mentioned: Vec<Str> = Vec::new();
     let rules = &cat.tables[rule.owner.raw as usize];
     let defaults = ss_defaults_at(t, p.sql.now_ns)?;
     let mut dtmp = Bytes::new();
@@ -925,7 +931,7 @@ pub fn action_event(
             &mut bytes,
         )?;
         assigned.push(field);
-        mentioned.push(t.cols[col.raw as usize].name.to_string());
+        mentioned.push(t.cols[col.raw as usize].name.to_text());
     }
     let mut gtmp = Bytes::new();
     compute_generated_row(t, &mut next, &mut gtmp, live_sql(p))?;

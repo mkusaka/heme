@@ -101,24 +101,24 @@ pub fn io_to_err(err: &IoError) -> Error {
 }
 
 /// The one home for engine failure prose (CLI and tests read this; `Error` derives `std.Show`).
-pub fn error_text(e: Error) -> String {
+pub fn error_text(e: Error) -> Str {
     match e {
-        Error::Io => "i/o error".to_string(),
-        Error::Truncated => "unexpected end of file".to_string(),
-        Error::Corrupt => "corrupt page, cell, or record".to_string(),
-        Error::InvalidHeader => "not a SQLite 3 database".to_string(),
-        Error::Unsupported => "unsupported SQLite feature".to_string(),
-        Error::Sql(at) => format!("SQL syntax error at byte {at}"),
-        Error::NotFound => "not found".to_string(),
-        Error::Usage => "usage error".to_string(),
-        Error::Ambiguous => "ambiguous column name".to_string(),
-        Error::IntegerOverflow => "integer overflow".to_string(),
-        Error::ResourceLimit => "query exceeds resource limit".to_string(),
-        Error::Full => "database or disk is full".to_string(),
-        Error::Busy => "database is locked".to_string(),
-        Error::Constraint => "constraint failed".to_string(),
-        Error::Mismatch => "datatype mismatch".to_string(),
-        Error::Transaction => "invalid transaction state".to_string(),
-        Error::BrokenPipe => "broken pipe".to_string(),
+        Error::Io => Str::lit("i/o error"),
+        Error::Truncated => Str::lit("unexpected end of file"),
+        Error::Corrupt => Str::lit("corrupt page, cell, or record"),
+        Error::InvalidHeader => Str::lit("not a SQLite 3 database"),
+        Error::Unsupported => Str::lit("unsupported SQLite feature"),
+        Error::Sql(at) => heme_rt::text(&[&"SQL syntax error at byte ", &at]),
+        Error::NotFound => Str::lit("not found"),
+        Error::Usage => Str::lit("usage error"),
+        Error::Ambiguous => Str::lit("ambiguous column name"),
+        Error::IntegerOverflow => Str::lit("integer overflow"),
+        Error::ResourceLimit => Str::lit("query exceeds resource limit"),
+        Error::Full => Str::lit("database or disk is full"),
+        Error::Busy => Str::lit("database is locked"),
+        Error::Constraint => Str::lit("constraint failed"),
+        Error::Mismatch => Str::lit("datatype mismatch"),
+        Error::Transaction => Str::lit("invalid transaction state"),
+        Error::BrokenPipe => Str::lit("broken pipe"),
     }
 }

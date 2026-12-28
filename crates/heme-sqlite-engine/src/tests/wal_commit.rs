@@ -33,9 +33,9 @@ pub fn w8_ref_cksum(data: &[u8], s1_in: u32, s2_in: u32, big: bool) -> (u32, u32
 #[test]
 fn wal_cksum_matches_scalar_reference_across_4_kib_blocks_tails_and_non_zero_seeds() -> TestResult {
     let mut buf = Bytes::with_capacity(16400);
-    let mut rng = Rng::seeded(0x1357_9bdf);
+    let mut rng = Rng { state: 0x1357_9bdf };
     for _ in 0..4100u64 {
-        buf.extend_from_slice(&((rng.next_u64() >> 32u64) as u32).to_le_bytes());
+        buf.extend_from_slice(&((rng.next() >> 32u64) as u32).to_le_bytes());
     }
     let lengths: [u64; 12] = [0, 7, 8, 24, 40, 1024, 4095, 4096, 4120, 8192, 12288, 16384];
     let seeds: [(u32, u32); 3] = [
@@ -68,7 +68,7 @@ fn wal_exclusive_autocommit_rollback_and_exclusive_normal_handoff_preserve_all_c
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
@@ -81,7 +81,7 @@ fn wal_exclusive_autocommit_rollback_and_exclusive_normal_handoff_preserve_all_c
         let mut i = 1i64;
         while i <= 40 {
             let v = i * 10;
-            let _ = w.exec(&format!("INSERT INTO t VALUES({i}, {v})"))?;
+            let _ = w.exec(&Str::from(format!("INSERT INTO t VALUES({i}, {v})")))?;
             i += 1;
         }
         assert!(wr_headers_zero(&path)?);
@@ -118,7 +118,7 @@ fn wal_multi_frame_batch_commit_past_64_frames_256_kib_writes_valid_wal_and_rebu
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);
         let w = &mut *w_scope;
@@ -161,7 +161,7 @@ fn wal_multi_frame_batch_commit_past_64_frames_256_kib_writes_valid_wal_and_rebu
         let _ = w.exec("COMMIT")?;
         let frames = wal_pages(&w.session.pager);
         assert!(frames > WW_BATCH_FRAMES);
-        let wal_len = fs::stat(&format!("{path}-wal"))?.len;
+        let wal_len = fs::stat(&Str::from(format!("{path}-wal")))?.len;
         assert_eq!(wal_len, WAL_HEADER_LEN + frames * WW_STRIDE);
         assert!(wal_len > 262_144);
         let r = Database::open(&path)?;
@@ -213,7 +213,7 @@ fn fresh_wal_under_normal_drains_header_before_parent_dir_and_before_frames() ->
             )?;
             let ev = lp_events(
                 start,
-                &["/db".to_string(), "/db-wal".to_string(), "/".to_string()],
+                &[Str::lit("/db"), Str::lit("/db-wal"), Str::lit("/")],
             )?;
             let head = lp_first(&ev, "write /db-wal 0 ");
             let wal_sync = lp_first(&ev, "sync /db-wal");
@@ -427,7 +427,7 @@ fn publish_index_frames_after_rejects_stale_prev_hint_mxframe_and_ichange() -> T
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wr_seed(&path, dir)?;
         let w = Database::open_writer(&path, dir)?;
         let mut w_scope = Scoped::new(w, Database::close);

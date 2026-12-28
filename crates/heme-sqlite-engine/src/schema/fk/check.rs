@@ -302,13 +302,13 @@ pub fn prepare_foreign_report(s: &mut Session, op: &PragmaOp) -> Result<(), Erro
     Ok(())
 }
 
-pub fn action_text(action: RefAction) -> String {
+pub fn action_text(action: RefAction) -> Str {
     match action {
-        RefAction::NoAction => "NO ACTION".to_string(),
-        RefAction::Restrict => "RESTRICT".to_string(),
-        RefAction::Cascade => "CASCADE".to_string(),
-        RefAction::SetNull => "SET NULL".to_string(),
-        RefAction::SetDefault => "SET DEFAULT".to_string(),
+        RefAction::NoAction => Str::lit("NO ACTION"),
+        RefAction::Restrict => Str::lit("RESTRICT"),
+        RefAction::Cascade => Str::lit("CASCADE"),
+        RefAction::SetNull => Str::lit("SET NULL"),
+        RefAction::SetDefault => Str::lit("SET DEFAULT"),
     }
 }
 

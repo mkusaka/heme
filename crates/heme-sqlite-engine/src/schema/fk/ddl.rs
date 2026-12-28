@@ -192,7 +192,7 @@ pub fn alter_debt(
     let owner = table_object(before, table)?;
     let ordinals = alter_rule_map(before, after, table, how)?;
     let mut changed: Vec<u64> = Vec::new();
-    for &at in log.live.values_view().iter() {
+    for &at in log.live.values.iter() {
         let DebtDelta::Open(v) = &log.changes[at as usize] else {
             return Err(Error::Corrupt);
         };

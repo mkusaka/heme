@@ -17,14 +17,16 @@ fn wal_restart_repeated_passive_and_full_checkpoints_bound_the_log_across_writer
         let peer = &mut *peer_scope;
         let _ = writer.exec("PRAGMA wal_autocheckpoint=0")?;
         let update = "UPDATE t SET v=v+1 WHERE k=1";
-        let _ = writer.exec(&format!("PRAGMA wal_checkpoint(TRUNCATE); {update}"))?;
+        let _ = writer.exec(&Str::from(format!(
+            "PRAGMA wal_checkpoint(TRUNCATE); {update}"
+        )))?;
         let first = wc_read("/db-wal")?;
         let mut old = parse_wal_header(&first)?;
         let frames = wal_pages(&writer.session.pager);
         assert!(frames > 0);
         for &mode in ["PASSIVE", "FULL", "PASSIVE", "FULL"].iter() {
             let (busy, log, installed) =
-                wc_checkpoint(peer, &format!("PRAGMA wal_checkpoint({mode})"))?;
+                wc_checkpoint(peer, &Str::from(format!("PRAGMA wal_checkpoint({mode})")))?;
             assert!(busy == 0 && log == frames as i64 && installed == log);
             let _ = writer.exec("BEGIN; UPDATE t SET v=-1; ROLLBACK")?;
             assert!(parse_wal_header(&wc_read("/db-wal")?)? == old);
@@ -80,7 +82,7 @@ fn wal_restart_a_reader_at_the_backfilled_end_still_pins_the_generation() -> Tes
         let _ = reader.exec("ROLLBACK")?;
         let _ = writer.exec(update)?;
         assert!(wal_pages(&writer.session.pager) > end as u64);
-        let _ = writer.exec(&format!("{cp}; {update}"))?;
+        let _ = writer.exec(&Str::from(format!("{cp}; {update}")))?;
         assert!(wal_pages(&writer.session.pager) < end as u64);
         assert_eq!(wc_int(reader, query)?, 4);
         Ok(())
@@ -197,7 +199,7 @@ fn wal_restart_an_adopted_writer_drains_a_foreign_backfill_before_retiring_the_l
                 let _ = db.exec("CREATE TABLE other(v INT); PRAGMA wal_checkpoint(TRUNCATE); UPDATE t SET v=7 WHERE k=1")?;
                 let salt = publish_volatile_backfill(&mut db.session.pager)?;
                 // Write a different page so the new WAL cannot repair a lost backfill.
-                let _ = db.exec(&format!("{prefix} INSERT INTO other VALUES(9)"))?;
+                let _ = db.exec(&Str::from(format!("{prefix} INSERT INTO other VALUES(9)")))?;
                 let after = parse_wal_header(&wc_read("/db-wal")?)?;
                 assert_eq!(after.salt1, salt.wrapping_add(1));
             }
@@ -261,7 +263,7 @@ fn wal_restart_stock_sqlite_can_checkpoint_before_a_restart_and_read_the_new_fra
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
-        let path = format!("{dir}/db");
+        let path = Str::from(format!("{dir}/db"));
         wc_seed(&path, dir)?;
         let db = Database::open_writer(&path, dir)?;
         let mut db_scope = Scoped::new(db, Database::close);
@@ -270,7 +272,7 @@ fn wal_restart_stock_sqlite_can_checkpoint_before_a_restart_and_read_the_new_fra
         let frames = wal_pages(&db.session.pager);
         assert_eq!(
             &*wr_run_stock_sqlite3(&path, "PRAGMA wal_checkpoint(PASSIVE)")?,
-            &*format!("0\t{frames}\t{frames}\n")
+            &*Str::from(format!("0\t{frames}\t{frames}\n"))
         );
         let _ = db.exec("UPDATE t SET v=9 WHERE k=2")?;
         assert!(wal_pages(&db.session.pager) < frames);
@@ -282,7 +284,7 @@ fn wal_restart_stock_sqlite_can_checkpoint_before_a_restart_and_read_the_new_fra
     }
 }
 
-pub fn wal_close_run_script(path: &str, out_path: &str, sql: &str) -> Result<String, AnyError> {
+pub fn wal_close_run_script(path: &str, out_path: &str, sql: &str) -> Result<Str, AnyError> {
     let fd = fs::open(out_path, OpenHow::Truncate)?;
     let raw = fd.raw;
     let ran = execute_script(path, sql, false, raw);
@@ -343,15 +345,15 @@ fn wal_close_last_writable_close_checkpoints_into_main_and_removes_wal_and_shm()
         assert!(em.len() == 4096 && em[18] == 2 && em[19] == 2);
         // Already-checkpointed logs (TRUNCATE, RESTART, FULL) also remove sidecars on close.
         for &mode in ["TRUNCATE", "RESTART", "FULL"].iter() {
-            let p = format!("/ckpt-{mode}.db");
+            let p = Str::from(format!("/ckpt-{mode}.db"));
             {
                 let db = Database::open_rw(&p)?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
-                let _ = db.exec(&format!("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES(5); PRAGMA wal_checkpoint({mode})"))?;
+                let _ = db.exec(&Str::from(format!("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES(5); PRAGMA wal_checkpoint({mode})")))?;
             }
-            assert!(!fs::exists(&format!("{p}-wal"))?);
-            assert!(!fs::exists(&format!("{p}-shm"))?);
+            assert!(!fs::exists(&Str::from(format!("{p}-wal")))?);
+            assert!(!fs::exists(&Str::from(format!("{p}-shm")))?);
             assert_eq!(
                 &*wal_close_run_script(&p, "/out", "SELECT x FROM t")?,
                 "5\n"
@@ -378,22 +380,26 @@ fn wal_close_last_writable_close_checkpoints_into_main_and_removes_wal_and_shm()
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
             let tmp = &mut *tmp_scope;
             let dir = tmp.path();
-            let path = format!("{dir}/shop.db");
+            let path = Str::from(format!("{dir}/shop.db"));
             {
                 let db = Database::open_rw(&path)?;
                 let mut db_scope = Scoped::new(db, Database::close);
                 let db = &mut *db_scope;
                 let _ = db.exec("PRAGMA journal_mode=WAL; CREATE TABLE fruit(name TEXT); INSERT INTO fruit VALUES('pear')")?;
             }
-            assert!(!fs::exists(&format!("{path}-wal"))?);
-            assert!(!fs::exists(&format!("{path}-shm"))?);
-            let copy = format!("{dir}/copy.db");
+            assert!(!fs::exists(&Str::from(format!("{path}-wal")))?);
+            assert!(!fs::exists(&Str::from(format!("{path}-shm")))?);
+            let copy = Str::from(format!("{dir}/copy.db"));
             fs::write(&copy, &fs::read(&path)?)?;
             assert_eq!(
-                &*wal_close_run_script(&copy, &format!("{dir}/out"), "SELECT name FROM fruit")?,
+                &*wal_close_run_script(
+                    &copy,
+                    &Str::from(format!("{dir}/out")),
+                    "SELECT name FROM fruit"
+                )?,
                 "pear\n"
             );
-            assert!(!fs::exists(&format!("{copy}-wal"))?);
+            assert!(!fs::exists(&Str::from(format!("{copy}-wal")))?);
             if wr_has_stock_sqlite3() {
                 assert_eq!(
                     &*wr_run_stock_sqlite3(
@@ -424,7 +430,7 @@ pub fn wal_close_pair_close_first(
         return Err(Error::Corrupt.into());
     }
     let _ = w1.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(1),(2)")?;
-    let wal_before = fs::read(&format!("{path}-wal"))?;
+    let wal_before = fs::read(&Str::from(format!("{path}-wal")))?;
     if (wal_before.len() as u64) <= WAL_HEADER_LEN {
         return Err(Error::Corrupt.into());
     }
@@ -440,7 +446,7 @@ pub fn wal_close_writer_under_reader(path: &str) -> Result<(Database, Vec<u8>), 
     let _ = w.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES(7)")?;
     let r = Database::open(path)?;
     let mut r = Scoped::new(r, Database::close);
-    let wal_bytes = fs::read(&format!("{path}-wal"))?;
+    let wal_bytes = fs::read(&Str::from(format!("{path}-wal")))?;
     if (wal_bytes.len() as u64) <= WAL_HEADER_LEN {
         return Err(Error::Corrupt.into());
     }
@@ -457,8 +463,8 @@ pub fn wal_close_writer_under_shm_lock(
     let mut w_scope = Scoped::new(w, Database::close);
     let w = &mut *w_scope;
     let _ = w.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES(8)")?;
-    let saved_wal = fs::read(&format!("{path}-wal"))?;
-    let shm_fd = fs::open(&format!("{path}-shm"), OpenHow::ReadWrite)?;
+    let saved_wal = fs::read(&Str::from(format!("{path}-wal")))?;
+    let shm_fd = fs::open(&Str::from(format!("{path}-shm")), OpenHow::ReadWrite)?;
     let result: Result<_, AnyError> = (|| {
         if !guard_try_lock(
             shm_fd,
@@ -532,11 +538,11 @@ fn wal_close_read_only_connection_and_external_shm_holder_leave_wal_intact() -> 
         assert!(fs::read("/ro.db-wal")? == wal_bytes);
         // 2. External holder holding only shared DMS or read lock on -shm (no main lock) blocks wal_close.
         for &lock_byte in [GUARD_SQLITE_SHM_DMS, GUARD_WAL_READ_LOCK].iter() {
-            let p = format!("/shm-{lock_byte}.db");
+            let p = Str::from(format!("/shm-{lock_byte}.db"));
             let (shm_fd, saved_wal) = wal_close_writer_under_shm_lock(&p, lock_byte)?;
             let _shm_fd_guard = Scoped::new(shm_fd, close_quiet);
-            assert!(fs::exists(&format!("{p}-shm"))?);
-            assert!(fs::read(&format!("{p}-wal"))? == saved_wal);
+            assert!(fs::exists(&Str::from(format!("{p}-shm")))?);
+            assert!(fs::read(&Str::from(format!("{p}-wal")))? == saved_wal);
         }
         Ok(())
     }
@@ -653,7 +659,7 @@ fn wal_close_failed_checkpoint_on_disk_full_leaves_wal_and_committed_rows_intact
                 let w = Database::open_writer("/sync.db", "/")?;
                 let mut w_scope = Scoped::new(w, Database::close);
                 let w = &mut *w_scope;
-                let _ = w.exec(&format!("PRAGMA journal_mode=WAL; PRAGMA synchronous={mode}; CREATE TABLE t(x INT); INSERT INTO t VALUES(17),(25)"))?;
+                let _ = w.exec(&Str::from(format!("PRAGMA journal_mode=WAL; PRAGMA synchronous={mode}; CREATE TABLE t(x INT); INSERT INTO t VALUES(17),(25)")))?;
             }
             assert!(!fs::exists("/sync.db-wal")?);
             assert!(!fs::exists("/sync.db-shm")?);
@@ -686,15 +692,21 @@ fn wal_close_keep_mode_zeroes_idle_shm_headers_and_preserves_rest_of_region() ->
             let setup = "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT); INSERT INTO t VALUES(1)";
             let _ = s.exec(setup)?;
             fs::write(p, &fs::read(src)?)?;
-            fs::write(&format!("{p}-wal"), &fs::read(&format!("{src}-wal"))?)?;
-            fs::write(&format!("{p}-shm"), &fs::read(&format!("{src}-shm"))?)?;
+            fs::write(
+                &Str::from(format!("{p}-wal")),
+                &fs::read(&Str::from(format!("{src}-wal")))?,
+            )?;
+            fs::write(
+                &Str::from(format!("{p}-shm")),
+                &fs::read(&Str::from(format!("{src}-shm")))?,
+            )?;
         }
         let mut before: Vec<u8> = Vec::new();
         {
             let mut w = Database::open_writer(p, "/")?;
             let result: Result<_, AnyError> = (|| {
                 assert!(!w.session.pager.files.made_shm);
-                before = fs::read(&format!("{p}-shm"))?;
+                before = fs::read(&Str::from(format!("{p}-shm")))?;
                 assert_eq!(before.len() as u64, GUARD_SHM_REGION);
                 assert!(!wr_headers_zero(p)?);
                 assert_eq!(before[108], 0xff);
@@ -704,7 +716,7 @@ fn wal_close_keep_mode_zeroes_idle_shm_headers_and_preserves_rest_of_region() ->
             close_database_with(w, WalClose::Keep);
             result?;
         }
-        let after = fs::read(&format!("{p}-shm"))?;
+        let after = fs::read(&Str::from(format!("{p}-shm")))?;
         assert_eq!(after.len() as u64, GUARD_SHM_REGION);
         assert!(wr_headers_zero(p)?);
         let tail_before = &(&before)[96..GUARD_SHM_REGION as usize];

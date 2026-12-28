@@ -1,8 +1,8 @@
 use crate::*;
 
-pub fn quoted_name(name: &str) -> String {
-    let escaped = double_byte(name, b'"');
-    format!("\"{escaped}\"")
+pub fn quoted_name(name: &str) -> Str {
+    let escaped = heme_rt::text::replace(name, "\"", "\"\"");
+    heme_rt::text(&[&"\"", &escaped, &"\""])
 }
 
 /// Deferred views and triggers can be created before their sources, but
@@ -10,7 +10,7 @@ pub fn quoted_name(name: &str) -> String {
 /// Describe and trigger binding have no executor side effects.
 pub fn check_dependents(p: &mut Pager, cat: &Catalog, hash_key: SipKey) -> Result<(), Error> {
     for v in cat.schema.views.iter() {
-        let q = parse_select(&format!("SELECT * FROM {}", quoted_name(&v.name)))?;
+        let q = parse_select(&heme_rt::text(&[&"SELECT * FROM ", &quoted_name(&v.name)]))?;
         let mut fragments: Vec<ReadFragment> = Vec::new();
         let _ = describe_read(p, &cat.schema, &q, &[], &mut fragments)?;
     }

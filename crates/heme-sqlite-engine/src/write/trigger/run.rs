@@ -393,7 +393,7 @@ pub fn try_direct_trigger_insert(
         row.vals = trigger_table_defaults(t, p.sql.now_ns)?;
         vals.reverse();
         for &field in step.targets.iter() {
-            let Some(value) = vals.pop().ok_or(NotFound).ok() else {
+            let Some(value) = vals.pop().ok_or(NotFound {}).ok() else {
                 return Err(Error::Corrupt);
             };
             if matches!(field, Target::Rowid) {
@@ -682,7 +682,7 @@ pub fn raise_message(kind: RaiseKind, raw: OwnedVal) -> TriggerFlow {
     let message = match &value {
         OwnedVal::Text(b) => bytes_to_str(b).unwrap_or_default(),
         OwnedVal::Blob(b) => bytes_to_str(b).unwrap_or_default(),
-        _ => String::new(),
+        _ => Str::new(),
     };
     if matches!(kind, RaiseKind::Rollback) {
         return TriggerFlow::Raise(RaiseAction::Rollback(message));
@@ -791,7 +791,7 @@ pub fn trigger_insert(
     vals.reverse();
     let mut data = 0u64;
     for &field in step.targets.iter() {
-        let Some(value) = vals.pop().ok_or(NotFound).ok() else {
+        let Some(value) = vals.pop().ok_or(NotFound {}).ok() else {
             return Err(Error::Corrupt);
         };
         match field {
@@ -961,12 +961,12 @@ pub fn leave_trigger(
     let id = stack
         .active
         .pop()
-        .ok_or(NotFound)
+        .ok_or(NotFound {})
         .map_err(|_| Error::Corrupt)?;
     let _ = stack
         .command_rows
         .pop()
-        .ok_or(NotFound)
+        .ok_or(NotFound {})
         .map_err(|_| Error::Corrupt)?;
     if frame.firing != Some(id) {
         return Err(Error::Corrupt);

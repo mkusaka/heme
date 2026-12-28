@@ -364,7 +364,7 @@ pub fn fd_walk_arith1(
     let mut n = 0i64;
     let mut c = TableCursor::open(&s.pager, primary.root.raw, false);
     c.range = range;
-    while let Some(node) = c.pending.pop().ok_or(NotFound).ok() {
+    while let Some(node) = c.pending.pop().ok_or(NotFound {}).ok() {
         c.visit(node)?;
         let leaf = PageId { raw: node.pgno };
         let ticket = fetch(&mut s.pager, leaf, VisibilityAt::Current, ReadHint::Scan)?;
@@ -623,7 +623,7 @@ pub fn fd_walk(
     }
     let mut c = TableCursor::open(&s.pager, primary.root.raw, false);
     c.range = range;
-    while let Some(node) = c.pending.pop().ok_or(NotFound).ok() {
+    while let Some(node) = c.pending.pop().ok_or(NotFound {}).ok() {
         c.visit(node)?;
         let leaf = PageId { raw: node.pgno };
         let ticket = fetch(&mut s.pager, leaf, VisibilityAt::Current, ReadHint::Scan)?;

@@ -29,15 +29,15 @@ pub fn computed_json(bytes: &[u8], tmp: &mut Bytes) -> Result<Val, Error> {
     })
 }
 
-pub fn storage_name(v: Val) -> String {
+pub fn storage_name(v: Val) -> Str {
     match v {
-        Val::Null => "null".to_string(),
-        Val::Int(_) => "integer".to_string(),
-        Val::Real(_) => "real".to_string(),
+        Val::Null => Str::lit("null"),
+        Val::Int(_) => Str::lit("integer"),
+        Val::Real(_) => Str::lit("real"),
         Val::Text { .. } | Val::LitText { .. } | Val::AggText { .. } | Val::JsonText { .. } => {
-            "text".to_string()
+            Str::lit("text")
         }
-        Val::Blob { .. } | Val::LitBlob { .. } | Val::AggBlob { .. } => "blob".to_string(),
+        Val::Blob { .. } | Val::LitBlob { .. } | Val::AggBlob { .. } => Str::lit("blob"),
     }
 }
 
@@ -166,15 +166,13 @@ pub fn push_hex_upper_bytes(src: &[u8], out: &mut Bytes) {
         return;
     }
     let lut = b"0123456789ABCDEF";
-    let _ = write_spare(out, n * 2, |w: &mut SpareWriter| {
-        let mut i: u64 = 0;
-        while i < n {
-            let b = src[i as usize];
-            w.push(lut[(b >> 4u8) as u64 as usize]);
-            w.push(lut[(b & 15) as u64 as usize]);
-            i += 1;
-        }
-    });
+    out.make_room(n * 2);
+    let at = out.len();
+    out.resize(at + src.len() * 2, 0);
+    let (pairs, _) = out[at..].as_chunks_mut::<2>();
+    for (d, &b) in pairs.iter_mut().zip(src) {
+        *d = [lut[usize::from(b >> 4)], lut[usize::from(b & 15)]];
+    }
 }
 
 pub fn eval_unary(func: Scalar, v: Val, buf: Buf<'_>, bytes: &mut Bytes) -> Result<Val, Error> {
@@ -1110,6 +1108,7 @@ pub fn wrap_sub_i64(a: i64, b: i64) -> i64 {
     (a as u64).wrapping_sub(b as u64) as i64
 }
 
+#[inline]
 pub fn push_bounded(out: &mut Bytes, chunk: &[u8]) -> Result<(), Error> {
     if chunk.len() as u64 > MAX_BUFFERED_RECORD
         || out.len() as u64 > MAX_BUFFERED_RECORD - chunk.len() as u64

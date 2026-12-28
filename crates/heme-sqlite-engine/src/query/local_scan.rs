@@ -46,7 +46,7 @@ pub fn next_leaf(c: &mut TableCursor, p: &mut Pager) -> Result<Option<ScanLeaf>,
         return Ok(None);
     }
     let u = usable(p);
-    while let Some(node) = c.pending.pop().ok_or(NotFound).ok() {
+    while let Some(node) = c.pending.pop().ok_or(NotFound {}).ok() {
         c.visit(node)?;
         let at = scan_page(p, PageId { raw: node.pgno })?;
         let page = &scan_view(p, at)?[..u as usize];

@@ -7,7 +7,7 @@ use super::*;
 /// auto-vacuum or the old schema format, which this engine refuses as Blood
 /// does. The settings echo lines, which are thrown away.
 pub fn run_status(c: &Command) -> Result<ProcOutput, IoError> {
-    let first = c.args.first().map(String::as_str);
+    let first = c.args.first().map(Str::as_str);
     if first != Some("sqlite3") || c.args.iter().any(|a| a == "-version") {
         return run_command(c);
     }
@@ -20,18 +20,18 @@ pub fn run_status(c: &Command) -> Result<ProcOutput, IoError> {
     ];
     let mut stock = c.clone();
     let settings = setup.iter().flat_map(|cmd| ["-cmd", cmd]);
-    stock.args.splice(1..1, settings.map(str::to_string));
+    stock.args.splice(1..1, settings.map(Str::from));
     let out = run_command(&stock);
     describe_sqlite(&c.args);
     out
 }
 
 /// Tell what wrote the database. The test runner shows this only on failure.
-fn describe_sqlite(args: &[String]) {
+fn describe_sqlite(args: &[Str]) {
     let version = std::process::Command::new("sqlite3")
         .arg("-version")
         .output();
-    let version = version.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let version = version.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_text());
     eprintln!("sqlite3 {}", version.unwrap_or_default());
     for path in args.iter().filter(|a| a.starts_with('/')) {
         if let Ok(bytes) = std::fs::read(path) {

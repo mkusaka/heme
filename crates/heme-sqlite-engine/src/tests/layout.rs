@@ -13,9 +13,9 @@ fn parenthesized_integer_table_keys_alias_the_rowid_even_with_desc_and_collate()
         ]
         .iter()
         {
-            let _ = write_test_script(&format!(
+            let _ = write_test_script(&Str::from(format!(
                 "CREATE TABLE aux(x INTEGER,y TEXT,CONSTRAINT pk PRIMARY KEY({part})); INSERT INTO aux VALUES(3,4)"
-            ))?;
+            )))?;
             {
                 let db = Database::open("/db")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -93,7 +93,9 @@ fn parenthesized_integer_table_keys_alias_the_rowid_even_with_desc_and_collate()
     .iter()
     {
         assert!(matches!(
-            write_table(&format!("CREATE TABLE t(x INTEGER,y,PRIMARY KEY({part}))")),
+            write_table(&Str::from(format!(
+                "CREATE TABLE t(x INTEGER,y,PRIMARY KEY({part}))"
+            ))),
             Err(_)
         ));
     }

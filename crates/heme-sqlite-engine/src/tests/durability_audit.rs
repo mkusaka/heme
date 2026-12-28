@@ -114,15 +114,15 @@ fn durability_audit_p1_1_dangling_symlink_and_racing_empty_journal_are_refused_b
         let original = numbered_pages(12)?;
         let empty = Bytes::new();
         // A dangling symlink at the journal name must never be followed or created.
-        let db1 = format!("{dir}/db1");
+        let db1 = Str::from(format!("{dir}/db1"));
         lp_seed(&db1, &original)?;
         let mut p = lp_open(&db1, dir, 4)?;
         // Seal first: faulting pages rechecks the lease, which would refuse
         // the planted name before the journal is ever created.
         let touch1: Vec<u32> = vec![3];
         let batch1 = uj_seal_pages(&mut p, &touch1)?;
-        let target = format!("{dir}/gone");
-        let linked = da_symlink(&target, &format!("{db1}-journal"));
+        let target = Str::from(format!("{dir}/gone"));
+        let linked = da_symlink(&target, &Str::from(format!("{db1}-journal")));
         let armed1 = match linked {
             Ok(_) => arm_undo(&mut p, &batch1, SyncPolicy::Default),
             Err(e) => {
@@ -141,18 +141,18 @@ fn durability_audit_p1_1_dangling_symlink_and_racing_empty_journal_are_refused_b
         }
         assert!(!lp_exists(&target)?);
         assert!(matches!(
-            fs::stat(&format!("{db1}-journal"))?.kind,
+            fs::stat(&Str::from(format!("{db1}-journal")))?.kind,
             FileKind::Symlink
         ));
         let main1 = lp_read(&db1)?;
         assert!(&main1 == &original);
         // A racing zero-byte foreign journal is never adopted or unlinked.
-        let db2 = format!("{dir}/db2");
+        let db2 = Str::from(format!("{dir}/db2"));
         lp_seed(&db2, &original)?;
         let mut q = lp_open(&db2, dir, 4)?;
         let touch2: Vec<u32> = vec![4];
         let batch2 = uj_seal_pages(&mut q, &touch2)?;
-        let seeded = lp_seed(&format!("{db2}-journal"), &empty);
+        let seeded = lp_seed(&Str::from(format!("{db2}-journal")), &empty);
         let armed2 = match seeded {
             Ok(_) => arm_undo(&mut q, &batch2, SyncPolicy::Default),
             Err(e) => {
@@ -169,9 +169,9 @@ fn durability_audit_p1_1_dangling_symlink_and_racing_empty_journal_are_refused_b
                 assert!(matches!(e, Error::Busy));
             }
         }
-        let raced = lp_read(&format!("{db2}-journal"))?;
+        let raced = lp_read(&Str::from(format!("{db2}-journal")))?;
         let main2 = lp_read(&db2)?;
-        assert!(lp_exists(&format!("{db2}-journal"))? && raced.is_empty());
+        assert!(lp_exists(&Str::from(format!("{db2}-journal")))? && raced.is_empty());
         assert!(&main2 == &original);
         Ok(())
     }
@@ -336,13 +336,13 @@ fn durability_audit_p1_4_change_mode_refuses_an_unadmitted_wal_pager_without_unl
     let dir = tmp.path();
     ww_seed(dir)?;
     let index = vec![0; 32768];
-    lp_seed(&format!("{dir}/db-shm"), &index)?;
-    ww_mark_index(&format!("{dir}/db-shm"))?;
-    let wal_before = lp_read(&format!("{dir}/db-wal"))?;
-    let main_before = lp_read(&format!("{dir}/db"))?;
-    let shm_before = lp_read(&format!("{dir}/db-shm"))?;
+    lp_seed(&Str::from(format!("{dir}/db-shm")), &index)?;
+    ww_mark_index(&Str::from(format!("{dir}/db-shm")))?;
+    let wal_before = lp_read(&Str::from(format!("{dir}/db-wal")))?;
+    let main_before = lp_read(&Str::from(format!("{dir}/db")))?;
+    let shm_before = lp_read(&Str::from(format!("{dir}/db-shm")))?;
     {
-        let p = acquire(&format!("{dir}/db"), Access::Exclusive, dir)?;
+        let p = acquire(&Str::from(format!("{dir}/db")), Access::Exclusive, dir)?;
         let mut p_scope = Scoped::new(p, Pager::close);
         let p = &mut *p_scope;
         assert!(matches!(p.proof, Proof::Needed) && matches!(p.lease.guard, Guard::IdleLocked));
@@ -365,12 +365,15 @@ fn durability_audit_p1_4_change_mode_refuses_an_unadmitted_wal_pager_without_unl
         };
         assert!(refused);
         assert!(matches!(p.phase, Phase::Snapshot) && matches!(p.snap.base, Base::Wal(_)));
-        assert!(lp_exists(&format!("{dir}/db-wal"))? && lp_exists(&format!("{dir}/db-shm"))?);
+        assert!(
+            lp_exists(&Str::from(format!("{dir}/db-wal")))?
+                && lp_exists(&Str::from(format!("{dir}/db-shm")))?
+        );
     }
     // Close before reading: Windows mandatorily locks -shm[120, 129).
-    let wal_after = lp_read(&format!("{dir}/db-wal"))?;
-    let shm_after = lp_read(&format!("{dir}/db-shm"))?;
-    let main_after = lp_read(&format!("{dir}/db"))?;
+    let wal_after = lp_read(&Str::from(format!("{dir}/db-wal")))?;
+    let shm_after = lp_read(&Str::from(format!("{dir}/db-shm")))?;
+    let main_after = lp_read(&Str::from(format!("{dir}/db")))?;
     assert!(&wal_after == &wal_before);
     assert!(&shm_after == &shm_before);
     assert!(&main_after == &main_before);
@@ -440,7 +443,7 @@ pub fn da_open_capped(path: &str, flat_keys: u32) -> Result<Pager, Error> {
     let mut p = opening_pager(path, Access::Exclusive, "/")?;
     let mut p = Scoped::new(p, Pager::close);
     p.files.main = Some(test_slot(path)?);
-    p.files.journal = Some(test_slot(&format!("{path}-journal"))?);
+    p.files.journal = Some(test_slot(&Str::from(format!("{path}-journal")))?);
     p.lease.guard = Guard::Private;
     p.work.limits.flat_keys = flat_keys;
     finish_open(&mut p)?;
@@ -611,8 +614,8 @@ fn durability_audit_p2_4_clear_private_truncates_the_spilled_body_file() -> Test
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     let original = numbered_pages(30)?;
-    fs::write(&format!("{dir}/db"), &original)?;
-    let p = vt_pager(&format!("{dir}/db"), dir, 4)?;
+    fs::write(&Str::from(format!("{dir}/db")), &original)?;
+    let p = vt_pager(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Explicit)?;
@@ -768,7 +771,7 @@ fn durability_audit_p2_3_ws_unlinked_leaves_no_orphan_scratch_name_when_verifica
         let _fs = MemRoot::new();
         let _layer_1 = provide(&DA_FAULT_CTRL, DaFaultCtrlMem::provide());
 
-        let w = workspace_new(ScratchPolicy::Directory("/".to_string()));
+        let w = workspace_new(ScratchPolicy::Directory(Str::lit("/")));
         let mut w_scope = Scoped::new(w, close_workspace);
         let w = &mut *w_scope;
         {

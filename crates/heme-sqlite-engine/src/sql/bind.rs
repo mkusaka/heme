@@ -12,7 +12,7 @@ pub fn col_default(q: &Query, ci: u32) -> Val {
     Val::Null
 }
 
-pub fn span_str(lits: &[u8], span: StrSpan) -> String {
+pub fn span_str(lits: &[u8], span: StrSpan) -> Str {
     let off = span.off as u64;
     let len = span.len as u64;
     bytes_to_str(&lits[off as usize..(off + len) as usize]).unwrap_or_default()
@@ -251,12 +251,7 @@ pub fn qualifier_matches(src: &Source, qualifier: &str) -> bool {
     name_eq(&src.name, qualifier)
 }
 
-pub fn in_scope_str(
-    q: &Query,
-    source: u32,
-    qualifier: &Option<String>,
-    require_main: bool,
-) -> bool {
+pub fn in_scope_str(q: &Query, source: u32, qualifier: &Option<Str>, require_main: bool) -> bool {
     if require_main
         && (source as u64 >= q.sources.len() as u64 || !q.sources[source as usize].is_main_table)
     {
@@ -287,7 +282,7 @@ pub fn resolve_column_mode(
     q: &Query,
     t: TableRef<'_>,
     name: &str,
-    qualifier: &Option<String>,
+    qualifier: &Option<Str>,
     require_main: bool,
     allow_rowid: bool,
 ) -> Result<Option<ExprKind>, Error> {
@@ -342,7 +337,7 @@ pub fn resolve_column_str(
     q: &Query,
     t: TableRef<'_>,
     name: &str,
-    qualifier: &Option<String>,
+    qualifier: &Option<Str>,
     require_main: bool,
 ) -> Result<Option<ExprKind>, Error> {
     resolve_column_mode(q, t, name, qualifier, require_main, true)
@@ -366,7 +361,7 @@ pub fn resolve_name_str(
     q: &Query,
     t: TableRef<'_>,
     name: &str,
-    qualifier: &Option<String>,
+    qualifier: &Option<Str>,
     require_main: bool,
 ) -> Result<Option<ExprKind>, Error> {
     if let Some(kind) = resolve_column_str(q, t, name, qualifier, require_main)? {
@@ -400,7 +395,7 @@ pub fn resolve_name(
 pub fn expand_stars(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
     let mut expanded: Vec<ProjCol> = Vec::new();
     q.cols.reverse();
-    while let Some(col) = q.cols.pop().ok_or(NotFound).ok() {
+    while let Some(col) = q.cols.pop().ok_or(NotFound {}).ok() {
         if !col.is_star {
             expanded.push(col);
             continue;
@@ -427,7 +422,7 @@ pub fn expand_stars(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
             expanded.push(ProjCol {
                 expr: e,
                 alias: None,
-                label: String::new(),
+                label: Str::new(),
                 is_star: false,
             });
         }
@@ -465,7 +460,7 @@ pub struct OuterBind {
     pub track_aliased: bool,
 }
 
-pub fn is_trigger_qual_str(q: &Query, qualifier: &Option<String>, in_main: bool) -> bool {
+pub fn is_trigger_qual_str(q: &Query, qualifier: &Option<Str>, in_main: bool) -> bool {
     if in_main {
         return false;
     }
@@ -714,7 +709,7 @@ pub fn outer_col_slot(outer: &OuterScope, name: &str) -> Option<u32> {
     None
 }
 
-pub fn outer_trigger_col_slot(q: &Query, qualifier: &Option<String>, name: &str) -> Option<u32> {
+pub fn outer_trigger_col_slot(q: &Query, qualifier: &Option<Str>, name: &str) -> Option<u32> {
     let Some(qs) = qualifier else {
         return None;
     };
@@ -853,7 +848,7 @@ pub fn resolve_trigger_local(
     q: &Query,
     t: TableRef<'_>,
     name: &str,
-    qualifier: &Option<String>,
+    qualifier: &Option<Str>,
     mut trigger_has_rowid: impl FnMut() -> bool,
 ) -> Result<Option<ExprKind>, Error> {
     let column = resolve_column_mode(q, t, name, qualifier, false, false)?;
@@ -1899,7 +1894,7 @@ pub fn bind_query(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
         {
             let written = span_str(&q.lits, span);
             if q.cols[i as usize].label != written {
-                q.cols[i as usize].label = written.to_string();
+                q.cols[i as usize].label = written.to_text();
             }
             continue;
         }
@@ -1907,16 +1902,16 @@ pub fn bind_query(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
             && q.exprs[e.raw as usize].collate.is_none()
             && q.cols[i as usize].label != t.cols[c as usize].name
         {
-            q.cols[i as usize].label = t.cols[c as usize].name.to_string();
+            q.cols[i as usize].label = t.cols[c as usize].name.to_text();
         }
         if matches!(kind, ExprKind::Rowid) {
             let rowid_name = if let Some(c) = t.rowid_alias {
-                t.cols[c as usize].name.to_string()
+                t.cols[c as usize].name.to_text()
             } else {
-                "rowid".to_string()
+                Str::lit("rowid")
             };
             if q.cols[i as usize].label != rowid_name {
-                q.cols[i as usize].label = rowid_name.to_string();
+                q.cols[i as usize].label = rowid_name.to_text();
             }
         }
     }

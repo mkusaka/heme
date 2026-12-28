@@ -745,7 +745,12 @@ pub fn drain_range_batch(
                     step_next = true;
                     break;
                 };
-                let _ = db.session.frame[0].walk.pending.pop().ok_or(NotFound).ok();
+                let _ = db.session.frame[0]
+                    .walk
+                    .pending
+                    .pop()
+                    .ok_or(NotFound {})
+                    .ok();
                 db.session.frame[0].walk.remaining -= 1;
                 st.rb_popped.push(node);
                 popped = true;
@@ -859,7 +864,7 @@ pub fn drain_range_batch(
         }
         if popped
             && n == seg_start_n
-            && let Some(node) = st.rb_popped.pop().ok_or(NotFound).ok()
+            && let Some(node) = st.rb_popped.pop().ok_or(NotFound {}).ok()
         {
             db.session.frame[0].walk.pending.push(node);
             db.session.frame[0].walk.remaining += 1;

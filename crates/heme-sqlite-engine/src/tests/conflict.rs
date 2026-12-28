@@ -11,9 +11,9 @@ fn outer_insert_policy_reaches_the_trigger_and_retains_the_correct_prefix_on_res
         let _ = db.exec("CREATE TABLE t(i INTEGER PRIMARY KEY); CREATE TABLE log(i INTEGER UNIQUE);
             CREATE TRIGGER side AFTER INSERT ON t BEGIN INSERT OR IGNORE INTO log VALUES(NEW.i); END")?;
         for &action in ["FAIL", "ROLLBACK", "ABORT"].iter() {
-            let mut st = db.prepare(&format!(
+            let mut st = db.prepare(&Str::from(format!(
                 "INSERT OR {action} INTO t VALUES(1),(?1),(3) RETURNING i"
-            ))?;
+            )))?;
             let run = 'try_1: {
                 match st.bind(1, &OwnedVal::Int(2)) {
                     Ok(v) => v,
@@ -125,13 +125,19 @@ fn fail_and_rollback_on_update_distinguish_ordinary_conflicts_from_mandatory_abo
         for &policy in ["FAIL", "ROLLBACK"].iter() {
             let _ = db.exec("BEGIN; UPDATE t SET x=31 WHERE i=3")?;
             assert!(matches!(
-                statement_run(db, &format!("UPDATE OR {policy} t SET i='text' WHERE i=2")),
+                statement_run(
+                    db,
+                    &Str::from(format!("UPDATE OR {policy} t SET i='text' WHERE i=2"))
+                ),
                 Err(Error::Mismatch)
             ));
             assert_eq!(connection_int(db, "SELECT sum(x) FROM t")?, 61);
             for &bad in ["x='text'", "k=4"].iter() {
                 assert!(matches!(
-                    statement_run(db, &format!("UPDATE OR {policy} t SET {bad} WHERE i=2")),
+                    statement_run(
+                        db,
+                        &Str::from(format!("UPDATE OR {policy} t SET {bad} WHERE i=2"))
+                    ),
                     Err(Error::Constraint)
                 ));
                 assert_eq!(connection_int(db, "SELECT sum(x) FROM t")?, 61);
@@ -139,7 +145,9 @@ fn fail_and_rollback_on_update_distinguish_ordinary_conflicts_from_mandatory_abo
             assert!(matches!(
                 statement_run(
                     db,
-                    &format!("UPDATE OR {policy} t SET x=7 WHERE i<3 RETURNING x")
+                    &Str::from(format!(
+                        "UPDATE OR {policy} t SET x=7 WHERE i<3 RETURNING x"
+                    ))
                 ),
                 Err(Error::Constraint)
             ));
@@ -193,10 +201,12 @@ fn a_malformed_values_tail_cannot_publish_or_roll_back_earlier_work_before_synta
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t(i INTEGER PRIMARY KEY); BEGIN")?;
         for &clause in ["OR FAIL", "OR ROLLBACK", ""].iter() {
-            let _ = db.exec(&format!("INSERT {clause} INTO t VALUES(9)"))?;
+            let _ = db.exec(&Str::from(format!("INSERT {clause} INTO t VALUES(9)")))?;
             for &tail in ["(3,4)", "(3+)", "(abs())", "(3),", "(unknown)"].iter() {
                 assert!(matches!(
-                    db.exec(&format!("INSERT {clause} INTO t VALUES(1),(2),(9),{tail}")),
+                    db.exec(&Str::from(format!(
+                        "INSERT {clause} INTO t VALUES(1),(2),(9),{tail}"
+                    ))),
                     Err(_)
                 ));
                 assert_eq!(connection_int(db, "SELECT sum(i) FROM t")?, 9);
@@ -590,9 +600,9 @@ fn not_null_decisions_precede_ordinary_strict_checks_regardless_of_column_order(
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         for &cols in ["a INT,b INT NOT NULL", "b INT NOT NULL,a INT"].iter() {
-            let _ = db.exec(&format!(
+            let _ = db.exec(&Str::from(format!(
                 "CREATE TABLE t({cols}) STRICT; INSERT INTO t(a,b) VALUES(1,1)"
-            ))?;
+            )))?;
             let _ = db.exec("INSERT OR IGNORE INTO t(a,b) VALUES(2,2),('bad',NULL)")?;
             assert!(
                 statement_run(db, "UPDATE OR IGNORE t SET a='bad',b=NULL RETURNING a")?

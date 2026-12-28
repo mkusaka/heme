@@ -957,8 +957,13 @@ pub fn join_next_step(
                         .saturating_add(tuple.key.len() as u64 - tuple.key_peak);
                     tuple.key_peak = tuple.key.len() as u64;
                 }
-                if let Some(slot) = index.positions.index_of(&tuple.key).ok_or(NotFound).ok() {
-                    let pos = index.positions.values_view()[slot as usize];
+                if let Some(slot) = index
+                    .positions
+                    .index_of_slice_opt(&tuple.key)
+                    .ok_or(NotFound {})
+                    .ok()
+                {
+                    let pos = index.positions.values[slot as usize];
                     let hits = &index.runs[pos as usize];
                     for &at in hits.iter() {
                         if acc.stopped {

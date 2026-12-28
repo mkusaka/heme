@@ -35,8 +35,8 @@ pub struct ReferenceRule {
     pub owner: TableId,
     pub ordinal: u32,
     pub columns: Vec<ColumnId>,
-    pub parent_name: String,
-    pub parent_columns: Vec<String>,
+    pub parent_name: Str,
+    pub parent_columns: Vec<Str>,
     pub resolved: Option<ParentKey>,
     pub remove: RefAction,
     pub update: RefAction,
@@ -351,15 +351,15 @@ pub fn reference_rules(
     let mut entries = sites.references;
     entries.reverse();
     for site in entries {
-        let mut parent_columns: Vec<String> = Vec::new();
+        let mut parent_columns: Vec<Str> = Vec::new();
         for &token in site.targets.iter() {
-            parent_columns.push(span_text(sql.as_bytes(), token).into());
+            parent_columns.push(span_text(sql.as_bytes(), token));
         }
         let mut rule = ReferenceRule {
             owner: table,
             ordinal: rules.len() as u64 as u32,
             columns: site.columns,
-            parent_name: span_text(sql.as_bytes(), site.parent).into(),
+            parent_name: span_text(sql.as_bytes(), site.parent),
             parent_columns,
             resolved: None,
             remove: site.remove,

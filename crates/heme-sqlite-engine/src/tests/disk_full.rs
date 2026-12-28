@@ -484,10 +484,11 @@ fn vacuum_hitting_disk_full_in_delete_and_wal_modes_returns_error_full_and_prese
                     let db = Database::open_writer("/vac.db", "/")?;
                     let mut db_scope = Scoped::new(db, Database::close);
                     let db = &mut *db_scope;
-                    let _ = db.exec(&format!("PRAGMA journal_mode={mode}; CREATE TABLE t(id INTEGER PRIMARY KEY, body TEXT)"))?;
+                    let _ = db.exec(&Str::from(format!("PRAGMA journal_mode={mode}; CREATE TABLE t(id INTEGER PRIMARY KEY, body TEXT)")))?;
                     for i in 1..25u64 {
-                        let _ =
-                            db.exec(&format!("INSERT INTO t VALUES({i}, hex(zeroblob(2000)))"))?;
+                        let _ = db.exec(&Str::from(format!(
+                            "INSERT INTO t VALUES({i}, hex(zeroblob(2000)))"
+                        )))?;
                     }
                     let _ = db.exec("DELETE FROM t WHERE id <= 12")?;
                     if mode == "WAL" {
@@ -551,10 +552,10 @@ fn vacuum_hitting_disk_full_in_delete_and_wal_modes_returns_error_full_and_prese
 }
 
 pub struct FsWalProbeFault {
-    path: String,
+    path: Str,
 }
 impl FsWalProbeFault {
-    pub fn provide(path: String) -> Rc<Self> {
+    pub fn provide(path: Str) -> Rc<Self> {
         Rc::new(Self { path })
     }
 }
@@ -600,7 +601,7 @@ fn wal_creation_recovers_after_a_full_disk_during_main_probe_or_directory_sync()
                     };
                     {
                         let _layer_0 =
-                            provide_fs(FsWalProbeFault::provide("/new.db-wal".to_string()));
+                            provide_fs(FsWalProbeFault::provide(Str::lit("/new.db-wal")));
 
                         assert!(matches!(
                             creator.exec("PRAGMA journal_mode=WAL"),

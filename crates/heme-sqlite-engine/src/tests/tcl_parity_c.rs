@@ -1,25 +1,25 @@
 use super::*;
 
-pub fn tpc_err(e: Error) -> String {
+pub fn tpc_err(e: Error) -> Str {
     match e {
-        Error::Unsupported => "Unsupported".to_string(),
-        Error::NotFound => "NotFound".to_string(),
-        Error::Usage => "Usage".to_string(),
-        Error::Ambiguous => "Ambiguous".to_string(),
-        Error::Sql(..) => "Sql".to_string(),
-        Error::Constraint => "Constraint".to_string(),
-        Error::ResourceLimit => "ResourceLimit".to_string(),
-        _ => "Other".to_string(),
+        Error::Unsupported => Str::lit("Unsupported"),
+        Error::NotFound => Str::lit("NotFound"),
+        Error::Usage => Str::lit("Usage"),
+        Error::Ambiguous => Str::lit("Ambiguous"),
+        Error::Sql(..) => Str::lit("Sql"),
+        Error::Constraint => Str::lit("Constraint"),
+        Error::ResourceLimit => Str::lit("ResourceLimit"),
+        _ => Str::lit("Other"),
     }
 }
 
-pub fn tpc_scalar(db: &mut Database, sql: &str) -> String {
+pub fn tpc_scalar(db: &mut Database, sql: &str) -> Str {
     match 'try_1: {
         let rs = match db.query(sql) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
-        let mut out = String::new();
+        let mut out = Str::new();
         for r in 0..rs.rows.len() as u64 {
             if r > 0 {
                 out.push_str(";");
@@ -30,10 +30,10 @@ pub fn tpc_scalar(db: &mut Database, sql: &str) -> String {
                 }
                 match &rs.rows[r as usize].vals[c as usize] {
                     OwnedVal::Null => out.push_str("NULL"),
-                    OwnedVal::Int(i) => out.push_str(&format!("{i}")),
-                    OwnedVal::Real(f) => out.push_str(&format!("{f:?}")),
+                    OwnedVal::Int(i) => out.push_str(&Str::from(format!("{i}"))),
+                    OwnedVal::Real(f) => out.push_str(&Str::from(format!("{f:?}"))),
                     OwnedVal::Text(b) => {
-                        let s = bytes_to_str(b).unwrap_or_else(|_| "<nonutf8>".to_string());
+                        let s = bytes_to_str(b).unwrap_or_else(|_| Str::lit("<nonutf8>"));
                         out.push_str(&s);
                     }
                     OwnedVal::Blob(_) => out.push_str("BLOB"),
@@ -43,28 +43,28 @@ pub fn tpc_scalar(db: &mut Database, sql: &str) -> String {
         Ok(out)
     } {
         Ok(v) => v,
-        Err(e) => format!("ERR:{}", tpc_err(e)),
+        Err(e) => Str::from(format!("ERR:{}", tpc_err(e))),
     }
 }
 
-pub fn tpc_exec(db: &mut Database, sql: &str) -> String {
+pub fn tpc_exec(db: &mut Database, sql: &str) -> Str {
     (match 'try_2: {
         let _ = match db.exec(sql) {
             Ok(v) => v,
             Err(e) => break 'try_2 Err(e),
         };
-        Ok("OK".to_string())
+        Ok(Str::lit("OK"))
     } {
         Ok(v) => v,
-        Err(e) => format!("ERR:{}", tpc_err(e)),
+        Err(e) => Str::from(format!("ERR:{}", tpc_err(e))),
     })
-    .to_string()
+    .to_text()
 }
 
-pub fn tpc_prepare(db: &mut Database, sql: &str) -> String {
+pub fn tpc_prepare(db: &mut Database, sql: &str) -> Str {
     match prepare_error(db, sql) {
-        Some(e) => format!("ERR:{}", tpc_err(e)),
-        None => "OK".to_string(),
+        Some(e) => Str::from(format!("ERR:{}", tpc_err(e))),
+        None => Str::lit("OK"),
     }
 }
 

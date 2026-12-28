@@ -116,7 +116,7 @@ fn ambiguous_joined_unresolved_and_colliding_renames_leave_the_entire_catalog_in
         .iter()
         {
             assert!(matches!(
-                write_test_script(&format!("ALTER TABLE t RENAME {part}")),
+                write_test_script(&Str::from(format!("ALTER TABLE t RENAME {part}"))),
                 Err(_)
             ));
             let current = fs::read("/db")?;

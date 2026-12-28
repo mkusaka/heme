@@ -66,7 +66,7 @@ pub fn parse_single_expr(
         expr,
         alias: None,
         is_star: false,
-        label: String::new(),
+        label: Str::new(),
     });
     q.projected = q.exprs.len() as u64;
     Ok(q)

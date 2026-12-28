@@ -109,12 +109,12 @@ pub enum IndexSet<'a> {
 pub struct Mutation {
     pub target: ChangeTarget,
     pub policy: Option<ConflictPolicy>,
-    pub alias: Option<String>,
+    pub alias: Option<Str>,
     pub targets: Vec<Target>,
     pub query: Query,
     pub returning: Option<Query>,
     pub indexes: Vec<TreeId>,
-    pub mentioned: Vec<String>,
+    pub mentioned: Vec<Str>,
     pub deferred: bool,
     pub validated: bool,
     pub correlated: Vec<bool>,
@@ -182,7 +182,7 @@ pub struct Programs {
 ///   (re-stamped before indexing).
 #[inline(always)]
 pub fn default_hash_key() -> SipKey {
-    SipKey::from_bytes(&[0; 16])
+    SipKey::from_bytes([0; 16])
 }
 
 #[derive(Debug)]
@@ -254,13 +254,13 @@ pub enum Control {
     Begin(BeginMode),
     Commit,
     Rollback,
-    Save(String),
-    Release(String),
-    RollbackTo(String),
+    Save(Str),
+    Release(Str),
+    RollbackTo(Str),
     Pragma(PragmaOp),
-    Schema(String),
+    Schema(Str),
     Vacuum,
-    Reindex(Option<String>),
+    Reindex(Option<Str>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -429,7 +429,7 @@ pub fn end_statement(p: &Parser<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn main_name(p: &mut Parser<'_>) -> Result<String, Error> {
+pub fn main_name(p: &mut Parser<'_>) -> Result<Str, Error> {
     let name = p.ident()?;
     if !p.punct(b'.') {
         return Ok(name);
@@ -595,7 +595,7 @@ pub enum WriteSubqueries {
 pub fn bind_write_with(
     q: &mut Query,
     t: &Table,
-    alias: &Option<String>,
+    alias: &Option<Str>,
     scope: WriteScope,
     subs: WriteSubqueries,
 ) -> Result<(), Error> {
@@ -606,9 +606,9 @@ pub fn bind_write_with(
         return Err(Error::Unsupported);
     }
     q.sources.push(Source {
-        name: t.name.to_string(),
+        name: t.name.to_text(),
         alias: alias.clone(),
-        sql: String::new(),
+        sql: Str::new(),
         is_main_table: matches!(scope, WriteScope::MainTable),
         join: JoinKind::First,
         on: None,
@@ -631,12 +631,12 @@ pub fn bind_write_with(
 }
 
 /// Bind a statement-local expression arena against one `main` mutation target.
-pub fn bind_write(q: &mut Query, t: &Table, alias: &Option<String>) -> Result<(), Error> {
+pub fn bind_write(q: &mut Query, t: &Table, alias: &Option<Str>) -> Result<(), Error> {
     bind_write_with(q, t, alias, WriteScope::MainTable, WriteSubqueries::Reject)
 }
 
 /// Bind a mutation query after its subqueries have been resolved to literals.
-pub fn bind_write_resolved(q: &mut Query, t: &Table, alias: &Option<String>) -> Result<(), Error> {
+pub fn bind_write_resolved(q: &mut Query, t: &Table, alias: &Option<Str>) -> Result<(), Error> {
     bind_write_with(
         q,
         t,
@@ -813,7 +813,7 @@ pub fn assignments(
     table: &Table,
     q: &mut Query,
     targets: &mut Vec<Target>,
-    mentioned: &mut Vec<String>,
+    mentioned: &mut Vec<Str>,
 ) -> Result<(), Error> {
     p.expect("SET")?;
     loop {
@@ -845,7 +845,7 @@ pub fn assignments(
                 expr,
                 alias: None,
                 is_star: false,
-                label: String::new(),
+                label: Str::new(),
             });
         } else {
             q.cols[slot as usize].expr = expr;
@@ -904,7 +904,7 @@ pub fn compile_change(
     let table = target_meta(cat, views, dest)?;
     let mut q = empty_query();
     let mut targets: Vec<Target> = Vec::new();
-    let mut mentioned: Vec<String> = Vec::new();
+    let mut mentioned: Vec<Str> = Vec::new();
     if update {
         assignments(&mut p, table, &mut q, &mut targets, &mut mentioned)?;
     }
@@ -1146,7 +1146,7 @@ pub fn compile_insert(
     let alias = if p.consume("AS") {
         p.ident()?
     } else {
-        name.to_string()
+        name.to_text()
     };
     let mut targets: Vec<Target> = Vec::new();
     let defaults = tok_is(b, source, "DEFAULT");

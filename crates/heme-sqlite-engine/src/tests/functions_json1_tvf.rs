@@ -3,10 +3,10 @@ use super::*;
 // Table-valued JSON functions (json_each, json_tree), lateral FROM joins,
 // hidden columns (json, root), fullkey quoting, prepared statements/views,
 // and per-row correlated SELECT subqueries.
-pub fn jtvf_prep_rows(db: &mut Database, sql: &str) -> Result<Vec<String>, Error> {
+pub fn jtvf_prep_rows(db: &mut Database, sql: &str) -> Result<Vec<Str>, Error> {
     let mut st = db.prepare(sql)?;
     let ncols = st.column_count();
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<Str> = Vec::new();
     let res = 'try_1: {
         loop {
             match match st.step(db) {
@@ -14,7 +14,7 @@ pub fn jtvf_prep_rows(db: &mut Database, sql: &str) -> Result<Vec<String>, Error
                 Err(e) => break 'try_1 Err(e),
             } {
                 StepResult::Row => {
-                    let mut line = String::with_capacity(64);
+                    let mut line = Str::with_capacity(64);
                     let mut c: u32 = 0;
                     while c < ncols {
                         if c > 0 {
@@ -25,10 +25,10 @@ pub fn jtvf_prep_rows(db: &mut Database, sql: &str) -> Result<Vec<String>, Error
                             Err(e) => break 'try_1 Err(e),
                         } {
                             OwnedVal::Null => line.push_str("<NULL>"),
-                            OwnedVal::Int(n) => line.push_str(&format!("{n}")),
-                            OwnedVal::Real(f) => line.push_str(&format!("{f:?}")),
+                            OwnedVal::Int(n) => line.push_str(&Str::from(format!("{n}"))),
+                            OwnedVal::Real(f) => line.push_str(&Str::from(format!("{f:?}"))),
                             OwnedVal::Text(b) => line.push_str(
-                                &bytes_to_str(b).unwrap_or_else(|_| "<BADUTF8>".to_string()),
+                                &bytes_to_str(b).unwrap_or_else(|_| Str::lit("<BADUTF8>")),
                             ),
                             OwnedVal::Blob(_) => line.push_str("<BLOB>"),
                         }
@@ -344,7 +344,10 @@ fn per_row_correlated_select_subqueries_short_circuit_128_rows_errors_and_sessio
         jtvf_exec(db, "CREATE TABLE many(id INT, j TEXT);")?;
         let mut i: i64 = 0;
         while i < 150 {
-            jtvf_exec(db, &format!("INSERT INTO many VALUES ({i}, '[{i}]')"))?;
+            jtvf_exec(
+                db,
+                &Str::from(format!("INSERT INTO many VALUES ({i}, '[{i}]')")),
+            )?;
             i += 1;
         }
         let r_many = jtvf_prep_rows(
@@ -567,7 +570,7 @@ fn json_each_json_tree_decorrelated_predicates_nested_ctes_and_lateral_guard_sco
         assert_eq!(&*r_sub[3], "[5]|5");
         assert_eq!(&*r_sub[4], "[null]|null");
         // large array does not copy hidden json column per row when unreferenced.
-        let mut big = String::with_capacity(20_500);
+        let mut big = Str::with_capacity(20_500);
         big.push_str("[");
         let mut bi: u64 = 0;
         while bi < 10_000 {
@@ -578,7 +581,10 @@ fn json_each_json_tree_decorrelated_predicates_nested_ctes_and_lateral_guard_sco
             bi += 1;
         }
         big.push_str("]");
-        let r_big = jtvf_prep_rows(db, &format!("SELECT count(*) FROM json_each('{big}')"))?;
+        let r_big = jtvf_prep_rows(
+            db,
+            &Str::from(format!("SELECT count(*) FROM json_each('{big}')")),
+        )?;
         assert!(r_big.len() == 1 && r_big[0] == "10000");
         // aggregate/window in lateral tvf_args rejected at prepare time.
         assert!(matches!(
@@ -1264,7 +1270,7 @@ fn json_each_json_tree_row_value_subquery_slots_rowid_precedence_and_json_subtyp
                 && r_et[2] == "c|$.\"a\\u0062\".c|$.\"a\\u0062\""
         );
         // `json_array` in a correlated subquery does not trigger quadratic hidden `json` copies.
-        let mut big = String::with_capacity(20_500);
+        let mut big = Str::with_capacity(20_500);
         big.push_str("[");
         let mut bi: u64 = 0;
         while bi < 10_000 {
@@ -1277,7 +1283,9 @@ fn json_each_json_tree_row_value_subquery_slots_rowid_precedence_and_json_subtyp
         big.push_str("]");
         let r_big = jtvf_prep_rows(
             db,
-            &format!("SELECT (SELECT json_array(x.value)) FROM json_each('{big}') AS x LIMIT 1"),
+            &Str::from(format!(
+                "SELECT (SELECT json_array(x.value)) FROM json_each('{big}') AS x LIMIT 1"
+            )),
         )?;
         assert!(r_big.len() == 1 && r_big[0] == "[0]");
         Ok(())
@@ -1291,27 +1299,27 @@ pub fn jtvf_one(db: &mut Database, tag: &str, sql: &str, want: &str) {
                 let got = if !rows.is_empty() {
                     rows[0].clone()
                 } else {
-                    "<EMPTY>".to_string()
+                    Str::lit("<EMPTY>")
                 };
-                let _ = tag.to_string();
-                let _ = got.to_string();
-                let _ = want.to_string();
+                let _ = tag.to_text();
+                let _ = got.to_text();
+                let _ = want.to_text();
                 assert!(false);
             }
         }
         Err(err) => {
-            let _ = tag.to_string();
+            let _ = tag.to_text();
             let _ = err;
             assert!(false);
         }
     }
 }
 
-pub fn jtvf_rows(db: &mut Database, tag: &str, sql: &str) -> Vec<String> {
+pub fn jtvf_rows(db: &mut Database, tag: &str, sql: &str) -> Vec<Str> {
     match jtvf_prep_rows(db, sql) {
         Ok(rows) => rows,
         Err(err) => {
-            let _ = tag.to_string();
+            let _ = tag.to_text();
             let _ = err;
             assert!(false);
             Vec::new()
@@ -1323,12 +1331,12 @@ pub fn jtvf_empty(db: &mut Database, sql: &str) {
     match jtvf_prep_rows(db, sql) {
         Ok(rows) => {
             if !rows.is_empty() {
-                let _ = sql.to_string();
+                let _ = sql.to_text();
                 assert!(false);
             }
         }
         Err(err) => {
-            let _ = sql.to_string();
+            let _ = sql.to_text();
             let _ = err;
             assert!(false);
         }
@@ -1339,7 +1347,7 @@ pub fn jtvf_exec_ok(db: &mut Database, tag: &str, sql: &str) {
     match db.exec(sql) {
         Ok(_) => {}
         Err(err) => {
-            let _ = tag.to_string();
+            let _ = tag.to_text();
             let _ = err;
             assert!(false);
         }
@@ -1420,7 +1428,7 @@ fn json_each_json_tree_outer_scope_tracking_and_scalar_subquery_edge_cases() -> 
         // Shadowed TVF arg fails NotFound before evaluating a later malformed TVF.
         assert!(matches!(db.exec("SELECT (SELECT x.value FROM json_each(x.value) AS x, json_each('{bad}') AS y) FROM (SELECT '[1]' AS value) AS x"), Err(Error::NotFound)));
         // Merged describe_only retry keeps err_stmts (enforcing 128-statement cap) and checks parent_shadows_outer.
-        let mut many = String::with_capacity(9_600);
+        let mut many = Str::with_capacity(9_600);
         many.push_str("SELECT ");
         let mut mi: u64 = 0;
         while mi < 140 {
@@ -1818,7 +1826,7 @@ fn json_each_json_tree_outer_scope_tracking_and_scalar_subquery_edge_cases() -> 
             Err(Error::Sql(_))
         ));
         // Lexer-backed tvf_hidden_needs skips whitespace before (, comments, string literals, and quoted calls.
-        let mut big = String::with_capacity(20_500);
+        let mut big = Str::with_capacity(20_500);
         big.push_str("[");
         let mut bi: u64 = 0;
         while bi < 10_000 {
@@ -1832,19 +1840,25 @@ fn json_each_json_tree_outer_scope_tracking_and_scalar_subquery_edge_cases() -> 
         jtvf_one(
             db,
             "r_b1",
-            &format!("SELECT (SELECT json (x.value)) FROM json_each('{big}') AS x LIMIT 1"),
+            &Str::from(format!(
+                "SELECT (SELECT json (x.value)) FROM json_each('{big}') AS x LIMIT 1"
+            )),
             "0",
         );
         jtvf_one(
             db,
             "r_b2",
-            &format!("SELECT (SELECT 'json' || x.value) FROM json_each('{big}') AS x LIMIT 1"),
+            &Str::from(format!(
+                "SELECT (SELECT 'json' || x.value) FROM json_each('{big}') AS x LIMIT 1"
+            )),
             "json0",
         );
         jtvf_one(
             db,
             "r_b3",
-            &format!("SELECT (SELECT /* json */ x.value) FROM json_each('{big}') AS x LIMIT 1"),
+            &Str::from(format!(
+                "SELECT (SELECT /* json */ x.value) FROM json_each('{big}') AS x LIMIT 1"
+            )),
             "0",
         );
         jtvf_one(
@@ -2683,9 +2697,11 @@ fn json_each_json_tree_nested_alias_depth_and_boolean_short_circuit_scheduling()
         let rs_p2 = db.query_params("SELECT (SELECT value FROM json_each(d.j)) AS k FROM (SELECT '[7]' j) d WHERE (SELECT ? AS k)", &[OwnedVal::Int(1)])?;
         assert!(rs_p2.rows.len() == 1 && matches!(rs_p2.rows[0].vals[0], OwnedVal::Int(7)));
         // 15-level nested derived query with TVF subquery finishes immediately (no 3^15 blowup).
-        let mut deep = "SELECT 1 AS x".to_string();
+        let mut deep = Str::lit("SELECT 1 AS x");
         for _ in 0u64..15 {
-            deep = format!("SELECT (SELECT value FROM json_each('[1]')) AS x FROM ({deep})");
+            deep = Str::from(format!(
+                "SELECT (SELECT value FROM json_each('[1]')) AS x FROM ({deep})"
+            ));
         }
         jtvf_one(db, "case_71_deep15", &deep, "1");
         // 3-pass TVF pre-guard ordering.
@@ -2982,7 +2998,7 @@ fn json_each_json_tree_diamond_cte_isolation_rowid_shadowing_and_coalesce_foldin
         )?;
         assert!(r_cte4.len() == 1 && r_cte4[0] == "0|7");
         // spec_work resets across outer rows (>255 rows do not exhaust cap 512).
-        let mut arr301 = String::with_capacity(700);
+        let mut arr301 = Str::with_capacity(700);
         arr301.push_str("[");
         for i in 0u64..301 {
             if i > 0 {
@@ -3001,9 +3017,9 @@ fn json_each_json_tree_diamond_cte_isolation_rowid_shadowing_and_coalesce_foldin
         jtvf_exec_ok(
             db,
             "ins_t300",
-            &format!(
+            &Str::from(format!(
                 "INSERT INTO t300 SELECT rowid + 1 FROM json_each('{arr301}') WHERE rowid < 300"
-            ),
+            )),
         );
         // 4-way diamond CTE (c0..c12) stays O(N) in child_has_outer_truth_ref and spec_desc.
         jtvf_exec_ok(
@@ -3011,22 +3027,23 @@ fn json_each_json_tree_diamond_cte_isolation_rowid_shadowing_and_coalesce_foldin
             "mk_dtf9",
             "CREATE TABLE doctf9(\"true\" INT); INSERT INTO doctf9 VALUES (1)",
         );
-        let mut dcte_hdr = String::with_capacity(1024);
+        let mut dcte_hdr = Str::with_capacity(1024);
         dcte_hdr.push_str("WITH c0 AS (SELECT 1 AS x)");
         for i in 1u64..13 {
             let prev = i - 1;
-            dcte_hdr.push_str(&format!(
+            dcte_hdr.push_str(&Str::from(format!(
                 ", c{i} AS (SELECT a.x FROM c{prev} a, c{prev} b, c{prev} c, c{prev} d)"
-            ));
+            )));
         }
-        let dcte_t =
-            format!("{dcte_hdr} SELECT (SELECT 1 FROM c12, json_each('[1]') LIMIT 1) FROM doctf9");
+        let dcte_t = Str::from(format!(
+            "{dcte_hdr} SELECT (SELECT 1 FROM c12, json_each('[1]') LIMIT 1) FROM doctf9"
+        ));
         jtvf_one(db, "case_85_diam_t", &dcte_t, "1");
         let rs_dt = db.query(&dcte_t)?;
         assert!(rs_dt.rows.len() == 1 && matches!(rs_dt.rows[0].vals[0], OwnedVal::Int(1)));
-        let dcte_n = format!(
+        let dcte_n = Str::from(format!(
             "{dcte_hdr} SELECT (SELECT 1 FROM c12, json_each('[1]')) FROM json_each('[1]')"
-        );
+        ));
         jtvf_one(db, "case_86_diam_n", &dcte_n, "1");
         // short-circuit pinning, collapsed LHS, and bound param provenance.
         jtvf_one(
@@ -3656,14 +3673,14 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // 35-deep nested row comparison finishes immediately (no 2^35 duplicate probe walk).
-        let mut nested = "1".to_string();
+        let mut nested = Str::lit("1");
         for _ in 0u64..35 {
-            nested = format!("({nested},2)=(1,2)");
+            nested = Str::from(format!("({nested},2)=(1,2)"));
         }
         jtvf_one(
             db,
             "case_128_nest35",
-            &format!("SELECT value FROM json_each({nested})"),
+            &Str::from(format!("SELECT value FROM json_each({nested})")),
             "1",
         );
         // order_term_is_const handles .CmpCol, IS/IS NOT, changes(), outer col, rowid COLLATE, non-empty RowListIn.
@@ -4929,7 +4946,48 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
         let Some(nd_cat) = &db.session.catalog else {
             return Err(Error::Corrupt.into());
         };
-        let nd_cases: &[(String, bool, bool)] = &[("SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha'".to_string(), false, false), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), true, false), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), false, true), ("SELECT f.rowid FROM (SELECT 1 x) d LEFT JOIN nd_fts f ON f.body MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), false, true), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha' || hex(randomblob(4)), 1, 5)".to_string(), false, true), ("SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha' AND nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)".to_string(), false, true)];
+        let nd_cases: &[(Str, bool, bool)] = &[
+            (
+                Str::lit("SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha'"),
+                false,
+                false,
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)",
+                ),
+                true,
+                false,
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)",
+                ),
+                false,
+                true,
+            ),
+            (
+                Str::lit(
+                    "SELECT f.rowid FROM (SELECT 1 x) d LEFT JOIN nd_fts f ON f.body MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)",
+                ),
+                false,
+                true,
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha' || hex(randomblob(4)), 1, 5)",
+                ),
+                false,
+                true,
+            ),
+            (
+                Str::lit(
+                    "SELECT rowid FROM nd_fts WHERE nd_fts MATCH 'alpha' AND nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5)",
+                ),
+                false,
+                true,
+            ),
+        ];
         for (sql, desc, want) in nd_cases.iter() {
             let mut q = parse_select(sql)?;
             let mut env = Scope {
@@ -5902,7 +5960,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             not_null: false,
             dflt_text: None,
             generated: false,
-            generated_expr: String::new(),
+            generated_expr: Str::new(),
             autoincrement: false,
         }];
         let g_tvf_cols: Vec<ColSpec> = vec![ColSpec {
@@ -5922,7 +5980,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             not_null: false,
             dflt_text: None,
             generated: false,
-            generated_expr: String::new(),
+            generated_expr: Str::new(),
             autoincrement: false,
         }];
         let g_col = ExprId {
@@ -6239,7 +6297,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             not_null: false,
             dflt_text: None,
             generated: false,
-            generated_expr: String::new(),
+            generated_expr: Str::new(),
             autoincrement: false,
             is_json_tvf_val: false,
         }];
@@ -7056,7 +7114,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -7076,7 +7134,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -7096,7 +7154,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -7622,7 +7680,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 && expr_has_nondet(&qg, on_eq, 0)
         );
         // Also verify a synthetic wide repeated-alias SQL query passes cleanly (reusing one literal-one ExprId).
-        let mut wide_sql = "SELECT (".to_string();
+        let mut wide_sql = Str::lit("SELECT (");
         for wi in 0..64u64 {
             if wi > 0 {
                 wide_sql.push_str(",");
@@ -7753,7 +7811,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
             return Err(Error::Corrupt.into());
         };
         let outer_p = OuterScope {
-            name: "p".to_string(),
+            name: Str::lit("p"),
             cols: vec![
                 ColSpec {
                     name: "k".into(),
@@ -7771,7 +7829,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     not_null: false,
                     dflt_text: None,
                     generated: false,
-                    generated_expr: String::new(),
+                    generated_expr: Str::new(),
                     autoincrement: false,
                     is_json_tvf_val: false,
                 },
@@ -7791,7 +7849,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     not_null: false,
                     dflt_text: None,
                     generated: false,
-                    generated_expr: String::new(),
+                    generated_expr: Str::new(),
                     autoincrement: false,
                     is_json_tvf_val: false,
                 },
@@ -8519,7 +8577,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -8539,7 +8597,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 not_null: false,
                 dflt_text: None,
                 generated: false,
-                generated_expr: String::new(),
+                generated_expr: Str::new(),
                 autoincrement: false,
                 is_json_tvf_val: false,
             },
@@ -8998,7 +9056,7 @@ fn guard_expr_may_fail_preserves_exprwalk_guardmayfail_bounds_and_fail_closed_se
         not_null: false,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
     }];
     let tvf_cols: Vec<ColSpec> = vec![ColSpec {
@@ -9018,7 +9076,7 @@ fn guard_expr_may_fail_preserves_exprwalk_guardmayfail_bounds_and_fail_closed_se
         not_null: false,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
     }];
     let virt_cols: Vec<ColSpec> = vec![ColSpec {
@@ -9038,7 +9096,7 @@ fn guard_expr_may_fail_preserves_exprwalk_guardmayfail_bounds_and_fail_closed_se
         not_null: false,
         dflt_text: None,
         generated: false,
-        generated_expr: String::new(),
+        generated_expr: Str::new(),
         autoincrement: false,
     }];
     let col = ExprId {

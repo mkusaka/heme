@@ -1197,11 +1197,11 @@ pub fn select_plan(
 pub fn strip_plan_query(q: &mut Query) {
     q.sites = Vec::new();
     for col in q.cols.iter_mut() {
-        col.label = String::new();
+        col.label = Str::new();
         col.alias = None;
     }
     for source in q.sources.iter_mut() {
-        source.name = String::new();
+        source.name = Str::new();
         source.alias = None;
         source.using_cols = Vec::new();
     }

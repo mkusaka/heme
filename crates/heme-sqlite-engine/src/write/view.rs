@@ -178,9 +178,9 @@ pub fn ensure_view(
     }
     charge(&mut cache.retained, size)?;
     let shape = Table {
-        name: view_name.to_string(),
+        name: view_name.to_text(),
         root: 0,
-        sql: String::new(),
+        sql: Str::new(),
         cols,
         without_rowid: true,
         rowid_alias: None,
@@ -444,7 +444,7 @@ pub fn insert_view(
             let Target::Column(ci) = dest else {
                 return Err(Error::Corrupt);
             };
-            let value = vals.pop().ok_or(NotFound).map_err(|_| Error::Corrupt)?;
+            let value = vals.pop().ok_or(NotFound {}).map_err(|_| Error::Corrupt)?;
             row.vals[ci.raw as usize] = value;
         }
         record_budget(&row.vals, 0, &[])?;
@@ -763,7 +763,7 @@ pub fn insert_virtual(
         vals.reverse();
         let mut data = 0u64;
         for &dest in plan.targets.iter() {
-            let value = vals.pop().ok_or(NotFound).map_err(|_| Error::Corrupt)?;
+            let value = vals.pop().ok_or(NotFound {}).map_err(|_| Error::Corrupt)?;
             if matches!(dest, Target::Rowid) {
                 if matches!(value, OwnedVal::Null) {
                     continue;

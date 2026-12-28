@@ -12,7 +12,7 @@ fn upsert_arbitrates_every_values_row_preserves_stored_spelling_and_freezes_sele
     assert_eq!(
         &*mt_run(
             dir,
-            &format!("{seed};{edits};SELECT i,k,v FROM u ORDER BY i")
+            &Str::from(format!("{seed};{edits};SELECT i,k,v FROM u ORDER BY i"))
         )?,
         "1\ta\t8\n4\tc\t6\n1\ta\t8\n2\tb\t9\n4\tc\t8\n"
     );
@@ -35,10 +35,10 @@ fn upsert_arm_order_chooses_the_actual_conflicting_tree_not_the_first_primary_hi
         let a = "ON CONFLICT(k) DO UPDATE SET k='d'";
         let b = "ON CONFLICT(id) DO UPDATE SET k='c'";
         let prefix = "INSERT INTO u VALUES(1,'b')";
-        let _ = db.exec(&format!("BEGIN;{prefix} {a} {b}"))?;
+        let _ = db.exec(&Str::from(format!("BEGIN;{prefix} {a} {b}")))?;
         assert_eq!(connection_int(db, "SELECT id FROM u WHERE k='d'")?, 2);
         assert_eq!(connection_int(db, "SELECT id FROM u WHERE k='a'")?, 1);
-        let _ = db.exec(&format!("ROLLBACK;{prefix} {b} {a}"))?;
+        let _ = db.exec(&Str::from(format!("ROLLBACK;{prefix} {b} {a}")))?;
         assert_eq!(connection_int(db, "SELECT id FROM u WHERE k='c'")?, 1);
         assert_eq!(connection_int(db, "SELECT id FROM u WHERE k='b'")?, 2);
         let _ =
@@ -290,9 +290,9 @@ fn upsert_do_update_abort_discards_earlier_edits_and_returning_but_not_the_outer
         }
         for &bad in ["NULL", "-1"].iter() {
             assert!(matches!(
-                db.exec(&format!(
+                db.exec(&Str::from(format!(
                     "INSERT INTO u VALUES(2,'b',{bad}) ON CONFLICT DO NOTHING"
-                )),
+                ))),
                 Err(Error::Constraint)
             ));
         }
@@ -374,7 +374,9 @@ fn upsert_rejects_unmatched_targets_ambiguous_select_and_escaped_registers_at_pr
             assert!(matches!(
                 prepare_error(
                     db,
-                    &format!("INSERT INTO u AS dst VALUES(1,'x',1) ON CONFLICT {tail}")
+                    &Str::from(format!(
+                        "INSERT INTO u AS dst VALUES(1,'x',1) ON CONFLICT {tail}"
+                    ))
                 ),
                 Some(_)
             ));
@@ -426,7 +428,9 @@ fn upsert_neither_updates_nor_ignores_an_unproved_missing_or_misdirected_unique_
             assert!(matches!(
                 mt_fails(
                     dir,
-                    &format!("INSERT INTO t VALUES(4,10) ON CONFLICT(k) DO {mode} RETURNING id")
+                    &Str::from(format!(
+                        "INSERT INTO t VALUES(4,10) ON CONFLICT(k) DO {mode} RETURNING id"
+                    ))
                 )?,
                 Error::Corrupt
             ));
@@ -861,18 +865,18 @@ fn upsert_multi_unique_bounded_winner_cache_handles_arm_order_ties_do_nothing_an
 #[test]
 fn upsert_single_descent_deferred_rowid_overflow_resize_triggers_autoinc_and_counters_match_fast_paths_0_1()
 -> TestResult {
-    let mut snap1 = String::new();
-    let mut snap0 = String::new();
+    let mut snap1 = Str::new();
+    let mut snap0 = Str::new();
     for &fp in [1i64, 0i64].iter() {
         let tmp = TempDir::with_prefix("w9-ups-sd")?;
         let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
         let tmp = &mut *tmp_scope;
         let dir = tmp.path();
         {
-            let db = Database::open_writer(&format!("{dir}/db"), dir)?;
+            let db = Database::open_writer(&Str::from(format!("{dir}/db")), dir)?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA page_size=512; PRAGMA cache_size=4; PRAGMA journal_mode=WAL; PRAGMA bsqlite_fast_paths={fp};"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA page_size=512; PRAGMA cache_size=4; PRAGMA journal_mode=WAL; PRAGMA bsqlite_fast_paths={fp};")))?;
             // 1. INT PK (implicit rowid, deferred mu_next_id): all insert, 50/50 update/insert, DO NOTHING, RETURNING rowid, counters.
             let _ = db.exec("CREATE TABLE u(k INT PRIMARY KEY, v INT, tag TEXT)")?;
             let _ = db.exec("BEGIN")?;
@@ -1151,7 +1155,7 @@ fn upsert_do_nothing_defers_strict_check_past_rowid_probe_matching_sqlite_3_55()
             let db = Database::open_writer("/db", "")?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
-            let _ = db.exec(&format!("PRAGMA bsqlite_fast_paths={fp};"))?;
+            let _ = db.exec(&Str::from(format!("PRAGMA bsqlite_fast_paths={fp};")))?;
             let _ = db.exec("CREATE TABLE st(id INTEGER PRIMARY KEY, v INT) STRICT; INSERT INTO st VALUES(1, 5)")?;
             upsert_strict_ok(
                 db,

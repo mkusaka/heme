@@ -17,7 +17,7 @@ pub const AUTO_DUP: AutoLoc = AutoLoc {
 
 /// ASCII-uppercase folding matching `name_eq` (`upper` per byte). Returns a clone without building
 /// a fresh buffer when `s` already has no ASCII lowercase letters.
-pub fn admit_fold_name(s: &str) -> String {
+pub fn admit_fold_name(s: &str) -> Str {
     let has_lower = 'find_1: {
         for i in 0u64..s.len() as u64 {
             let b = s.as_bytes()[i as usize];
@@ -28,20 +28,20 @@ pub fn admit_fold_name(s: &str) -> String {
         false
     };
     if !has_lower {
-        return s.to_string();
+        return s.to_text();
     }
     let mut buf = Vec::with_capacity(s.len());
     for i in 0u64..s.len() as u64 {
         buf.push(s.as_bytes()[i as usize].to_ascii_uppercase());
     }
-    bytes_to_str(&buf).unwrap_or_else(|_| s.to_string())
+    bytes_to_str(&buf).unwrap_or_else(|_| s.to_text())
 }
 
 pub fn admit_class_key(table: TableId, column: ColumnId) -> u64 {
     ((table.raw as u64) << 32u64) | column.raw as u64
 }
 
-pub fn admit_build_table_index(tables: &[Table], hash_key: SipKey) -> SecureMap<String, u64> {
+pub fn admit_build_table_index(tables: &[Table], hash_key: SipKey) -> SecureMap<Str, u64> {
     if (tables.len() as u64) < ADMIT_INDEX_MIN {
         return SecureMap::with_key(hash_key);
     }
@@ -55,8 +55,8 @@ pub fn admit_build_table_index(tables: &[Table], hash_key: SipKey) -> SecureMap<
     idx
 }
 
-pub fn admit_find_table(schema: &Schema, idx: &SecureMap<String, u64>, name: &str) -> Option<u64> {
-    if !idx.is_empty() {
+pub fn admit_find_table(schema: &Schema, idx: &SecureMap<Str, u64>, name: &str) -> Option<u64> {
+    if idx.len() != 0 {
         idx.get_cloned(&admit_fold_name(name))
     } else {
         schema.table_index(name)
@@ -83,7 +83,7 @@ pub fn admit_find_class(
     table: TableId,
     column: ColumnId,
 ) -> Option<u64> {
-    if !idx.is_empty() {
+    if idx.len() != 0 {
         return idx.get_cloned(&admit_class_key(table, column));
     }
     for i in 0u64..base.len() as u64 {
@@ -96,7 +96,7 @@ pub fn admit_find_class(
 
 pub fn admit_lookup_owner(
     defs: &[WriteDef],
-    def_idx: &SecureMap<String, u64>,
+    def_idx: &SecureMap<Str, u64>,
     use_idx: bool,
     name: &str,
 ) -> Option<u64> {
@@ -109,7 +109,7 @@ pub fn admit_lookup_owner(
 
 pub fn admit_has_fts_name(
     fts: &[FtsTable],
-    fts_set: &SecureMap<String, ()>,
+    fts_set: &SecureMap<Str, ()>,
     use_idx: bool,
     name: &str,
 ) -> bool {
@@ -126,7 +126,7 @@ pub fn admit_has_fts_name(
 
 pub fn admit_has_index_name(
     indexes: &[DbIndex],
-    idx_set: &SecureMap<String, ()>,
+    idx_set: &SecureMap<Str, ()>,
     use_idx: bool,
     name: &str,
 ) -> bool {
@@ -143,7 +143,7 @@ pub fn admit_has_index_name(
 
 /// Builds a folded-name -> `AutoLoc` map over all remaining `autos` across `defs`. Any name
 /// appearing more than once maps to `AUTO_DUP` so lookup fails `Corrupt`, matching the linear scan.
-pub fn admit_build_auto_index(defs: &[WriteDef], hash_key: SipKey) -> SecureMap<String, AutoLoc> {
+pub fn admit_build_auto_index(defs: &[WriteDef], hash_key: SipKey) -> SecureMap<Str, AutoLoc> {
     let mut m = SecureMap::with_key(hash_key);
     for i in 0u64..defs.len() as u64 {
         for j in 0u64..defs[i as usize].autos.len() as u64 {
@@ -160,7 +160,7 @@ pub fn admit_build_auto_index(defs: &[WriteDef], hash_key: SipKey) -> SecureMap<
 
 pub fn admit_take_auto(
     defs: &mut Vec<WriteDef>,
-    auto_idx: &mut SecureMap<String, AutoLoc>,
+    auto_idx: &mut SecureMap<Str, AutoLoc>,
     use_idx: bool,
     ti: u64,
     name: &str,

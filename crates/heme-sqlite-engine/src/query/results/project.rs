@@ -934,8 +934,8 @@ pub fn project_deferred(
     tmp.truncate(tmp_mark as usize);
     if q.distinct {
         if r.distinct
-            .index_of(&r.key_buf)
-            .ok_or(NotFound)
+            .index_of_slice_opt(&r.key_buf)
+            .ok_or(NotFound {})
             .ok()
             .is_some()
         {
@@ -1036,8 +1036,8 @@ pub fn project(
     }
     if q.distinct {
         if r.distinct
-            .index_of(&r.key_buf)
-            .ok_or(NotFound)
+            .index_of_slice_opt(&r.key_buf)
+            .ok_or(NotFound {})
             .ok()
             .is_some()
         {

@@ -43,7 +43,7 @@ pub struct WriteDef {
     /// Empty for an ordinary table; otherwise one class per declared column.
     pub strict: Vec<StrictClass>,
     /// CHECK expressions with the keyword and outer parentheses removed, in order.
-    pub checks: Vec<String>,
+    pub checks: Vec<Str>,
     /// The primary key's index columns in physical order, empty for a rowid alias.
     pub primary: Vec<IndexKey>,
     pub primary_index: Option<u64>,
@@ -62,7 +62,7 @@ pub struct DdlName {
 /// One column's facts that the write layer must know before the physical ColSpec.
 #[derive(Debug)]
 pub struct ColDdl {
-    pub name: String,
+    pub name: Str,
     pub at: u64,
     pub not_null: bool,
     pub coll: Collation,
@@ -372,7 +372,7 @@ pub fn ddl_table_constraint_start(b: &[u8], t: Token) -> bool {
         || tok_is(b, t, "FOREIGN")
 }
 
-pub fn ddl_slice(b: &[u8], from: u64, to: u64) -> Result<String, Error> {
+pub fn ddl_slice(b: &[u8], from: u64, to: u64) -> Result<Str, Error> {
     let mut end = to;
     while end > from && is_space(b[(end - 1) as usize]) {
         end -= 1;
@@ -383,8 +383,8 @@ pub fn ddl_slice(b: &[u8], from: u64, to: u64) -> Result<String, Error> {
     })
 }
 
-pub fn ddl_canonical(prefix: &str, raw_name: &str, rest: &[u8]) -> Result<String, Error> {
-    let mut out = String::with_capacity(prefix.len() + raw_name.len() + rest.len() + 1);
+pub fn ddl_canonical(prefix: &str, raw_name: &str, rest: &[u8]) -> Result<Str, Error> {
+    let mut out = Str::with_capacity(prefix.len() + raw_name.len() + rest.len() + 1);
     out.push_str(prefix);
     out.push_str(raw_name);
     out.push_str(&ddl_slice(rest, 0, rest.len() as u64)?);
@@ -515,7 +515,7 @@ pub fn ddl_type(b: &[u8], from: u64, to: u64) -> Result<u64, Error> {
 }
 
 /// Returns a parenthesized CHECK or GENERATED expression's text and the offset just past ')'.
-pub fn ddl_check(b: &[u8], open: Token, to: u64) -> Result<(String, u64), Error> {
+pub fn ddl_check(b: &[u8], open: Token, to: u64) -> Result<(Str, u64), Error> {
     let close = find_close_paren(b, open.off);
     if close >= to || close >= b.len() as u64 {
         return Err(Error::Sql(open.off));
@@ -548,7 +548,7 @@ pub fn ddl_check(b: &[u8], open: Token, to: u64) -> Result<(String, u64), Error>
             len: close - open.off - 1,
         },
     );
-    Ok((raw.trim_ascii().to_string(), close + 1))
+    Ok((raw.trim_ascii().to_text(), close + 1))
 }
 
 pub fn ddl_col_index(cols: &[ColDdl], name: &str) -> Option<u64> {
@@ -562,12 +562,8 @@ pub fn ddl_col_index(cols: &[ColDdl], name: &str) -> Option<u64> {
     None
 }
 
-pub fn ddl_col_index_in(
-    cols: &[ColDdl],
-    col_idx: &SecureMap<String, u64>,
-    name: &str,
-) -> Option<u64> {
-    if !col_idx.is_empty() {
+pub fn ddl_col_index_in(cols: &[ColDdl], col_idx: &SecureMap<Str, u64>, name: &str) -> Option<u64> {
+    if col_idx.len() != 0 {
         col_idx.get_cloned(&admit_fold_name(name))
     } else {
         ddl_col_index(cols, name)
@@ -580,7 +576,7 @@ pub fn ddl_key_parts_in(
     open: u64,
     close: u64,
     cols: &[ColDdl],
-    col_idx: &SecureMap<String, u64>,
+    col_idx: &SecureMap<Str, u64>,
     allow_auto: bool,
 ) -> Result<Vec<KeyPart>, Error> {
     let mut parts: Vec<KeyPart> = Vec::new();
@@ -612,7 +608,7 @@ pub fn ddl_column(
     mode: DefaultExprMode,
     cols: &mut Vec<ColDdl>,
     keys: &mut Vec<KeyDef>,
-    checks: &mut Vec<String>,
+    checks: &mut Vec<Str>,
     sites: &mut DefinitionSites,
 ) -> Result<(), Error> {
     let mut d = Ddl { b, at: from };
@@ -622,7 +618,7 @@ pub fn ddl_column(
     }
     let name = span_text(b, name_tok);
     let mut col = ColDdl {
-        name: name.into(),
+        name,
         at: name_tok.off,
         not_null: false,
         coll: Collation::Binary,
@@ -822,7 +818,7 @@ pub fn ddl_table_key_in(
     b: &[u8],
     d: &mut Ddl<'_>,
     cols: &[ColDdl],
-    col_idx: &SecureMap<String, u64>,
+    col_idx: &SecureMap<Str, u64>,
     to: u64,
     at: u64,
     primary: bool,
@@ -860,7 +856,7 @@ pub fn ddl_table_constraint(
     to: u64,
     cols: &[ColDdl],
     keys: &mut Vec<KeyDef>,
-    checks: &mut Vec<String>,
+    checks: &mut Vec<Str>,
     sites: &mut DefinitionSites,
 ) -> Result<(), Error> {
     let empty = SecureMap::with_key(default_hash_key());
@@ -872,9 +868,9 @@ pub fn ddl_table_constraint_in(
     from: u64,
     to: u64,
     cols: &[ColDdl],
-    col_idx: &SecureMap<String, u64>,
+    col_idx: &SecureMap<Str, u64>,
     keys: &mut Vec<KeyDef>,
-    checks: &mut Vec<String>,
+    checks: &mut Vec<Str>,
     sites: &mut DefinitionSites,
 ) -> Result<(), Error> {
     let mut d = Ddl { b, at: from };
@@ -957,28 +953,28 @@ pub fn ddl_sig_eq(a: &[KeySig], b: &[KeySig]) -> bool {
     true
 }
 
-pub fn ddl_auto_name(table: &str, n: u64) -> String {
-    let mut out = String::with_capacity(17 + table.len() + 8);
+pub fn ddl_auto_name(table: &str, n: u64) -> Str {
+    let mut out = Str::with_capacity(17 + table.len() + 8);
     out.push_str("sqlite_autoindex_");
     out.push_str(table);
     out.push('_');
-    out.push_str(&n.to_string());
+    out.push_str(&n.to_text());
     out
 }
 
 /// Builds the automatic-index set. A later primary key absorbs an identical earlier
 /// unique index (keeping its name, number and sort order); a duplicate unique is
 /// dropped; a WITHOUT ROWID primary key occupies a number but stores no index row.
-pub fn ddl_sig_key(sig: &[KeySig]) -> String {
-    let mut out = String::with_capacity((sig.len() as u64 * 6) as usize);
+pub fn ddl_sig_key(sig: &[KeySig]) -> Str {
+    let mut out = Str::with_capacity((sig.len() as u64 * 6) as usize);
     for &part in sig.iter() {
-        out.push_str(&(part.column as u64).to_string());
+        out.push_str(&(part.column as u64).to_text());
         out.push_str(
             &(match part.coll {
-                Collation::Binary => "b,".to_string(),
-                Collation::NoCase => "n,".to_string(),
-                Collation::RTrim => "r,".to_string(),
-                Collation::Unknown => "u,".to_string(),
+                Collation::Binary => Str::lit("b,"),
+                Collation::NoCase => Str::lit("n,"),
+                Collation::RTrim => Str::lit("r,"),
+                Collation::Unknown => Str::lit("u,"),
             }),
         );
     }
@@ -1031,7 +1027,7 @@ pub fn ddl_autos(
         let sig_k = if use_map {
             ddl_sig_key(&sig)
         } else {
-            String::new()
+            Str::new()
         };
         let found = if use_map {
             sig_idx.get_cloned(&sig_k)
@@ -1107,15 +1103,15 @@ pub fn ddl_auto_index(table: &str, live: &LiveIndex) -> DbIndex {
     let ix_keys = live.full.clone();
     DbIndex {
         name: ddl_auto_name(table, live.number),
-        table: table.to_string(),
+        table: table.to_text(),
         root: 0,
         unique: true,
         layout: IndexLayout {
             arity: ix_keys.len() as u64,
             keys: ix_keys,
         },
-        sql: String::new(),
-        predicate: String::new(),
+        sql: Str::new(),
+        predicate: Str::new(),
     }
 }
 
@@ -1221,7 +1217,7 @@ pub fn table_definition_with_key_mode(
     }
     let mut cols: Vec<ColDdl> = Vec::new();
     let mut keys: Vec<KeyDef> = Vec::new();
-    let mut checks: Vec<String> = Vec::new();
+    let mut checks: Vec<Str> = Vec::new();
     let mut seen_table = false;
     let mut col_idx = SecureMap::with_key(hash_key);
     let mut si: u64 = 0;
@@ -1483,7 +1479,7 @@ pub fn table_definition_with_key_mode(
         &mut autos,
     );
     let mut table = Table {
-        name: name.into(),
+        name,
         root: 0,
         sql: canonical,
         cols: specs,
@@ -1614,7 +1610,7 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
     }
     let mut rest_end: u64 = close + 1;
     let mut after = Ddl { b, at: rest_end };
-    let mut predicate = String::new();
+    let mut predicate = Str::new();
     if after.is_word("WHERE") {
         let w = after.take();
         let p_at = tok_after(w);
@@ -1631,7 +1627,7 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
             },
         )
         .trim_ascii()
-        .to_string();
+        .to_text();
         if predicate.is_empty() {
             return Err(Error::Sql(p_at));
         }
@@ -1642,9 +1638,9 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
         let _ = bind_partial_expr(table, &predicate)?;
     }
     let prefix = if unique {
-        "CREATE UNIQUE INDEX ".to_string()
+        Str::lit("CREATE UNIQUE INDEX ")
     } else {
-        "CREATE INDEX ".to_string()
+        Str::lit("CREATE INDEX ")
     };
     let canonical = ddl_canonical(
         &prefix,
@@ -1652,8 +1648,8 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
         &b[after_name as usize..rest_end as usize],
     )?;
     Ok(DbIndex {
-        name: name.into(),
-        table: table.name.to_string(),
+        name,
+        table: table.name.to_text(),
         root: 0,
         unique,
         layout: IndexLayout {
@@ -1669,7 +1665,7 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
 /// IF NOT EXISTS and IF EXISTS are accepted, and any schema qualifier is returned past.
 /// Rejects DROP TABLE targeting sqlite_master/sqlite_schema (unqualified, main, or temp)
 /// or sqlite_temp_master/sqlite_temp_schema (unqualified or temp).
-pub fn ddl_name(sql: &str) -> Result<String, Error> {
+pub fn ddl_name(sql: &str) -> Result<Str, Error> {
     let b = sql.as_bytes();
     if sql.is_empty() {
         return Err(Error::Sql(0));
@@ -1710,7 +1706,7 @@ pub fn ddl_name(sql: &str) -> Result<String, Error> {
         } else if !tok_punct(b, after, b'(') && !tok_is(b, after, "AS") {
             return Err(Error::Sql(after.off));
         }
-        return Ok(name.into());
+        return Ok(name);
     }
     if tok_is(b, verb, "DROP") {
         d.take();
@@ -1745,7 +1741,7 @@ pub fn ddl_name(sql: &str) -> Result<String, Error> {
                 return Err(Error::Sql(q.name.off));
             }
         }
-        return Ok(name.into());
+        return Ok(name);
     }
     Err(Error::Unsupported)
 }

@@ -246,7 +246,7 @@ pub fn lift_projection(
     }
     let has_lifted_alias = child.cols[0].alias.is_some();
     let lifted_alias = match &child.cols[0].alias {
-        Some(al) => Some(al.to_string()),
+        Some(al) => Some(al.to_text()),
         None => None,
     };
     if let Some(qs) = node.qualifier
@@ -1045,7 +1045,12 @@ pub fn index_row_in(
             row_buf.push_bytes(&((col_buf.len() as u64 & 0xffff_ffff) as u32).to_le_bytes());
             row_buf.push_bytes(&col_buf);
         }
-        if set.index.index_of(&row_buf).ok_or(NotFound).is_err() {
+        if set
+            .index
+            .index_of_slice_opt(&row_buf)
+            .ok_or(NotFound {})
+            .is_err()
+        {
             charge(retained, row_buf.len() as u64 + 64)?;
             set.index.insert(own_bytes(&row_buf), r);
         }
@@ -1672,7 +1677,12 @@ pub fn eval_row_set(
                         );
                         row_buf.push_bytes(&col_buf);
                     }
-                    if set.index.index_of(&row_buf).ok_or(NotFound).is_ok() {
+                    if set
+                        .index
+                        .index_of_slice_opt(&row_buf)
+                        .ok_or(NotFound {})
+                        .is_ok()
+                    {
                         tmp.truncate(mark as usize);
                         return Ok(truth_int(!negated));
                     }

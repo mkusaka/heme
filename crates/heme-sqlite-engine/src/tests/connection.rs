@@ -82,7 +82,7 @@ fn connection_holds_file_rights_between_calls_close_aborts_a_pending_transaction
     let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
-    let path = format!("{dir}/db");
+    let path = Str::from(format!("{dir}/db"));
     let exclusive = target_os() as u8 == 2;
     {
         let db = Database::open_writer(&path, dir)?;

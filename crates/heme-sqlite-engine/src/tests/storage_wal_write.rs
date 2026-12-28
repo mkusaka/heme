@@ -6,8 +6,8 @@ use super::*;
 pub const WW_STRIDE: u64 = 4120;
 
 pub fn ww_seed(dir: &str) -> Result<(), Error> {
-    lp_seed(&format!("{dir}/db"), &FIXTURE_WAL_DB)?;
-    lp_seed(&format!("{dir}/db-wal"), &FIXTURE_WAL)
+    lp_seed(&Str::from(format!("{dir}/db")), &FIXTURE_WAL_DB)?;
+    lp_seed(&Str::from(format!("{dir}/db-wal")), &FIXTURE_WAL)
 }
 
 /// The expected checksum pair of one frame, chained from prior.
@@ -153,7 +153,7 @@ fn wal_write_publish_appends_only_the_dirty_page_at_the_committed_frontier_its_l
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     ww_seed(dir)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     assert!(wal_pages(p) == 3 && header(p).change_counter == 2);
@@ -174,7 +174,7 @@ fn wal_write_publish_appends_only_the_dirty_page_at_the_committed_frontier_its_l
     assert!(
         wal_pages(p) == 4 && matches!(p.phase, Phase::Snapshot) && header(p).change_counter == 2
     );
-    let log = lp_read(&format!("{dir}/db-wal"))?;
+    let log = lp_read(&Str::from(format!("{dir}/db-wal")))?;
     assert!(
         log.len() as u64 == WAL_HEADER_LEN + 4 * WW_STRIDE
             && &(&log)[..12392] == &FIXTURE_WAL[..12392]
@@ -185,10 +185,10 @@ fn wal_write_publish_appends_only_the_dirty_page_at_the_committed_frontier_its_l
     ));
     assert!(&(&log)[12392 + 24 + 4000..12392 + 24 + 4004] == b"WXYZ");
     assert!(
-        ww_file_is(&format!("{dir}/db"), 0, &FIXTURE_WAL_DB[..8192])?
-            && lp_read(&format!("{dir}/db"))?.len() == 8192
+        ww_file_is(&Str::from(format!("{dir}/db")), 0, &FIXTURE_WAL_DB[..8192])?
+            && lp_read(&Str::from(format!("{dir}/db")))?.len() == 8192
     );
-    let q = lp_open(&format!("{dir}/db"), dir, 4)?;
+    let q = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut q_scope = Scoped::new(q, Pager::close);
     let q = &mut *q_scope;
     assert!(wal_pages(q) == 4 && header(q).change_counter == 2 && lp_is(q, 2, 4000, b"WXYZ")?);
@@ -212,9 +212,9 @@ fn wal_write_p08_a_valid_uncommitted_suffix_is_overwritten_from_the_committed_ch
     store_u32_le(&mut extra, 16, sum.a.swap_bytes());
     store_u32_le(&mut extra, 20, sum.b.swap_bytes());
     log.extend_from_slice(&extra);
-    lp_seed(&format!("{dir}/db"), &FIXTURE_WAL_DB)?;
-    lp_seed(&format!("{dir}/db-wal"), &log)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    lp_seed(&Str::from(format!("{dir}/db")), &FIXTURE_WAL_DB)?;
+    lp_seed(&Str::from(format!("{dir}/db-wal")), &log)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     assert!(
@@ -233,7 +233,7 @@ fn wal_write_p08_a_valid_uncommitted_suffix_is_overwritten_from_the_committed_ch
             temp_store: 0,
         },
     )?;
-    let after = lp_read(&format!("{dir}/db-wal"))?;
+    let after = lp_read(&Str::from(format!("{dir}/db-wal")))?;
     assert_eq!(after.len() as u64, WAL_HEADER_LEN + 4 * WW_STRIDE);
     assert!(matches!(
         ww_frame(&after, 4, 2, 2, ww_fixture_end()?)?,
@@ -273,7 +273,7 @@ fn wal_write_first_adoption_drains_main_the_wal_prefix_and_the_parent_once_befor
             )?;
             let ev = lp_events(
                 start,
-                &["/db".to_string(), "/db-wal".to_string(), "/".to_string()],
+                &[Str::lit("/db"), Str::lit("/db-wal"), Str::lit("/")],
             )?;
             let first = lp_first(&ev, "write /db-wal ");
             assert!(first < ev.len() as u64 && lp_first(&ev, "EIO ") == ev.len() as u64);
@@ -347,7 +347,7 @@ fn wal_write_warm_commits_drain_the_wal_once_under_full_extra_and_default_and_ne
                 )?;
                 let ev = lp_events(
                     start,
-                    &["/db".to_string(), "/db-wal".to_string(), "/".to_string()],
+                    &[Str::lit("/db"), Str::lit("/db-wal"), Str::lit("/")],
                 )?;
                 let drains = if matches!(policy, SyncPolicy::Normal) {
                     0u64
@@ -378,7 +378,7 @@ fn wal_write_a_header_only_commit_appends_exactly_one_page_1_frame_with_the_comm
     let tmp = &mut *tmp_scope;
     let dir = tmp.path();
     ww_seed(dir)?;
-    let p = lp_open(&format!("{dir}/db"), dir, 4)?;
+    let p = lp_open(&Str::from(format!("{dir}/db")), dir, 4)?;
     let mut p_scope = Scoped::new(p, Pager::close);
     let p = &mut *p_scope;
     begin(p, Transaction::Auto)?;
@@ -399,7 +399,7 @@ fn wal_write_a_header_only_commit_appends_exactly_one_page_1_frame_with_the_comm
         )?,
         None => return Err(Error::Corrupt.into()),
     }
-    let log = lp_read(&format!("{dir}/db-wal"))?;
+    let log = lp_read(&Str::from(format!("{dir}/db-wal")))?;
     assert!(log.len() as u64 == WAL_HEADER_LEN + 4 * WW_STRIDE && wal_pages(p) == 4);
     assert!(matches!(
         ww_frame(&log, 4, 1, 2, ww_fixture_end()?)?,
@@ -408,7 +408,7 @@ fn wal_write_a_header_only_commit_appends_exactly_one_page_1_frame_with_the_comm
     assert!(be32(&log, 12392 + 24 + 60)? == 9 && header(p).user_version == 9);
     begin(p, Transaction::Auto)?;
     vt_put(p, 2, 4000, &FIXTURE_WAL[8272 + 24 + 4000..8272 + 24 + 4004])?;
-    let before = lp_read(&format!("{dir}/db-wal"))?.len() as u64;
+    let before = lp_read(&Str::from(format!("{dir}/db-wal")))?.len() as u64;
     let none = match seal(p)? {
         Some(batch) => {
             abort_sealed(p, batch);
@@ -416,7 +416,7 @@ fn wal_write_a_header_only_commit_appends_exactly_one_page_1_frame_with_the_comm
         }
         None => true,
     };
-    assert!(none && lp_read(&format!("{dir}/db-wal"))?.len() as u64 == before);
+    assert!(none && lp_read(&Str::from(format!("{dir}/db-wal")))?.len() as u64 == before);
     Ok(())
 }
 
@@ -446,7 +446,7 @@ fn wal_write_truncate_checkpoint_installs_the_newest_committed_pages_drains_main
             );
             let ev = lp_events(
                 start,
-                &["/db".to_string(), "/db-wal".to_string(), "/".to_string()],
+                &[Str::lit("/db"), Str::lit("/db-wal"), Str::lit("/")],
             )?;
             let first_main = lp_first(&ev, "write /db ");
             let main_sync = lp_last(&ev, "sync /db");
@@ -515,7 +515,7 @@ fn wal_write_complete_exclusive_checkpoints_preserve_the_wal_until_the_next_appe
                 )?,
                 Some(_)
             ));
-            let ev = lp_events(start, &["/db-wal".to_string()])?;
+            let ev = lp_events(start, &[Str::lit("/db-wal")])?;
             let cut = lp_first(&ev, "trunc /db-wal 0");
             let head = lp_first(&ev, "write /db-wal 0 32");
             assert!(cut < head && head < ev.len() as u64 && lp_first(&ev, "sync /db-wal") > cut);
@@ -691,7 +691,7 @@ fn wal_write_the_first_commit_of_a_fresh_generation_is_drained_under_full_and_su
                         temp_store: 0,
                     },
                 )?;
-                let ev = lp_events(start, &["/db-wal".to_string()])?;
+                let ev = lp_events(start, &[Str::lit("/db-wal")])?;
                 let frames_at = lp_last(&ev, "write /db-wal 32 ");
                 let sync_at = lp_last(&ev, "sync /db-wal");
                 assert!(frames_at < sync_at && sync_at < ev.len() as u64);
@@ -756,7 +756,7 @@ fn wal_write_a_checkpoint_after_normal_commits_drains_the_log_before_the_first_m
                 let start = trace_lines()?.len() as u64;
                 let r = checkpoint(&mut p, Checkpoint::Passive)?;
                 assert!(r.log == 5 && r.installed == 5);
-                let ev = lp_events(start, &["/db".to_string(), "/db-wal".to_string()])?;
+                let ev = lp_events(start, &[Str::lit("/db"), Str::lit("/db-wal")])?;
                 let first_main = lp_first(&ev, "write /db ");
                 assert!(first_main < ev.len() as u64 && lp_first(&ev, "sync /db-wal") < first_main);
                 assert!(lp_last(&ev, "sync /db") > lp_last(&ev, "write /db "));
@@ -1052,7 +1052,7 @@ fn wal_write_p0_1_an_inherited_zero_wal_is_drained_before_rollback_publication_a
                         temp_store: 0,
                     },
                 )?;
-                let ev = lp_events(start, &["/db-wal".to_string(), "/db-journal".to_string()])?;
+                let ev = lp_events(start, &[Str::lit("/db-wal"), Str::lit("/db-journal")])?;
                 let drained = lp_first(&ev, "sync /db-wal");
                 assert!(
                     drained < ev.len() as u64 && drained < lp_first(&ev, "write /db-journal 0 1")
@@ -1087,9 +1087,9 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
         let dir = tmp.path();
         ww_seed(dir)?;
         let index = vec![0; 32768];
-        lp_seed(&format!("{dir}/db-shm"), &index)?;
-        ww_mark_index(&format!("{dir}/db-shm"))?;
-        let mut p = acquire(&format!("{dir}/db"), Access::Exclusive, dir)?;
+        lp_seed(&Str::from(format!("{dir}/db-shm")), &index)?;
+        ww_mark_index(&Str::from(format!("{dir}/db-shm")))?;
+        let mut p = acquire(&Str::from(format!("{dir}/db")), Access::Exclusive, dir)?;
         assert!(matches!(p.lease.guard, Guard::IdleLocked));
         p.proof = Proof::Closed(p.lease.id, p.snap.id);
         // Opening and reading never touch the index.
@@ -1099,7 +1099,7 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
                 2,
                 4000,
                 &FIXTURE_WAL[8272 + 24 + 4000..8272 + 24 + 4001]
-            )? && !ww_index_idle(&format!("{dir}/db-shm"))?
+            )? && !ww_index_idle(&Str::from(format!("{dir}/db-shm")))?
         );
         lp_commit(
             &mut p,
@@ -1114,18 +1114,18 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
                 temp_store: 0,
             },
         )?;
-        assert!(ww_index_idle(&format!("{dir}/db-shm"))?);
-        ww_mark_index(&format!("{dir}/db-shm"))?;
+        assert!(ww_index_idle(&Str::from(format!("{dir}/db-shm")))?);
+        ww_mark_index(&Str::from(format!("{dir}/db-shm")))?;
         let r = checkpoint(&mut p, Checkpoint::Truncate)?;
         assert!(
             r.log == 0
-                && ww_index_idle(&format!("{dir}/db-shm"))?
-                && lp_read(&format!("{dir}/db-wal"))?.is_empty()
+                && ww_index_idle(&Str::from(format!("{dir}/db-shm")))?
+                && lp_read(&Str::from(format!("{dir}/db-wal")))?.is_empty()
         );
-        ww_mark_index(&format!("{dir}/db-shm"))?;
+        ww_mark_index(&Str::from(format!("{dir}/db-shm")))?;
         let z = checkpoint(&mut p, Checkpoint::Truncate)?;
-        assert!(z.log == 0 && ww_index_idle(&format!("{dir}/db-shm"))?);
-        ww_mark_index(&format!("{dir}/db-shm"))?;
+        assert!(z.log == 0 && ww_index_idle(&Str::from(format!("{dir}/db-shm")))?);
+        ww_mark_index(&Str::from(format!("{dir}/db-shm")))?;
         // The next append starts a new generation and invalidates there.
         lp_commit(
             &mut p,
@@ -1140,7 +1140,7 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
                 temp_store: 0,
             },
         )?;
-        assert!(ww_index_idle(&format!("{dir}/db-shm"))?);
+        assert!(ww_index_idle(&Str::from(format!("{dir}/db-shm")))?);
         let mut cfg = Settings {
             sync: SyncPolicy::Default,
             threshold: 1000,
@@ -1150,12 +1150,12 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
         };
         change_mode(&mut p, MainMode::Rollback, &mut cfg)?;
         assert!(
-            !lp_exists(&format!("{dir}/db-shm"))?
-                && !lp_exists(&format!("{dir}/db-wal"))?
+            !lp_exists(&Str::from(format!("{dir}/db-shm")))?
+                && !lp_exists(&Str::from(format!("{dir}/db-wal")))?
                 && matches!(p.lease.guard, Guard::Private)
         );
         assert!(matches!(p.files.shm, None));
-        let main = lp_read(&format!("{dir}/db"))?;
+        let main = lp_read(&Str::from(format!("{dir}/db")))?;
         assert!(main[18] == 1 && main[19] == 1);
         lp_commit(
             &mut p,
@@ -1171,7 +1171,7 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
             },
         )?;
         Pager::close(p);
-        let q = acquire(&format!("{dir}/db"), Access::Exclusive, dir)?;
+        let q = acquire(&Str::from(format!("{dir}/db")), Access::Exclusive, dir)?;
         let mut q_scope = Scoped::new(q, Pager::close);
         let q = &mut *q_scope;
         assert!(matches!(q.snap.base, Base::Main) && lp_is(q, 2, 100, b"dele")?);
@@ -1219,7 +1219,7 @@ fn wal_write_a_missing_name_needs_one_parent_drain_an_empty_log_no_main_drain_an
             )?;
             let ev = lp_events(
                 start,
-                &["/db".to_string(), "/db-wal".to_string(), "/".to_string()],
+                &[Str::lit("/db"), Str::lit("/db-wal"), Str::lit("/")],
             )?;
             let head = lp_first(&ev, "write /db-wal 0 ");
             let frame = lp_first(&ev, "write /db-wal 32 ");
@@ -1269,7 +1269,7 @@ fn wal_write_fresh_generation_under_normal_still_drains_the_header_and_fullfsync
             )?;
             let ev = lp_events(
                 start,
-                &["/db".to_string(), "/db-wal".to_string(), "/".to_string()],
+                &[Str::lit("/db"), Str::lit("/db-wal"), Str::lit("/")],
             )?;
             let head = lp_first(&ev, "write /db-wal 0 ");
             let frame = lp_first(&ev, "write /db-wal 32 ");
@@ -1293,7 +1293,7 @@ fn wal_write_fresh_generation_under_normal_still_drains_the_header_and_fullfsync
             assert!(matches!(log.stable, Durability::Unknown));
             let ck_start = trace_lines()?.len() as u64;
             let _ = checkpoint(&mut q, Checkpoint::Passive)?;
-            let ck_ev = lp_events(ck_start, &["/db".to_string(), "/db-wal".to_string()])?;
+            let ck_ev = lp_events(ck_start, &[Str::lit("/db"), Str::lit("/db-wal")])?;
             assert!(lp_first(&ck_ev, "sync /db-wal") < lp_first(&ck_ev, "write /db "));
             // Explicit fullfsync=true marks the WAL stable through the committed frame.
             lp_commit(
@@ -1432,7 +1432,7 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
                 };
                 let len_after = lp_read("/db-wal")?.len() as u64;
                 if matches!(res, Err(Error::Io)) && len_after == 0 {
-                    let fev = lp_events(fail_start, &["/db-wal".to_string()])?;
+                    let fev = lp_events(fail_start, &[Str::lit("/db-wal")])?;
                     if lp_count(&fev, "sync /db-wal") == 0 {
                         hit_cut_eio = true;
                         let mid = ww_log(p)?;
@@ -1446,7 +1446,7 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
                         assert!(matches!(after_defer.handoff, Handoff::Adopted));
                         assert!(matches!(after_defer.stable, Durability::Unknown));
                         assert_eq!(lp_read("/db-wal")?.len() as u64, WAL_HEADER_LEN);
-                        let rev = lp_events(retry_start, &["/db-wal".to_string()])?;
+                        let rev = lp_events(retry_start, &[Str::lit("/db-wal")])?;
                         let drained = lp_first(&rev, "sync /db-wal");
                         let wrote = lp_first(&rev, "write /db-wal 0 ");
                         assert!(drained < wrote && wrote < rev.len() as u64);

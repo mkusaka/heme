@@ -8,7 +8,7 @@ pub struct Output {
     pub cells: Vec<OwnedVal>,
     pub returning: Spool,
     pub buf: Bytes,
-    pub scratch: String,
+    pub scratch: Str,
     pub spill: Option<Spill>,
     // File offset corresponding to buf[0]. The buffer contains:
     // [0..sent) already on disk, [sent..sealed) ready to write,
@@ -39,7 +39,7 @@ impl Output {
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),
-            scratch: String::new(),
+            scratch: Str::new(),
             spill: None,
             spilled: 0,
             sent: 0,
@@ -57,7 +57,7 @@ impl Output {
     pub fn staged(scratch: &str) -> Output {
         Output {
             buf: Bytes::with_capacity(4096),
-            scratch: scratch.to_string(),
+            scratch: scratch.to_text(),
             destination: Destination::Tsv,
             cells: Vec::new(),
             returning: spool_new(),

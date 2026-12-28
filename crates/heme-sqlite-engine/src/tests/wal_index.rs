@@ -245,10 +245,10 @@ fn wal_index_the_shared_map_and_the_single_checked_pass_agree_on_every_page() ->
         let _fs = MemRoot::new();
 
         let mut sql =
-            "PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)".to_string();
+            Str::lit("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)");
         let pad = "abcdefghij".repeat(90);
         for i in 0u64..40 {
-            sql.push_str(&format!("; INSERT INTO t VALUES({i}, '{pad}')"));
+            sql.push_str(&Str::from(format!("; INSERT INTO t VALUES({i}, '{pad}')")));
         }
         sql.push_str("; UPDATE t SET v='x' WHERE id % 3 = 0; DELETE FROM t WHERE id > 30");
         let _ = write_test_script(&sql)?;
