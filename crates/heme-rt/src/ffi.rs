@@ -196,11 +196,9 @@ pub(crate) fn wake_one_u32(addr: u64) {
 pub(crate) fn wake_all_u32(addr: u64) {
     te::wake_all_u32_raw(addr);
 }
-/// `std.rt.pool_block_hint`: Blood calls it before each part of a long wait, so that a thread that
-/// still has its place in the pool gives it away. Every wait of std comes after `enter_blocking`,
-/// which has done that, and there are no deferred workers to start.
+/// `std.rt.pool_block_hint`: Blood calls it before each part of a long wait.
 pub(crate) fn pool_block_hint() {
-    debug_assert!(!crate::pool::holds(), "a wait without `enter_blocking`");
+    crate::pool::block_hint();
 }
 /// `std.rt.pool_host_wait_slice_ns`: 0, a wait is not cut into slices. Blood does that while the
 /// thread that rescues a pool without free threads is not running. This pool needs no rescue: a
@@ -273,19 +271,9 @@ pub(crate) fn add_sat_u64(a: u64, b: u64) -> u64 {
 pub(crate) fn cancel_scope_state() -> u8 {
     crate::tasks::scope_state()
 }
-/// Whether a wait can be woken by the end of its scope. It cannot here, so a wait inside a scope
-/// looks at the scope every 20 ms, which is what Blood does where this answers no.
-pub(crate) fn cancel_poll_trackable() -> bool {
-    false
-}
-pub(crate) struct CancelNode;
-pub(crate) fn cancel_poll_node(_cell: u64) -> CancelNode {
-    CancelNode
-}
-pub(crate) fn cancel_poll_arm(_node: &CancelNode) -> bool {
-    false
-}
-pub(crate) fn cancel_wait_unregister(_node: &CancelNode) {}
+pub(crate) use crate::pool::{
+    cancel_poll_arm, cancel_poll_node, cancel_poll_trackable, cancel_wait_unregister,
+};
 
 /// The profile that Blood writes at the end when it is asked for one. There is none here.
 pub(crate) fn profile_process_exit() {}

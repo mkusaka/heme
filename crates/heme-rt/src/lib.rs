@@ -74,7 +74,6 @@ pub mod os;
 pub use os::close_quiet;
 pub mod path;
 pub mod perf;
-pub mod pool;
 pub mod rand;
 pub mod scope;
 pub mod spare;
@@ -99,7 +98,6 @@ pub mod sync;
 pub use sync::Shared;
 pub mod tape;
 mod tape_rng;
-pub mod tasks;
 #[allow(
     clippy::style,
     clippy::complexity,
@@ -118,6 +116,8 @@ pub mod hash;
 pub mod hot;
 pub mod testing;
 pub mod text;
+mod threads;
+pub use threads::{pool, tasks};
 pub mod trap;
 pub use hot::{BoxClaim, BoxKey, BoxLease, BoxTicket};
 pub mod json;

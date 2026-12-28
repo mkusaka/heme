@@ -891,6 +891,27 @@ pub fn exit_blocking(gave: bool) {
     }
 }
 
+/// `std.rt.pool_block_hint`: Blood calls it before each part of a long wait, so that a thread that
+/// still has its place in the pool gives it away. Every wait of std comes after `enter_blocking`,
+/// which has done that, and there are no deferred workers to start.
+pub(crate) fn block_hint() {
+    debug_assert!(!holds(), "a wait without `enter_blocking`");
+}
+
+/// Whether a wait can be woken by the end of its scope. It cannot here, so a wait inside a scope
+/// looks at the scope every 20 ms, which is what Blood does where this answers no.
+pub(crate) fn cancel_poll_trackable() -> bool {
+    false
+}
+pub(crate) struct CancelNode;
+pub(crate) fn cancel_poll_node(_cell: u64) -> CancelNode {
+    CancelNode
+}
+pub(crate) fn cancel_poll_arm(_node: &CancelNode) -> bool {
+    false
+}
+pub(crate) fn cancel_wait_unregister(_node: &CancelNode) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

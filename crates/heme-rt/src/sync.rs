@@ -677,6 +677,7 @@ prim! { bool: AtomicBool u8: AtomicU8 u32: AtomicU32 u64: AtomicU64 i32: AtomicI
 prim_int! { u8 u32 u64 i32 i64 }
 
 /// `std.sync.Atomic`: one of Rust's atomic types, by what it holds.
+#[repr(transparent)]
 pub struct Atomic<T: Prim>(T::Cell);
 impl<T: Prim> std::fmt::Debug for Atomic<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

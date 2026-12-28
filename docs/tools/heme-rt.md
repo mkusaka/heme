@@ -17,7 +17,8 @@ The translator is in `scripts/blood2rs`.
 | `str.rs` | 1036 | text (`str`): up to 23 bytes in place |
 | `bytes.rs`, `bytes_.rs`, `spare.rs` | 752 | `std.bytes`: parts that write past the length of a buffer |
 | `map/` | 9802 | `std.Map`, `std.Set`: translated, then edited |
-| `pool.rs`, `tasks.rs`, `sync.rs` | 2200 | `std.tasks`, `std.sync`, and how their threads wait |
+| `threads/handwritten`, `sync.rs` | 2380 | `std.tasks`, `std.sync`, and how their threads wait |
+| `threads/translated` | 28000 | the same by Blood's own runtime, translated. Not used, see [below](#the-thread-pool-stays-hand-written) |
 | `term_exit/` | 9242 | `std.rt.term_exit`: translated, with the system calls by hand |
 | `raw/`, `ffi.rs` | 2696 | system calls, for one file of Blood each |
 | `mmap.rs`, `shared_rw.rs`, `fd_read.rs` | 845 | `std.ReadMap`, `std.SharedReadMap`, `std.SharedReadWriteMap`, reads into a buffer |
@@ -56,8 +57,8 @@ of the tools.
 | `json.encode` | the trait `rt::Json` | the converter writes what Blood's compiler derives | tests of std/json | not measured alone; hjq and hbench as a whole |
 | `num.(min\|max\|clamp)\|mem.*\|Ordering.*\|(Option\|Result).*\|Box.*\|(f32\|f64).fma\|clamp_bounds_ok` | the function of Rust with this name | the same meaning (rustfns.tsv) | int_std, float_std, float_minmax, options, order_cmp, float_math | min and max 1.12 (with the loop around them); the others are moves of registers |
 | `time.millis\|os.macos\|sys.Stat.file_id\|os.Fd.borrow\|bind.byte` | the same expression in place | one line | os_branch, target_os | no loop, no call |
-| `tasks.*` | `heme-rt/src/tasks.rs`, `pool.rs`: the same pool, counts and order, on threads of `std` | Blood starts its threads and its fibers by address | tasks, scopes; tests of std/tasks | par_map 0.44 |
-| `rt.(pool_*\|park_u32\|wake_*\|blocking_width\|enter_blocking\|exit_blocking\|block_token_*\|cancel_*\|fibers_active\|host_cpu_word\|set_host_cpu_word\|cpu_count\|root_at\|rt_root_u32_cached\|lockdep_*\|add_sat_u64)` | `heme-rt/src/pool.rs`, `tasks.rs`, `ffi.rs` | the inside of the pool | tasks; tests of std/tasks and std/sys/poll | part of par_map |
+| `tasks.*` | `heme-rt/src/threads/handwritten`: the same pool, counts and order, on threads of `std` | Blood starts its threads and its fibers by address | tasks, scopes; tests of std/tasks | par_map 0.44 |
+| `rt.(pool_*\|park_u32\|wake_*\|blocking_width\|enter_blocking\|exit_blocking\|block_token_*\|cancel_*\|fibers_active\|host_cpu_word\|set_host_cpu_word\|cpu_count\|root_at\|rt_root_u32_cached\|lockdep_*\|add_sat_u64)` | `heme-rt/src/threads/handwritten`, `ffi.rs` | the inside of the pool | tasks; tests of std/tasks and std/sys/poll | part of par_map |
 | `sync.*` | `Arc`, `Mutex` of `heme-rt/src/sync.rs` | the memory model of Blood (cells, addresses, marks of who owns a block) is not there; the type of Rust owns the memory | cov_shared; tests of std/sync | not measured alone: an atomic instruction in both |
 | `rt.(cell_*\|arena_alloc)` | none: a `Vec`, a `Box` or `rt::Arena` in their place | the memory model of Blood (cells, addresses, marks of who owns a block) is not there; the type of Rust owns the memory | deep_drop, std_buf | not a function here |
 | `(sys.)?(Shared(Read\|ReadWrite\|Rw)?(Map\|Handle\|Pin\|RwHandle\|RwPin\|ReadMap\|ReadWriteMap)).*\|sys.mmap_shm_rw_fd\|shared_map_from_raw\|rt.read_map_*` | `heme-rt/src/mmap.rs`, `shared_rw.rs` | a map has an owner, who takes it away | tests of std/mmap and std/sys/fs | system calls: the same number |
@@ -473,3 +474,65 @@ that is left behind then tells which program left it. Everything that makes or r
 the converter replaces it in one place. The new text is one byte shorter. The name
 is cut to 255 bytes, so of a very long NAME one byte more is kept than Blood keeps. `hsed -i` and `bsed -i` give the same
 result and leave nothing behind for every length from 200 to 255 bytes, in ASCII and with letters of two bytes.
+
+## The thread pool stays hand-written
+
+`src/threads/handwritten` is the one large part of `std` that is written by hand. Blood's own runtime of threads (`rt/sync.blood`, `rt/blocking.blood`, `tasks.blood` and what is below them) was translated as well. It is in
+`src/threads/translated`, with its tests and models, behind the feature `made-pool`. `src/threads/README.md` describes both versions and has the commands.
+
+`hsort`, `hfd` and `hdu` as blood2rs writes them, `hgrep` by hand with its workers on this pool. Mean over the works of `benchmarks/workloads` and one small work for each tool, Blood = 1, hand-written / translated. Least of 20 rounds in
+turns for times, median for memory, median of three runs under `strace` for system calls. On x86-64 built with `target-cpu=x86-64-v3`. The output was the same.
+
+| System | Tool | Wall | CPU | Peak memory | System calls | Threads |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux x86-64, EPYC 9V45 | `hsort` | 0.93 / 0.94 | 0.95 / 0.95 | 0.93 / 0.96 | 0.80 / 0.89 | 0.87 / 1.00 |
+| | `hfd` | 0.91 / 0.91 | 0.91 / 0.92 | 0.84 / 0.89 | 0.98 / 0.98 | 0.84 / 1.00 |
+| | `hdu` | 0.89 / 0.92 | 0.90 / 0.92 | 0.85 / 0.92 | 0.96 / 0.97 | 0.80 / 1.00 |
+| | `hgrep` | 0.82 / 0.83 | 0.84 / 0.86 | 0.83 / 0.88 | 0.89 / 0.94 | 0.81 / 1.00 |
+| Linux ARM64, Neoverse-N2 | `hsort` | 0.92 / 0.93 | 0.93 / 0.93 | 0.94 / 0.97 | 0.83 / 0.89 | 0.87 / 1.00 |
+| | `hfd` | 0.91 / 0.92 | 0.92 / 0.93 | 0.80 / 0.85 | 0.98 / 0.99 | 0.84 / 1.00 |
+| | `hdu` | 0.92 / 0.94 | 0.93 / 0.96 | 0.85 / 0.91 | 0.96 / 0.97 | 0.80 / 1.00 |
+| | `hgrep` | 0.78 / 0.79 | 0.78 / 0.79 | 0.76 / 0.80 | 0.90 / 0.94 | 0.81 / 1.00 |
+| macOS ARM64, Apple M1 | `hsort` | 0.98 / 0.99 | 0.92 / 0.94 | 0.93 / 0.95 | - | - |
+| | `hfd` | 1.05 / 1.00 | 1.01 / 0.98 | 0.76 / 0.80 | - | - |
+| | `hdu` | 0.93 / 0.97 | 0.94 / 0.97 | 0.80 / 0.84 | - | - |
+| | `hgrep` | 0.88 / 0.94 | 0.85 / 0.91 | 0.75 / 0.79 | - | - |
+
+- On Linux the translated pool takes 0 to 3 % more wall time in the mean of a tool. The macOS machine is a virtual one with 3 CPUs and a load of 24, where the same work varied by 20 %, so that no difference can be told.
+- It takes one thread more and about 0.3 MiB.
+- Works of 1 to 3 ms on Linux, by the median: `hsort` and `hfd` take 1 % less to 3 % more with the translated pool, `hgrep` 5 % more, `hdu` 8 to 10 % more, which is 0.12 ms.
+- Works that are only forks and joins turn out otherwise. With tiny jobs, or scopes inside of jobs, the translated pool needs 32 to 57 % of the time of the hand-written one. None of these tools does that.
+
+### Why the translation was slower at first
+
+As blood2rs wrote it, works of 1 to 2 ms with `hfd`, `hdu` and `hgrep` took 11 to 14 % longer than with the hand-written pool, now 4 to 5 %. Parts were taken out one at a time, on Neoverse-V3, Neoverse-N2, Xeon 8370C, and EPYC 7763 and 9V74:
+
+| Part | Share of a small work | What was done |
+| --- | --- | --- |
+| Reading the table of mounts, to find the limits of the control groups | 9 to 10 % | Not read where it can only say one thing |
+| The first sample of the load of the system by the rescue thread | 2 to 4 % | 5 ms later |
+| The rescue thread itself: starting it, and ending it with the process | 3 to 5 % | Kept. It is part of what Blood promises |
+| Zeroes written over a new page | 2 to 3 % | Left out |
+| Rounds before a thread sleeps, looking for sleeping holders of a token | not measurable | Kept |
+
+Without the rescue thread, these works are level with the hand-written pool (up to 1 % longer). Starting it only when a thread finds no work leaves 2 to 3 %. Neither was done: when all threads sleep in calls that the runtime does not know
+of, only this thread can see it and let another one run the jobs that wait. The hand-written pool does not have it, so there such jobs wait until one of the calls ends.
+
+### Differences from Blood
+
+- Hand-written: no rescue thread; one queue under a lock, and not a deque for each carrier; a panic of a task goes on in the owner of the scope, where Blood ends the program or recovers.
+- Translated: the rescue thread is there from the first fork, but makes its first pass after 5 ms unless somebody asks for one. So a job that nobody announced, a loan of a token and the first look at the load of the system can come up to
+  5 ms later. A panic of a task goes on in the owner of the scope here, too.
+
+### What it would take to use the translation
+
+- The recovery after a trap: 66 functions, 1,581 lines of Blood, and 88 upstream tests that need it. The translation stops there with a message.
+- A lifetime for `CancelToken`. In the translation it is an address that must not outlive its scope, and only Blood's compiler checks that.
+- 398 blocks of `unsafe` where there are 15 now.
+
+### Checks of the translation
+
+436 ported tests on Linux x86-64, Linux ARM64 and macOS; 4 more are ignored, three because they need the recovery. 54 models with loom, which find all of 24 versions with one mistake. ThreadSanitizer had no report before the changes by
+hand that save time. Miri ran all tests before the changes by hand, and the 68 about scopes, places and the rescue thread after them. Of all, 54 cannot run there and 12 are too slow or depend on time. One still stops at the place in a scope
+that is waited for as the lower half of a 64-bit atomic: Heme now reads all 64 bits, but the `futex` call looks at 32, and Miri counts that as an access of another size. The rest pass. The other tests of heme-rt pass on the translation as
+well, but one that counts open files fails now and then on Linux, probably because of one that the pool's own thread has open for a moment.

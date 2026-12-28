@@ -34,7 +34,8 @@ def ported(src):
     out = []
     for d, _, fs in os.walk(src):
         for f in sorted(fs):
-            if f.endswith('.rs'):
+            # The translated pool has the tests of the runtime itself, which `heme-rt` does not need.
+            if f.endswith('.rs') and '/threads/translated' not in d:
                 m = os.path.relpath(os.path.join(d, f), src)[:-3].replace('/', '::').removesuffix('::mod')
                 out += [(m, t) for t in TEST.findall(open(os.path.join(d, f), encoding='utf-8').read())]
     return out

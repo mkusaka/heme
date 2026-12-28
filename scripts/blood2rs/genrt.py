@@ -9,8 +9,9 @@ def hand(d):
     o=set()
     for r,_,fs in os.walk(d):
         for f in fs:
-            if not f.endswith('.rs') or '/made' in r or '/gen' in r: continue
-            p={'system':'sys'}.get(f[:-3],f[:-3]) if r==d else os.path.basename(r)
+            if not f.endswith('.rs') or '/made' in r or '/gen' in r or '/threads/translated' in r: continue
+            # `threads/handwritten` gives `pool` and `tasks` to the root.
+            p={'system':'sys'}.get(f[:-3],f[:-3]) if r==d or r.endswith('/threads/handwritten') else os.path.basename(r)
             for n in re.findall(r'^\s*pub(?:\(crate\))? (?:const )?(?:unsafe )?fn (\w+)',open(os.path.join(r,f)).read(),re.M): o.add(p+'::'+n)
     o|={'text_into_str'}
     # What `term_exit` gives to `std.os`: functions, constants, and the functions of `std.os.ExitCleanup`.
@@ -135,9 +136,9 @@ def main():
     only={l.rstrip('\n') for l in open(os.environ['ONLY'])} if os.environ.get('ONLY') else None
     handmethods=set()
     for a,_,fs in os.walk(rt+'/src'):
-        if '/made' not in a and '/tests' not in a:
+        if '/made' not in a and '/tests' not in a and '/threads/translated' not in a:
             for f in fs: handmethods|=handparts(open(os.path.join(a,f)).read()) if f.endswith('.rs') else set()
-    handitems={m:handparts(open(f'{rt}/src/{m}.rs').read()) for m in('sync','tasks')}
+    handitems={m:handparts(open(f'{rt}/src/{at}.rs').read()) for m,at in(('sync','sync'),('tasks','threads/handwritten/tasks'))}
     impls=set();left_impls=[]
     def dotraits():
         was=Chunks.tests;Chunks.tests=False  # Types and traits cost nothing, so they are always there.

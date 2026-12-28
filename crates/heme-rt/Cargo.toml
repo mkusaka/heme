@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+# The other of the two versions of the thread pool, see src/threads/README.md. No program turns it on.
+made-pool = []
+
 [dependencies]
 crc32fast = "1"
 heme-alloc = { path = "../heme-alloc", version = "0.1.0" }
@@ -17,6 +21,10 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+
+# Only for `--cfg loom`, see src/threads/README.md.
+[target.'cfg(loom)'.dev-dependencies]
+loom = "0.7"
 
 [lints]
 workspace = true
