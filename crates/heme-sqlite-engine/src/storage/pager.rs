@@ -647,12 +647,12 @@ pub enum VisibilityAt {
 
 #[inline]
 pub fn fd_io<R>(raw: i32, mut body: impl FnMut(Fd) -> R) -> R {
-    let fd = Fd(raw);
+    let fd = Fd { raw };
     body(fd)
 }
 
 pub fn adopt_fd(fd: Fd) -> i32 {
-    fd.0
+    fd.raw
 }
 
 pub fn close_fd(raw: &mut i32) {
@@ -661,7 +661,7 @@ pub fn close_fd(raw: &mut i32) {
     }
     let held = *raw;
     *raw = -1;
-    close_quiet(Fd(held));
+    close_quiet(Fd { raw: held });
 }
 
 pub fn read_slot(f: FileRef, at: u64, len: u64, dst: &mut Bytes) -> Result<(), Error> {

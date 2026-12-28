@@ -46,7 +46,7 @@ impl FsLayer for MmNoFs {
     fn read(&self, _path: &str) -> Result<Vec<u8>, IoError> {
         Err(mm_refuse())
     }
-    fn write(&self, _path: &str, _bytes: &[u8]) -> Result<(), IoError> {
+    fn write(&self, _path: &str, _bytes: &Vec<u8>) -> Result<(), IoError> {
         Err(mm_refuse())
     }
     fn stat(&self, _path: &str) -> Result<Stat, IoError> {
@@ -101,7 +101,7 @@ impl FsLayer for MmNoFs {
             got
         };
         {
-            let _layer_0 = provide(&FS, EmptyFs::provide());
+            let _layer_0 = provide_fs(EmptyFs::provide());
 
             fs::close(fd)
         }

@@ -2249,7 +2249,7 @@ pub fn fd_spill_fault(db: &mut Database, sql: &str, two: bool) -> Result<(), Err
             Err(e) => break 'try_27 Err(e),
         };
         {
-            let got = service(&DISK).faults(SimFsFaults {
+            let got = disk::faults(SimFsFaults {
                 eio_at: 1,
                 space: 0,
                 eintr_mask: 0,
@@ -2305,10 +2305,10 @@ pub fn fd_spill_fault(db: &mut Database, sql: &str, two: bool) -> Result<(), Err
 fn fast_update_and_delete_keep_the_spill_error_poison_the_pager_and_report_no_changes() -> TestResult
 {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2317,10 +2317,10 @@ fn fast_update_and_delete_keep_the_spill_error_poison_the_pager_and_report_no_ch
         }
     }
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -3415,7 +3415,7 @@ pub fn fd_split_fault(db: &mut Database, insert: bool) -> Result<(), Error> {
             Err(e) => break 'try_35 Err(e),
         };
         {
-            let got = service(&DISK).faults(SimFsFaults {
+            let got = disk::faults(SimFsFaults {
                 eio_at: 1,
                 space: 0,
                 eintr_mask: 0,
@@ -3470,10 +3470,10 @@ pub fn fd_split_fault(db: &mut Database, insert: bool) -> Result<(), Error> {
 #[test]
 fn a_write_fault_inside_a_fast_split_poisons_the_pager_and_reports_no_changes() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -3482,10 +3482,10 @@ fn a_write_fault_inside_a_fast_split_poisons_the_pager_and_reports_no_changes() 
         }
     }
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);

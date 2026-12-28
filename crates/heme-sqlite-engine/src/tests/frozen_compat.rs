@@ -25,6 +25,6 @@ pub fn put_be32(b: &mut Vec<u8>, at: u64, v: u32) {
 /// Frozen journal.blood's quiet close of an optional raw descriptor.
 pub fn close_file(raw: Option<i32>) {
     if let Some(fd) = raw {
-        close_quiet(Fd(fd));
+        close_quiet(Fd { raw: fd });
     }
 }

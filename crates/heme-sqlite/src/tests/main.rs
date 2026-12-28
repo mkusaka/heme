@@ -121,7 +121,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn empty_stdin_and_empty_sql_are_silent_and_do_not_create_a_database() {
 rt::testing::check(|| {
 {
@@ -144,7 +143,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn each_memory_script_gets_a_fresh_private_database() {
 rt::testing::check(|| {
 {
@@ -168,7 +166,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn sql_dates_use_the_time_each_run_starts() {
 rt::testing::check(|| {
 {
@@ -192,7 +189,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn two_positionals_run_one_query_and_keeps_them_positional() {
 rt::testing::check(|| {
 {
@@ -210,7 +206,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_query_error_and_an_unreadable_database_exit_1() {
 rt::testing::check(|| {
 {
@@ -228,7 +223,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn plan_writes_exactly_one_plan_line_to_stderr_and_nothing_to_stdout() {
 rt::testing::check(|| {
 {
@@ -247,7 +241,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn plan_stays_silent_on_empty_comment_only_and_semicolon_only_scripts_without_opening_the_database() {
 rt::testing::check(|| {
 {
@@ -300,7 +293,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_multi_row_answer_reaches_stdout_through_stdio_byte_for_byte_and_its_stage_leaves_nothing_behind() {
 rt::testing::check(|| {
 {
@@ -322,7 +314,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_normal_answer_goes_from_memory_to_stdout_and_never_touches_the_temp_directory() {
 rt::testing::check(|| {
 {
@@ -344,7 +335,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn an_answer_past_64_kib_spills_under_the_temp_directory_and_replays_byte_for_byte() {
 rt::testing::check(|| {
 // Two 40,000-byte columns: past the 64 KiB block, so the answer spills.
@@ -380,7 +370,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn header_puts_the_column_names_first() {
 rt::testing::check(|| {
 {
@@ -402,7 +391,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn with_no_sql_operand_the_script_is_read_from_stdin() {
 rt::testing::check(|| {
 {
@@ -465,7 +453,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_sql_or_runtime_failure_exits_1_says_why_on_stderr_and_prints_no_partial_answer() {
 rt::testing::check(|| {
 {
@@ -488,7 +475,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_broken_stdout_ends_a_query_quietly_and_a_full_one_is_an_i_o_failure() {
 rt::testing::check(|| {
 {
@@ -514,7 +500,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn an_answer_of_up_to_64_kib_ending_in_a_number_never_needs_the_temp_directory() {
 rt::testing::check(|| {
 // 65,510 + tab + `1` + newline = 65,513 bytes; 65,532 + tab + `12` + newline = 65,536.
@@ -540,7 +525,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn engine_usage_from_sql_semantics_exits_1_not_the_cli_s_usage_2() {
 rt::testing::check(|| {
 {
@@ -562,7 +546,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_spilled_answer_to_a_broken_stdout_is_a_quiet_success_that_leaves_nothing_behind() {
 rt::testing::check(|| {
 let part: Str = x_run(40_000)?;
@@ -600,7 +583,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn the_public_typed_and_descriptor_apis_agree_on_binary_binds_and_descriptor_ownership() {
 rt::testing::check(|| {
 {
@@ -689,7 +671,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn an_exact_65536_byte_select_followed_by_a_0_byte_dml_statement_needs_no_temp_dir() {
 rt::testing::check(|| {
 let exact: Str = x_run(65_533)?;
@@ -711,7 +692,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn read_only_cli_batches_allow_begin_and_savepoint_without_taking_a_writer_lease() {
 rt::testing::check(|| {
 {
@@ -749,7 +729,6 @@ Ok(())
 }
 
 #[test]
-#[ignore = "the engine does not use the files, clock and streams of a test yet; tests/main_tests.rs runs the program instead"]
 fn a_full_disk_prints_database_or_disk_is_full_on_stderr_and_exits_1() {
 rt::testing::check(|| {
 {

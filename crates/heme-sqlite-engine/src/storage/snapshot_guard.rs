@@ -345,7 +345,7 @@ pub fn idle_headers_zero(p: &mut Pager) -> Result<bool, Error> {
     let Some(shm) = p.files.shm else {
         return Ok(false);
     };
-    let fd = Fd(shm.raw);
+    let fd = Fd { raw: shm.raw };
     p.io.index.clear();
     match guard_append_fd(fd, 0, 96, &mut p.io.index) {
         Ok(_) => {}
@@ -418,7 +418,7 @@ pub fn zero_idle_index(p: &mut Pager, zeroed: Option<u64>) -> Result<u64, Error>
     // marks and the locks stay. Reuse the index buffer idle_headers_zero sized.
     p.io.index.clear();
     p.io.index.resize(48, 0);
-    let fd = Fd(shm.raw);
+    let fd = Fd { raw: shm.raw };
     guard_write_exact(fd, 48, &p.io.index)?;
     guard_write_exact(fd, 0, &p.io.index)?;
     Ok(held.len)

@@ -90,7 +90,7 @@ impl Disk for DrDisk {
 pub fn dr_crash_drop_all() {
     let mut tape = Tape::replaying_strict(&[]);
     {
-        let got = service(&DISK).crash_from(&mut tape);
+        let got = disk::crash_from(&mut tape);
         got
     }
 }
@@ -139,7 +139,7 @@ pub fn dr_make_unsynced_zero_wal(path: &str) -> Result<bool, Error> {
                 skipped = true;
             } else {
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at,
                         space: 0,
                         eintr_mask: 0,
@@ -155,7 +155,7 @@ pub fn dr_make_unsynced_zero_wal(path: &str) -> Result<bool, Error> {
                 failed = matches!(db.exec("INSERT INTO t VALUES(15, 469137)"), Err(_));
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
             }
@@ -197,7 +197,7 @@ pub fn dr_check_dirsync_after_eio(
                 skipped = true;
             } else {
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at,
                         space: 0,
                         eintr_mask: 0,
@@ -213,7 +213,7 @@ pub fn dr_check_dirsync_after_eio(
                 failed = matches!(db.exec("INSERT INTO t VALUES(15, 469137)"), Err(_));
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
             }
@@ -277,7 +277,7 @@ pub fn dr_open_wal_pager_no_log() -> Result<Pager, Error> {
 pub fn dr_fail_adopt_dirsync(p: &mut Pager) -> bool {
     for eio_at in 1u64..6 {
         {
-            let got = service(&DISK).faults(SimFsFaults {
+            let got = disk::faults(SimFsFaults {
                 eio_at,
                 space: 0,
                 eintr_mask: 0,
@@ -299,7 +299,7 @@ pub fn dr_fail_adopt_dirsync(p: &mut Pager) -> bool {
         };
         {
             let arg_0 = dr_clear();
-            let got = service(&DISK).faults(arg_0);
+            let got = disk::faults(arg_0);
             got
         };
         if matches!(r, Err(_)) && matches!(p.files.wal, Some(_)) {
@@ -316,7 +316,7 @@ pub fn dr_fail_begin_gen_dirsync(p: &mut Pager) -> Result<bool, Error> {
     }
     for eio_at in 1u64..6 {
         {
-            let got = service(&DISK).faults(SimFsFaults {
+            let got = disk::faults(SimFsFaults {
                 eio_at,
                 space: 0,
                 eintr_mask: 0,
@@ -338,7 +338,7 @@ pub fn dr_fail_begin_gen_dirsync(p: &mut Pager) -> Result<bool, Error> {
         };
         {
             let arg_0 = dr_clear();
-            let got = service(&DISK).faults(arg_0);
+            let got = disk::faults(arg_0);
             got
         };
         if matches!(r, Err(_)) && matches!(p.files.wal, Some(_)) {
@@ -353,10 +353,10 @@ fn dst_regress_1_reopened_unsynced_0_byte_wal_syncs_parent_before_acknowledging_
 -> TestResult {
     // Negative control: dr_crash_drop_all drops the unsynced 0-byte WAL when no reopen commits.
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let made = dr_make_unsynced_zero_wal("/db")?;
             assert!(made);
@@ -366,28 +366,28 @@ fn dst_regress_1_reopened_unsynced_0_byte_wal_syncs_parent_before_acknowledging_
         }
     }
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             assert!(dr_check_dirsync_after_eio(false, false)?);
         }
     }
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             assert!(dr_check_dirsync_after_eio(true, false)?);
         }
     }
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             assert!(dr_check_dirsync_after_eio(false, true)?);
             Ok(())
@@ -400,10 +400,10 @@ fn dst_regress_1b_retrying_adopt_after_sync_parent_eio_on_same_handle_still_drai
 -> TestResult {
     // Negative control: without retrying adopt, worst-case crash drops /db-wal.
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let p = dr_open_wal_pager_no_log()?;
             let mut p_scope = Scoped::new(p, Pager::close);
@@ -418,10 +418,10 @@ fn dst_regress_1b_retrying_adopt_after_sync_parent_eio_on_same_handle_still_drai
     }
     // Positive case: retrying adopt on the same handle drains the parent directory.
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let p = dr_open_wal_pager_no_log()?;
             let mut p_scope = Scoped::new(p, Pager::close);
@@ -445,10 +445,10 @@ fn dst_regress_1c_begin_generation_resets_handoff_on_sync_parent_eio_and_drains_
 -> TestResult {
     // Negative control: without retry, worst-case crash drops /db-wal.
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let p = dr_open_wal_pager_no_log()?;
             let mut p_scope = Scoped::new(p, Pager::close);
@@ -463,10 +463,10 @@ fn dst_regress_1c_begin_generation_resets_handoff_on_sync_parent_eio_and_drains_
     }
     // Positive case: retrying begin_generation on the same handle drains the parent directory.
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let p = dr_open_wal_pager_no_log()?;
             let mut p_scope = Scoped::new(p, Pager::close);
@@ -490,10 +490,10 @@ fn dst_regress_1c_begin_generation_resets_handoff_on_sync_parent_eio_and_drains_
 fn dst_regress_2_guard_recover_treats_torn_zeroed_and_multi_page_zeroed_wal_as_empty() -> TestResult
 {
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             {
                 let db = Database::open_writer("/db", "/")?;
@@ -598,10 +598,10 @@ fn dst_regress_3_short_write_on_fd_backed_shm_areadmark_restores_unused_mark_and
     let mut saw_restored_unused = false;
     for sw in 1u64..14 {
         {
-            let _layer_0 = provide(&DISK, DrDisk::provide());
+            let _layer_0 = provide_disk(DrDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let db = Database::open_writer("/db", "/")?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -612,7 +612,7 @@ fn dst_regress_3_short_write_on_fd_backed_shm_areadmark_restores_unused_mark_and
                 let pre_m1 = le32(&pre_shm, GUARD_SHM_MARKS + 4)?;
                 assert_eq!(pre_m1, GUARD_MARK_UNUSED);
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         short_write_at: sw,
@@ -628,7 +628,7 @@ fn dst_regress_3_short_write_on_fd_backed_shm_areadmark_restores_unused_mark_and
                 let res = db.exec("INSERT OR REPLACE INTO t VALUES(27, 788781, 'bbbbbbbb')");
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
                 if matches!(res, Ok(_)) {
@@ -662,10 +662,10 @@ fn dst_regress_3_short_write_on_fd_backed_shm_areadmark_restores_unused_mark_and
 fn dst_regress_3c_guard_take_slot_restores_prev_mark_when_upgrading_a_kept_slot_fails_short_write()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -675,7 +675,7 @@ fn dst_regress_3c_guard_take_slot_restores_prev_mark_when_upgrading_a_kept_slot_
             let Some(shm) = db.session.pager.files.shm else {
                 return Err(Error::Io.into());
             };
-            let fd = Fd(shm.raw);
+            let fd = Fd { raw: shm.raw };
             // Set aReadMark[1] = 1 and hold a shared lock on slot 1 while mxFrame >= 2.
             let prev = 1u32;
             assert!(guard_try_lock(
@@ -701,7 +701,7 @@ fn dst_regress_3c_guard_take_slot_restores_prev_mark_when_upgrading_a_kept_slot_
                 let idx = guard_read_index(fd, none, &mut before)?;
                 assert!(idx.published.end >= 2);
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         short_write_at: 1,
@@ -718,7 +718,7 @@ fn dst_regress_3c_guard_take_slot_restores_prev_mark_when_upgrading_a_kept_slot_
                     guard_take_slot(fd, none, &before, idx.published.end, true, Some(1), &None);
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
                 assert!(matches!(got, Err(Error::Io)));
@@ -842,9 +842,6 @@ impl DrIoFs {
     }
 }
 impl FsLayer for DrIoFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
         {
             let got = service(&DR_IO_CTRL).step_read();
@@ -877,7 +874,7 @@ fn dst_regress_3b_guard_write_exact_and_guard_append_fd_cover_partial_zero_overf
         let fd = fs::open("/f", OpenHow::ReadWrite)?;
         let _fd_guard = Scoped::new(fd, close_quiet);
         {
-            let _layer_0 = provide(&FS, DrIoFs::provide());
+            let _layer_0 = provide_fs(DrIoFs::provide());
 
             // Partial writes (.Ok(1)) chain until all 4 bytes are written.
             {
@@ -987,10 +984,10 @@ fn dst_regress_3b_guard_write_exact_and_guard_append_fd_cover_partial_zero_overf
 fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_on_torn_header()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1007,7 +1004,7 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
             assert!(pub0.end >= 1);
             // EINTR is retried transparently in guard_append_fd.
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0x3f,
@@ -1023,12 +1020,12 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
             let after_eintr = sample_published(&mut db.session.pager)?;
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             assert!(after_eintr == Some(pub0));
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0x3f,
@@ -1044,13 +1041,13 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
             let mapped_eintr = sample_published_mapped(&mut db.session.pager, none)?;
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             assert!(mapped_eintr == Some(pub0));
             // Genuine read EIO propagates as Error.Io, never Error.Busy.
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -1066,12 +1063,12 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
             let got_io = sample_published(&mut db.session.pager);
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             assert!(matches!(got_io, Err(Error::Io)));
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -1087,12 +1084,12 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
             let mapped_io = sample_published_mapped(&mut db.session.pager, none);
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             assert!(matches!(mapped_io, Err(Error::Io)));
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -1115,7 +1112,7 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
             };
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             assert!(matches!(val_io, Err(Error::Io)));
@@ -1148,10 +1145,10 @@ fn dst_regress_4_sample_published_retries_eintr_propagates_eio_and_returns_none_
 fn dst_regress_4b_refresh_writer_locked_in_propagates_eio_and_returns_busy_on_torn_header()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1171,7 +1168,7 @@ fn dst_regress_4b_refresh_writer_locked_in_propagates_eio_and_returns_busy_on_to
                 assert!(!refresh_writer_locked_in(&mut db.session.pager, none)?);
                 // Genuine -shm read EIO propagates as Error.Io, never Error.Busy.
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         read_eio_at: 1,
@@ -1187,7 +1184,7 @@ fn dst_regress_4b_refresh_writer_locked_in_propagates_eio_and_returns_busy_on_to
                 let got_io = refresh_writer_locked_in(&mut db.session.pager, none);
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
                 assert!(matches!(got_io, Err(Error::Io)));
@@ -1267,16 +1264,16 @@ fn dst_regress_trace_faults_preserves_optional_simfsfaults_fields_and_rebases_co
     assert!(!st.sim.faults.subsector_tear);
     // End-to-end TraceDisk propagates and rebases read_eio_at after prior reads.
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             fs::write("/tf.bin", b"hello")?;
             let first = fs::read("/tf.bin")?;
             assert_eq!(first.len() as u64, 5);
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -1292,7 +1289,7 @@ fn dst_regress_trace_faults_preserves_optional_simfsfaults_fields_and_rebases_co
             let failed = fs::read("/tf.bin");
             assert!(matches!(failed, Err(_)));
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0,
@@ -1387,10 +1384,10 @@ pub fn run_adopted_begin_gen_dirsync(
     for eio_at in 1u64..10 {
         let mut matched = false;
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let db = open_shared_wal_no_log()?;
                 let mut db_scope = Scoped::new(db, Database::close);
@@ -1409,7 +1406,7 @@ pub fn run_adopted_begin_gen_dirsync(
                 prepare_shared_gen(&mut db.session.pager)?;
                 let t0 = trace_lines()?.len() as u64;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at,
                         space: 0,
                         eintr_mask: 0,
@@ -1425,7 +1422,7 @@ pub fn run_adopted_begin_gen_dirsync(
                 let r = write_generation(&mut db.session.pager, header);
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
                 let lines = trace_lines()?;
@@ -1483,10 +1480,10 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
     }
     // 1. adopt(.Append) tolerates a peer-created -wal (no spurious Busy) and syncs -wal before parent.
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = open_shared_wal_no_log()?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1516,10 +1513,10 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
     // 2. adopt(.Keep) re-attempts adopt_live_wal_sidecar and drains -wal before parent;
     //    adopt(.Retire) still rejects an unowned peer-created -wal with Busy.
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = open_shared_wal_no_log()?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1540,10 +1537,10 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
         }
     }
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = open_shared_wal_no_log()?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1593,10 +1590,10 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
     // 3. write_generation with HeaderDrain.Defer drains a peer-adopted 0-byte -wal
     //    before writing the 32-byte header even when log was already .Adopted/.Unknown.
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = open_shared_wal_no_log()?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1643,10 +1640,10 @@ fn dst_regress_5_peer_adopted_wal_drains_before_write_and_reverts_handoff_on_syn
     ];
     for &path_kind in adopt_paths.iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let want: i64 = match path_kind {
                     AdoptPath::AutocommitRefresh => 7,
@@ -1975,51 +1972,51 @@ impl Disk for SwapDisk {
                 if matches!(act, SwapAction::LinkWalAndSwap) {
                     let _ = {
                         let arg_0 = &SimOp::Link {
-                            from: "/a/db-wal".to_string(),
-                            to: "/b/db-wal".to_string(),
+                            from: "/a/db-wal".into(),
+                            to: "/b/db-wal".into(),
                         };
-                        let got = service(&DISK).run(arg_0);
+                        let got = disk::run(arg_0);
                         got
                     }?;
                 }
                 let _ = {
                     let arg_0 = &SimOp::Rename {
-                        from: "/a".to_string(),
-                        to: "/old".to_string(),
+                        from: "/a".into(),
+                        to: "/old".into(),
                     };
-                    let got = service(&DISK).run(arg_0);
+                    let got = disk::run(arg_0);
                     got
                 }?;
                 let _ = {
                     let arg_0 = &SimOp::Rename {
-                        from: "/b".to_string(),
-                        to: "/a".to_string(),
+                        from: "/b".into(),
+                        to: "/a".into(),
                     };
-                    let got = service(&DISK).run(arg_0);
+                    let got = disk::run(arg_0);
                     got
                 }?;
             }
             SwapAction::Restore => {
                 let _ = {
                     let arg_0 = &SimOp::Rename {
-                        from: "/a".to_string(),
-                        to: "/b".to_string(),
+                        from: "/a".into(),
+                        to: "/b".into(),
                     };
-                    let got = service(&DISK).run(arg_0);
+                    let got = disk::run(arg_0);
                     got
                 }?;
                 let _ = {
                     let arg_0 = &SimOp::Rename {
-                        from: "/old".to_string(),
-                        to: "/a".to_string(),
+                        from: "/old".into(),
+                        to: "/a".into(),
                     };
-                    let got = service(&DISK).run(arg_0);
+                    let got = disk::run(arg_0);
                     got
                 }?;
             }
         }
         let out = {
-            let got = service(&DISK).run(op);
+            let got = disk::run(op);
             got
         }?;
         if let Some(fd) = sync_fd
@@ -2030,7 +2027,7 @@ impl Disk for SwapDisk {
         {
             if let Ok(SimOut::Meta(stat)) = {
                 let arg_0 = &SimOp::StatFd(fd);
-                let got = service(&DISK).run(arg_0);
+                let got = disk::run(arg_0);
                 got
             } {
                 if matches!(stat.kind, FileKind::Dir) {
@@ -2047,25 +2044,25 @@ impl Disk for SwapDisk {
     }
     fn crash(&self, seed: u64) {
         {
-            let got = service(&DISK).crash(seed);
+            let got = disk::crash(seed);
             got
         }
     }
     fn crash_from(&self, t: &mut Tape) {
         {
-            let got = service(&DISK).crash_from(t);
+            let got = disk::crash_from(t);
             got
         }
     }
     fn faults(&self, f: SimFsFaults) {
         {
-            let got = service(&DISK).faults(f);
+            let got = disk::faults(f);
             got
         }
     }
     fn faults_from(&self, t: &mut Tape, max_eio_op: u64, max_space: u64) {
         {
-            let got = service(&DISK).faults_from(t, max_eio_op, max_space);
+            let got = disk::faults_from(t, max_eio_op, max_space);
             got
         }
     }
@@ -2099,16 +2096,16 @@ fn dst_regress_7_changed_token_refresh_refuses_linked_mutable_wals_and_rejects_c
     for &kind in kinds.iter() {
         for &sc in cases.iter() {
             {
-                let _layer_0 = provide(&DISK, DrDisk::provide());
+                let _layer_0 = provide_disk(DrDisk::provide());
 
                 {
                     let _layer_0 = provide(&SWAP_CTRL, SwapCtrlMem::provide());
 
                     {
-                        let _layer_0 = provide(&DISK, SwapDisk::provide());
+                        let _layer_0 = provide_disk(SwapDisk::provide());
 
                         {
-                            let _layer_0 = provide(&FS, SimFsLayer::provide());
+                            let _layer_0 = heme_rt::sys::SimFs::provide();
 
                             fs::make_dir_all("/a")?;
                             fs::make_dir_all("/b")?;
@@ -2276,16 +2273,16 @@ fn dst_regress_8_exclusive_wal_creation_rejects_directory_swap_and_swap_and_rest
     for &cp in paths.iter() {
         for &mode in modes.iter() {
             {
-                let _layer_0 = provide(&DISK, DrDisk::provide());
+                let _layer_0 = provide_disk(DrDisk::provide());
 
                 {
                     let _layer_0 = provide(&SWAP_CTRL, SwapCtrlMem::provide());
 
                     {
-                        let _layer_0 = provide(&DISK, SwapDisk::provide());
+                        let _layer_0 = provide_disk(SwapDisk::provide());
 
                         {
-                            let _layer_0 = provide(&FS, SimFsLayer::provide());
+                            let _layer_0 = heme_rt::sys::SimFs::provide();
 
                             fs::make_dir_all("/a")?;
                             fs::make_dir_all("/b")?;
@@ -2366,16 +2363,16 @@ fn dst_regress_9_parent_dir_sync_rejects_directory_swap_including_hard_linked_wa
         for &link_mode in links.iter() {
             for &recovery in recoveries.iter() {
                 {
-                    let _layer_0 = provide(&DISK, DrDisk::provide());
+                    let _layer_0 = provide_disk(DrDisk::provide());
 
                     {
                         let _layer_0 = provide(&SWAP_CTRL, SwapCtrlMem::provide());
 
                         {
-                            let _layer_0 = provide(&DISK, SwapDisk::provide());
+                            let _layer_0 = provide_disk(SwapDisk::provide());
 
                             {
-                                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                                 fs::make_dir_all("/a")?;
                                 fs::make_dir_all("/b")?;

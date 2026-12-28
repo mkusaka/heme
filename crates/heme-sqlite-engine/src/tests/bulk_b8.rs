@@ -9,7 +9,7 @@ use super::*;
 pub fn b8_run(dir: &str, db: &str, sql: &str) -> Result<String, Error> {
     let path = format!("{dir}/out");
     let fd = fs::open(&path, OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     if let Err(e) = 'try_1: {
         let _ = match execute_script_in(db, sql, false, raw, dir) {
             Ok(v) => v,
@@ -17,10 +17,10 @@ pub fn b8_run(dir: &str, db: &str, sql: &str) -> Result<String, Error> {
         };
         Ok(())
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         return Err(e);
     }
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let bytes = fs::read(&path).map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_else(|_| "<bad>".to_string()))
 }
@@ -190,7 +190,7 @@ fn b8_vacuum_main_at_512_4096_and_65536_byte_pages_empties_a_real_freelist() -> 
 /// Run sql against the simulated /db.
 pub fn b8_sim(sql: &str) -> Result<String, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     if let Err(e) = 'try_2: {
         let _ = match execute_script("/db", sql, false, raw) {
             Ok(v) => v,
@@ -198,10 +198,10 @@ pub fn b8_sim(sql: &str) -> Result<String, Error> {
         };
         Ok(())
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         return Err(e);
     }
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let bytes = fs::read("/out").map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default())
 }
@@ -228,14 +228,14 @@ fn b8_vacuum_main_failing_at_any_write_or_sync_of_a_multi_run_batch_leaves_the_o
             break;
         }
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
 
             let done = {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 fs::write("/db", &db)?;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: cut,
                         space: 0,
                         eintr_mask: 0,
@@ -250,7 +250,7 @@ fn b8_vacuum_main_failing_at_any_write_or_sync_of_a_multi_run_batch_leaves_the_o
                 };
                 let ran = b8_sim("VACUUM MAIN");
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -270,11 +270,11 @@ fn b8_vacuum_main_failing_at_any_write_or_sync_of_a_multi_run_batch_leaves_the_o
             }
             finished = done;
             {
-                let got = service(&DISK).crash(cut);
+                let got = disk::crash(cut);
                 got
             };
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 // VACUUM never changes content: old or new image, same rows.
                 assert_eq!(&*b8_sim(B8_DIGEST)?, &*digest);
@@ -819,14 +819,14 @@ fn b8b_truncated_spool_fails_cleanly_and_simdisk_eio_at_protects_spilled_create_
             break;
         }
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
 
             let done = {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 fs::write("/db", &db)?;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: cut,
                         space: 0,
                         eintr_mask: 0,
@@ -841,7 +841,7 @@ fn b8b_truncated_spool_fails_cleanly_and_simdisk_eio_at_protects_spilled_create_
                 };
                 let ran = b8_sim("CREATE INDEX t_v ON t(v)");
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -861,11 +861,11 @@ fn b8b_truncated_spool_fails_cleanly_and_simdisk_eio_at_protects_spilled_create_
             }
             finished = done;
             {
-                let got = service(&DISK).crash(cut);
+                let got = disk::crash(cut);
                 got
             };
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 assert_eq!(&*b8_sim(check_sql)?, &*digest);
                 // The index is absent or complete: every row is reachable through it.

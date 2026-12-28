@@ -6,9 +6,9 @@ use super::*;
 pub fn ss_t_run_with(dir: &str, sql: &str, mode: WalClose) -> Result<String, Error> {
     let path = format!("{dir}/out");
     let fd = fs::open(&path, OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     let ran = execute_script_with(&format!("{dir}/db"), sql, false, raw, dir, mode);
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let _ = ran?;
     let bytes = fs::read(&path).map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_else(|_| "<bad>".to_string()))
@@ -166,7 +166,7 @@ fn windows_wal_writers_keep_the_main_lock_pin_an_idle_index_and_refuse_invalid_o
             let peer = fs::open(&format!("{dir}/db-shm"), OpenHow::ReadWrite)?;
             let _peer_guard = Scoped::new(peer, close_quiet);
             assert!(guard_try_slot(
-                peer.0,
+                peer.raw,
                 FlockMode::RangeShared {
                     start: GUARD_SQLITE_SHM_DMS,
                     len: 1
@@ -1000,7 +1000,7 @@ fn session_update_compiles_the_slot_skipping_index_set() -> TestResult {
 
 pub fn ss_t_stream(dir: &str, sql: &str) -> Result<String, Error> {
     let fd = fs::open(&format!("{dir}/stream"), OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     let db = Database::open(&format!("{dir}/db"));
     let ran = match db {
         Ok(mut d) => {
@@ -1010,7 +1010,7 @@ pub fn ss_t_stream(dir: &str, sql: &str) -> Result<String, Error> {
         }
         Err(e) => Err(e),
     };
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     if let Err(e) = ran {
         return Err(e);
     }
@@ -1064,14 +1064,14 @@ fn session_execute_script_and_execute_script_in_agree_and_refuse_bad_descriptors
     let big = ss_t_run(dir, "SELECT name, v FROM t ORDER BY v DESC")?;
     assert!(big.len() > 30000 && big.starts_with("n3000\t30000\n"));
     let fd = fs::open(&format!("{dir}/plain"), OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     let ran = execute_script(
         &format!("{dir}/db"),
         "SELECT name, v FROM t ORDER BY v DESC",
         false,
         raw,
     );
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let done = match ran {
         Ok(v) => v,
         Err(e) => return Err(e.into()),
@@ -1488,9 +1488,9 @@ pub fn ss_t_same_rows(a: &RowSet, b: &RowSet) -> bool {
 
 pub fn ss_t_stream_db(db: &mut Database, out_path: &str, sql: &str) -> Result<String, Error> {
     let fd = fs::open(out_path, OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     let ran = db.write_tsv(sql, false, raw);
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     if let Err(e) = ran {
         return Err(e);
     }
@@ -1855,10 +1855,10 @@ fn outcome_ran_reports_whether_a_statement_executed_on_database_exec_and_script_
 -> TestResult {
     {
         let _fs = MemRoot::new();
-        let _layer_1 = provide(&STDIO, Capture::provide());
-        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
+        let _layer_1 = heme_rt::sys::stdio::Capture::provide();
+        let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
-        service(&STDIO).clear();
+        stdout::clear_stdout();
         for &s in [
             "",
             "  \t\r\n",
@@ -1871,17 +1871,17 @@ fn outcome_ran_reports_whether_a_statement_executed_on_database_exec_and_script_
             let res = execute_script_stdio("/empty.db", s, false, "")?;
             assert!(!res.ran);
             assert!(!fs::exists("/empty.db")?);
-            assert_eq!(&*service(&STDIO).written_text()?, "");
+            assert_eq!(&*stdout::stdout_text()?, "");
             let out_fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
-            let raw = out_fd.0;
+            let raw = out_fd.raw;
             let res_in = match execute_script_in("/empty2.db", s, false, raw, "") {
                 Ok(v) => v,
                 Err(e) => {
-                    close_quiet(Fd(raw));
+                    close_quiet(Fd { raw });
                     return Err(e.into());
                 }
             };
-            close_quiet(Fd(raw));
+            close_quiet(Fd { raw });
             assert!(!res_in.ran);
             assert!(!fs::exists("/empty2.db")?);
         }
@@ -1913,24 +1913,24 @@ fn outcome_ran_reports_whether_a_statement_executed_on_database_exec_and_script_
         }
         let created = Database::open_writer("/ran.db", "")?;
         Database::close(created);
-        service(&STDIO).clear();
+        stdout::clear_stdout();
         let one = execute_script_stdio("/ran.db", "SELECT 1", false, "")?;
         assert!(one.ran);
-        assert_eq!(&*service(&STDIO).written_text()?, "1\n");
-        service(&STDIO).clear();
+        assert_eq!(&*stdout::stdout_text()?, "1\n");
+        stdout::clear_stdout();
         let lead = execute_script_stdio("/ran.db", "/* lead */ ; SELECT 1 WHERE 0", false, "")?;
         assert!(lead.ran);
-        assert_eq!(&*service(&STDIO).written_text()?, "");
+        assert_eq!(&*stdout::stdout_text()?, "");
         let out_fd2 = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
-        let raw2 = out_fd2.0;
+        let raw2 = out_fd2.raw;
         let ran_in = match execute_script_in("/ran.db", "SELECT 1", false, raw2, "") {
             Ok(v) => v,
             Err(e) => {
-                close_quiet(Fd(raw2));
+                close_quiet(Fd { raw: raw2 });
                 return Err(e.into());
             }
         };
-        close_quiet(Fd(raw2));
+        close_quiet(Fd { raw: raw2 });
         assert!(ran_in.ran);
         Ok(())
     }

@@ -147,46 +147,12 @@ sqlite3 n.db "PRAGMA integrity_check"   # ok
 ## Hand edits
 
 - `src/engine.rs` passes the engine on, and turns the texts of its errors and plans into those of `heme-rt`.
-- 21 translated tests have `#[ignore]`, see the test map.
 
 ## Test map
 
-`apps/bsqlite/main_tests.blood` has 28 tests. The engine still has a runtime of its own, so it does not see the files, clock and streams that a translated test puts in place of the real ones. Until it shares `heme-rt`:
+All 28 tests of `apps/bsqlite/main_tests.blood` run as `blood2rs` writes them, in `src/tests/main.rs`. The engine takes its files, clock and streams from the services of `heme-rt`, so a test puts files in memory, a simulated disk, or a captured output in their place.
 
-- "translated": the test runs as `blood2rs` writes it, in `src/tests/main.rs`. These tests end before the engine is reached.
-- "binary": the same inputs and assertions in `tests/main_tests.rs`, run with the real program and real files. The translated form is there too, with `#[ignore]`.
-- "not ported": needs a service that a separate process cannot be given. The translated form waits with `#[ignore]`.
-
-| Test | State |
-|---|---|
-| help and version print and exit 0, and a broken stdout is a quiet success | translated |
-| help prints the user-facing description without the internal switch comment | translated |
-| a failed help or version write is an i/o failure | translated |
-| duplicate, malformed and unknown flags and missing or extra operands are usage | translated |
-| empty stdin and empty SQL are silent and do not create a database | binary |
-| each :memory: script gets a fresh private database | binary |
-| SQL dates use the time each run starts | not ported: needs a clock that the test sets |
-| two positionals run one query, and -- keeps them positional | binary |
-| a query error and an unreadable database exit 1 | binary |
-| plan writes exactly one plan line to stderr and nothing to stdout | binary |
-| plan stays silent on empty, comment-only and semicolon-only scripts without opening the database | binary |
-| a multi-row answer reaches stdout through Stdio byte for byte, and its stage leaves nothing behind | binary |
-| a normal answer goes from memory to stdout and never touches the temp directory | binary |
-| an answer past 64 KiB spills under the temp directory and replays byte for byte | binary |
-| --header puts the column names first | binary |
-| with no SQL operand the script is read from stdin | binary |
-| SQL that is not UTF-8 or carries a NUL is usage and exits 2 | translated |
-| a SQL or runtime failure exits 1, says why on stderr, and prints no partial answer | binary |
-| a broken stdout ends a query quietly, and a full one is an i/o failure | binary |
-| an answer of up to 64 KiB ending in a number never needs the temp directory | binary |
-| engine Usage from SQL semantics exits 1, not the CLI's usage 2 | binary |
-| a spilled answer to a broken stdout is a quiet success that leaves nothing behind | binary |
-| a repeated flag is refused once, with the standard duplicate block | translated |
-| the public typed and descriptor APIs agree on binary binds and descriptor ownership | not ported: tests the library interface of `pkg/bsqlite` with the services of `std` |
-| bsqlite entry fails closed on non-UTF-8 argv via Env.Test before creating or touching U+FFFD sibling DB | translated |
-| an exact 65536-byte SELECT followed by a 0-byte DML statement needs no temp dir | binary |
-| read-only CLI batches allow BEGIN and SAVEPOINT without taking a writer lease | binary |
-| a full disk prints database or disk is full on stderr and exits 1 | not ported: needs a simulated disk |
+`tests/main_tests.rs` has 25 of them once more, run with the real program on real files.
 
 ## Verification
 
@@ -236,6 +202,7 @@ A comparison on macOS has 261 cases: reads, writes, WAL, FTS5, window functions,
 - **Two kinds of expressions** need up to 4% more instructions since the functions of `std` come from `heme-rt`. Their source did not change:
   - A sum of 59 columns needs about 12 instructions more for each operator. The compiler now calls a function that frees values, where it used to expand it in place. It still needs 0.79 times the instructions of Blood.
   - `a || b` needs about 3% more, and 0.75 to 0.84 times those of Blood. Appending to a new buffer takes 0.64 times the instructions of Blood by itself, before 0.57. That is *likely* the reason.
+- **The start** takes about 0.5 million instructions more since files and the clock come from `heme-rt`, 3% of a command that does nothing else: the system has to find eight more of its functions for the program. It is 1.02 times the start of Blood.
 - **Memory:** up to 17% more than Blood for subqueries that look up many rows, `UNION` and `EXCEPT` of large tables, `INSERT ... SELECT`, and upserts.
 
 A script that repeats a statement does not grow without end. Peak memory footprint in MB, for one statement and for 64, the lower of two runs. The last column is the engine with `heme_alloc::Heap`, which does not keep small blocks:

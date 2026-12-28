@@ -557,10 +557,10 @@ fn database_transaction_rolls_back_on_deferred_fk_commit_failure_and_preserves_p
     // Poisoned connection: COMMIT EIO poisons the pager so ROLLBACK fails Error.Io,
     // yet the primary ErgAppErr from body is preserved.
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/erg_poison.db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -570,7 +570,7 @@ fn database_transaction_rolls_back_on_deferred_fk_commit_failure_and_preserves_p
             let primary: u64 = match db.transaction(|tx: &mut Database| {
                 let _ = tx.exec_params("UPDATE q SET k = ?", &[OwnedVal::Int(1)])?;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 1,
                         space: 0,
                         eintr_mask: 0,

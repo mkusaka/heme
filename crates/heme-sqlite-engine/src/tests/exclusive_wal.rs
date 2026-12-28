@@ -868,7 +868,7 @@ fn exclusive_wal_failed_sync_after_empty_truncate_poisons_pager() -> TestResult 
         let _ = fs::write_at(wfd, 0, &torn)?;
         assert!(fs::stat(&format!("{path}-wal"))?.len > WAL_HEADER_LEN);
         let failed = {
-            let _layer_0 = provide(&FS, W8xSyncFailFs::provide());
+            let _layer_0 = provide_fs(W8xSyncFailFs::provide());
 
             match 'try_12: {
                 let _ = match checkpoint(&mut db.session.pager, Checkpoint::Truncate) {

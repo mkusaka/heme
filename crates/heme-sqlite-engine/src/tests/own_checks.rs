@@ -50,7 +50,7 @@ fn a_query_result_allocates_one_vector_per_row() -> TestResult {
 #[test]
 fn a_script_answer_allocates_nothing_per_row() -> TestResult {
     let _fs = MemRoot::new();
-    let _out = provide(&STDIO, Capture::provide());
+    let _out = heme_rt::sys::stdio::Capture::provide();
     table_with(3000)?;
     let run = |sql: &str| -> Result<u64, Error> {
         execute_script_stdio("/n", sql, false, "/")?;

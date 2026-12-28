@@ -105,10 +105,10 @@ pub fn w8_tail_u64(line: &str) -> u64 {
 fn vacuum_deferred_shrink_skips_untouched_tail_in_journal_keeps_sync_order_and_recovers_trailing_bytes()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let mut old_pages = 0i64;
             let mut new_pages = 0i64;
@@ -224,15 +224,15 @@ fn vacuum_simfs_eio_at_crash_at_every_write_sync_unlink_truncate_leaves_old_or_n
             break;
         }
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
 
             let done = {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &seeded)?;
                 let mut db = Database::open_writer("/db", "/")?;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: cut,
                         space: 0,
                         eintr_mask: 0,
@@ -247,7 +247,7 @@ fn vacuum_simfs_eio_at_crash_at_every_write_sync_unlink_truncate_leaves_old_or_n
                 };
                 let ran = db.exec("VACUUM MAIN");
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -268,11 +268,11 @@ fn vacuum_simfs_eio_at_crash_at_every_write_sync_unlink_truncate_leaves_old_or_n
             }
             finished = done;
             {
-                let got = service(&DISK).crash(cut);
+                let got = disk::crash(cut);
                 got
             };
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let q = Database::open_writer("/db", "/")?;
                 let mut q_scope = Scoped::new(q, Database::close);
@@ -420,10 +420,10 @@ fn uj_record_run_bulk_preimage_read_handles_non_resident_bands_with_partial_pool
 fn vacuum_normal_shrink_retains_tail_preimages_when_crash_keeps_journal_entry_and_truncated_main()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let mut old_pages = 0i64;
             let mut new_pages = 0i64;
@@ -464,7 +464,7 @@ fn vacuum_normal_shrink_retains_tail_preimages_when_crash_keeps_journal_entry_an
             // truncate of main (1).
             let mut tape = Tape::replaying_strict(&[0, 0, 1]);
             {
-                let got = service(&DISK).crash_from(&mut tape);
+                let got = disk::crash_from(&mut tape);
                 got
             };
             assert!(lp_exists("/db-journal")?);

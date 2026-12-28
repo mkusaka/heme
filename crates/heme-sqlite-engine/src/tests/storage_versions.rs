@@ -1065,17 +1065,17 @@ pub fn lp_last(lines: &[String], pat: &str) -> u64 {
 fn trace_disk_logs_durable_effects_by_opened_path_and_counts_faults_from_the_request() -> TestResult
 {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let fd = fs::open("/f", OpenHow::CreateNew)?;
             let _fd_guard = Scoped::new(fd, close_quiet);
             write_exact(fd, 0, b"abc")?;
             fs::sync(fd, SyncMode::Stable)?;
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 2,
                     space: 0,
                     eintr_mask: 0,

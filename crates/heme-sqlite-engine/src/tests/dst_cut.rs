@@ -166,7 +166,7 @@ pub fn dst_wal_ref() -> DstWalRef {
 
 pub fn dst_enable_subsector_tear() {
     {
-        let got = service(&DISK).faults(SimFsFaults {
+        let got = disk::faults(SimFsFaults {
             eio_at: 0,
             space: 0,
             subsector_tear: true,
@@ -451,17 +451,14 @@ impl CutSweepTarget for DstRollbackTarget {
 #[test]
 fn dst_1_wal_commit_survives_sim_fs_cut_sweep_across_every_cut_edge() -> TestResult {
     let sweep = {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
-        let _layer_1 = provide(&FS, SimFsLayer::provide());
-        let _layer_2 = provide(&CUT_SWEEP_TARGET, DstWalCommitTarget::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
+        let _layer_1 = heme_rt::sys::SimFs::provide();
+        let _layer_2 = provide_target(DstWalCommitTarget::provide());
 
         sim_fs_cut_sweep()?
     };
     assert!(
-        sweep.baseline()
-            && sweep.passed()
-            && sweep.edges() >= 2
-            && sweep.checks() > sweep.edges() * 2
+        sweep.baseline() && sweep.passed() && sweep.edges >= 2 && sweep.checks > sweep.edges * 2
     );
     Ok(())
 }
@@ -469,17 +466,14 @@ fn dst_1_wal_commit_survives_sim_fs_cut_sweep_across_every_cut_edge() -> TestRes
 #[test]
 fn dst_1_wal_truncate_checkpoint_survives_sim_fs_cut_sweep_across_every_cut_edge() -> TestResult {
     let sweep = {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
-        let _layer_1 = provide(&FS, SimFsLayer::provide());
-        let _layer_2 = provide(&CUT_SWEEP_TARGET, DstWalCheckpointTarget::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
+        let _layer_1 = heme_rt::sys::SimFs::provide();
+        let _layer_2 = provide_target(DstWalCheckpointTarget::provide());
 
         sim_fs_cut_sweep()?
     };
     assert!(
-        sweep.baseline()
-            && sweep.passed()
-            && sweep.edges() >= 2
-            && sweep.checks() > sweep.edges() * 2
+        sweep.baseline() && sweep.passed() && sweep.edges >= 2 && sweep.checks > sweep.edges * 2
     );
     Ok(())
 }
@@ -487,17 +481,14 @@ fn dst_1_wal_truncate_checkpoint_survives_sim_fs_cut_sweep_across_every_cut_edge
 #[test]
 fn dst_1_rollback_journal_commit_survives_sim_fs_cut_sweep_across_every_cut_edge() -> TestResult {
     let sweep = {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
-        let _layer_1 = provide(&FS, SimFsLayer::provide());
-        let _layer_2 = provide(&CUT_SWEEP_TARGET, DstRollbackTarget::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
+        let _layer_1 = heme_rt::sys::SimFs::provide();
+        let _layer_2 = provide_target(DstRollbackTarget::provide());
 
         sim_fs_cut_sweep()?
     };
     assert!(
-        sweep.baseline()
-            && sweep.passed()
-            && sweep.edges() >= 2
-            && sweep.checks() > sweep.edges() * 2
+        sweep.baseline() && sweep.passed() && sweep.edges >= 2 && sweep.checks > sweep.edges * 2
     );
     Ok(())
 }

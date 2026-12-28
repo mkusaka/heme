@@ -469,7 +469,11 @@ fn guard_a_word_past_a_live_map_s_end_falls_back_to_the_descriptor_instead_of_re
         let fd = fs::open("/shm", OpenHow::Read).map_err(|_| Error::Io)?;
         let mut maps = no_shm_maps();
         maps.push(ShmMap::ReadOnly {
-            id: FileId { dev: 0, ino: 0 },
+            id: FileId {
+                dev: 0,
+                low: 0,
+                high: 0,
+            },
             map: SharedReadMap::from_bytes(&mapped),
         });
         let mut scratch = Bytes::new();
@@ -703,9 +707,6 @@ impl SgLockFs {
     }
 }
 impl FsLayer for SgLockFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
         match how {
             FlockMode::RangeExclusive { start, len } => {
@@ -776,7 +777,7 @@ pub fn sg_prepare_stale_mark(p: &mut Pager, hold_keep: bool) -> Result<(), AnyEr
     let none = no_shm_maps();
     let mut none_scope = Scoped::new(none, drop_shm_maps);
     let none = &mut *none_scope;
-    let fd = Fd(shm.raw);
+    let fd = Fd { raw: shm.raw };
     for i in 1u64..GUARD_SHM_READERS {
         assert!(guard_try_lock(
             fd,
@@ -822,7 +823,7 @@ fn guard_abandon_slot_surfaces_downgrade_and_unlock_failures_without_retrying() 
         let _layer_1 = provide(&SG_LOCK_CTRL, SgLockCtrlMem::provide());
 
         {
-            let _layer_0 = provide(&FS, SgLockFs::provide());
+            let _layer_0 = provide_fs(SgLockFs::provide());
 
             let mut b = published_three();
             fs::write("/marked", &test_bytes(&b))?;
@@ -967,7 +968,7 @@ fn guard_repin_poisons_pager_only_when_abandoning_a_slot_lock_fails() -> TestRes
         let _layer_1 = provide(&SG_LOCK_CTRL, SgLockCtrlMem::provide());
 
         {
-            let _layer_0 = provide(&FS, SgLockFs::provide());
+            let _layer_0 = provide_fs(SgLockFs::provide());
 
             let none = no_shm_maps();
             let mut none_scope = Scoped::new(none, drop_shm_maps);
@@ -1075,7 +1076,7 @@ fn guard_post_commit_repin_keeps_poisoned_state_on_lost_slot_unlock() -> TestRes
         let _layer_1 = provide(&SG_LOCK_CTRL, SgLockCtrlMem::provide());
 
         {
-            let _layer_0 = provide(&FS, SgLockFs::provide());
+            let _layer_0 = provide_fs(SgLockFs::provide());
 
             let setup = "CREATE TABLE t(k INTEGER PRIMARY KEY, v INT); PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO t VALUES(1, 10); INSERT INTO t VALUES(2, 20)";
             // Failed provisional unlock during post-commit descriptor-based WAL
@@ -1261,7 +1262,7 @@ fn guard_idle_recovery_of_a_pre_existing_non_empty_shm_still_requires_main_alone
             let peer = fs::open("/idle.db", OpenHow::Read)?;
             let _peer_guard = Scoped::new(peer, close_quiet);
             assert!(guard_try_slot(
-                peer.0,
+                peer.raw,
                 FlockMode::RangeShared {
                     start: GUARD_LOCK_START,
                     len: GUARD_LOCK_LEN
@@ -1336,10 +1337,10 @@ fn guard_reset_index_for_generation_poisons_pager_and_clears_wal_token_on_mid_re
     }
     for &cut in [1u64, 2u64].iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let _ = write_test_script(
                     "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(x); INSERT INTO t VALUES(1)",
@@ -1357,7 +1358,7 @@ fn guard_reset_index_for_generation_poisons_pager_and_clears_wal_token_on_mid_re
                         && !matches!(db.session.pager.phase, Phase::Poisoned)
                 );
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: cut,
                         space: 0,
                         eintr_mask: 0,
@@ -1372,7 +1373,7 @@ fn guard_reset_index_for_generation_poisons_pager_and_clears_wal_token_on_mid_re
                 };
                 let res = reset_index_for_generation(&mut db.session.pager);
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -1730,7 +1731,7 @@ fn guard_read_prefix_rejects_a_torn_header_through_read_only_and_read_write_mapp
         let rw_maps: Vec<ShmMap> = vec![ShmMap::ReadWrite { id, map: rw }];
         let mut rw_maps_scope = Scoped::new(rw_maps, drop_shm_maps);
         let rw_maps = &mut *rw_maps_scope;
-        let ro = SharedReadMap::map(fd)?;
+        let ro = map_shm_ro(fd)?;
         assert!(true);
         let ro_maps: Vec<ShmMap> = vec![ShmMap::ReadOnly { id, map: ro }];
         let mut ro_maps_scope = Scoped::new(ro_maps, drop_shm_maps);
@@ -1969,12 +1970,12 @@ impl SgShmRaceControl for SgShmRaceControlMemory {
 /// Register the first peer descriptor for an armed scenario, closing any
 /// unexpected duplicate without overwriting the original peer identity.
 pub fn sg_save_race_peer(peer: Fd, id: Option<FileId>) {
-    let raw = peer.0;
+    let raw = peer.raw;
     if !{
         let got = service(&SG_SHM_RACE_CONTROL).record_peer(raw, id);
         got
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
     }
 }
 
@@ -2042,7 +2043,7 @@ impl FsLayer for SgShmRaceFs {
                         let got = service(&SG_SHM_RACE_CONTROL).record_fault(SgFaultKind::Reopen);
                         got
                     };
-                    return Err(io_of(libc::EIO, path));
+                    return Err(io_error(IoKind::Other(libc::EIO), path));
                 }
                 SgShmRaceMode::PopulateOnReopen => sg_populate_live_peer(path)?,
                 SgShmRaceMode::Off
@@ -2157,7 +2158,7 @@ impl FsLayer for SgShmRaceFs {
                         let got = service(&SG_SHM_RACE_CONTROL).record_fault(SgFaultKind::Truncate);
                         got
                     };
-                    return Err(io_of(libc::EIO, &target));
+                    return Err(io_error(IoKind::Other(libc::EIO), &target));
                 }
             }
         }
@@ -2193,7 +2194,7 @@ pub fn sg_close_race_peer() {
         got
     };
     if raw >= 0 {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
     }
 }
 
@@ -2213,7 +2214,7 @@ pub fn sg_classify_create_shm(shm: &str, mode: SgShmRaceMode) -> Result<SgShmOpe
         got
     };
     let result: Result<_, Error> = (|| {
-        let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+        let _layer_0 = provide_fs(SgShmRaceFs::provide());
 
         match guard_create_shm(shm, ShmCreate::Required)? {
             ShmOpen::Created(file) => {
@@ -2250,7 +2251,7 @@ pub fn sg_assert_live_adoption(
     };
     let result: Result<_, AnyError> = (|| {
         {
-            let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+            let _layer_0 = provide_fs(SgShmRaceFs::provide());
 
             let p = acquire(&db, Access::Reader, "")?;
             let Guard::Live(pin) = p.lease.guard else {
@@ -2375,7 +2376,7 @@ fn guard_never_unlinks_a_newly_created_shm_adopted_by_a_racing_peer() -> TestRes
         };
         let result: Result<_, AnyError> = (|| {
             {
-                let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+                let _layer_0 = provide_fs(SgShmRaceFs::provide());
 
                 let busy = match 'try_20: {
                     let p = match acquire(&short_db, Access::Reader, "") {
@@ -2412,7 +2413,7 @@ fn guard_never_unlinks_a_newly_created_shm_adopted_by_a_racing_peer() -> TestRes
                 got
             };
             {
-                let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+                let _layer_0 = provide_fs(SgShmRaceFs::provide());
 
                 let failed_io = match 'try_21: {
                     let p = match acquire(&io_db, Access::Reader, "") {
@@ -2471,7 +2472,7 @@ fn claim_wal_index_removes_a_failed_fresh_shm_only_while_holding_exclusive_locks
             got
         };
         {
-            let _layer_0 = provide(&FS, SgShmRaceFs::provide());
+            let _layer_0 = provide_fs(SgShmRaceFs::provide());
 
             assert!(matches!(
                 db.exec("PRAGMA journal_mode=WAL;"),

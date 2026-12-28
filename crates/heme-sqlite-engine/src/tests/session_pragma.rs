@@ -811,9 +811,9 @@ fn pragma_integrity_check_verifies_2049_row_out_of_order_indexes_on_read_only_co
             if n == 2049 {
                 let out_path = "/ic-script-2049.out";
                 let fd = fs::open(out_path, OpenHow::Truncate).map_err(|_| Error::Io)?;
-                let raw = fd.0;
+                let raw = fd.raw;
                 let res = execute_script(&path, "PRAGMA integrity_check", false, raw);
-                close_quiet(Fd(raw));
+                close_quiet(Fd { raw });
                 let _ = res?;
                 let out_bytes = fs::read(out_path).map_err(|_| Error::Io)?;
                 assert_eq!(&*bytes_to_str(&out_bytes)?, "ok\n");

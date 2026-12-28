@@ -5,7 +5,7 @@ Port of Blood's `pkg/bsqlite` to Rust. Crate: `crates/heme-sqlite-engine`. It is
 ## Status
 
 - Every file the CLI can reach is translated.
-- 1,582 of the 1,644 upstream tests in scope are ported and pass. The Test map lists the other 62 with the reason for each; 58 of them need the C interface.
+- 1,584 of the 1,644 upstream tests in scope are ported and pass. The Test map lists the other 60 with the reason for each; 58 of them need the C interface.
 - The ported tests include power loss, I/O errors, a full disk and lock races, on a simulated disk, and Blood's allocation budgets.
 - `hsqlite` still uses `rusqlite`. See Limits for databases that would stop working with this engine.
 
@@ -111,7 +111,7 @@ Replacements in `rt`:
 | `str` for column labels and short spellings | `compact_str::CompactString`. It has the size of `String` and keeps 24 bytes inside; Blood keeps 23. Chosen over `smol_str` because the code edits these strings. |
 | Sorts with a comparison, and the rest of what is not translated | functions of Rust's library, with measurements in [hsqlite](hsqlite.md#functions-of-bloods-std-and-what-stands-for-them) |
 | The address of an allocated box, which tells connections apart | a counter |
-| Read-write shared map registry | `Arc` and `Weak` around one mapping |
+| Files, standard output, clock, shared mappings (`std.sys`) | the services of [`heme-rt`](heme-rt.md). `src/rt/fs.rs` and `src/rt/shm.rs` only pass them on |
 
 ## Checks that must stay
 
@@ -299,11 +299,9 @@ The crate allows the style lints that ask for a different arithmetic or control 
 
 Each Blood `test` is one Rust test with the same inputs and assertions. Differences:
 
-- Blood's `MemFs` is a private temporary directory. A test that reaches a path outside its own directory fails.
-- `std.test` and `std.sim` are hand-written in `src/rt/{testing,layers,sim,tape}.rs`. The simulated disk (`src/rt/sim.rs`) panics on what it leaves out: symbolic links, volatile ordered flushes, and a crash after a file moved to another directory. No upstream test needs these. Pending directory renames land together, where Blood lands only the connected ones.
+- Files in memory, the simulated disk, the captured output, the clock that stands still, and the recorded choices of property tests are those of [`heme-rt`](heme-rt.md), translated from Blood. A layer of a test that defines only some calls stands in front of them through `Front` in `src/rt/layers.rs`, which hands on the others.
 - A failing property test prints its choices. Blood also shrinks them.
 - A test that takes a seed runs with seeds 0 to 3.
-- `MemFs` files report the real device number, where Blood reports 0.
 - The two `wal_concurrency` tests with a second task use a thread.
 - `size_of::<ExprNode>()` may be at most 72. Blood asserts exactly 72, which is its own layout. The test guards against growth, and Rust packs the node into 56.
 - Tests that call `sqlite3` first ask for stock defaults (`persist_wal` 0, `auto_vacuum` 0, schema format 4), because vendor builds change them.
@@ -409,7 +407,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `tcl_parity_c_tests.blood` | 9 | T8 | `src/tests/tcl_parity_c.rs` | 9 |  |
 | `tcl_parity_d_tests.blood` | 14 | T8 | `src/tests/tcl_parity_d.rs` | 14 |  |
 | `tcl_parity_tests.blood` | 9 | T8 | `src/tests/tcl_parity.rs` | 8 | 1: pending |
-| `transaction_tests.blood` | 37 | T6 | `src/tests/transaction.rs` | 34 | 3: pending |
+| `transaction_tests.blood` | 37 | T6 | `src/tests/transaction.rs` | 36 | 1: pending |
 | `tree/bulk/pack_tests.blood` | 6 | T2 | `src/tests/tree_bulk_pack.rs` | 6 |  |
 | `tree/bulk_tests.blood` | 27 | T2 | `src/tests/tree_bulk.rs` | 27 |  |
 | `tree/node_tests.blood` | 14 | T2 | `src/tests/tree_node.rs` | 14 |  |
@@ -429,7 +427,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `write/mutation_tests.blood` | 61 | T7 | `src/tests/write_mutation.rs` | 61 |  |
 | `write/upsert_tests.blood` | 14 | T7 | `src/tests/write_upsert.rs` | 14 |  |
 | `write/view_tests.blood` | 5 | T7 | `src/tests/write_view.rs` | 5 |  |
-| **total** | **1683** | | | **1582** | 39 out of scope |
+| **total** | **1683** | | | **1584** | 39 out of scope |
 <!-- tests:end -->
 
 ### Tests that are not ported
@@ -482,8 +480,6 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `sql_dropin::dropin_changes_ffi_getters` | C interface: c_bs_changes |
 | `sql_dropin::dropin_audit_a6_ffi_counter_getters_gate_busy_and_poison` | C interface: c_bs_changes |
 | `tcl_parity::tcl_parity_leading_colon_named_parameters_explain_with_params_and_parenthesized_glob` | C interface: BSQLITE_OPEN_CREATE |
-| `transaction::file_identity_requires_a_known_complete_number_on_the_same_volume_independent_of_size` | Windows only: 128-bit file numbers |
-| `transaction::high_only_file_numbers_survive_reopen_and_an_upper_word_swap_refuses_the_locked_name` | Windows only: 128-bit file numbers |
 | `transaction::transaction_savepoint_rollback_preserves_write_txn_state_across_memory_delete_and_wal` | uses check_savepoint_txn_state: C interface: BSQLITE_OPEN_CREATE |
 | `wal_shm_rw::wal_shm_map_another_package_can_read_a_borrowed_map_but_cannot_project_either_database_field` | runs the Blood compiler to check Blood's field visibility |
 | `write_fast_dml::fa_put_int_buf_and_mu_account_ints_guards_and_fast_append_ints_sql_parity` | C interface: ChildCall |

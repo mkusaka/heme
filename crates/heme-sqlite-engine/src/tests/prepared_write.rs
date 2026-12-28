@@ -810,10 +810,10 @@ fn prepared_close_without_finalizing_abandons_every_pending_row() -> TestResult 
 #[test]
 fn prepared_finalize_reports_a_late_publish_error_leaves_the_connection_close_only() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -823,7 +823,7 @@ fn prepared_finalize_reports_a_late_publish_error_leaves_the_connection_close_on
             let mut st = db.prepare("UPDATE t SET k=k+1 RETURNING k")?;
             let row = st.step(db);
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 1,
                     space: 0,
                     eintr_mask: 0,

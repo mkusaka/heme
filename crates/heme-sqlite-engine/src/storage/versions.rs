@@ -638,9 +638,7 @@ pub fn stage_init(p: &mut Pager, page: PageId, cause: WriteCause) -> Result<(), 
         WriteCause::Reuse => {
             let t = fetch(p, page, VisibilityAt::Current, ReadHint::Seek)?;
             p.io.fork.push_bytes(frame_view(&p.pool, t)?);
-            for i in page_header_off(page.raw)..g.usable {
-                p.io.fork[i as usize] = 0;
-            }
+            p.io.fork[page_header_off(page.raw) as usize..g.usable as usize].fill(0);
             Ok(())
         }
         WriteCause::Extend => {
@@ -649,9 +647,7 @@ pub fn stage_init(p: &mut Pager, page: PageId, cause: WriteCause) -> Result<(), 
             {
                 let t = fetch(p, page, VisibilityAt::Committed, ReadHint::Seek)?;
                 p.io.fork.push_bytes(frame_view(&p.pool, t)?);
-                for i in 0..g.usable {
-                    p.io.fork[i as usize] = 0;
-                }
+                p.io.fork[..g.usable as usize].fill(0);
                 Ok(())
             } else {
                 p.io.fork.resize(g.size as usize, 0);

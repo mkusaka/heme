@@ -660,7 +660,7 @@ pub fn shm_map_open(p: &mut Pager) -> Option<ShmMap> {
     if p.files.shm_rw && check_name(&p.files.shm_name, shm, LinkPolicy::Single).is_err() {
         return None;
     }
-    let fd = Fd(shm.raw);
+    let fd = Fd { raw: shm.raw };
     let rw = if p.files.shm_rw {
         shm_rw_map(fd)
     } else {
@@ -677,9 +677,9 @@ pub fn shm_map_open(p: &mut Pager) -> Option<ShmMap> {
         });
     }
     let _ = close_map(rw).ok();
-    match SharedReadMap::map(fd) {
+    match map_shm_ro(fd) {
         Ok(m) => {
-            if true && m.len() >= GUARD_SHM_PREFIX {
+            if m.is_live() && m.len() >= GUARD_SHM_PREFIX {
                 return Some(ShmMap::ReadOnly { id: shm.id, map: m });
             }
             let _ = close_map(m).ok();
@@ -725,7 +725,7 @@ pub fn shm_map_copy_out(m: &ShmMap, at: u64, dst: &mut [u8]) -> u64 {
 /// A read-write map of the index's whole regions, or the empty map when the
 /// descriptor is virtual or the host refuses (descriptor I/O stays correct).
 pub fn shm_rw_map(fd: Fd) -> SharedReadWriteMap {
-    match SharedReadWriteMap::map(fd) {
+    match map_shm_rw(fd) {
         Ok(m) => {
             if m.len() >= GUARD_SHM_REGION && m.len() % GUARD_SHM_REGION == 0 {
                 return m;
@@ -797,7 +797,7 @@ pub const GUARD_WAIT_MAX_NS: u64 = 10_000_000;
 
 pub fn guard_backoff_sleep(ns: u64) {
     if ns != 0 {
-        std::thread::sleep(std::time::Duration::from_nanos(ns));
+        heme_rt::sys::clock::sleep(heme_rt::Duration { ns: ns as i64 });
     }
 }
 
@@ -953,7 +953,7 @@ pub fn sample_published_in(p: &mut Pager, maps: &[ShmMap]) -> Result<Option<Publ
     } else {
         &maps[..0]
     };
-    let fd = Fd(shm.raw);
+    let fd = Fd { raw: shm.raw };
     match guard_read_index(fd, live, &mut p.io.index) {
         Ok(idx) => Ok(Some(idx.published)),
         Err(Error::Busy) => Ok(None),
@@ -1051,7 +1051,7 @@ pub fn repin_live_in(p: &mut Pager, deadline: u64, maps: &[ShmMap]) -> Result<()
     };
     let mut backoff = GUARD_WAIT_MIN_NS;
     loop {
-        let fd = Fd(raw);
+        let fd = Fd { raw };
         let got = guard_pin_live_keep(
             fd,
             rights,
@@ -1061,7 +1061,7 @@ pub fn repin_live_in(p: &mut Pager, deadline: u64, maps: &[ShmMap]) -> Result<()
             &mut p.io.confirm,
             &None,
         );
-        let _ = fd.0;
+        let _ = fd.raw;
         match got {
             Ok(SlotPin::Pinned(pin)) => {
                 let new_idx = read_lock_index(pin.slot) as u32;

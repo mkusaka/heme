@@ -407,7 +407,7 @@ fn durability_audit_p1_4_a_retire_that_fails_after_unlinking_the_log_poisons_the
         };
         let mut failed = false;
         {
-            let _layer_0 = provide(&FS, DaFaultFs::provide());
+            let _layer_0 = provide_fs(DaFaultFs::provide());
 
             failed = match 'try_8: {
                 match change_mode(p, MainMode::Rollback, &mut cfg) {
@@ -681,13 +681,10 @@ impl DaFaultFs {
     }
 }
 impl FsLayer for DaFaultFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
         fs::read(path)
     }
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
         fs::write(path, bytes)
     }
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
@@ -760,7 +757,7 @@ impl FsLayer for DaFaultFs {
         fs::sync_dir_os(dir)
     }
     fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
-        SharedReadMap::map(fd)
+        map_shm_ro(fd)
     }
 }
 
@@ -780,7 +777,7 @@ fn durability_audit_p2_3_ws_unlinked_leaves_no_orphan_scratch_name_when_verifica
         };
         let mut failed = false;
         {
-            let _layer_0 = provide(&FS, DaFaultFs::provide());
+            let _layer_0 = provide_fs(DaFaultFs::provide());
 
             failed = match 'try_11: {
                 match ensure_private(w, ScratchRole::Bodies) {

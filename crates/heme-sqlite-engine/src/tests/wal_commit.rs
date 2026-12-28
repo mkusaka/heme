@@ -177,10 +177,10 @@ fn wal_multi_frame_batch_commit_past_64_frames_256_kib_writes_valid_wal_and_rebu
 #[test]
 fn fresh_wal_under_normal_drains_header_before_parent_dir_and_before_frames() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let mut p = lp_open("/db", "/", 8)?;
@@ -232,10 +232,10 @@ fn fresh_wal_under_normal_drains_header_before_parent_dir_and_before_frames() ->
 fn simfs_eio_during_fresh_normal_wal_generation_resets_handoff_and_drains_parent_on_retry()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let mut init = lp_open("/db", "/", 8)?;
@@ -257,7 +257,7 @@ fn simfs_eio_during_fresh_normal_wal_generation_resets_handoff_and_drains_parent
             let mut failed = false;
             for eio_at in 1u64..8 {
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at,
                         space: 0,
                         eintr_mask: 0,
@@ -279,7 +279,7 @@ fn simfs_eio_during_fresh_normal_wal_generation_resets_handoff_and_drains_parent
                 };
                 {
                     let arg_0 = dr_clear();
-                    let got = service(&DISK).faults(arg_0);
+                    let got = disk::faults(arg_0);
                     got
                 };
                 if matches!(r, Err(_)) && matches!(p.files.wal, Some(_)) {
@@ -303,10 +303,10 @@ fn simfs_eio_during_fresh_normal_wal_generation_resets_handoff_and_drains_parent
 fn sample_published_mapped_and_validate_shm_frontier_propagate_eio_and_reject_torn_headers()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, DrDisk::provide());
+        let _layer_0 = provide_disk(DrDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -319,7 +319,7 @@ fn sample_published_mapped_and_validate_shm_frontier_propagate_eio_and_reject_to
             let mut none_scope = Scoped::new(none, drop_shm_maps);
             let none = &mut *none_scope;
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -338,11 +338,11 @@ fn sample_published_mapped_and_validate_shm_frontier_propagate_eio_and_reject_to
             ));
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -361,11 +361,11 @@ fn sample_published_mapped_and_validate_shm_frontier_propagate_eio_and_reject_to
             ));
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     read_eio_at: 1,
@@ -388,7 +388,7 @@ fn sample_published_mapped_and_validate_shm_frontier_propagate_eio_and_reject_to
             };
             {
                 let arg_0 = dr_clear();
-                let got = service(&DISK).faults(arg_0);
+                let got = disk::faults(arg_0);
                 got
             };
             assert!(matches!(v, Err(Error::Io)));

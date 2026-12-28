@@ -247,10 +247,10 @@ fn wal_write_p08_a_valid_uncommitted_suffix_is_overwritten_from_the_committed_ch
 fn wal_write_first_adoption_drains_main_the_wal_prefix_and_the_parent_once_before_the_first_frame()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_WAL_DB)?;
             lp_seed("/db-wal", &FIXTURE_WAL)?;
@@ -291,10 +291,10 @@ fn wal_write_first_adoption_drains_main_the_wal_prefix_and_the_parent_once_befor
 fn wal_write_warm_commits_drain_the_wal_once_under_full_extra_and_default_and_never_under_explicit_normal()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_WAL_DB)?;
             lp_seed("/db-wal", &FIXTURE_WAL)?;
@@ -424,10 +424,10 @@ fn wal_write_a_header_only_commit_appends_exactly_one_page_1_frame_with_the_comm
 fn wal_write_truncate_checkpoint_installs_the_newest_committed_pages_drains_main_then_empties_the_wal()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_WAL_DB)?;
             lp_seed("/db-wal", &FIXTURE_WAL)?;
@@ -466,8 +466,8 @@ fn wal_write_complete_exclusive_checkpoints_preserve_the_wal_until_the_next_appe
     let modes: [Checkpoint; 3] = [Checkpoint::Passive, Checkpoint::Full, Checkpoint::Restart];
     for &mode in modes.iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
-            let _layer_1 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
+            let _layer_1 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_WAL_DB)?;
             lp_seed("/db-wal", &FIXTURE_WAL)?;
@@ -533,10 +533,10 @@ fn wal_write_p10_a_checkpoint_with_no_committed_frame_reports_zeros_twice_and_ne
 -> TestResult {
     for &len in [0u64, 17, 32].iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_WAL_DB)?;
                 if len != 0 {
@@ -574,10 +574,10 @@ fn wal_write_p10_a_checkpoint_with_no_committed_frame_reports_zeros_twice_and_ne
 fn wal_write_p10_an_acknowledged_full_commit_survives_every_simulated_power_loss() -> TestResult {
     for seed in 0u64..12 {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_WAL_DB)?;
                 lp_seed("/db-wal", &FIXTURE_WAL)?;
@@ -597,7 +597,7 @@ fn wal_write_p10_an_acknowledged_full_commit_survives_every_simulated_power_loss
                 )?;
                 Pager::close(p);
                 {
-                    let got = service(&DISK).crash(seed);
+                    let got = disk::crash(seed);
                     got
                 };
                 let q = lp_open("/db", "/", 4)?;
@@ -614,10 +614,10 @@ fn wal_write_p10_an_acknowledged_full_commit_survives_every_simulated_power_loss
 fn wal_write_integration_delete_to_wal_and_back_sets_both_version_bytes_and_leaves_no_data_wal()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let p = lp_open("/db", "/", 8)?;
@@ -662,10 +662,10 @@ fn wal_write_the_first_commit_of_a_fresh_generation_is_drained_under_full_and_su
 -> TestResult {
     for seed in 0u64..10 {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_BASIC)?;
                 let mut p = lp_open("/db", "/", 8)?;
@@ -697,7 +697,7 @@ fn wal_write_the_first_commit_of_a_fresh_generation_is_drained_under_full_and_su
                 assert!(frames_at < sync_at && sync_at < ev.len() as u64);
                 Pager::close(p);
                 {
-                    let got = service(&DISK).crash(seed);
+                    let got = disk::crash(seed);
                     got
                 };
                 // Reopen through Pager.open (pin_files + guard_recover): change_mode(.Wal)
@@ -719,10 +719,10 @@ fn wal_write_a_checkpoint_after_normal_commits_drains_the_log_before_the_first_m
 -> TestResult {
     for seed in 0u64..6 {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_WAL_DB)?;
                 lp_seed("/db-wal", &FIXTURE_WAL)?;
@@ -762,7 +762,7 @@ fn wal_write_a_checkpoint_after_normal_commits_drains_the_log_before_the_first_m
                 assert!(lp_last(&ev, "sync /db") > lp_last(&ev, "write /db "));
                 Pager::close(p);
                 {
-                    let got = service(&DISK).crash(seed);
+                    let got = disk::crash(seed);
                     got
                 };
                 let q = lp_open("/db", "/", 4)?;
@@ -1026,10 +1026,10 @@ fn wal_write_p0_1_an_inherited_zero_wal_is_drained_before_rollback_publication_a
 -> TestResult {
     for seed in 0u64..6 {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_BASIC)?;
                 ww_durable("/db")?;
@@ -1060,7 +1060,7 @@ fn wal_write_p0_1_an_inherited_zero_wal_is_drained_before_rollback_publication_a
                 assert!(drained < lp_first(&ev, "write /db-journal "));
                 Pager::close(p);
                 {
-                    let got = service(&DISK).crash(seed);
+                    let got = disk::crash(seed);
                     got
                 };
                 assert_eq!(lp_read("/db-wal")?.len() as u64, 0);
@@ -1183,10 +1183,10 @@ fn wal_write_p1_2_exclusive_publication_and_checkpoints_invalidate_an_idle_index
 fn wal_write_a_missing_name_needs_one_parent_drain_an_empty_log_no_main_drain_and_a_new_inode_no_prior_header_to_retire()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let mut p = lp_open("/db", "/", 8)?;
@@ -1236,10 +1236,10 @@ fn wal_write_a_missing_name_needs_one_parent_drain_an_empty_log_no_main_drain_an
 fn wal_write_fresh_generation_under_normal_still_drains_the_header_and_fullfsync_off_leaves_checkpoint_to_drain_stably()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let mut p = lp_open("/db", "/", 8)?;
@@ -1323,10 +1323,10 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
     // 1. Shared RESTART reset leaves -wal non-empty with stable = .Unknown; TRUNCATE clears to .Empty.
     if shared_wal_supported() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let _ = write_test_script(
                     "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(x); INSERT INTO t VALUES(1)",
@@ -1362,10 +1362,10 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
     let mut hit_cut_eio = false;
     for k in 1u64..10 {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_BASIC)?;
                 let p = lp_open("/db", "/", 8)?;
@@ -1402,7 +1402,7 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
                 assert_eq!(lp_read("/db-wal")?.len() as u64, WAL_HEADER_LEN);
                 let fail_start = trace_lines()?.len() as u64;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: k,
                         space: 0,
                         eintr_mask: 0,
@@ -1417,7 +1417,7 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
                 };
                 let res = write_generation(p, HeaderDrain::Defer);
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -1461,10 +1461,10 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
     assert!(hit_cut_eio);
     // 3. write_generation failing on ww_write from a 0-byte .Empty WAL also resets stable to .Unknown.
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let p = lp_open("/db", "/", 8)?;
@@ -1499,7 +1499,7 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
                     && lp_read("/db-wal")?.is_empty()
             );
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 1,
                     space: 0,
                     eintr_mask: 0,
@@ -1514,7 +1514,7 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
             };
             let wres = write_generation(p, HeaderDrain::Defer);
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0,
@@ -1539,10 +1539,10 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
     let junk = [0xAA; 32];
     for &wal_empty in [false, true].iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_BASIC)?;
                 let mut p0 = lp_open("/db", "/", 8)?;
@@ -1584,10 +1584,10 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
         for &use_log in [LogUse::Keep, LogUse::Append].iter() {
             for &peer_empty in [false, true].iter() {
                 {
-                    let _layer_0 = provide(&DISK, TraceDisk::provide());
+                    let _layer_0 = provide_disk(TraceDisk::provide());
 
                     {
-                        let _layer_0 = provide(&FS, SimFsLayer::provide());
+                        let _layer_0 = heme_rt::sys::SimFs::provide();
 
                         lp_seed("/db", &FIXTURE_BASIC)?;
                         let mut p0 = lp_open("/db", "/", 8)?;
@@ -1632,10 +1632,10 @@ fn wal_write_keeps_stable_unknown_on_restart_reset_non_empty_adopt_and_write_gen
 #[test]
 fn write_generation_fails_resourcelimit_on_an_exhausted_clock_before_touching_wal() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             lp_seed("/db", &FIXTURE_BASIC)?;
             let p = lp_open("/db", "/", 8)?;
@@ -1691,10 +1691,10 @@ fn write_generation_installs_the_new_generation_and_poisons_when_the_old_map_dro
 -> TestResult {
     for &hdr_mode in [HeaderDrain::Drain, HeaderDrain::Defer].iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 lp_seed("/db", &FIXTURE_BASIC)?;
                 let p = lp_open("/db", "/", 8)?;

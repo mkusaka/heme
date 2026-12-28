@@ -824,7 +824,7 @@ pub fn trig_seq_text(db: &mut Database, sql: &str) -> Result<String, Error> {
 pub fn trig_integrity_ok(path: &str) -> Result<String, Error> {
     let out = format!("{path}.ic-out");
     let fd = fs::open(&out, OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     if let Err(e) = 'try_4: {
         let _ = match execute_script(path, "PRAGMA integrity_check", false, raw) {
             Ok(v) => v,
@@ -832,10 +832,10 @@ pub fn trig_integrity_ok(path: &str) -> Result<String, Error> {
         };
         Ok(())
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         return Err(e);
     }
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let bytes = fs::read(&out).map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default().to_string())
 }
@@ -2307,9 +2307,6 @@ impl TrigLeaseFs {
     }
 }
 impl FsLayer for TrigLeaseFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
         let act = {
             let got = service(&TRIG_LEASE_CTRL).on_stat(path);
@@ -2418,7 +2415,7 @@ fn trigger_direct_insert_falls_back_on_absent_and_watch_lease_guards() -> TestRe
 
         fs::write("/__trig_lease_ref", &[])?;
         {
-            let _layer_0 = provide(&FS, TrigLeaseFs::provide());
+            let _layer_0 = provide_fs(TrigLeaseFs::provide());
 
             // Fresh named writer (.Absent): absent at step entry, appears on probe.
             let (slow_code, slow_n) = trig_lease_absent_probe("/db-tl-abs-cnt-s", false, 0, 0)?;

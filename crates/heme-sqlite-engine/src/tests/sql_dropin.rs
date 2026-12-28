@@ -3,7 +3,7 @@ use super::*;
 // SQL drop-in coverage: scalar, date/time, JSON1, and change counters.
 pub fn drop_script(sql: &str) -> Result<String, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     if let Err(e) = 'try_1: {
         let _ = match execute_script("/db", sql, false, raw) {
             Ok(v) => v,
@@ -11,10 +11,10 @@ pub fn drop_script(sql: &str) -> Result<String, Error> {
         };
         Ok(())
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         return Err(e);
     }
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let bytes = fs::read("/out").map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default())
 }

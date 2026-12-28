@@ -310,7 +310,7 @@ pub fn read_shm_u32_in(p: &mut Pager, at: u64, maps: &[ShmMap]) -> Result<u32, E
     } else {
         &maps[..0]
     };
-    let fd = Fd(shm.raw);
+    let fd = Fd { raw: shm.raw };
     guard_word(fd, live, at, &mut p.io.confirm)
 }
 

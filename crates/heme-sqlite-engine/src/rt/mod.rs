@@ -35,9 +35,6 @@ pub mod text;
 pub mod time;
 pub mod utf8;
 
-use std::sync::OnceLock;
-use std::time::Instant;
-
 /// A growable byte buffer (`std.bytes.Bytes`).
 pub type Bytes = Vec<u8>;
 
@@ -118,9 +115,7 @@ pub const fn target_os() -> Os {
 
 /// Nanoseconds on a monotonic clock.
 pub fn now_ns() -> u64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    // One, not zero: a zero deadline means "do not wait".
-    START.get_or_init(Instant::now).elapsed().as_nanos() as u64 + 1
+    heme_rt::sys::clock::now()
 }
 
 pub const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;

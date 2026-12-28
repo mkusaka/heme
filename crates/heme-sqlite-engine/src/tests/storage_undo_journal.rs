@@ -315,10 +315,10 @@ fn undo_p09_armed_journal_geometry_at_512_4096_and_65536_bytes_per_page() -> Tes
 fn undo_delete_publication_follows_the_verified_journal_arm_main_unlink_and_directory_order()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let original = numbered_pages(12)?;
             lp_seed("/db", &original)?;
@@ -448,10 +448,10 @@ fn undo_p09_a_fault_at_every_durable_step_leaves_old_or_new_after_power_loss_nev
             break;
         }
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let original = numbered_pages(12)?;
                 lp_seed("/db", &original)?;
@@ -464,7 +464,7 @@ fn undo_p09_a_fault_at_every_durable_step_leaves_old_or_new_after_power_loss_nev
                     None => return Err(Error::Corrupt.into()),
                 };
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: k,
                         space: 0,
                         eintr_mask: 0,
@@ -489,7 +489,7 @@ fn undo_p09_a_fault_at_every_durable_step_leaves_old_or_new_after_power_loss_nev
                     },
                 );
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -517,7 +517,7 @@ fn undo_p09_a_fault_at_every_durable_step_leaves_old_or_new_after_power_loss_nev
                 finished = matches!(done, Ok(_)) && no_eio;
                 Pager::close(p);
                 {
-                    let got = service(&DISK).crash(k);
+                    let got = disk::crash(k);
                     got
                 };
                 let q = lp_open("/db", "/", 4)?;
@@ -546,10 +546,10 @@ fn undo_p09_a_fault_at_every_durable_step_leaves_old_or_new_after_power_loss_nev
 fn undo_hot_replay_restores_damaged_main_byte_for_byte_survives_a_second_crash_and_then_retires()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let original = numbered_pages(12)?;
             lp_seed("/db", &original)?;
@@ -567,7 +567,7 @@ fn undo_hot_replay_restores_damaged_main_byte_for_byte_survives_a_second_crash_a
             let unread = lp_read("/db")?;
             assert!(&unread == &damaged);
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 2,
                     space: 0,
                     eintr_mask: 0,
@@ -582,7 +582,7 @@ fn undo_hot_replay_restores_damaged_main_byte_for_byte_survives_a_second_crash_a
             };
             let first = restore_hot(&mut r);
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0,
@@ -598,7 +598,7 @@ fn undo_hot_replay_restores_damaged_main_byte_for_byte_survives_a_second_crash_a
             Pager::close(r);
             assert!(matches!(first, Err(_)));
             {
-                let got = service(&DISK).crash(3);
+                let got = disk::crash(3);
                 got
             };
             let s = lp_open("/db", "/", 4)?;
@@ -1084,10 +1084,10 @@ fn undo_p0_2_p09_a_short_main_needs_every_missing_original_page_in_the_journal_n
 fn undo_p0_3_a_commit_over_an_unrestored_hot_journal_restores_main_first_and_publishes()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let original = uj_hot_fixture()?;
             let p = lp_open("/db", "/", 4)?;
@@ -1298,7 +1298,7 @@ pub fn uj_durable(path: &str) -> Result<(), Error> {
 pub fn uj_genesis_commit(v: u32, k: u64) -> Result<bool, Error> {
     let mut p = lp_open("/db", "/", 4)?;
     {
-        let got = service(&DISK).faults(SimFsFaults {
+        let got = disk::faults(SimFsFaults {
             eio_at: k,
             space: 0,
             eintr_mask: 0,
@@ -1345,7 +1345,7 @@ pub fn uj_genesis_commit(v: u32, k: u64) -> Result<bool, Error> {
         Ok(())
     };
     {
-        let got = service(&DISK).faults(SimFsFaults {
+        let got = disk::faults(SimFsFaults {
             eio_at: 0,
             space: 0,
             eintr_mask: 0,
@@ -1397,10 +1397,10 @@ fn undo_r2_p0_1_a_torn_genesis_main_beside_its_armed_journal_is_truncated_before
 -> TestResult {
     for k in 0u64..12 {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let mut torn = Bytes::new();
                 for _ in 0u64..625 {
@@ -1431,7 +1431,7 @@ fn undo_r2_p0_1_a_torn_genesis_main_beside_its_armed_journal_is_truncated_before
                     assert!(ok);
                 }
                 {
-                    let got = service(&DISK).crash(k);
+                    let got = disk::crash(k);
                     got
                 };
                 let main = lp_read("/db")?;
@@ -1454,16 +1454,16 @@ fn undo_r2_p0_1_a_crashed_genesis_commit_is_never_resurrected_by_a_later_failed_
     for k1 in 1u64..12 {
         for k2 in 1u64..8 {
             {
-                let _layer_0 = provide(&DISK, TraceDisk::provide());
+                let _layer_0 = provide_disk(TraceDisk::provide());
 
                 {
-                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+                    let _layer_0 = heme_rt::sys::SimFs::provide();
 
                     lp_seed("/db", b"")?;
                     uj_durable("/db")?;
                     let first = uj_genesis_commit(7, k1)?;
                     {
-                        let got = service(&DISK).crash(k1);
+                        let got = disk::crash(k1);
                         got
                     };
                     let before = uj_seen_version()?;
@@ -1473,7 +1473,7 @@ fn undo_r2_p0_1_a_crashed_genesis_commit_is_never_resurrected_by_a_later_failed_
                     }
                     let second = uj_genesis_commit(9, k2)?;
                     {
-                        let got = service(&DISK).crash(k2);
+                        let got = disk::crash(k2);
                         got
                     };
                     let after = uj_seen_version()?;
@@ -1633,10 +1633,10 @@ fn undo_delete_honors_synchronous_full_extra_5_syncs_normal_3_syncs_and_off_0_sy
     .iter()
     {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let got = uj_sync_trace(policy)?;
                 let want = match policy {
@@ -1658,10 +1658,10 @@ fn undo_delete_honors_synchronous_full_extra_5_syncs_normal_3_syncs_and_off_0_sy
 fn undo_1_mib_publication_run_coalesces_multi_sector_writes_preserves_extra_verification_and_shrink_tail()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let size = 512u64;
             let n = 400u64;

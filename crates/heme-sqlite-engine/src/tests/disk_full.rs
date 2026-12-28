@@ -68,9 +68,6 @@ impl FsFault {
     }
 }
 impl FsLayer for FsFault {
-    fn native(&self) -> bool {
-        false
-    }
     fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
         if let Some(kind) = {
             let got = service(&FAULT_CTRL).take(FaultOp::MakeDir);
@@ -199,7 +196,7 @@ fn io_to_err_maps_enospc_and_target_edquot_to_full_and_other_ioerrors_to_io() ->
     assert!(io_to_err(&io_error(IoKind::NotFound, "/db")) == Error::Io);
     assert!(io_to_err(&io_error(IoKind::BrokenPipe, "/db")) == Error::Io);
     assert!(io_to_err(&io_error(IoKind::Invalid, "/db")) == Error::Io);
-    assert!(io_to_err(&io_of(libc::EIO, "/db")) == Error::Io);
+    assert!(io_to_err(&io_error(IoKind::Other(libc::EIO), "/db")) == Error::Io);
     assert!(io_to_err(&io_of(libc::EROFS, "/db")) == Error::Io);
     assert!(io_to_err(&io_of(libc::EFBIG, "/db")) == Error::Io);
     Ok(())
@@ -208,14 +205,14 @@ fn io_to_err_maps_enospc_and_target_edquot_to_full_and_other_ioerrors_to_io() ->
 #[test]
 fn disk_full_on_exact_1733_repro_reports_error_full() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             fs::make_dir_all("/small")?;
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 200_000,
                     eintr_mask: 0,
@@ -242,10 +239,10 @@ fn disk_full_on_exact_1733_repro_reports_error_full() -> TestResult {
 #[test]
 fn rollback_journal_disk_full_mid_commit_returns_error_full_and_leaves_db_intact() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             exec_writer(
                 "/rb.db",
@@ -254,7 +251,7 @@ fn rollback_journal_disk_full_mid_commit_returns_error_full_and_leaves_db_intact
             let base_bytes = fs::stat("/rb.db")?.len;
             for &extra in [16_384u64, 49_152u64, 131_072u64].iter() {
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: base_bytes + extra,
                         eintr_mask: 0,
@@ -274,7 +271,7 @@ fn rollback_journal_disk_full_mid_commit_returns_error_full_and_leaves_db_intact
                     )? == Some(Error::Full)
                 );
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -309,10 +306,10 @@ fn rollback_journal_disk_full_mid_commit_returns_error_full_and_leaves_db_intact
 fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_db_intact()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             exec_writer(
                 "/wal.db",
@@ -325,7 +322,7 @@ fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_
                     0
                 });
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: used + 65_536,
                     eintr_mask: 0,
@@ -351,7 +348,7 @@ fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_
                 assert_eq!(query_count(ro, "SELECT count(*) FROM t")?, 2);
             }
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0,
@@ -380,7 +377,7 @@ fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_
             let wal_sz = fs::stat("/wal.db-wal")?.len;
             if shared_wal_supported() {
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: db_sz + wal_sz + 4_096,
                         eintr_mask: 0,
@@ -403,7 +400,7 @@ fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_
                 };
                 assert!(matches!(open_shm_full, Err(Error::Full)));
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -427,7 +424,7 @@ fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_
                     0
                 };
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: db_sz + wal_sz + shm_sz + 4_096,
                         eintr_mask: 0,
@@ -446,7 +443,7 @@ fn wal_disk_full_mid_commit_and_during_checkpoint_returns_error_full_and_leaves_
                 ));
             }
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0,
@@ -478,10 +475,10 @@ fn vacuum_hitting_disk_full_in_delete_and_wal_modes_returns_error_full_and_prese
 -> TestResult {
     for &mode in ["DELETE", "WAL"].iter() {
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 {
                     let db = Database::open_writer("/vac.db", "/")?;
@@ -508,7 +505,7 @@ fn vacuum_hitting_disk_full_in_delete_and_wal_modes_returns_error_full_and_prese
                         0
                     };
                     {
-                        let got = service(&DISK).faults(SimFsFaults {
+                        let got = disk::faults(SimFsFaults {
                             eio_at: 0,
                             space: db_sz + shm_sz + 8_192,
                             eintr_mask: 0,
@@ -524,7 +521,7 @@ fn vacuum_hitting_disk_full_in_delete_and_wal_modes_returns_error_full_and_prese
                     assert!(matches!(vw.exec("VACUUM"), Err(Error::Full)));
                 }
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 0,
                         space: 0,
                         eintr_mask: 0,
@@ -590,7 +587,7 @@ fn wal_creation_recovers_after_a_full_disk_during_main_probe_or_directory_sync()
             let _layer_1 = provide(&FAULT_CTRL, FaultCtrlMemory::provide());
 
             {
-                let _layer_0 = provide(&FS, FsFault::provide());
+                let _layer_0 = provide_fs(FsFault::provide());
 
                 {
                     let creator = Database::open_writer("/new.db", "/")?;
@@ -603,7 +600,7 @@ fn wal_creation_recovers_after_a_full_disk_during_main_probe_or_directory_sync()
                     };
                     {
                         let _layer_0 =
-                            provide(&FS, FsWalProbeFault::provide("/new.db-wal".to_string()));
+                            provide_fs(FsWalProbeFault::provide("/new.db-wal".to_string()));
 
                         assert!(matches!(
                             creator.exec("PRAGMA journal_mode=WAL"),
@@ -644,7 +641,7 @@ fn fault_injected_fs_maps_edquot_and_enospc_across_ops_to_full_while_preserving_
             let _layer_0 = provide(&FAULT_CTRL, FaultCtrlMemory::provide());
 
             {
-                let _layer_0 = provide(&FS, FsFault::provide());
+                let _layer_0 = provide_fs(FsFault::provide());
 
                 exec_writer("/fi.db", "CREATE TABLE t(v INT); INSERT INTO t VALUES(1)")?;
                 {
@@ -773,7 +770,7 @@ fn reader_open_falls_back_to_read_only_when_readwrite_open_hits_enospc() -> Test
             let _layer_0 = provide(&FAULT_CTRL, FaultCtrlMemory::provide());
 
             {
-                let _layer_0 = provide(&FS, FsFault::provide());
+                let _layer_0 = provide_fs(FsFault::provide());
 
                 exec_writer(
                     "/ro_del.db",
@@ -846,7 +843,7 @@ fn workspace_scratch_preserves_full_on_enospc_and_maps_scratch_eof_to_io() -> Te
             let _layer_0 = provide(&FAULT_CTRL, FaultCtrlMemory::provide());
 
             {
-                let _layer_0 = provide(&FS, FsFault::provide());
+                let _layer_0 = provide_fs(FsFault::provide());
 
                 let file = ws_unlinked("/", "df-ws")?;
                 let result: Result<_, AnyError> = (|| {

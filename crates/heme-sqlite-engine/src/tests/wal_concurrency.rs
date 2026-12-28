@@ -208,15 +208,12 @@ pub fn le16(b: &[u8], at: u64) -> Result<u16, Error> {
 
 #[test]
 fn wal_concurrency_simultaneous_wal_creation_preserves_the_winning_commit() -> TestResult {
-    let _disk = provide(&DISK, SimDisk::provide());
-    let _fs = provide(&FS, SimFsLayer::provide());
+    let _disk = heme_rt::sim::SimDisk::provide();
+    let _fs = heme_rt::sys::SimFs::provide();
     let peer = Rc::new(RefCell::new(Database::open_writer("/db", "/")?));
     let busy = Rc::new(RefCell::new(None));
     {
-        let _layer = provide(
-            &FS,
-            FsCreateOnWalUnlink::provide(peer.clone(), busy.clone()),
-        );
+        let _layer = provide_fs(FsCreateOnWalUnlink::provide(peer.clone(), busy.clone()));
         wc_seed("/db", "/")?;
     }
     assert_eq!(*busy.borrow(), Some(true));
@@ -262,7 +259,7 @@ fn wal_concurrency_a_sidecar_appearing_after_the_probe_blocks_page_one_publicati
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             {
-                let _layer_0 = provide(&FS, FsSidecarOnWalUnlink::provide(sidecar.to_string()));
+                let _layer_0 = provide_fs(FsSidecarOnWalUnlink::provide(sidecar.to_string()));
 
                 assert!(matches!(
                     db.exec("PRAGMA journal_mode=WAL"),
@@ -1503,17 +1500,17 @@ fn wal_concurrency_prepared_dml_behind_concurrent_ddl_rebinds_to_the_refreshed_c
 #[test]
 fn wal_concurrency_poisoned_pager_releases_the_wal_write_lock() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let _ = write_test_script(
                 "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE q(k); INSERT INTO q VALUES(0)",
             )?;
             let mut db = Database::open_writer("/db", "/")?;
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 1,
                     space: 0,
                     eintr_mask: 0,
@@ -1541,7 +1538,7 @@ fn wal_concurrency_poisoned_pager_releases_the_wal_write_lock() -> TestResult {
             };
             assert!(failed && matches!(db.session.pager.phase, Phase::Poisoned));
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: 0,
                     eintr_mask: 0,
@@ -2949,7 +2946,7 @@ fn wal_concurrency_non_passive_checkpoint_fails_busy_immediately_under_tx_write_
                 len: 1
             }
         )?);
-        let probe_raw = probe_shm.0;
+        let probe_raw = probe_shm.raw;
         let result: Result<_, AnyError> = (|| {
             acquire_wal_write_lock(&mut db.session.pager)?;
             let result: Result<_, AnyError> = (|| {
@@ -2987,7 +2984,7 @@ fn wal_concurrency_unpinned_scan_wal_treats_header_truncated_as_empty_log_and_sp
         };
         assert!(matches!(db.session.pager.files.wal, Some(_)));
         {
-            let _layer_0 = provide(&FS, WcShortWalHeaderFs::provide());
+            let _layer_0 = provide_fs(WcShortWalHeaderFs::provide());
 
             let no_pin: Option<LivePin> = None;
             let unpinned = scan_wal(&mut db.session.pager, WAL_HEADER_LEN, no_pin);

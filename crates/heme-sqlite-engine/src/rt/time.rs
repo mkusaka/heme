@@ -10,13 +10,7 @@ pub struct Duration {
 
 /// Nanoseconds since 1970-01-01, in UTC.
 pub fn clock_wall_now_ns() -> i64 {
-    #[cfg(test)]
-    if let Some(clock) = super::layers::active(&super::testing::CLOCK) {
-        return clock.wall_ns();
-    }
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as i64)
+    heme_rt::sys::clock::wall().ns
 }
 
 #[cfg(test)]

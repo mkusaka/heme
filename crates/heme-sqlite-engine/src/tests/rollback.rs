@@ -62,14 +62,14 @@ fn delete_leaf_each_i_o_failure_suppresses_returning_and_restart_sees_a_valid_co
     for cut in 2..13u64 {
         for &land in [0u64, 1, 2].iter() {
             {
-                let _layer_0 = provide(&DISK, SimDisk::provide());
+                let _layer_0 = heme_rt::sim::SimDisk::provide();
 
                 {
-                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+                    let _layer_0 = heme_rt::sys::SimFs::provide();
 
                     fs::write("/db", &db)?;
                     {
-                        let got = service(&DISK).faults(SimFsFaults {
+                        let got = disk::faults(SimFsFaults {
                             eio_at: cut,
                             space: 0,
                             eintr_mask: 0,
@@ -98,11 +98,11 @@ fn delete_leaf_each_i_o_failure_suppresses_returning_and_restart_sees_a_valid_co
                 }
                 let mut tape = Tape::replaying(&[land % 2, land, 38, land, 5, 0]);
                 {
-                    let got = service(&DISK).crash_from(&mut tape);
+                    let got = disk::crash_from(&mut tape);
                     got
                 };
                 {
-                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+                    let _layer_0 = heme_rt::sys::SimFs::provide();
 
                     let value = write_test_script("SELECT v FROM t")?;
                     assert!(

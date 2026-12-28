@@ -1869,10 +1869,10 @@ fn bulk_vacuum_main_honors_pragma_synchronous_and_keeps_unreserved_pages_header_
     ];
     for pair in cases.iter() {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let db = Database::open_writer("/db", "/")?;
                 let mut db_scope = Scoped::new(db, Database::close);

@@ -148,10 +148,10 @@ fn connection_refuses_a_substituted_file_before_a_new_edit() -> TestResult {
 #[test]
 fn connection_cannot_keep_writing_after_publisher_failure() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -159,7 +159,7 @@ fn connection_cannot_keep_writing_after_publisher_failure() -> TestResult {
             let _ =
                 db.exec("PRAGMA journal_mode=WAL; CREATE TABLE q(k); INSERT INTO q VALUES(0)")?;
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 1,
                     space: 0,
                     eintr_mask: 0,

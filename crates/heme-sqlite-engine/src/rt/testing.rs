@@ -1,9 +1,13 @@
 //! What the upstream tests use from Blood's `std.test` and `std.sys.MemFs`.
 
 use super::fs::IoError;
+use super::fs::{FileKind, Stat};
 pub use super::layers::*;
 pub use super::sim::*;
 pub use super::tape::*;
+pub use heme_rt::hash::mix64;
+pub use heme_rt::sim::disk;
+pub use heme_rt::sys::stdio::capture_control as stdout;
 pub use std::cell::RefCell;
 pub use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,56 +53,18 @@ impl Drop for TempDir {
     }
 }
 
-thread_local! {
-    static ROOT: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-/// Stands in for Blood's in-memory file system: while it lives, this thread's
-/// absolute paths resolve inside a private temporary directory.
-#[derive(Debug)]
+/// Blood's in-memory file system (`std.sys.MemFs`), while it lives.
 pub struct MemRoot {
-    _dir: TempDir,
-    outer: Option<String>,
+    _layers: (heme_rt::service::Provided, heme_rt::service::Provided),
 }
 
 impl MemRoot {
-    #[allow(clippy::new_without_default, reason = "creates a directory")]
+    #[allow(clippy::new_without_default, reason = "puts a layer in scope")]
     pub fn new() -> Self {
-        let dir = TempDir(fresh_dir("mem"));
-        // Blood's MemFs starts with these directories.
-        std::fs::create_dir(format!("{}/tmp", dir.0)).expect("create /tmp");
-        let outer = ROOT.replace(Some(dir.0.clone()));
-        Self { _dir: dir, outer }
-    }
-}
-
-impl Drop for MemRoot {
-    fn drop(&mut self) {
-        ROOT.set(self.outer.take());
-    }
-}
-
-/// Whether a [`MemRoot`] is active on this thread.
-pub(super) fn in_memory() -> bool {
-    ROOT.with_borrow(Option::is_some)
-}
-
-/// Where `path` lives while a [`MemRoot`] may be active.
-pub(super) fn real_path(path: &str) -> String {
-    ROOT.with_borrow(|root| match root {
-        Some(root) if path.starts_with('/') && !path.starts_with(root.as_str()) => {
-            format!("{root}{path}")
+        Self {
+            _layers: heme_rt::sys::MemFs::provide(),
         }
-        Some(root) if !path.starts_with('/') => format!("{root}/{path}"),
-        _ => {
-            // Tests may only touch their own temporary directories.
-            assert!(
-                path.is_empty() || path == "." || path.contains("/heme-engine-"),
-                "a test reached {path} outside its temporary directory"
-            );
-            path.to_string()
-        }
-    })
+    }
 }
 
 /// How a child process ended.
@@ -151,7 +117,7 @@ pub fn run_command(c: &Command) -> Result<ProcOutput, IoError> {
                 .stderr(e)
                 .status()
         })
-        .map_err(std_io(&c.program))?;
+        .map_err(|e| super::fs::io_of(e.raw_os_error().unwrap_or(libc::EIO), &c.program))?;
     let status = match status.code() {
         Some(code) => Exit::Code(code as u8),
         None => Exit::Signal(status.signal().unwrap_or(0)),
@@ -175,57 +141,6 @@ pub fn env_var(name: &str) -> Option<String> {
 }
 
 /// Standard output as the tests replace it (`std.sys.Stdio`).
-pub trait Stdio {
-    fn write_out(&self, src: &[u8]) -> Result<(), IoError>;
-    fn written(&self) -> Vec<u8> {
-        Vec::new()
-    }
-    fn written_text(&self) -> Result<String, super::Malformed> {
-        String::from_utf8(self.written()).map_err(|_| super::Malformed)
-    }
-    fn clear(&self) {}
-}
-
-pub static STDIO: Service<dyn Stdio> = Service::new();
-
-#[derive(Debug, Default)]
-pub struct Capture(RefCell<Vec<u8>>);
-
-impl Capture {
-    pub fn provide() -> Rc<Self> {
-        Rc::default()
-    }
-}
-
-impl Stdio for Capture {
-    fn write_out(&self, src: &[u8]) -> Result<(), IoError> {
-        self.0.borrow_mut().extend_from_slice(src);
-        Ok(())
-    }
-    fn written(&self) -> Vec<u8> {
-        self.0.borrow().clone()
-    }
-    fn clear(&self) {
-        self.0.borrow_mut().clear();
-    }
-}
-
-/// Standard output whose reader has gone.
-#[derive(Debug)]
-pub struct BrokenPipe;
-
-impl BrokenPipe {
-    pub fn provide() -> Rc<Self> {
-        Rc::new(Self)
-    }
-}
-
-impl Stdio for BrokenPipe {
-    fn write_out(&self, _src: &[u8]) -> Result<(), IoError> {
-        Err(super::fs::io_of(libc::EPIPE, ""))
-    }
-}
-
 /// A file system with nothing open: closing a made-up descriptor succeeds.
 #[derive(Debug)]
 pub struct EmptyFs;
@@ -248,26 +163,17 @@ pub fn parse_u64_text(s: &str) -> Result<u64, super::ParseError> {
     s.parse().map_err(|_| super::ParseError::Malformed)
 }
 
-fn std_io(path: &str) -> impl Fn(std::io::Error) -> IoError + '_ {
-    move |e| super::fs::io_of(e.raw_os_error().unwrap_or(libc::EIO), path)
-}
-
 pub fn remove_tree(path: &str) -> Result<(), IoError> {
-    std::fs::remove_dir_all(real_path(path)).map_err(std_io(path))
+    heme_rt::sys::fs::remove_tree(path)
 }
 
 pub fn set_file_mode(fd: super::fs::Fd, mode: u32) -> Result<(), IoError> {
-    // SAFETY: the call takes no pointer.
-    if unsafe { libc::fchmod(fd.0, mode as libc::mode_t) } != 0 {
-        return Err(std_io("")(std::io::Error::last_os_error()));
-    }
-    Ok(())
+    heme_rt::os::fchmod(fd.raw, mode).map_err(|e| super::fs::io_of(e.code, ""))
 }
 
 /// The path with every link followed.
 pub fn real_name(path: &str) -> Result<String, IoError> {
-    let real = std::fs::canonicalize(real_path(path)).map_err(std_io(path))?;
-    Ok(real.to_string_lossy().into_owned())
+    heme_rt::sys::fs::resolve(path).map(|p| p.to_string())
 }
 
 pub use heme_rt::testing::{AllocBudget, Counting, heap_allocs};
@@ -275,31 +181,37 @@ pub use heme_rt::testing::{AllocBudget, Counting, heap_allocs};
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// A file identity from Blood's parts. Unix file numbers have no upper word.
-pub fn file_number(dev: u64, inode: u64, inode_hi: u64) -> Option<super::fs::FileId> {
-    assert_eq!(inode_hi, 0, "128-bit file numbers exist only on Windows");
-    (inode != 0).then_some(super::fs::FileId { dev, ino: inode })
+/// Another number, and another volume, for a file.
+pub trait OtherNumber {
+    fn with(self, inode: u64, dev: Option<u64>) -> Self;
 }
-
-/// The wall clock as the tests replace it (`std.sys.Clock`).
-pub trait Clock {
-    fn wall_ns(&self) -> i64;
-}
-
-pub static CLOCK: Service<dyn Clock> = Service::new();
-
-/// A wall clock that stands still.
-#[derive(Debug)]
-pub struct ClockAt(i64);
-
-impl ClockAt {
-    pub fn provide(ns: i64) -> Rc<Self> {
-        Rc::new(Self(ns))
+impl OtherNumber for Stat {
+    fn with(self, inode: u64, dev: Option<u64>) -> Self {
+        let dev = dev.unwrap_or(self.dev);
+        Stat {
+            inode,
+            inode_hi: 0,
+            dev,
+            ..self
+        }
     }
 }
-
-impl Clock for ClockAt {
-    fn wall_ns(&self) -> i64 {
-        self.0
+/// The state of a file that a test makes up.
+pub fn made_stat(kind: FileKind, len: u64, nlink: u64, mode: u16, id: (u64, u64, u64)) -> Stat {
+    let none = heme_rt::Timestamp { ns: 0 };
+    Stat {
+        kind,
+        len,
+        modified: none,
+        inode: id.1,
+        inode_hi: id.2,
+        mode,
+        dev: id.0,
+        changed: none,
+        nlink,
     }
+}
+/// The numbers of a file: its volume, and the lower and the upper word of its own.
+pub fn file_number(dev: u64, inode: u64, inode_hi: u64) -> (u64, u64, u64) {
+    (dev, inode, inode_hi)
 }

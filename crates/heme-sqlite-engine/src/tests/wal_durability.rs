@@ -257,15 +257,15 @@ fn an_empty_checkpoint_reports_no_success_when_an_inherited_flush_fails() -> Tes
     let last: u64 = if target_os() as u8 == 2 { 4 } else { 5 };
     for cut in 3..(last + 1) {
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 fs::write("/db", &db)?;
                 fs::write("/db-wal", &w[..32].to_vec())?;
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: cut,
                         space: 0,
                         eintr_mask: 0,
@@ -314,10 +314,10 @@ fn a_failed_wal_drain_probe_leaves_delete_mode_and_any_existing_sidecar_intact()
         // Main, the exact WAL (including a transient empty probe), parent.
         for position in 1..4u64 {
             {
-                let _layer_0 = provide(&DISK, SimDisk::provide());
+                let _layer_0 = heme_rt::sim::SimDisk::provide();
 
                 {
-                    let _layer_0 = provide(&FS, SimFsLayer::provide());
+                    let _layer_0 = heme_rt::sys::SimFs::provide();
 
                     fs::write("/db", &db)?;
                     if pinned {
@@ -325,7 +325,7 @@ fn a_failed_wal_drain_probe_leaves_delete_mode_and_any_existing_sidecar_intact()
                     }
                     let seeds: u64 = if pinned { 2 } else { 1 };
                     {
-                        let got = service(&DISK).faults(SimFsFaults {
+                        let got = disk::faults(SimFsFaults {
                             eio_at: seeds + position,
                             space: 0,
                             eintr_mask: 0,

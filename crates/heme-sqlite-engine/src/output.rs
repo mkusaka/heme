@@ -117,8 +117,8 @@ impl Spill {
                     }
                     fs::remove(&name).map_err(|e| io_to_err(&e))?;
                     Ok(Spill {
-                        reader: r.0,
-                        writer: w.0,
+                        reader: r.raw,
+                        writer: w.raw,
                     })
                 })();
                 if result.is_err() {
@@ -142,13 +142,13 @@ impl Output {
             return;
         };
         self.spill = None;
-        close_quiet(Fd(file.writer));
-        close_quiet(Fd(file.reader));
+        close_quiet(Fd { raw: file.writer });
+        close_quiet(Fd { raw: file.reader });
     }
 }
 
 pub fn write_sink(sink: i32, bytes: &[u8]) -> Result<(), Error> {
-    let fd = Fd(sink);
+    let fd = Fd { raw: sink };
     if let Err(e) = fs::write_all(fd, bytes) {
         if matches!(e.kind, IoKind::BrokenPipe) {
             return Err(Error::BrokenPipe);
@@ -358,7 +358,7 @@ pub fn append_from(dst: &mut Output, src: &mut Output) -> Result<(), Error> {
         let Some(file) = src.spill else {
             return Err(Error::Corrupt);
         };
-        let reader = Fd(file.reader);
+        let reader = Fd { raw: file.reader };
         let size = src.spilled;
         let mut at: u64 = 0;
         let mut k: u64 = 0;
@@ -512,8 +512,8 @@ impl Output {
         tail.push_bytes(&self.buf);
         self.spill = None;
         let result: Result<_, Error> = (|| {
-            fs::close(Fd(file.writer)).map_err(|e| io_to_err(&e))?;
-            let reader = Fd(file.reader);
+            fs::close(Fd { raw: file.writer }).map_err(|e| io_to_err(&e))?;
+            let reader = Fd { raw: file.reader };
             let st = fs::stat_fd(reader).map_err(|e| io_to_err(&e))?;
             if !matches!(st.kind, FileKind::File) || st.len != self.spilled {
                 return Err(Error::Io);
@@ -521,7 +521,7 @@ impl Output {
             Ok(tail)
         })();
         if result.is_err() {
-            close_quiet(Fd(file.reader));
+            close_quiet(Fd { raw: file.reader });
         }
         result
     }
@@ -550,7 +550,7 @@ impl Output {
     pub fn publish(&mut self, fd: i32) -> Result<(), Error> {
         if let Some(file) = self.spill {
             let tail = self.seal_spill(file)?;
-            let reader = Fd(file.reader);
+            let reader = Fd { raw: file.reader };
             let _reader_guard = Scoped::new(reader, close_quiet);
             let mut cur = SpillCursor {
                 size: self.spilled,
@@ -580,7 +580,7 @@ impl Output {
     pub fn publish_stdio(&mut self) -> Result<(), Error> {
         if let Some(file) = self.spill {
             let tail = self.seal_spill(file)?;
-            let reader = Fd(file.reader);
+            let reader = Fd { raw: file.reader };
             let _reader_guard = Scoped::new(reader, close_quiet);
             let mut cur = SpillCursor {
                 size: self.spilled,

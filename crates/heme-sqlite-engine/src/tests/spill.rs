@@ -38,7 +38,7 @@ fn spill_playback_preserves_repeat_boundaries_and_a_direct_large_write() -> Test
             put_byte(&mut out, 0)?;
             expected.push(0);
             let sink = fs::open("/out", OpenHow::Truncate)?;
-            let raw = sink.0;
+            let raw = sink.raw;
             let result: Result<_, AnyError> = (|| {
                 assert_eq!(fs::read("/out")?.len() as u64, 0);
                 out.publish(raw)?;
@@ -84,7 +84,7 @@ fn staged_changes_stay_in_order_beyond_the_repeated_block_budget() -> TestResult
                     out.ensure_room(FLUSH_AT)?;
                 }
             }
-            let fd = fs::open("/out", OpenHow::Truncate)?.0;
+            let fd = fs::open("/out", OpenHow::Truncate)?.raw;
             let result: Result<_, AnyError> = (|| {
                 out.publish(fd)?;
                 let delivered = fs::read("/out")?;
@@ -137,7 +137,7 @@ fn signed_and_real_projections_stay_within_the_spill_block_and_replay_byte_for_b
                 assert!(out.last_size <= FLUSH_AT);
                 assert!((out.buf.len() as u64) <= SPILL_BATCH);
             }
-            let fd = fs::open("/out", OpenHow::Truncate)?.0;
+            let fd = fs::open("/out", OpenHow::Truncate)?.raw;
             let result: Result<_, AnyError> = (|| {
                 out.publish(fd)?;
                 let written = fs::read("/out")?;
@@ -159,15 +159,15 @@ fn a_completed_spill_fails_before_a_later_expression_or_statement() -> TestResul
     for &tail in [",abs(-9223372036854775808)", "; SELECT bad FROM missing"].iter() {
         let sql = format!("SELECT '{part}', '{part}'{tail}");
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
-                let fd = fs::open("/out", OpenHow::Truncate)?.0;
+                let fd = fs::open("/out", OpenHow::Truncate)?.raw;
                 let result: Result<_, AnyError> = (|| {
                     {
-                        let got = service(&DISK).faults(SimFsFaults {
+                        let got = disk::faults(SimFsFaults {
                             eio_at: 1,
                             space: 0,
                             eintr_mask: 0,
@@ -241,7 +241,7 @@ fn repeat_playback_survives_batch_rollover_a_statement_flush_and_a_short_final_r
             }
             assert_eq!(out.repeats.len() as u64, 1);
             assert_eq!(out.repeats[0].extra, count + 2);
-            let fd = fs::open("/out", OpenHow::Truncate)?.0;
+            let fd = fs::open("/out", OpenHow::Truncate)?.raw;
             let result: Result<_, AnyError> = (|| {
                 out.publish(fd)?;
                 let written = fs::read("/out")?;
@@ -261,7 +261,7 @@ fn stdio_playback_matches_descriptor_playback_across_repeats_a_direct_write_and_
 -> TestResult {
     {
         let _fs = MemRoot::new();
-        let _layer_1 = provide(&STDIO, Capture::provide());
+        let _layer_1 = heme_rt::sys::stdio::Capture::provide();
 
         let mut out = Output::staged("/");
         let result: Result<_, AnyError> = (|| {
@@ -283,7 +283,7 @@ fn stdio_playback_matches_descriptor_playback_across_repeats_a_direct_write_and_
             expected.extend_from_slice("tail\n".as_bytes());
             assert_eq!(out.repeats.len() as u64, 1);
             out.publish_stdio()?;
-            let got_out = service(&STDIO).written();
+            let got_out = stdout::stdout_bytes();
             assert!(&got_out == &expected);
             assert_eq!(fs::list("/")?.len() as u64, 0);
             Ok(())
@@ -300,20 +300,20 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
     let part = bytes_to_str(&bytes)?;
     {
         let _fs = MemRoot::new();
-        let _layer_1 = provide(&STDIO, Capture::provide());
-        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
+        let _layer_1 = heme_rt::sys::stdio::Capture::provide();
+        let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         // The scratch directory does not exist: a small answer must not need it.
         let _ = execute_script_stdio("/s.db", "SELECT 'a' AS x", true, "/scratch")?;
         let _ = execute_script_stdio("/s.db", "SELECT 'b'; SELECT 'c'", false, "/scratch")?;
-        let small_out = service(&STDIO).written();
+        let small_out = stdout::stdout_bytes();
         assert_eq!(
             &*bytes_to_str(&small_out).unwrap_or_default(),
             "x\na\nb\nc\n"
         );
         assert!(!fs::exists("/scratch")?);
-        service(&STDIO).clear();
+        stdout::clear_stdout();
         // Past FLUSH_AT without a scratch directory the spill fails, and nothing escapes.
         assert!(
             (match 'try_2: {
@@ -332,7 +332,7 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
                 Err(e) => matches!(e, Error::Io),
             })
         );
-        assert_eq!(service(&STDIO).written().len() as u64, 0);
+        assert_eq!(stdout::stdout_bytes().len() as u64, 0);
         fs::make_dir_all("/scratch")?;
         let _ = execute_script_stdio(
             "/s.db",
@@ -342,14 +342,14 @@ fn execute_script_stdio_writes_small_answers_from_memory_and_spills_only_past_fl
         )?;
         let mut want = Bytes::new();
         want.extend_from_slice(format!("{part}\t{part}\n").as_bytes());
-        let big_out = service(&STDIO).written();
+        let big_out = stdout::stdout_bytes();
         assert!(&big_out == &want);
         assert_eq!(fs::list("/scratch")?.len() as u64, 0);
     }
     {
         let _fs = MemRoot::new();
-        let _layer_1 = provide(&STDIO, BrokenPipe::provide());
-        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
+        let _layer_1 = heme_rt::sys::stdio::BrokenPipe::provide();
+        let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         assert!(
@@ -386,18 +386,18 @@ fn a_number_ending_within_flush_at_stays_in_memory_and_an_answer_past_it_needs_s
     let over = filled_text(65_534)?;
     {
         let _fs = MemRoot::new();
-        let _layer_1 = provide(&STDIO, Capture::provide());
-        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
+        let _layer_1 = heme_rt::sys::stdio::Capture::provide();
+        let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         let _ = execute_script_stdio("/s.db", &format!("SELECT '{near}', 1"), false, "/scratch")?;
         let _ = execute_script_stdio("/s.db", &format!("SELECT '{full}', 12"), false, "/scratch")?;
         let mut want = Bytes::new();
         want.extend_from_slice(format!("{near}\t1\n{full}\t12\n").as_bytes());
-        let small_out = service(&STDIO).written();
+        let small_out = stdout::stdout_bytes();
         assert!(&small_out == &want);
         assert!(!fs::exists("/scratch")?);
-        service(&STDIO).clear();
+        stdout::clear_stdout();
         for wide in [past.to_string(), over.to_string()].iter() {
             assert!(
                 (match 'try_4: {
@@ -416,7 +416,7 @@ fn a_number_ending_within_flush_at_stays_in_memory_and_an_answer_past_it_needs_s
                     Err(e) => matches!(e, Error::Io),
                 })
             );
-            let none = service(&STDIO).written();
+            let none = stdout::stdout_bytes();
             assert_eq!(none.len() as u64, 0);
         }
         fs::make_dir_all("/scratch")?;
@@ -424,7 +424,7 @@ fn a_number_ending_within_flush_at_stays_in_memory_and_an_answer_past_it_needs_s
         let _ = execute_script_stdio("/s.db", &format!("SELECT '{over}', 12"), false, "/scratch")?;
         let mut want_big = Bytes::new();
         want_big.extend_from_slice(format!("{past}\t12\n{over}\t12\n").as_bytes());
-        let big_out = service(&STDIO).written();
+        let big_out = stdout::stdout_bytes();
         assert!(&big_out == &want_big);
         assert_eq!(fs::list("/scratch")?.len() as u64, 0);
         Ok(())
@@ -459,7 +459,7 @@ fn a_short_private_spill_is_rejected_before_the_consumer_sees_its_header() -> Te
             let Some(file) = out.spill else {
                 return Err(Error::Io.into());
             };
-            let writer = Fd(file.writer);
+            let writer = Fd { raw: file.writer };
             let shortened = match 'try_5: {
                 match fs::truncate(writer, 11) {
                     Ok(v) => v,
@@ -470,9 +470,9 @@ fn a_short_private_spill_is_rejected_before_the_consumer_sees_its_header() -> Te
                 Ok(v) => v,
                 Err(IoError { .. }) => false,
             };
-            let _ = writer.0;
+            let _ = writer.raw;
             assert!(shortened);
-            let fd = fs::open("/out", OpenHow::Truncate)?.0;
+            let fd = fs::open("/out", OpenHow::Truncate)?.raw;
             let result: Result<_, AnyError> = (|| {
                 assert!(
                     (match 'try_6: {
@@ -522,13 +522,13 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
         "BEGIN; DELETE FROM t WHERE k=1 RETURNING id, s||s||s||s||s||s||s||s||s; COMMIT";
     let del_inline = "BEGIN; DELETE FROM t WHERE k=1 RETURNING id; COMMIT";
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             fs::make_dir_all("/scratch")?;
-            let seed_fd = fs::open("/seed_out", OpenHow::Truncate)?.0;
+            let seed_fd = fs::open("/seed_out", OpenHow::Truncate)?.raw;
             let result: Result<_, AnyError> = (|| {
                 let _ =
                     execute_script_with("/db", &seed, false, seed_fd, "/scratch", WalClose::Keep)?;
@@ -543,10 +543,10 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
                 let budget = db_before.len() as u64 + index_bytes + 40_960;
                 // Leave 40 KiB free with or without a shared index. This fits COMMIT's
                 // WAL frames (~20.6 KiB), but not the first ~65 KiB RETURNING spill.
-                let fail_fd = fs::open("/out", OpenHow::Truncate)?.0;
+                let fail_fd = fs::open("/out", OpenHow::Truncate)?.raw;
                 let result: Result<_, AnyError> = (|| {
                     {
-                        let got = service(&DISK).faults(SimFsFaults {
+                        let got = disk::faults(SimFsFaults {
                             eio_at: 0,
                             space: budget,
                             eintr_mask: 0,
@@ -584,11 +584,11 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
                     assert_eq!(fs::list("/scratch")?.len() as u64, 0);
                     // Under the exact same space budget, the non-spilling sparse DELETE + COMMIT succeeds,
                     // proving the WAL commit itself fit and was held back solely by the earlier spill error.
-                    let inline_fd = fs::open("/out", OpenHow::Truncate)?.0;
+                    let inline_fd = fs::open("/out", OpenHow::Truncate)?.raw;
                     let result: Result<_, AnyError> = (|| {
                         let _ = execute_script_in("/db", del_inline, false, inline_fd, "/scratch")?;
                         {
-                            let got = service(&DISK).faults(SimFsFaults {
+                            let got = disk::faults(SimFsFaults {
                                 eio_at: 0,
                                 space: 0,
                                 eintr_mask: 0,
@@ -601,7 +601,7 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
                             });
                             got
                         };
-                        let check_fd = fs::open("/chk", OpenHow::Truncate)?.0;
+                        let check_fd = fs::open("/chk", OpenHow::Truncate)?.raw;
                         let result: Result<_, AnyError> = (|| {
                             let _ = execute_script_in(
                                 "/db",
@@ -615,7 +615,7 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
                             // Restore the checkpointed snapshot and verify the spilling DELETE RETURNING commits and replays byte-for-byte.
                             fs::write("/db", &db_before)?;
                             fs::write("/db-wal", &[])?;
-                            let ok_fd = fs::open("/out", OpenHow::Truncate)?.0;
+                            let ok_fd = fs::open("/out", OpenHow::Truncate)?.raw;
                             let result: Result<_, AnyError> = (|| {
                                 let _ =
                                     execute_script_in("/db", del_spill, false, ok_fd, "/scratch")?;
@@ -624,7 +624,7 @@ fn a_spill_failure_during_sparse_delete_returning_aborts_before_commit_with_no_l
                                     published.len() as u64 > FLUSH_AT && &published == &want_spill
                                 );
                                 assert_eq!(fs::list("/scratch")?.len() as u64, 0);
-                                let after_fd = fs::open("/chk", OpenHow::Truncate)?.0;
+                                let after_fd = fs::open("/chk", OpenHow::Truncate)?.raw;
                                 let result: Result<_, AnyError> = (|| {
                                     let _ = execute_script_in(
                                         "/db",
@@ -668,13 +668,13 @@ fn a_65536_byte_select_followed_by_an_empty_output_insert_never_opens_scratch() 
     let exact = bytes_to_str(&exact_bytes)?;
     {
         let _fs = MemRoot::new();
-        let _layer_1 = provide(&STDIO, Capture::provide());
-        let _layer_2 = provide(&CLOCK, ClockAt::provide(0));
+        let _layer_1 = heme_rt::sys::stdio::Capture::provide();
+        let _layer_2 = heme_rt::sys::clock::Fixed::provide();
 
         fs::write("/s.db", &test_bytes(&FIXTURE_BASIC))?;
         let script = format!("SELECT '{exact}', 1; INSERT INTO empty VALUES (1, 2);");
         let _ = execute_script_stdio("/s.db", &script, false, "/scratch")?;
-        let got = service(&STDIO).written();
+        let got = stdout::stdout_bytes();
         assert_eq!(got.len() as u64, 65_536);
         assert!(!fs::exists("/scratch")?);
         Ok(())
@@ -693,12 +693,12 @@ fn spill_open_leaves_no_orphan_scratch_file_when_verify_locked_path_fails() -> T
         };
         let mut failed = false;
         {
-            let _layer_0 = provide(&FS, DaFaultFs::provide());
+            let _layer_0 = provide_fs(DaFaultFs::provide());
 
             failed = match Spill::open("/") {
                 Ok(s) => {
-                    close_quiet(Fd(s.reader));
-                    close_quiet(Fd(s.writer));
+                    close_quiet(Fd { raw: s.reader });
+                    close_quiet(Fd { raw: s.writer });
                     false
                 }
                 Err(e) => matches!(e, Error::Io),

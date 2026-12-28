@@ -1093,10 +1093,10 @@ fn fast_insert_measures_operands_before_copying_and_leaves_outsized_rows_to_ordi
 fn fast_insert_keeps_the_original_error_and_resets_changes_when_a_spill_poisons_the_pager()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, TraceDisk::provide());
+        let _layer_0 = provide_disk(TraceDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1118,7 +1118,7 @@ fn fast_insert_keeps_the_original_error_and_resets_changes_when_a_spill_poisons_
                 assert!(matches!(db.session.insert.mark, Some(_)));
                 // Every write is now a private-page spill inside a fast row.
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 1,
                         space: 0,
                         eintr_mask: 0,
@@ -1251,10 +1251,10 @@ impl Disk for ReadFaultDisk {
 fn fast_insert_reports_a_transient_read_error_in_its_descent_and_leaves_the_transaction_live()
 -> TestResult {
     {
-        let _layer_0 = provide(&DISK, ReadFaultDisk::provide());
+        let _layer_0 = provide_disk(ReadFaultDisk::provide());
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
 
             let db = Database::open_writer("/db", "/")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -1277,7 +1277,7 @@ fn fast_insert_reports_a_transient_read_error_in_its_descent_and_leaves_the_tran
                     };
                 }
                 {
-                    let got = service(&DISK).faults(SimFsFaults {
+                    let got = disk::faults(SimFsFaults {
                         eio_at: 1,
                         space: 0,
                         eintr_mask: 0,

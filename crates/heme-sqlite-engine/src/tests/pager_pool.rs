@@ -2312,7 +2312,7 @@ fn delete_prepared_inserts_reuse_the_exclusive_lock_but_verify_names_before_comm
         let _layer_1 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let db = Database::open_rw("/db")?;
             let mut db_scope = Scoped::new(db, Database::close);
@@ -2597,7 +2597,7 @@ fn delete_mode_wal_to_delete_releases_lock_hot_journal_reloads_and_pinned_refill
         let _layer_1 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let original = numbered_pages(12)?;
             lp_seed("/db", &original)?;
@@ -2861,13 +2861,10 @@ impl PlFs {
     }
 }
 impl FsLayer for PlFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
         fs::read(path)
     }
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
         fs::write(path, bytes)
     }
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
@@ -2875,7 +2872,7 @@ impl FsLayer for PlFs {
             let got = service(&PL_FS_CTRL).on_stat();
             got
         } {
-            return Err(io_of(libc::EIO, ""));
+            return Err(io_error(IoKind::Other(libc::EIO), ""));
         }
         fs::stat(path)
     }
@@ -2905,7 +2902,7 @@ impl FsLayer for PlFs {
                     let empty: Vec<u8> = Vec::new();
                     let _ = fs::write(&race, &empty);
                 }
-                return Err(io_of(libc::EIO, ""));
+                return Err(io_error(IoKind::Other(libc::EIO), ""));
             }
         }
         fs::open(path, how)
@@ -2931,7 +2928,7 @@ impl FsLayer for PlFs {
                     let got = service(&PL_FS_CTRL).on_range_unlock();
                     got
                 } {
-                    return Err(io_of(libc::EIO, ""));
+                    return Err(io_error(IoKind::Other(libc::EIO), ""));
                 }
             }
             FlockMode::RangeExclusive { start, len } => {
@@ -2980,7 +2977,7 @@ impl FsLayer for PlFs {
             let got = service(&PL_FS_CTRL).on_shm_truncate();
             got
         } {
-            return Err(io_of(libc::EIO, ""));
+            return Err(io_error(IoKind::Other(libc::EIO), ""));
         }
         fs::truncate(fd, len)
     }
@@ -2998,7 +2995,7 @@ impl FsLayer for PlFs {
             let got = service(&PL_FS_CTRL).on_stat();
             got
         } {
-            return Err(io_of(libc::EIO, ""));
+            return Err(io_error(IoKind::Other(libc::EIO), ""));
         }
         fs::stat_follow(path)
     }
@@ -3009,7 +3006,7 @@ impl FsLayer for PlFs {
         fs::sync_dir_os(dir)
     }
     fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
-        SharedReadMap::map(fd)
+        map_shm_ro(fd)
     }
 }
 
@@ -3192,7 +3189,7 @@ fn delete_mode_orphan_wal_does_not_downgrade_exclusive_range_and_exclusive_open_
         assert!(matches!(w.main_lock, MainLock::Exclusive));
         let probe_fd = fs::open(&path, OpenHow::Read)?;
         let _probe_fd_guard = Scoped::new(probe_fd, close_quiet);
-        let probe_raw = probe_fd.0;
+        let probe_raw = probe_fd.raw;
         assert!(!guard_try_slot(
             probe_raw,
             FlockMode::RangeShared {
@@ -3228,7 +3225,7 @@ fn delete_mode_failed_admission_clears_facts_and_recovers_proof_on_next_call() -
         let _layer_1 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let a = Database::open_writer("/db", "/")?;
             let mut a_scope = Scoped::new(a, Database::close);
@@ -3412,7 +3409,7 @@ fn shm_aliasing_wal_or_journal_during_rollback_to_wal_retry_fails_without_trunca
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-alias")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -3507,7 +3504,7 @@ fn live_writer_join_rejects_a_wal_or_journal_linked_during_rollback_refresh_retr
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-live-alias")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -3727,7 +3724,7 @@ fn idle_watch_writer_follows_peer_journal_retirement_and_empty_main_wal_switch()
         let _ = s_two.exec("PRAGMA journal_mode=WAL; INSERT INTO q VALUES(4);")?;
         let sink = fs::open(&format!("{dir}/out.tsv"), OpenHow::CreateNew)?;
         let _sink_guard = Scoped::new(sink, close_quiet);
-        let out = s_one.write_tsv("SELECT sum(v) FROM q", false, sink.0)?;
+        let out = s_one.write_tsv("SELECT sum(v) FROM q", false, sink.raw)?;
         assert_eq!(out.rows, 1);
         assert!(!s_one.shm.is_empty());
     }
@@ -3901,7 +3898,7 @@ fn missing_shm_contention_retries_without_poisoning_and_closes_new_descriptor() 
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-ms")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -3974,7 +3971,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-ul")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -4020,7 +4017,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
                 let probe = fs::open(&db_one, OpenHow::ReadWrite)?;
                 let _probe_guard = Scoped::new(probe, close_quiet);
                 assert!(guard_try_slot(
-                    probe.0,
+                    probe.raw,
                     FlockMode::RangeExclusive {
                         start: GUARD_LOCK_START,
                         len: GUARD_LOCK_LEN
@@ -4077,7 +4074,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
                 let peer = fs::open(&db_three, OpenHow::Read)?;
                 let _peer_guard = Scoped::new(peer, close_quiet);
                 assert!(guard_try_slot(
-                    peer.0,
+                    peer.raw,
                     FlockMode::RangeShared {
                         start: GUARD_LOCK_START,
                         len: GUARD_LOCK_LEN
@@ -4115,7 +4112,7 @@ fn main_lock_partial_acquisition_unlock_failure_reports_lost_and_poisons_pager()
                 let peer = fs::open(&db_four, OpenHow::Read)?;
                 let _peer_guard = Scoped::new(peer, close_quiet);
                 assert!(guard_try_slot(
-                    peer.0,
+                    peer.raw,
                     FlockMode::RangeShared {
                         start: GUARD_LOCK_START,
                         len: GUARD_LOCK_LEN
@@ -4155,7 +4152,7 @@ fn autocommit_reindex_reloads_catalog_before_releasing_lock() -> TestResult {
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-rx")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -4202,7 +4199,7 @@ fn failed_wal_downgrade_releases_exclusive_main_lock_and_poisoned_idle_locked_wa
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-wd")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -4302,7 +4299,7 @@ fn first_owner_sole_main_check_stays_enforced_across_retries_after_empty_shm_cre
             let peer = fs::open(&db_path, OpenHow::Read)?;
             let _peer_guard = Scoped::new(peer, close_quiet);
             assert!(guard_try_slot(
-                peer.0,
+                peer.raw,
                 FlockMode::RangeShared {
                     start: GUARD_LOCK_START,
                     len: GUARD_LOCK_LEN
@@ -4354,7 +4351,7 @@ fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_re
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-ra")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -4432,7 +4429,7 @@ fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_re
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-rw")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
@@ -4467,7 +4464,7 @@ fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_re
                 let peer = fs::open(&db_path, OpenHow::Read)?;
                 let _peer_guard = Scoped::new(peer, close_quiet);
                 assert!(guard_try_slot(
-                    peer.0,
+                    peer.raw,
                     FlockMode::RangeShared {
                         start: GUARD_LOCK_START,
                         len: GUARD_LOCK_LEN
@@ -4509,7 +4506,7 @@ fn reader_unable_to_create_shm_keeps_racing_attachment_and_alone_check_inside_re
             let probe = fs::open(&db_path, OpenHow::Read)?;
             let _probe_guard = Scoped::new(probe, close_quiet);
             assert!(guard_try_slot(
-                probe.0,
+                probe.raw,
                 FlockMode::RangeShared {
                     start: GUARD_LOCK_START,
                     len: GUARD_LOCK_LEN
@@ -4681,7 +4678,7 @@ fn failed_wal_switch_with_pre_existing_orphan_empty_shm_releases_idle_locked_gua
         let _layer_2 = provide(&PL_FS_CTRL, PlFsMem::provide());
 
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             let tmp = TempDir::with_prefix("bsq-pl-os")?;
             let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);

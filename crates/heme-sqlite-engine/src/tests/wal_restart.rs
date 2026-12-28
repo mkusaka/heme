@@ -183,8 +183,8 @@ fn wal_restart_an_adopted_writer_drains_a_foreign_backfill_before_retiring_the_l
     .iter()
     {
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
-            let _layer_1 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
+            let _layer_1 = heme_rt::sys::SimFs::provide();
 
             wc_seed("/db", "/")?;
             {
@@ -218,8 +218,8 @@ fn wal_restart_power_loss_after_a_full_commit_preserves_main_and_the_new_generat
 {
     for seed in 0u64..6 {
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
-            let _layer_1 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
+            let _layer_1 = heme_rt::sys::SimFs::provide();
 
             wc_seed("/db", "/")?;
             {
@@ -234,7 +234,7 @@ fn wal_restart_power_loss_after_a_full_commit_preserves_main_and_the_new_generat
                 assert!(after > 0 && after < before);
             }
             {
-                let got = service(&DISK).crash(seed);
+                let got = disk::crash(seed);
                 got
             };
             let reopened = Database::open("/db")?;
@@ -284,9 +284,9 @@ fn wal_restart_stock_sqlite_can_checkpoint_before_a_restart_and_read_the_new_fra
 
 pub fn wal_close_run_script(path: &str, out_path: &str, sql: &str) -> Result<String, AnyError> {
     let fd = fs::open(out_path, OpenHow::Truncate)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     let ran = execute_script(path, sql, false, raw);
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let _ = ran?;
     let bytes = fs::read(out_path)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default())
@@ -592,8 +592,8 @@ fn wal_close_renamed_or_replaced_paths_and_poisoned_pager_leave_wal_intact() -> 
 #[test]
 fn wal_close_failed_checkpoint_on_disk_full_leaves_wal_and_committed_rows_intact() -> TestResult {
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
-        let _layer_1 = provide(&FS, SimFsLayer::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
+        let _layer_1 = heme_rt::sys::SimFs::provide();
 
         {
             let w = Database::open_writer("/full.db", "/")?;
@@ -608,7 +608,7 @@ fn wal_close_failed_checkpoint_on_disk_full_leaves_wal_and_committed_rows_intact
                     0
                 });
             {
-                let got = service(&DISK).faults(SimFsFaults {
+                let got = disk::faults(SimFsFaults {
                     eio_at: 0,
                     space: used + 4096,
                     eintr_mask: 0,
@@ -625,7 +625,7 @@ fn wal_close_failed_checkpoint_on_disk_full_leaves_wal_and_committed_rows_intact
         assert!(fs::exists("/full.db-wal")?);
         assert!(fs::stat("/full.db-wal")?.len > WAL_HEADER_LEN);
         {
-            let got = service(&DISK).faults(SimFsFaults {
+            let got = disk::faults(SimFsFaults {
                 eio_at: 0,
                 space: 0,
                 eintr_mask: 0,
@@ -646,8 +646,8 @@ fn wal_close_failed_checkpoint_on_disk_full_leaves_wal_and_committed_rows_intact
     // synchronous=NORMAL and OFF still drain -wal and main before unlinking on close.
     for &mode in ["NORMAL", "OFF"].iter() {
         {
-            let _layer_0 = provide(&DISK, SimDisk::provide());
-            let _layer_1 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sim::SimDisk::provide();
+            let _layer_1 = heme_rt::sys::SimFs::provide();
 
             {
                 let w = Database::open_writer("/sync.db", "/")?;

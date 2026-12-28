@@ -9,7 +9,7 @@ use super::*;
 // expectations.
 pub fn write_test_script(sql: &str) -> Result<String, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     if let Err(e) = 'try_1: {
         let _ = match execute_script_with("/db", sql, false, raw, "", WalClose::Keep) {
             Ok(v) => v,
@@ -17,10 +17,10 @@ pub fn write_test_script(sql: &str) -> Result<String, Error> {
         };
         Ok(())
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         return Err(e);
     }
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let bytes = fs::read("/out").map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default())
 }
@@ -444,7 +444,7 @@ fn transaction_only_transaction_verbs_can_report_a_transaction_state_error() -> 
 
 pub fn write_test_script_header(sql: &str) -> Result<String, Error> {
     let fd = fs::open("/out", OpenHow::Truncate).map_err(|_| Error::Io)?;
-    let raw = fd.0;
+    let raw = fd.raw;
     if let Err(e) = 'try_7: {
         let _ = match execute_script("/db", sql, true, raw) {
             Ok(v) => v,
@@ -452,10 +452,10 @@ pub fn write_test_script_header(sql: &str) -> Result<String, Error> {
         };
         Ok(())
     } {
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         return Err(e);
     }
-    close_quiet(Fd(raw));
+    close_quiet(Fd { raw });
     let bytes = fs::read("/out").map_err(|_| Error::Io)?;
     Ok(bytes_to_str(&bytes).unwrap_or_default())
 }
@@ -708,12 +708,12 @@ pub fn race_w2_exec(sql: &str) -> bool {
             Ok(v) => v,
             Err(e) => break 'try_12 Err(Error::Io),
         };
-        let raw = fd.0;
+        let raw = fd.raw;
         let result: Result<_, Error> = (|| {
             let _ = execute_script_with("/db", sql, false, raw, "", WalClose::Keep)?;
             Ok(Ok(()))
         })();
-        close_quiet(Fd(raw));
+        close_quiet(Fd { raw });
         result
     } {
         Ok(v) => v,
@@ -807,13 +807,10 @@ impl CreateRaceFs {
     }
 }
 impl FsLayer for CreateRaceFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
         fs::read(path)
     }
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
         fs::write(path, bytes)
     }
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
@@ -840,7 +837,7 @@ impl FsLayer for CreateRaceFs {
     }
     fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
         let fd = fs::open(path, how)?;
-        let raw = fd.0;
+        let raw = fd.raw;
         let result: Result<_, IoError> = (|| {
             let m = {
                 let got = service(&CREATE_RACE_CTRL).take_if_armed(path, how);
@@ -849,9 +846,9 @@ impl FsLayer for CreateRaceFs {
             if m == 1 {
                 // Schedule 1: Active competing writer acquires exclusive lock on the newly published 0-byte /db.
                 let w2 = fs::open("/db", OpenHow::ReadWrite)?;
-                let w2_raw = w2.0;
+                let w2_raw = w2.raw;
                 let result: Result<_, IoError> = (|| {
-                    let w2_ref = Fd(w2_raw);
+                    let w2_ref = Fd { raw: w2_raw };
                     if target_os() as u8 != 1 {
                         fs::lock(w2_ref, FlockMode::ExclusiveNonBlocking)?;
                     }
@@ -869,7 +866,7 @@ impl FsLayer for CreateRaceFs {
                     Ok(())
                 })();
                 if result.is_err() {
-                    close_quiet(Fd(w2_raw));
+                    close_quiet(Fd { raw: w2_raw });
                 }
                 result?;
             } else if m == 2 {
@@ -912,10 +909,10 @@ impl FsLayer for CreateRaceFs {
                     return Err(io_error(IoKind::Invalid, path));
                 }
             }
-            Ok(Fd(raw))
+            Ok(Fd { raw })
         })();
         if result.is_err() {
-            close_quiet(Fd(raw));
+            close_quiet(Fd { raw });
         }
         result
     }
@@ -956,7 +953,7 @@ impl FsLayer for CreateRaceFs {
         fs::sync_dir_os(dir)
     }
     fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
-        SharedReadMap::map(fd)
+        map_shm_ro(fd)
     }
 }
 
@@ -1022,7 +1019,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     assert!(!fs::exists("/db-journal")?);
     // 1. Active competing lock holder on newly published /db: W1 fails Busy, NEVER unlinks /db, W2 can commit!
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(1);
@@ -1045,7 +1042,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
             got
         };
         if held >= 0 {
-            close_quiet(Fd(held));
+            close_quiet(Fd { raw: held });
         }
         assert!(
             r1 && {
@@ -1066,7 +1063,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     fs::remove("/db-wal")?;
     // 2. Finished WAL writer before W1 locks: W1 fails Busy (NOT Corrupt), NEVER unlinks /db, W2 rows intact!
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(2);
@@ -1102,7 +1099,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     fs::remove("/db-wal")?;
     // 3. Finished checkpointed writer (/db = 8192B, no -wal/-shm) before W1 locks: W1 fails Busy, NEVER overwrites Page 1!
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(3);
@@ -1137,7 +1134,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     fs::remove("/db")?;
     // 4. Competing atomic rename replacement to a fresh 0-byte inode: W1 catches inode mismatch and fails Busy without creating /db-wal!
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(4);
@@ -1167,7 +1164,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     fs::remove("/db")?;
     // 5. Competing unlink between CreateNew and lock: W1 fails Busy and creates zero orphan /db-wal!
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(5);
@@ -1189,7 +1186,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     }
     // 6 & 7. Racing 0-byte -wal or -shm appearing after CreateNew fails Busy without writing to /db!
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(6);
@@ -1210,7 +1207,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     fs::remove("/db")?;
     fs::remove("/db-wal")?;
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(7);
@@ -1233,7 +1230,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     // 7b. Preexisting 0-byte -wal replaced by a fresh 0-byte -wal inode after CreateNew fails Busy without writing to /db!
     fs::write("/db-wal", &[])?;
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(9);
@@ -1257,7 +1254,7 @@ pub fn verify_create_race_suite() -> Result<(), AnyError> {
     //    W1 observes post-lock size > 0 in guard_database, loads W2's snapshot, and serializes w1_tbl cleanly on top!
     fs::write("/db", &[])?;
     {
-        let _layer_0 = provide(&FS, CreateRaceFs::provide());
+        let _layer_0 = provide_fs(CreateRaceFs::provide());
 
         {
             let got = service(&CREATE_RACE_CTRL).arm(8);
@@ -1287,10 +1284,10 @@ fn create_database_guard_database_concurrent_creation_replacement_preexisting_si
         verify_create_race_suite()?;
     }
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
             let _layer_1 = provide(&CREATE_RACE_CTRL, CreateRaceMem::provide());
 
             verify_create_race_suite()
@@ -1308,7 +1305,7 @@ fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrup
             fs::make_dir_all(&dir)?;
             let result: Result<_, AnyError> = (|| {
                 let out_fd = fs::open(&format!("{}/{}", dir, "out.tsv"), OpenHow::Truncate)?;
-                let out_raw = out_fd.0;
+                let out_raw = out_fd.raw;
                 let result: Result<_, AnyError> = (|| {
                     // 1. Host SystemFs populates both non-zero st.dev and st.inode across stat and stat_fd.
                     let probe_p = format!("{}/{}", dir, "dev_ino.db");
@@ -1324,7 +1321,7 @@ fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrup
                     };
                     fs::close(p_fd)?;
                     assert!(
-                        st_p.file_id().is_some_and(|id| id.dev != 0 && id.ino != 0)
+                        st_p.file_id().is_some_and(|id| id.dev != 0 && id.low != 0)
                             && same_regular_file(st_p, st_f)
                     );
                     // 2. Interrupted 0-byte initialization recovers cleanly on subsequent read and write.
@@ -1407,7 +1404,7 @@ fn create_database_systemfs_dev_inode_revalidation_preexisting_sidecars_interrup
                     fs::write(&done_f, &[1])?;
                     Ok(())
                 })();
-                close_quiet(Fd(out_raw));
+                close_quiet(Fd { raw: out_raw });
                 result
             })();
             let _ = remove_tree(&dir);
@@ -1433,12 +1430,19 @@ pub enum IdMask {
     DifferentHigh,
 }
 
-pub fn high_number(_st: Stat) -> Stat {
-    panic!("128-bit file numbers exist only on Windows")
+pub fn high_number(st: Stat) -> Stat {
+    Stat {
+        inode_hi: st.inode,
+        inode: 0,
+        ..st
+    }
 }
 
-pub fn changed_high(_st: Stat) -> Stat {
-    panic!("128-bit file numbers exist only on Windows")
+pub fn changed_high(st: Stat) -> Stat {
+    Stat {
+        inode_hi: 0x8000_0000_0000_0000,
+        ..st
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1504,14 +1508,14 @@ impl MissingIdCtrl for MissingIdMem {
                 | IdMask::StatFdZeroOnly
                 | IdMask::FdLinksZero
                 | IdMask::FdLinksOne => st,
-                IdMask::NameLinksZero => st.with_nlink(0),
+                IdMask::NameLinksZero => Stat { nlink: 0, ..st },
                 IdMask::HighOnly => high_number(st),
                 IdMask::DifferentHigh => changed_high(st),
-                IdMask::AllZero(dev) => st.with_inode(0).with_dev(dev),
-                IdMask::StatZeroOnly => st.with_inode(0),
+                IdMask::AllZero(dev) => st.with(0, Some(dev)),
+                IdMask::StatZeroOnly => st.with(0, None),
                 IdMask::SidecarsZero(dev) => {
                     if is_sidecar {
-                        st.with_inode(0).with_dev(dev)
+                        st.with(0, Some(dev))
                     } else {
                         st
                     }
@@ -1527,19 +1531,20 @@ impl MissingIdCtrl for MissingIdMem {
                 | IdMask::StatZeroOnly
                 | IdMask::DifferentHigh
                 | IdMask::NameLinksZero => st,
-                IdMask::FdLinksZero | IdMask::FdLinksOne => {
-                    st.with_nlink(if matches!(s.mask, IdMask::FdLinksZero) {
+                IdMask::FdLinksZero | IdMask::FdLinksOne => Stat {
+                    nlink: if matches!(s.mask, IdMask::FdLinksZero) {
                         0
                     } else {
                         1
-                    })
-                }
+                    },
+                    ..st
+                },
                 IdMask::HighOnly => high_number(st),
-                IdMask::AllZero(dev) => st.with_inode(0).with_dev(dev),
-                IdMask::StatFdZeroOnly => st.with_inode(0),
+                IdMask::AllZero(dev) => st.with(0, Some(dev)),
+                IdMask::StatFdZeroOnly => st.with(0, None),
                 IdMask::SidecarsZero(dev) => {
                     if !is_main {
-                        st.with_inode(0).with_dev(dev)
+                        st.with(0, Some(dev))
                     } else {
                         st
                     }
@@ -1609,13 +1614,10 @@ impl MissingIdFs {
     }
 }
 impl FsLayer for MissingIdFs {
-    fn native(&self) -> bool {
-        false
-    }
     fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
         fs::read(path)
     }
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), IoError> {
+    fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
         fs::write(path, bytes)
     }
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
@@ -1628,7 +1630,7 @@ impl FsLayer for MissingIdFs {
     fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
         let st = fs::stat_fd(fd)?;
         Ok({
-            let got = service(&MISSING_ID_CTRL).mask_fd(fd.0, st);
+            let got = service(&MISSING_ID_CTRL).mask_fd(fd.raw, st);
             got
         })
     }
@@ -1646,7 +1648,7 @@ impl FsLayer for MissingIdFs {
     }
     fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
         let fd = fs::open(path, how)?;
-        let raw = fd.0;
+        let raw = fd.raw;
         let result: Result<_, IoError> = (|| {
             match {
                 let got = service(&MISSING_ID_CTRL).note_open(path, how, raw);
@@ -1663,7 +1665,7 @@ impl FsLayer for MissingIdFs {
                     fs::link_os(path, "/outside")?;
                 }
             }
-            Ok(Fd(raw))
+            Ok(Fd { raw })
         })();
         if result.is_err() {
             {
@@ -1671,7 +1673,7 @@ impl FsLayer for MissingIdFs {
                     let got = service(&MISSING_ID_CTRL).note_close(raw);
                     got
                 };
-                close_quiet(Fd(raw));
+                close_quiet(Fd { raw });
             }
         }
         result
@@ -1704,12 +1706,12 @@ impl FsLayer for MissingIdFs {
         fs::temp_seed(leaf)
     }
     fn close(&self, fd: Fd) -> Result<(), IoError> {
-        let raw = fd.0;
+        let raw = fd.raw;
         {
             let got = service(&MISSING_ID_CTRL).note_close(raw);
             got
         };
-        fs::close(Fd(raw))
+        fs::close(Fd { raw })
     }
     fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
         fs::open_mode_os(path, how, mode)
@@ -1728,7 +1730,7 @@ impl FsLayer for MissingIdFs {
         fs::sync_dir_os(dir)
     }
     fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
-        SharedReadMap::map(fd)
+        map_shm_ro(fd)
     }
 }
 
@@ -1881,7 +1883,7 @@ fn mutable_sidecars_reject_unrelated_hard_links_at_open_lazy_adoption_and_rollba
             ns: 200 * 1_000_000,
         });
         {
-            let _layer_0 = provide(&FS, PlFs::provide());
+            let _layer_0 = provide_fs(PlFs::provide());
 
             {
                 let got = service(&PL_FS_CTRL).reset_fault(0);
@@ -1965,7 +1967,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
         let _ = write_test_script("CREATE TABLE t(x INT); INSERT INTO t VALUES(7)")?;
         fs::write("/db-journal", &[])?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             for &mask in [IdMask::NameLinksZero, IdMask::FdLinksZero].iter() {
                 {
@@ -1996,7 +1998,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
         assert!(fs::read("/db-journal")?.is_empty());
         fs::remove("/db-journal")?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL)
@@ -2051,7 +2053,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
             sg_prepare_stale_mark(&mut owner.session.pager, false)?;
             let index = fs::read("/db-shm")?;
             {
-                let _layer_0 = provide(&FS, MissingIdFs::provide());
+                let _layer_0 = provide_fs(MissingIdFs::provide());
 
                 {
                     let got = service(&MISSING_ID_CTRL)
@@ -2082,7 +2084,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
         index[7] = 42;
         fs::write("/db-shm", &index)?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL)
@@ -2106,7 +2108,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
         assert!(fs::read("/outside")? == index && fs::stat("/db-shm")?.nlink == 2);
         fs::remove("/outside")?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL)
@@ -2131,7 +2133,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
         fs::remove("/outside")?;
         fs::remove("/db-shm")?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL)
@@ -2156,7 +2158,7 @@ fn mutable_sidecars_require_available_link_counts_on_named_and_pinned_files_incl
         fs::remove("/outside")?;
         fs::remove("/db-shm")?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL).configure(IdMask::Passthrough, IdRace::None);
@@ -2183,7 +2185,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     fs::write("/db-wal", &[])?;
     fs::write("/db-journal", &[])?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let got = service(&MISSING_ID_CTRL).configure(IdMask::Passthrough, IdRace::None);
@@ -2198,7 +2200,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
         let st_ctrl = fs::stat("/db")?;
         assert!(
             // Blood checks for device 0 here. MemFs files live on a real device in this port.
-            st_ctrl.file_id().is_some_and(|id| id.ino != 0) && has_file_identity(st_ctrl)
+            st_ctrl.file_id().is_some_and(|id| id.low != 0) && has_file_identity(st_ctrl)
         );
         assert_eq!(
             &*write_test_script("PRAGMA wal_checkpoint(TRUNCATE); SELECT x FROM ctrl_t")?,
@@ -2209,7 +2211,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     assert!(!fs::exists("/db-journal")?);
     fs::rename("/db", "/stage.db")?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let got =
@@ -2253,7 +2255,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
         fs::remove("/db-wal")?;
         fs::rename("/db", "/stage.db")?;
         let failed_io = {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL).configure(mask, IdRace::ReplaceDbOnOpen);
@@ -2282,7 +2284,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
         // 3. Existing `/db` open & write (`Pager.open`, `read_batch` SELECT/PRAGMA, `guard_database`) also fail closed (`Error.Io`)
         //    under missing file IDs without mutating `/db`.
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let got = service(&MISSING_ID_CTRL).configure(mask, IdRace::None);
@@ -2332,7 +2334,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     // 4a. Absent `/db` + preexisting sidecars fail closed BEFORE `CreateNew` (never creating `/db`):
     fs::write("/db-shm", &[0])?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2368,7 +2370,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     fs::remove("/db-shm")?;
     fs::write("/db-journal", &[1])?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2392,7 +2394,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     fs::remove("/db-journal")?;
     fs::write("/db-wal", &zero_image(32))?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2417,7 +2419,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     // Preexisting 0-byte `-journal` or 0-byte `-wal` with `inode == 0` cannot be pinned across CreateNew -> fails `Io` before creating `/db`.
     fs::write("/db-journal", &[])?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2454,7 +2456,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     fs::write("/db-wal", &[])?;
     fs::write("/stage-wal", &[])?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2481,7 +2483,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     //     `verify_locked_path("/db-wal", fd)` fails `Error.Io` before writing any WAL frames.
     assert_eq!(&*write_test_script("PRAGMA journal_mode=WAL")?, "wal\n");
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2520,7 +2522,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     // Live/committed `>= 32B` `-wal` with `inode == 0` (+ competing replacement) fails `Error.Io` on read and write without corrupting `/db` or `/db-wal`.
     fs::write("/stage-wal", &saved_wal)?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2541,7 +2543,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
         );
     }
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2570,7 +2572,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     for wal_stub in [zero_image(0), zero_image(16)].iter() {
         fs::write("/db-wal", wal_stub)?;
         {
-            let _layer_0 = provide(&FS, MissingIdFs::provide());
+            let _layer_0 = provide_fs(MissingIdFs::provide());
 
             {
                 let arg_0 = IdMask::SidecarsZero(77);
@@ -2606,7 +2608,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     fs::remove("/db-wal")?;
     fs::write("/db-journal", &[])?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2641,7 +2643,7 @@ pub fn verify_missing_identity_suite() -> Result<(), AnyError> {
     fs::remove("/db-journal")?;
     fs::write("/db-shm", &zero_image(128))?;
     {
-        let _layer_0 = provide(&FS, MissingIdFs::provide());
+        let _layer_0 = provide_fs(MissingIdFs::provide());
 
         {
             let arg_0 = IdMask::SidecarsZero(77);
@@ -2684,37 +2686,37 @@ fn nb1_missing_inode_0_identity_fails_closed_across_create_open_replacement_and_
 -> TestResult {
     // Unknown inode=0 never matches even when kind and dev match.
     assert!(!same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 0, 0)),
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 0, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(0, 0, 0)),
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(0, 0, 0))
     ));
     assert!(!same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(77, 0, 0)),
-        Stat::new(FileKind::File, 8192, 1, 0o644, file_number(77, 0, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(77, 0, 0)),
+        made_stat(FileKind::File, 8192, 1, 0o644, file_number(77, 0, 0))
     ));
     assert!(!same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(77, 42, 0)),
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(77, 0, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(77, 42, 0)),
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(77, 0, 0))
     ));
     // Legitimate MemFs/SimFs (`dev == 0`, `inode != 0`) and host `SystemFs` (`dev != 0`, `inode != 0`) match iff regular file + `(dev, inode)` match.
     assert!(same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 42, 0)),
-        Stat::new(FileKind::File, 4096, 1, 0o644, file_number(0, 42, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(0, 42, 0)),
+        made_stat(FileKind::File, 4096, 1, 0o644, file_number(0, 42, 0))
     ));
     assert!(!same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 42, 0)),
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(0, 43, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(0, 42, 0)),
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(0, 43, 0))
     ));
     assert!(same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0)),
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0)),
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0))
     ));
     assert!(!same_regular_file(
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0)),
-        Stat::new(FileKind::File, 0, 1, 0o644, file_number(6, 42, 0))
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(5, 42, 0)),
+        made_stat(FileKind::File, 0, 1, 0o644, file_number(6, 42, 0))
     ));
     assert!(!same_regular_file(
-        Stat::new(FileKind::Dir, 0, 1, 0o644, file_number(5, 42, 0)),
-        Stat::new(FileKind::Dir, 0, 1, 0o644, file_number(5, 42, 0))
+        made_stat(FileKind::Dir, 0, 1, 0o644, file_number(5, 42, 0)),
+        made_stat(FileKind::Dir, 0, 1, 0o644, file_number(5, 42, 0))
     ));
     {
         let _fs = MemRoot::new();
@@ -2723,15 +2725,77 @@ fn nb1_missing_inode_0_identity_fails_closed_across_create_open_replacement_and_
         verify_missing_identity_suite()?;
     }
     {
-        let _layer_0 = provide(&DISK, SimDisk::provide());
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
 
         {
-            let _layer_0 = provide(&FS, SimFsLayer::provide());
+            let _layer_0 = heme_rt::sys::SimFs::provide();
             let _layer_1 = provide(&MISSING_ID_CTRL, MissingIdMem::provide());
 
             verify_missing_identity_suite()
         }
     }
+}
+
+#[test]
+fn file_identity_requires_a_known_complete_number_on_the_same_volume_independent_of_size() {
+    let mut a = made_stat(
+        FileKind::File,
+        1,
+        0,
+        0,
+        file_number(0x1234_5678_90ab_cdef, 0, 0xffff_ffff_ffff_ffff),
+    );
+    let mut b = a;
+    b.len = 80;
+    assert!(same_regular_file(a, b));
+    b.dev = 0x90ab_cdef;
+    assert!(!same_regular_file(a, b));
+    b = a;
+    b.inode_hi -= 1;
+    assert!(!same_regular_file(a, b));
+    a.inode = 32;
+    b.inode = 32;
+    assert!(!same_regular_file(a, b));
+    b = a;
+    b.inode = 33;
+    assert!(!same_regular_file(a, b));
+    b = a;
+    b.kind = FileKind::Symlink;
+    assert!(!same_regular_file(a, b));
+    b = a;
+    b.inode = 0;
+    b.inode_hi = 0;
+    assert!(!has_file_identity(b));
+    assert!(!same_regular_file(a, b));
+    assert!(!same_regular_file(b, b));
+}
+
+#[test]
+fn high_only_file_numbers_survive_reopen_and_an_upper_word_swap_refuses_the_locked_name()
+-> TestResult {
+    let _fs = MemRoot::new();
+    let _layer_1 = provide(&MISSING_ID_CTRL, MissingIdMem::provide());
+    let _layer_0 = provide_fs(MissingIdFs::provide());
+    service(&MISSING_ID_CTRL).configure(IdMask::HighOnly, IdRace::None);
+    assert_eq!(
+        &*write_test_script(
+            "PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(42)"
+        )?,
+        "wal\n"
+    );
+    assert_eq!(&*write_test_script("SELECT x FROM t")?, "42\n");
+    service(&MISSING_ID_CTRL).configure(IdMask::DifferentHigh, IdRace::None);
+    assert!(write_test_script("SELECT * FROM t").is_err());
+    assert!(matches!(
+        write_test_script("DELETE FROM t"),
+        Err(Error::Busy)
+    ));
+    service(&MISSING_ID_CTRL).configure(IdMask::HighOnly, IdRace::None);
+    assert_eq!(
+        &*write_test_script("PRAGMA wal_checkpoint(TRUNCATE); SELECT x FROM t")?,
+        "0\t0\t0\n42\n"
+    );
+    Ok(())
 }
 
 #[test]

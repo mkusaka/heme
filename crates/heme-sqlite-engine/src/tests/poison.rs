@@ -28,7 +28,7 @@ pub fn fail_completion(db: &mut Database, site: FailureSite) -> Result<(), Error
     };
     if matches!(site, FailureSite::Exec) {
         {
-            let got = service(&DISK).faults(eio);
+            let got = disk::faults(eio);
             got
         };
         if !matches!(db.exec(sql), Err(Error::Io)) {
@@ -40,7 +40,7 @@ pub fn fail_completion(db: &mut Database, site: FailureSite) -> Result<(), Error
     let result = 'try_1: {
         if matches!(site, FailureSite::Commit) {
             {
-                let got = service(&DISK).faults(eio);
+                let got = disk::faults(eio);
                 got
             };
             if !matches!(st.step(db), Err(Error::Io)) {
@@ -55,7 +55,7 @@ pub fn fail_completion(db: &mut Database, site: FailureSite) -> Result<(), Error
                 break 'try_1 Err(Error::Corrupt);
             }
             {
-                let got = service(&DISK).faults(eio);
+                let got = disk::faults(eio);
                 got
             };
         }
@@ -94,10 +94,10 @@ fn poison_at_execution_or_early_completion_spends_the_family_but_still_permits_c
     .iter()
     {
         {
-            let _layer_0 = provide(&DISK, TraceDisk::provide());
+            let _layer_0 = provide_disk(TraceDisk::provide());
 
             {
-                let _layer_0 = provide(&FS, SimFsLayer::provide());
+                let _layer_0 = heme_rt::sys::SimFs::provide();
 
                 let db = Database::open_writer("/db", "/")?;
                 let mut db_scope = Scoped::new(db, Database::close);

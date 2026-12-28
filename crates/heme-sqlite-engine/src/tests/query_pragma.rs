@@ -152,9 +152,9 @@ fn database_query_on_file_and_read_only_connections_enforces_writer_rules_tsv_ou
             Ok(v) => v,
             Err(IoError { .. }) => return Err(Error::Io.into()),
         };
-        let raw_fd = tsv_fd.0;
+        let raw_fd = tsv_fd.raw;
         let out_res = rw.write_tsv("PRAGMA table_info(items)", true, raw_fd);
-        close_quiet(Fd(raw_fd));
+        close_quiet(Fd { raw: raw_fd });
         let tsv_out = match out_res {
             Ok(o) => o,
             Err(e) => return Err(e.into()),
