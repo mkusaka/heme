@@ -290,7 +290,7 @@ def main():
             t=open(d+'/'+f).read();n,at=b2r.window.both(b2r.texts.texts(t));got+=[f'made/{f}: {x}' for _,x in at]
             n=b2r.safety(n)
             if n!=t: open(d+'/'+f,'w').write(n)
-    import subprocess;subprocess.run([sys.executable,os.path.dirname(os.path.abspath(__file__))+'/vis.py',rt+'/src',*[a for a in sys.argv[2:] if '/used/' not in a and 'tests_used' not in a]],check=True)
+    import subprocess;subprocess.run([sys.executable,os.path.dirname(os.path.abspath(__file__))+'/vis.py',rt+'/src',*[a for a in sys.argv[2:] if '/used/' not in a and 'tests_used' not in a and not os.path.basename(a).startswith('rt-')]],check=True)
     if left_impls: print('impls left out, they need parts that are not here:',', '.join(left_impls))
     print('one range check for several loads:',len(got));[print('  ',x) for x in got]
     open(d+'/mod.rs','w').write('//! Translated functions of `std`.\n'+out)

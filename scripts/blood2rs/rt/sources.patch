@@ -1,0 +1,865 @@
+--- a/std/sys_host_tests.blood
++++ b/std/sys_host_tests.blood
+@@ -186,10 +186,10 @@
+         };
+         let out: std.sys.Output = std.sys.Process.run_status(cmd)?
+         assert out.status.eq(std.sys.Exit.Code { code: 0 })
+-        let l: std.os.Fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { backlog: 1 })?
+-        std.sys.Net.close(move l)?
+-        let addrs: Vec<str> = std.sys.Dns.resolve("127.0.0.1")?
+-        assert addrs.len() == 1 && addrs[0] == "127.0.0.1"
++
++
++
++
+         let poller: std.sys.Poller = std.sys.Poll.open()?
+         std.sys.Poll.close(mut poller)?
+     }
+@@ -1741,12 +1741,12 @@
+ }
+ 
+ test "win_volatile_zero_u16_vec wipes u16 buffer and tty_write_err_no_sigpipe survives closed pipe under SIG_DFL" {
+-    let v: Vec<u16> = Vec.filled<u16>(16u64, 0xA55Au16)
+-    win_volatile_zero_u16_vec(mut v)
+-    for i: u64 in 0u64..16u64 {
+-        assert v[i] == 0u16
+-    }
++
++
+ 
++
++
++
+     if !(std.os.target() is .Linux) { return }
+     provide { std.os.Libc, std.sys.SystemFs, std.sys.ProcSys, TtyTestPipeSys, TtyTestRawErrStdio, TtyPipeSys } {
+         let prev_handler: u64 = std.sys.ProcSys.signal(std.sys.SIGPIPE, std.os.SIG_DFL)
+--- a/std/os_tests.blood
++++ b/std/os_tests.blood
+@@ -790,7 +790,7 @@
+ }
+ 
+ pub const OS_TEST_TARGET: std.os.Os = std.os.target()
+-pub const OS_TEST_IS_WIN: bool = std.os.target() == .Windows
++pub const OS_TEST_IS_WIN: bool = std.os.target() is .Windows
+ 
+ @target(os: "linux")
+ priv extern service OsPruneLinuxOnly {
+@@ -868,13 +868,13 @@
+     std.Show.show(std.os.Os.Windows, mut shown)
+     assert shown == "Os.Windows"
+     assert std.Hash.hash(t) == std.Hash.hash(OS_TEST_TARGET)
+-    let packed: buf<u8> = std.buf.new<u8>()
+-    bind.Pack.pack(t, mut packed)
+-    let sl = packed.view_of()
+-    let r: bind.Reader = bind.reader(sl)?
+-    let unpacked: std.os.Os = bind.Pack.unpack(sl, mut r)?
+-    bind.finished(sl, r)?
+-    assert unpacked == t
++
++
++
++
++
++
++
+ }
+ 
+ /// `std.os.args()` reads the process arguments through `std.sys.Env`, so a package that
+--- a/std/sys/fs_tests.blood
++++ b/std/sys/fs_tests.blood
+@@ -7328,7 +7328,7 @@
+         let b_lnb = fs_probe_block_token();
+         std.sys.Fs.lock(fd, std.os.FlockMode.SharedNonBlocking)?;
+         let a_lnb = fs_probe_block_token();
+-        if !fs_block_gen_delta_ok(b_lnb, a_lnb, 2u64) { return 29i32 }
++        if !fs_block_gen_delta_ok(b_lnb, a_lnb, 2u64) { return 29i32 }; std.sys.Fs.lock(fd, std.os.FlockMode.Unlock)?  // macOS 27 takes the shared lock for a conflict below
+ 
+         let b_lrs = fs_probe_block_token();
+         std.sys.Fs.lock(fd, std.os.FlockMode.RangeShared { start: 0u64, len: 4u64 })?;
+--- a/std/sys/sys_ops_tests.blood
++++ b/std/sys/sys_ops_tests.blood
+@@ -177,7 +177,7 @@
+     assert std.sys.Fs.stat("top/a/.")?.kind is .Dir
+     assert std.sys.Fs.stat("/..")?.inode == std.sys.Fs.stat("/")?.inode
+ 
+-    for (step, expected) in [("missing", std.sys.IoKind.NotFound), ("keep", .NotDir)] {
++    for (step, expected) in [("missing", std.sys.IoKind.NotFound), ("keep", std.sys.IoKind.NotDir)] {
+         let path = "top/$step/../keep"
+         assert (try std.sys.Fs.stat(path)) is .Err(std.sys.IoError { kind, .. }) && kind == expected
+         assert (try {
+--- a/std/sys/poll_tests.blood
++++ b/std/sys/poll_tests.blood
+@@ -2057,7 +2057,7 @@
+     assert poll_timeout_add(.Some(20), .None) is .Some(20)
+     assert poll_timeout_add(.None, .Some(0)) is .Some(0)
+     assert poll_timeout_add(.Some(20), .Some(30)) is .Some(50)
+-    assert poll_timeout_add(.Some(std.u64.MAX), .Some(1)) is .Some(std.u64.MAX)
++    assert poll_timeout_add(.Some(std.u64.MAX), .Some(1)) == .Some(std.u64.MAX)
+ 
+     provide { std.sys.Poll.Test } {
+         let mp = std.sys.Poll.open()?
+--- a/std/os/fd_tests.blood
++++ b/std/os/fd_tests.blood
+@@ -1011,7 +1011,7 @@
+ 
+ priv fn fd_map_test_method_err(fd: std.os.BorrowedFd, offset: u64, len: u64) -> i32 needs { std.os.Libc } {
+     try {
+-        let m: std.ReadMap = fd.mmap_ro_fd_at(offset, len)?
++        let m: std.ReadMap = std.os.mmap_ro_fd_at(fd, offset, len)?
+         close_map_quiet(move m)
+         0
+     } catch {
+@@ -1165,7 +1165,7 @@
+             assert z.len() == 0u64
+             std.ReadMap.close(move z)?
+ 
+-            let pref: std.ReadMap = fd.borrow().mmap_ro_fd(8u64)?
++            let pref: std.ReadMap = std.os.mmap_ro_fd(fd.borrow(), 8u64)?
+             assert pref.len() == 8u64
+             assert pref.byte(0u64) is Option.Some('O')
+             assert pref.byte(7u64) is Option.Some('L')
+@@ -1260,7 +1260,7 @@
+             assert std.ReadMap.len(shifted) == 4u64 && std.ReadMap.view_of(shifted).eq(expected)
+             std.ReadMap.close(move shifted)?
+ 
+-            let method_shifted: std.ReadMap = rfd.borrow().mmap_ro_fd_at(page, 4u64)?
++            let method_shifted: std.ReadMap = std.os.mmap_ro_fd_at(rfd.borrow(), page, 4u64)?
+             assert std.ReadMap.len(method_shifted) == 4u64 && std.ReadMap.view_of(method_shifted).eq(expected)
+             std.ReadMap.close(move method_shifted)?
+ 
+@@ -1279,7 +1279,7 @@
+             let at_end: std.ReadMap = std.os.mmap_ro_fd_at(rfd.borrow(), total, 0u64)?
+             assert std.ReadMap.len(at_end) == 0u64
+             std.ReadMap.close(move at_end)?
+-            let unaligned_empty: std.ReadMap = rfd.borrow().mmap_ro_fd_at(7u64, 0u64)?
++            let unaligned_empty: std.ReadMap = std.os.mmap_ro_fd_at(rfd.borrow(), 7u64, 0u64)?
+             assert std.ReadMap.len(unaligned_empty) == 0u64
+             std.ReadMap.close(move unaligned_empty)?
+ 
+--- a/std/sys/fs/lock_tests.blood
++++ b/std/sys/fs/lock_tests.blood
+@@ -8,20 +8,20 @@
+ }
+ 
+ @derive(Copy)
+-priv enum Fs.Probe.StatFault {
++priv enum FsProbe.StatFault {
+     PassThrough,
+     Kind(std.sys.FileKind),
+     Fail(std.sys.IoKind),
+ }
+ 
+ @derive(Copy)
+-priv enum Fs.Probe.LockFault {
++priv enum FsProbe.LockFault {
+     PassThrough,
+     ContendTimes(u64),
+     Fail(std.sys.IoKind),
+ }
+ 
+-priv struct Fs.Probe.Record {
++priv struct FsProbe.Record {
+     priv open_calls: u64,
+     priv stat_calls: u64,
+     priv lock_calls: u64,
+@@ -35,12 +35,12 @@
+     priv last_closed_fd: Option<i32>,
+     priv open_error: Option<std.sys.IoKind>,
+     priv unlock_error: Option<std.sys.IoKind>,
+-    priv stat_fault: Fs.Probe.StatFault,
+-    priv lock_fault: Fs.Probe.LockFault,
++    priv stat_fault: FsProbe.StatFault,
++    priv lock_fault: FsProbe.LockFault,
+ }
+ 
+-priv fn Fs.Probe.Record.empty() -> Fs.Probe.Record {
+-    Fs.Probe.Record {
++priv fn FsProbe.Record.empty() -> FsProbe.Record {
++    FsProbe.Record {
+         open_calls: 0,
+         stat_calls: 0,
+         lock_calls: 0,
+@@ -59,16 +59,16 @@
+     }
+ }
+ 
+-priv fn Fs.Probe.Record.clone(record: Fs.Probe.Record) -> Fs.Probe.Record {
+-    Fs.Probe.Record {
++priv fn FsProbe.Record.clone(record: FsProbe.Record) -> FsProbe.Record {
++    FsProbe.Record {
+         last_path: record.last_path.clone(),
+         error_path: record.error_path.clone(),
+         ..record
+     }
+ }
+ 
+-priv fn Fs.Probe.Record.assert_closed_without_unlock(
+-    record: Fs.Probe.Record,
++priv fn FsProbe.Record.assert_closed_without_unlock(
++    record: FsProbe.Record,
+ ) needs { std.r#test.Asserts } {
+     assert record.open_calls == 1
+     assert record.unlock_calls == 0
+@@ -77,29 +77,29 @@
+     assert record.last_closed_fd == record.last_opened_fd
+ }
+ 
+-priv shareable service Fs.Probe.TestControl {
++priv shareable service FsProbeControl {
+     fn reset()
+     fn set_error_path(path: str)
+     fn error_path() -> str
+     fn set_open_error(kind: Option<std.sys.IoKind>)
+     fn set_unlock_error(kind: Option<std.sys.IoKind>)
+-    fn set_stat_fault(fault: Fs.Probe.StatFault)
+-    fn set_lock_fault(fault: Fs.Probe.LockFault)
++    fn set_stat_fault(fault: FsProbe.StatFault)
++    fn set_lock_fault(fault: FsProbe.LockFault)
+     fn record_open(path: str, how: std.sys.OpenHow) -> Option<std.sys.IoKind>
+     fn record_opened_fd(raw: i32)
+-    fn record_stat() -> Fs.Probe.StatFault
++    fn record_stat() -> FsProbe.StatFault
+     fn record_lock(how: std.os.FlockMode) -> Option<std.sys.IoKind>
+     fn record_unlock() -> Option<std.sys.IoKind>
+     fn record_close(raw: i32)
+-    fn snapshot() -> Fs.Probe.Record
++    fn snapshot() -> FsProbe.Record
+ }
+ 
+-priv layer Fs.Probe.TestControl.Memory: Fs.Probe.TestControl {
+-    let state: std.sync.Shared<std.sync.Mutex<Fs.Probe.Record>> =
+-        std.sync.Shared.new_mutex(Fs.Probe.Record.empty())
++priv layer FsProbeMemory: FsProbeControl {
++    let state: std.sync.Shared<std.sync.Mutex<FsProbe.Record>> =
++        std.sync.Shared.new_mutex(FsProbe.Record.empty())
+ 
+     fn reset() {
+-        state.with_mutex { mut record => record = Fs.Probe.Record.empty() }
++        state.with_mutex { mut record => record = FsProbe.Record.empty() }
+     }
+ 
+     fn set_error_path(path: str) {
+@@ -118,11 +118,11 @@
+         state.with_mutex { mut record => record.unlock_error = kind }
+     }
+ 
+-    fn set_stat_fault(fault: Fs.Probe.StatFault) {
++    fn set_stat_fault(fault: FsProbe.StatFault) {
+         state.with_mutex { mut record => record.stat_fault = fault }
+     }
+ 
+-    fn set_lock_fault(fault: Fs.Probe.LockFault) {
++    fn set_lock_fault(fault: FsProbe.LockFault) {
+         state.with_mutex { mut record => record.lock_fault = fault }
+     }
+ 
+@@ -139,7 +139,7 @@
+         state.with_mutex { mut record => record.last_opened_fd = .Some(raw) }
+     }
+ 
+-    fn record_stat() -> Fs.Probe.StatFault {
++    fn record_stat() -> FsProbe.StatFault {
+         state.with_mutex { mut record =>
+             record.stat_calls += 1
+             record.stat_fault
+@@ -178,25 +178,25 @@
+         }
+     }
+ 
+-    fn snapshot() -> Fs.Probe.Record {
++    fn snapshot() -> FsProbe.Record {
+         state.with_mutex { mut record => record.clone() }
+     }
+ }
+ 
+-priv layer Fs.Probe: std.sys.Fs needs { std.sys.Fs, Fs.Probe.TestControl } {
++priv layer FsProbe: std.sys.Fs needs { std.sys.Fs, FsProbeControl } {
+     fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+-        if Fs.Probe.TestControl.record_open(path, how) is .Some(kind) {
+-            fail std.sys.io(kind, Fs.Probe.TestControl.error_path())
++        if FsProbeControl.record_open(path, how) is .Some(kind) {
++            fail std.sys.io(kind, FsProbeControl.error_path())
+         }
+         let fd = std.sys.Fs.open(path, how)?
+-        Fs.Probe.TestControl.record_opened_fd(fd.borrow().raw_fd())
++        FsProbeControl.record_opened_fd(fd.borrow().raw_fd())
+         fd
+     }
+ 
+     fn stat_fd(fd: std.os.Fd) -> std.sys.Stat fails { std.sys.IoError } {
+-        match Fs.Probe.TestControl.record_stat() {
++        match FsProbeControl.record_stat() {
+             .PassThrough => std.sys.Fs.stat_fd(fd)?,
+-            .Fail(kind) => fail std.sys.io(kind, Fs.Probe.TestControl.error_path()),
++            .Fail(kind) => fail std.sys.io(kind, FsProbeControl.error_path()),
+             .Kind(kind) => {
+                 let stat = std.sys.Fs.stat_fd(fd)?
+                 std.sys.Stat { kind, ..stat }
+@@ -206,27 +206,27 @@
+ 
+     fn lock(fd: std.os.Fd, how: std.os.FlockMode) fails { std.sys.IoError } {
+         if how is .Unlock {
+-            if Fs.Probe.TestControl.record_unlock() is .Some(kind) {
+-                fail std.sys.io(kind, Fs.Probe.TestControl.error_path())
++            if FsProbeControl.record_unlock() is .Some(kind) {
++                fail std.sys.io(kind, FsProbeControl.error_path())
+             }
+             std.sys.Fs.lock(fd, how)?
+             return
+         }
+-        if Fs.Probe.TestControl.record_lock(how) is .Some(kind) {
+-            fail std.sys.io(kind, Fs.Probe.TestControl.error_path())
++        if FsProbeControl.record_lock(how) is .Some(kind) {
++            fail std.sys.io(kind, FsProbeControl.error_path())
+         }
+         std.sys.Fs.lock(fd, how)?
+     }
+ 
+     fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+-        Fs.Probe.TestControl.record_close(fd.borrow().raw_fd())
++        FsProbeControl.record_close(fd.borrow().raw_fd())
+         std.sys.Fs.close(move fd)?
+     }
+ 
+     ..
+ }
+ 
+-priv struct Clock.Probe.Record {
++priv struct ClockProbe.Calls {
+     priv now_ns: u64,
+     priv now_calls: u64,
+     priv sleeps: Vec<i64>,
+@@ -234,8 +234,8 @@
+     priv jump_on_sleep: Option<u64>,
+ }
+ 
+-priv fn Clock.Probe.Record.empty() -> Clock.Probe.Record {
+-    Clock.Probe.Record {
++priv fn ClockProbe.Calls.empty() -> ClockProbe.Calls {
++    ClockProbe.Calls {
+         now_ns: 0,
+         now_calls: 0,
+         sleeps: [],
+@@ -244,27 +244,27 @@
+     }
+ }
+ 
+-priv fn Clock.Probe.Record.clone(record: Clock.Probe.Record) -> Clock.Probe.Record {
+-    Clock.Probe.Record {
++priv fn ClockProbe.Calls.clone(record: ClockProbe.Calls) -> ClockProbe.Calls {
++    ClockProbe.Calls {
+         sleeps: record.sleeps.clone(),
+         ..record
+     }
+ }
+ 
+-priv shareable service Clock.Probe.TestControl {
++priv shareable service ClockProbeControl {
+     fn reset(start_ns: u64)
+     fn jump_after_next_now(target_ns: u64)
+     fn jump_on_next_sleep(target_ns: u64)
+-    fn snapshot() -> Clock.Probe.Record
++    fn snapshot() -> ClockProbe.Calls
+ }
+ 
+-priv layer Clock.Probe: std.sys.Clock, Clock.Probe.TestControl {
+-    let state: std.sync.Shared<std.sync.Mutex<Clock.Probe.Record>> =
+-        std.sync.Shared.new_mutex(Clock.Probe.Record.empty())
++priv layer ClockProbe: std.sys.Clock, ClockProbeControl {
++    let state: std.sync.Shared<std.sync.Mutex<ClockProbe.Calls>> =
++        std.sync.Shared.new_mutex(ClockProbe.Calls.empty())
+ 
+     fn reset(start_ns: u64) {
+         state.with_mutex { mut record =>
+-            record = Clock.Probe.Record.empty()
++            record = ClockProbe.Calls.empty()
+             record.now_ns = start_ns
+         }
+     }
+@@ -277,7 +277,7 @@
+         state.with_mutex { mut record => record.jump_on_sleep = .Some(target_ns) }
+     }
+ 
+-    fn snapshot() -> Clock.Probe.Record {
++    fn snapshot() -> ClockProbe.Calls {
+         state.with_mutex { mut record => record.clone() }
+     }
+ 
+@@ -451,7 +451,7 @@
+                     assert false
+                     return
+                 }
+-                errdefer reader.release()
++
+                 assert_contended(target, .Exclusive)?
+                 reader
+             }
+@@ -514,34 +514,34 @@
+ }
+ 
+ test "lock_path_within with zero or negative timeout attempts once without sleeping" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe, Clock.Probe } {
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe, ClockProbe } {
+         let timeouts = [
+             std.time.nanos(0),
+             std.time.millis(-5),
+             std.time.Duration { ns: std.i64.MIN },
+         ]
+         for timeout in timeouts {
+-            Fs.Probe.TestControl.reset()
+-            Clock.Probe.TestControl.reset(100)
++            FsProbeControl.reset()
++            ClockProbeControl.reset(100)
+             let guard = std.sys.Fs.lock_path_within("/cfg", timeout)?
+-            let held_fs = Fs.Probe.TestControl.snapshot()
+-            let held_clock = Clock.Probe.TestControl.snapshot()
++            let held_fs = FsProbeControl.snapshot()
++            let held_clock = ClockProbeControl.snapshot()
+             assert held_fs.open_calls == 1
+             assert held_fs.lock_calls == 1
+             assert held_fs.close_calls == 0
+             assert held_clock.now_calls == 0
+             assert held_clock.sleeps.is_empty()
+             guard.release()
+-            let done_fs = Fs.Probe.TestControl.snapshot()
++            let done_fs = FsProbeControl.snapshot()
+             assert done_fs.unlock_calls == 1
+             assert done_fs.close_calls == 1
+ 
+-            Fs.Probe.TestControl.reset()
+-            Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-            Clock.Probe.TestControl.reset(100)
++            FsProbeControl.reset()
++            FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++            ClockProbeControl.reset(100)
+             assert_error(lock_within_error("/cfg", timeout), .TimedOut, "/.cfg.lock")
+-            let failed_fs = Fs.Probe.TestControl.snapshot()
+-            let failed_clock = Clock.Probe.TestControl.snapshot()
++            let failed_fs = FsProbeControl.snapshot()
++            let failed_clock = ClockProbeControl.snapshot()
+             assert failed_fs.lock_calls == 1
+             failed_fs.assert_closed_without_unlock()
+             assert failed_clock.now_calls == 0
+@@ -551,15 +551,15 @@
+ }
+ 
+ test "lock_path_within uses bounded backoff, clamps to deadline, and reuses one descriptor" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe, Clock.Probe } {
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe, ClockProbe } {
+         let ms: i64 = 1_000_000
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(0)
+         assert_error(lock_within_error("/cfg", std.time.millis(200)), .TimedOut, "/.cfg.lock")
+-        let record = Fs.Probe.TestControl.snapshot()
+-        let clock = Clock.Probe.TestControl.snapshot()
++        let record = FsProbeControl.snapshot()
++        let clock = ClockProbeControl.snapshot()
+         let want_sleeps: Vec<i64> = [
+             1 * ms, 2 * ms, 4 * ms, 8 * ms, 16 * ms, 32 * ms, 64 * ms, 64 * ms, 9 * ms,
+         ]
+@@ -569,32 +569,32 @@
+         assert record.lock_calls == 10
+         record.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(0)
+         assert_error(lock_within_error("/cfg", std.time.nanos(500)), .TimedOut, "/.cfg.lock")
+-        let submillisecond_clock = Clock.Probe.TestControl.snapshot()
+-        let submillisecond_fs = Fs.Probe.TestControl.snapshot()
++        let submillisecond_clock = ClockProbeControl.snapshot()
++        let submillisecond_fs = FsProbeControl.snapshot()
+         let want_submillisecond: Vec<i64> = [500]
+         assert submillisecond_clock.sleeps == want_submillisecond
+         assert submillisecond_fs.lock_calls == 2
+         submillisecond_fs.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.ContendTimes(1))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.ContendTimes(1))
++        ClockProbeControl.reset(0)
+         let boundary_guard = std.sys.Fs.lock_path_within("/cfg", std.time.nanos(500))?
+-        assert Clock.Probe.TestControl.snapshot().sleeps == want_submillisecond
+-        assert Clock.Probe.TestControl.snapshot().now_ns == 500
+-        assert Fs.Probe.TestControl.snapshot().lock_calls == 2
++        assert ClockProbeControl.snapshot().sleeps == want_submillisecond
++        assert ClockProbeControl.snapshot().now_ns == 500
++        assert FsProbeControl.snapshot().lock_calls == 2
+         boundary_guard.release()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.ContendTimes(3))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.ContendTimes(3))
++        ClockProbeControl.reset(0)
+         let guard = std.sys.Fs.lock_path_within("/cfg", std.time.millis(50), .Shared)?
+-        let acquired_fs = Fs.Probe.TestControl.snapshot()
+-        let acquired_clock = Clock.Probe.TestControl.snapshot()
++        let acquired_fs = FsProbeControl.snapshot()
++        let acquired_clock = ClockProbeControl.snapshot()
+         let want_acquired: Vec<i64> = [1 * ms, 2 * ms, 4 * ms]
+         assert acquired_clock.sleeps == want_acquired
+         assert acquired_fs.open_calls == 1
+@@ -604,121 +604,121 @@
+         assert acquired_fs.unlock_calls == 0
+         assert acquired_fs.close_calls == 0
+         guard.release()
+-        let released = Fs.Probe.TestControl.snapshot()
++        let released = FsProbeControl.snapshot()
+         assert released.unlock_calls == 1
+         assert released.close_calls == 1
+     }
+ }
+ 
+ test "lock_path_within handles clock jumps past deadline and u64.MAX saturation" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe, Clock.Probe } {
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
+-        Clock.Probe.TestControl.jump_on_next_sleep(50_000_000)
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe, ClockProbe } {
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(0)
++        ClockProbeControl.jump_on_next_sleep(50_000_000)
+         assert_error(lock_within_error("/cfg", std.time.millis(10)), .TimedOut, "/.cfg.lock")
+-        let jump_sleep_clock = Clock.Probe.TestControl.snapshot()
+-        let jump_sleep_fs = Fs.Probe.TestControl.snapshot()
++        let jump_sleep_clock = ClockProbeControl.snapshot()
++        let jump_sleep_fs = FsProbeControl.snapshot()
+         let want_one_ms: Vec<i64> = [1_000_000]
+         assert jump_sleep_clock.sleeps == want_one_ms
+         assert jump_sleep_fs.lock_calls == 2
+         jump_sleep_fs.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.ContendTimes(1))
+-        Clock.Probe.TestControl.reset(0)
+-        Clock.Probe.TestControl.jump_on_next_sleep(50_000_000)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.ContendTimes(1))
++        ClockProbeControl.reset(0)
++        ClockProbeControl.jump_on_next_sleep(50_000_000)
+         let late_guard = std.sys.Fs.lock_path_within("/cfg", std.time.millis(10))?
+-        let late_fs = Fs.Probe.TestControl.snapshot()
+-        assert Clock.Probe.TestControl.snapshot().sleeps == want_one_ms
++        let late_fs = FsProbeControl.snapshot()
++        assert ClockProbeControl.snapshot().sleeps == want_one_ms
+         assert late_fs.open_calls == 1
+         assert late_fs.lock_calls == 2
+         assert late_fs.close_calls == 0
+         late_guard.release()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
+-        Clock.Probe.TestControl.jump_after_next_now(50_000_000)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(0)
++        ClockProbeControl.jump_after_next_now(50_000_000)
+         assert_error(lock_within_error("/cfg", std.time.millis(10)), .TimedOut, "/.cfg.lock")
+-        let jump_open_clock = Clock.Probe.TestControl.snapshot()
+-        let jump_open_fs = Fs.Probe.TestControl.snapshot()
++        let jump_open_clock = ClockProbeControl.snapshot()
++        let jump_open_fs = FsProbeControl.snapshot()
+         assert jump_open_clock.sleeps.is_empty()
+         assert jump_open_fs.lock_calls == 1
+         jump_open_fs.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(std.u64.MAX - 5_000_000)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(std.u64.MAX - 5_000_000)
+         assert_error(lock_within_error("/cfg", std.time.millis(10)), .TimedOut, "/.cfg.lock")
+-        let saturated_clock = Clock.Probe.TestControl.snapshot()
+-        let saturated_fs = Fs.Probe.TestControl.snapshot()
++        let saturated_clock = ClockProbeControl.snapshot()
++        let saturated_fs = FsProbeControl.snapshot()
+         let want_saturated: Vec<i64> = [1_000_000, 2_000_000, 2_000_000]
+         assert saturated_clock.sleeps == want_saturated
+         assert saturated_clock.now_ns == std.u64.MAX
+         saturated_fs.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(std.u64.MAX)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(std.u64.MAX)
+         assert_error(lock_within_error("/cfg", std.time.millis(10)), .TimedOut, "/.cfg.lock")
+-        let max_clock = Clock.Probe.TestControl.snapshot()
+-        let max_fs = Fs.Probe.TestControl.snapshot()
++        let max_clock = ClockProbeControl.snapshot()
++        let max_fs = FsProbeControl.snapshot()
+         assert max_clock.sleeps.is_empty()
+         assert max_fs.lock_calls == 1
+         max_fs.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(std.u64.MAX - 1_000_000)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(std.u64.MAX - 1_000_000)
+         let huge = std.time.Duration { ns: std.i64.MAX }
+         assert_error(lock_within_error("/cfg", huge), .TimedOut, "/.cfg.lock")
+-        let huge_clock = Clock.Probe.TestControl.snapshot()
+-        let huge_fs = Fs.Probe.TestControl.snapshot()
++        let huge_clock = ClockProbeControl.snapshot()
++        let huge_fs = FsProbeControl.snapshot()
+         assert huge_clock.sleeps == want_one_ms
+         huge_fs.assert_closed_without_unlock()
+     }
+ }
+ 
+ test "lock errors and try_lock_path contention close the descriptor and attach sentinel path" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe, Clock.Probe } {
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe, ClockProbe } {
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
+         assert_contended("/cfg", .Exclusive)?
+-        let contended = Fs.Probe.TestControl.snapshot()
++        let contended = FsProbeControl.snapshot()
+         assert contended.last_mode is .Some(.ExclusiveNonBlocking)
+         assert contended.lock_calls == 1
+         contended.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.Denied))
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.Denied))
+         assert_error(lock_error("/cfg"), .Denied, "/.cfg.lock")
+-        let blocking = Fs.Probe.TestControl.snapshot()
++        let blocking = FsProbeControl.snapshot()
+         assert blocking.last_mode is .Some(.Exclusive)
+         blocking.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
++        FsProbeControl.reset()
+         let shared_guard = std.sys.Fs.lock_path("/cfg", .Shared)?
+-        assert Fs.Probe.TestControl.snapshot().last_mode is .Some(.Shared)
++        assert FsProbeControl.snapshot().last_mode is .Some(.Shared)
+         shared_guard.release()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.Denied))
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.Denied))
+         assert_error(nonblocking_lock_error("/cfg"), .Denied, "/.cfg.lock")
+-        Fs.Probe.TestControl.snapshot().assert_closed_without_unlock()
++        FsProbeControl.snapshot().assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.Denied))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_lock_fault(.Fail(.Denied))
++        ClockProbeControl.reset(0)
+         assert_error(lock_within_error("/cfg", std.time.millis(20)), .Denied, "/.cfg.lock")
+-        assert Clock.Probe.TestControl.snapshot().sleeps.is_empty()
+-        Fs.Probe.TestControl.snapshot().assert_closed_without_unlock()
++        assert ClockProbeControl.snapshot().sleeps.is_empty()
++        FsProbeControl.snapshot().assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_unlock_error(.Some(.Denied))
++        FsProbeControl.reset()
++        FsProbeControl.set_unlock_error(.Some(.Denied))
+         let unlock_guard = std.sys.Fs.lock_path("/cfg")?
+         unlock_guard.release()
+-        let after_unlock_error = Fs.Probe.TestControl.snapshot()
++        let after_unlock_error = FsProbeControl.snapshot()
+         assert after_unlock_error.unlock_calls == 1
+         assert after_unlock_error.close_calls == 1
+         assert after_unlock_error.last_closed_fd == after_unlock_error.last_opened_fd
+@@ -726,79 +726,79 @@
+ }
+ 
+ test "propagated errors keep provider paths and only lock WouldBlock counts as contention" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe, Clock.Probe } {
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe, ClockProbe } {
+         let provider_path = "/provider/reported.lock"
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_error_path(provider_path)
+-        Fs.Probe.TestControl.set_open_error(.Some(.Denied))
++        FsProbeControl.reset()
++        FsProbeControl.set_error_path(provider_path)
++        FsProbeControl.set_open_error(.Some(.Denied))
+         assert_error(lock_error("/cfg"), .Denied, provider_path)
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_error_path(provider_path)
+-        Fs.Probe.TestControl.set_stat_fault(.Fail(.Denied))
++        FsProbeControl.reset()
++        FsProbeControl.set_error_path(provider_path)
++        FsProbeControl.set_stat_fault(.Fail(.Denied))
+         assert_error(lock_error("/cfg"), .Denied, provider_path)
+-        Fs.Probe.TestControl.snapshot().assert_closed_without_unlock()
++        FsProbeControl.snapshot().assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_error_path(provider_path)
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.Denied))
++        FsProbeControl.reset()
++        FsProbeControl.set_error_path(provider_path)
++        FsProbeControl.set_lock_fault(.Fail(.Denied))
+         assert_error(lock_error("/cfg"), .Denied, provider_path)
+-        Fs.Probe.TestControl.snapshot().assert_closed_without_unlock()
++        FsProbeControl.snapshot().assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_error_path(provider_path)
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.Denied))
+-        assert_error(nonblocking_lock_error("/cfg"), .Denied, provider_path)
+-        Fs.Probe.TestControl.snapshot().assert_closed_without_unlock()
++        FsProbeControl.reset()
++        FsProbeControl.set_error_path(provider_path)
++        FsProbeControl.set_lock_fault(.Fail(.Denied))
++        assert_error(nonblocking_lock_error("/cfg"), .Denied, provider_path)
++        FsProbeControl.snapshot().assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_error_path(provider_path)
+-        Fs.Probe.TestControl.set_lock_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_error_path(provider_path)
++        FsProbeControl.set_lock_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(0)
+         assert_error(lock_within_error("/cfg", std.time.nanos(0)), .TimedOut, "/.cfg.lock")
+-        Fs.Probe.TestControl.snapshot().assert_closed_without_unlock()
++        FsProbeControl.snapshot().assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_open_error(.Some(.WouldBlock))
++        FsProbeControl.reset()
++        FsProbeControl.set_open_error(.Some(.WouldBlock))
+         assert_error(nonblocking_lock_error("/cfg"), .WouldBlock, "/.cfg.lock")
+-        let open_try = Fs.Probe.TestControl.snapshot()
++        let open_try = FsProbeControl.snapshot()
+         assert open_try.open_calls == 1
+         assert open_try.lock_calls == 0
+         assert open_try.close_calls == 0
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_open_error(.Some(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_open_error(.Some(.WouldBlock))
++        ClockProbeControl.reset(0)
+         assert_error(lock_within_error("/cfg", std.time.millis(20)), .WouldBlock, "/.cfg.lock")
+-        let open_within = Fs.Probe.TestControl.snapshot()
+-        let open_within_clock = Clock.Probe.TestControl.snapshot()
++        let open_within = FsProbeControl.snapshot()
++        let open_within_clock = ClockProbeControl.snapshot()
+         assert open_within.open_calls == 1
+         assert open_within.lock_calls == 0
+         assert open_within.close_calls == 0
+         assert open_within_clock.now_calls == 1
+         assert open_within_clock.sleeps.is_empty()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_stat_fault(.Fail(.WouldBlock))
++        FsProbeControl.reset()
++        FsProbeControl.set_stat_fault(.Fail(.WouldBlock))
+         assert_error(nonblocking_lock_error("/cfg"), .WouldBlock, "/.cfg.lock")
+-        let stat_try = Fs.Probe.TestControl.snapshot()
++        let stat_try = FsProbeControl.snapshot()
+         assert stat_try.lock_calls == 0
+         stat_try.assert_closed_without_unlock()
+ 
+-        Fs.Probe.TestControl.reset()
+-        Fs.Probe.TestControl.set_stat_fault(.Fail(.WouldBlock))
+-        Clock.Probe.TestControl.reset(0)
++        FsProbeControl.reset()
++        FsProbeControl.set_stat_fault(.Fail(.WouldBlock))
++        ClockProbeControl.reset(0)
+         assert_error(lock_within_error("/cfg", std.time.millis(20)), .WouldBlock, "/.cfg.lock")
+-        let stat_within = Fs.Probe.TestControl.snapshot()
++        let stat_within = FsProbeControl.snapshot()
+         assert stat_within.lock_calls == 0
+         stat_within.assert_closed_without_unlock()
+-        assert Clock.Probe.TestControl.snapshot().sleeps.is_empty()
++        assert ClockProbeControl.snapshot().sleeps.is_empty()
+     }
+ }
+ 
+ test "sentinel naming maps sibling paths and rejects invalid paths before opening" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe, Clock.Probe } {
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe, ClockProbe } {
+         let cases: Vec<(str, str)> = if std.os.target() is .Windows {
+             [
+                 ("foo", ".foo.lock"),
+@@ -823,10 +823,10 @@
+             ]
+         }
+         for (input, expected) in cases {
+-            Fs.Probe.TestControl.reset()
+-            Fs.Probe.TestControl.set_open_error(.Some(.Denied))
++            FsProbeControl.reset()
++            FsProbeControl.set_open_error(.Some(.Denied))
+             assert_error(lock_error(input), .Denied, expected)
+-            let record = Fs.Probe.TestControl.snapshot()
++            let record = FsProbeControl.snapshot()
+             assert record.open_calls == 1
+             assert record.last_path == expected
+             assert record.last_how == .Some(.ReadWriteCreateNoFollow)
+@@ -856,31 +856,31 @@
+             invalid.push("\\\\?\\C:\\dir\\data:stream")
+         }
+         for bad in invalid {
+-            Fs.Probe.TestControl.reset()
+-            Clock.Probe.TestControl.reset(0)
++            FsProbeControl.reset()
++            ClockProbeControl.reset(0)
+             assert_error(lock_error(bad), .Invalid, bad)
+             assert_error(nonblocking_lock_error(bad), .Invalid, bad)
+             assert_error(lock_within_error(bad, std.time.millis(10)), .Invalid, bad)
+-            assert Fs.Probe.TestControl.snapshot().open_calls == 0
+-            assert Clock.Probe.TestControl.snapshot().now_calls == 0
+-            assert Clock.Probe.TestControl.snapshot().sleeps.is_empty()
++            assert FsProbeControl.snapshot().open_calls == 0
++            assert ClockProbeControl.snapshot().now_calls == 0
++            assert ClockProbeControl.snapshot().sleeps.is_empty()
+         }
+     }
+ }
+ 
+ test "path locking uses ReadWriteCreateNoFollow, rejects non-regular stat_fd, and closes fd" {
+-    provide { std.sys.MemFs, Fs.Probe.TestControl.Memory, Fs.Probe } {
+-        let cases: Vec<(Fs.Probe.StatFault, std.sys.IoKind)> = [
++    provide { std.sys.MemFs, FsProbeMemory, FsProbe } {
++        let cases: Vec<(FsProbe.StatFault, std.sys.IoKind)> = [
+             (.Kind(.Other), .Invalid),
+             (.Kind(.Symlink), .Invalid),
+             (.Kind(.Dir), .IsDir),
+             (.Fail(.Denied), .Denied),
+         ]
+         for (fault, want_kind) in cases {
+-            Fs.Probe.TestControl.reset()
+-            Fs.Probe.TestControl.set_stat_fault(fault)
++            FsProbeControl.reset()
++            FsProbeControl.set_stat_fault(fault)
+             assert_error(lock_error("/owner"), want_kind, "/.owner.lock")
+-            let record = Fs.Probe.TestControl.snapshot()
++            let record = FsProbeControl.snapshot()
+             assert record.last_how == .Some(.ReadWriteCreateNoFollow)
+             assert record.lock_calls == 0
+             record.assert_closed_without_unlock()

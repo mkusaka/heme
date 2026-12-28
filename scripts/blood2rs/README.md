@@ -9,7 +9,7 @@ derives of the sources stand for.
 
 ```sh
 python3 gen.py hsed ../../crates/heme-sed/src          # one tool or package; prints what has no rule
-python3 genrt.py ../../crates/heme-rt names/*.txt      # the functions of std that all tools use
+python3 rt.py make                                     # heme-rt/src/made: the functions of std that all tools use, and their tests
 ```
 
 - A tool needs a line in `TOOLS` of `gen.py`: its name, the directory of its sources, their namespace, and the packages it uses with their Rust crates.
@@ -33,6 +33,7 @@ allows it, for trying something out.
 - `bparse.py`: the parser. `b2r.py`: names and types (`World`), and the writer (`Emit`). `b2r_std.py`: rules for functions of std that Rust has.
 - `gen.py`: one program or package. `genrt.py`: the functions of std that programs use, to `heme-rt/src/made`. `gentest.py`: tests of std.
 - `stage.py`: puts sources in another order before `gen.py` reads them, for `git`, `gitindex`, `hfd` and the three codecs of `std.compress`. It changes names of packages and nothing else.
+- `rt.py`: runs `genrt.py` with everything that it takes, all of it here: the lists in `names/` and `rt/`, and `rt/sources.patch`. `rt.py check` compares the result with the crate.
 - `fixes.py`: replacements in the text of `heme-rt/src/made`, each with its count. A last resort; it does not touch programs.
 - `tests/run`: small Blood functions, run by Blood and as translated Rust, and compared. Every new rule gets a case here, whose functions and types have a prefix of their own. `check.sh` asks Blood whether it takes them.
 - `rustfns.tsv` and `rustfns.py`: functions of Rust under a name that Blood has too, and which of them the converter may write.
@@ -68,6 +69,7 @@ python3 edits.py check                                     # translates everythi
 ```
 
 `root.rs`, `lib.rs` of a program, `bin.rs`, `raw.rs`, `mod.rs` and what else `check` names at its end are written by hand as whole files and are not in the patches.
+`edits/heme-rt.patch` is the same for `heme-rt/src/made`; `rt.py patch` writes it. The rest of `heme-rt/src` is written by hand.
 Lines changed (removed and added), and why. The page of each tool in `docs/tools` has the places.
 
 | Package | Code | Tests | Reason |
@@ -80,7 +82,7 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `zstd` | 85 | 0 | As in `hfd`; copies inside of one buffer, and the main loop, check their bounds once |
 | `deflate` | 2 | 18 | A borrow spelled out |
 | `fuzzy` | 34 | 0 | The two rows of the matrix are picked once for each row, so that Rust sees that they are different and drops checks of bounds |
-| `hsd` | 41 | 6 | Bounds checked once in two loops; an early return inside of an expression; `ref` in patterns of tests |
+| `hsd` | 43 | 6 | Bounds checked once in two loops; two large buffers freed after their last use, as Blood does; an early return inside of an expression; `ref` in patterns of tests |
 | `hjq` | 70 | 112 | A value that is given away in a deferred block; one loop in a function of its own, which saves a call for each leaf; the name of the language. Tests: a stack of 256 MiB, as Blood's main thread has |
 | `hbench` | 68 | 0 | `unsafe` with its reason around the calls that prepare a child; paths of functions of `raw.rs` |
 | `walk` | 9 | 6 | `mut` that is not needed; a borrow that needs no `held` |
@@ -91,6 +93,7 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `hsort` | 23 | 0 | `sysctl`, which `bsort` declares as an `extern service`, for the size of the memory |
 | `hpm` | 2 | 0 | A comparison through a reference |
 | `tui` | 0 | 2 | Rust ends with another signal when memory runs out |
+| `heme-rt` | 0 | 66 | Types that stand only in Blood's source; owned texts and views of them; bytes behind the length of a list, which Rust has no safe way to read |
 
 The other 20 packages have none. Rules could take over: what is left from earlier versions (`cli`, `hbat`), borrows, `mut` and `ref` that are spelled wrong (`walk`, `hpm`, `deflate`, `gitindex`, the tests of `hsd`),
 the early return in `hsd`, the order of two `&mut` in `hdu`, the values given away in deferred blocks in `hjq`, and the paths in `hbench`. No rule will know when a whole function may take a buffer out of its owner, how a

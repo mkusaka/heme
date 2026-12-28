@@ -43,6 +43,13 @@
 +}, |_data, _c, _consumed| Ok(true)) { Ok(v) => v, Err(e) => break 'drain Err(e) };
  }
  Ok(Ok(tot))
+@@ -719,4 +719,6 @@
+ }
+ }
++drop(input);
++drop(re_scratch);
+ if !st.broken_pipe && o.json {
+ let j: Bytes = format_json(st.scanned, st.changed, st.replacements, o.preview, &prev);
 --- a/replace.rs
 +++ b/replace.rs
 @@ -208,18 +208,18 @@

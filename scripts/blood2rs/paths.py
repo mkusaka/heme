@@ -22,6 +22,8 @@ def part(p,what):
     """Says that the translation uses the file `p`, which is neither Blood nor code of the translator. A file from outside of the repository would make a
     translation that nobody can make again, so it stops, unless `B2R_OUTSIDE=1` asks for it."""
     p=os.path.realpath(p);print(f'uses {what}: {p}',file=sys.stderr)
+    made=os.environ.get('B2R_MADE')   # what a script of the translator has made for this run
+    if made and p.startswith(os.path.realpath(made)+'/'): return p
     if not(REPO and p.startswith(os.path.realpath(REPO)+'/')) and os.environ.get('B2R_OUTSIDE')!='1': sys.exit(f'{p} is not in the repository. B2R_OUTSIDE=1 allows it, for trying something out.')
     return p
 def sources():
