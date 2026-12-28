@@ -38,11 +38,11 @@ done
 [ -n "$missing" ] || exit 0
 
 # Checksums come from SHA256SUMS.txt of the pinned release. Update them together with the tag.
-[ "$tag" = v0.0.23 ] || { echo "$0: no toolchain checksums for $tag" >&2; exit 1; }
+[ "$tag" = v0.0.25 ] || { echo "$0: no toolchain checksums for $tag" >&2; exit 1; }
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) host=linux-x86_64 sum=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a ;;
-  Linux-aarch64) host=linux-arm64 sum=d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e ;;
-  Darwin-arm64) host=macos-arm64 sum=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 ;;
+  Linux-x86_64) host=linux-x86_64 sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
+  Linux-aarch64) host=linux-arm64 sum=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
+  Darwin-arm64) host=macos-arm64 sum=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
   *) echo "$0: unsupported host $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 
