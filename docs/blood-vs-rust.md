@@ -320,7 +320,7 @@ Choices that mattered more than the language:
 | Values can be shared instead of copied | hjq grouping rows: 0.61 instructions, half the memory **[main]** | Reference counts |
 | A mature crate has a better algorithm | `regex-automata` against Blood's DFA design: 530 M instead of 1,271 M instructions for one search. We gave this up to follow Blood's behavior | The engine, not the language |
 | General compute loops with the same algorithm | SQL engine: 0.85 instructions and 0.78 memory over 75 workloads **[main]**. hmd: 0.89 (median) **[converted]** | Not analysed. *Likely* code generation and layout |
-| Older processors | The default build runs on every x86-64 | Blood builds for x86-64-v3. The price: without AVX2 Heme is slower than Blood on newer machines |
+| Older processors | The default build runs on every x86-64 | Blood builds for x86-64-v3. The price: without AVX2 Heme is slower than Blood on newer machines, see [Processors and AVX2](#processors-and-avx2) |
 
 ### Blood tends to be ahead
 
@@ -377,6 +377,37 @@ A Rust program asks the system for more functions when it starts: 88 against 62 
 - Of no use: other linker flags, an older deployment target, another panic hook.
 
 **[converted, goes into the next version]**
+
+### Processors and AVX2
+
+AVX2 is a set of instructions of x86-64 processors that work on 32 bytes at once. The two languages choose differently whether a program may use it:
+
+| | Default for x86-64 | Runs on | Vectors |
+|---|---|---|---|
+| Blood | `x86-64-v3` | Processors with AVX2. On others its programs do not start | 32 bytes, and `pshufb` to look 16 bytes up in a table |
+| Rust | `x86-64` | Every x86-64 processor | 16 bytes (SSE2), and no lookup in a table |
+
+So the same code, translated one to one, is much slower with `cargo install` and nothing else. `-C target-cpu=native` or `x86-64-v3` gives Rust what Blood has. ARM64 needs no flag, since NEON is part of every such processor.
+
+Wall time divided by Blood's, on an AMD EPYC 7763 **[converted]**:
+
+| Workload | Blood | Rust's default | `x86-64-v3` |
+|---|---|---|---|
+| `hwc`, words and longest line, mixed text | 20.2 ms | 5.40 | 1.21 |
+| `hwc`, characters, mixed text | 4.8 ms | 5.10 | 1.95 |
+| `hwc`, default counts, 90 MB of ASCII | 4.6 ms | 3.55 | 2.39 |
+| `hwc`, lines, 90 MB of ASCII | 4.2 ms | 2.37 | 2.41 |
+| `hhash`, BLAKE3 of 256 MB | 38.9 ms | 2.57 | 0.97 |
+| `hloc`, two workloads | 55 to 61 ms | 1.23 and 1.25 | 1.04 and 1.05 |
+| 16 others of `hdiff`, `hfzf`, `htoml` and `hhash` | | 0.75 to 1.06 | 0.71 to 1.02 |
+
+Three causes are mixed in this table:
+
+- **No lookup in a table.** `hwc` and `hloc` sort bytes into classes with one `pshufb`. With SSE2 alone, 16 comparisons stand for it. That is where the time goes in a profile. What the narrower vectors cost beside it was not measured.
+- **A closure that was not inlined.** `heme-blake3` finds AVX2 at run time and needs no flag, but in the default build each vector instruction was a call of a function. That is corrected; the 2.57 is from before.
+- **The processor.** What `x86-64-v3` leaves for `hwc` is a slow copy in the kernel, which of the processors measured only this one showed (see [Where large blocks start](tools/heme-alloc.md#where-large-blocks-start)). It costs 4 to 7 ms. On an EPYC 9V74 the same build takes 0.89 to 0.97 times as long as Blood.
+
+A program could also choose at run time, as `memchr` and `heme-blake3` do. For `hwc` and `hloc` that means a second copy of the scanning functions and of the vector types, and a new reason for the `unsafe` in 23 places that rely on the build. We have not done it: the flag does the same, and the release workflow makes a build of each kind.
 
 ### Build settings
 

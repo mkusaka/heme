@@ -18,19 +18,26 @@ Install [cargo-install-git](https://github.com/mkusaka/cargo-install-git) once, 
 
 ```sh
 cargo install --git https://github.com/mkusaka/cargo-install-git --locked
-cargo install-git https://github.com/mkusaka/heme heme-wc --locked
 ```
 
-Run the second command again with `--force` to update a tool. From a clone of this repository, use Cargo alone:
-
-```sh
-cargo install --path crates/heme-wc --locked
-```
-
-On x86-64, the default build runs on every CPU. To use AVX2, build for your own machine by setting `RUSTFLAGS` for either command:
+Then install a tool. On x86-64, build it for your own processor, so that it uses AVX2 as Blood does:
 
 ```sh
 RUSTFLAGS="-C target-cpu=native" cargo install-git https://github.com/mkusaka/heme heme-wc --locked
+```
+
+On ARM64, such as Apple silicon, no flag is needed:
+
+```sh
+cargo install-git https://github.com/mkusaka/heme heme-wc --locked
+```
+
+This command also works on x86-64. The program then runs on every such processor, also on old ones, but some tools are much slower: `hwc` took up to 5.4 times as long as Blood. See [Processors and AVX2](docs/blood-vs-rust.md#processors-and-avx2) for the measurements.
+
+Add `--force` to update a tool. From a clone of this repository, use Cargo alone, on x86-64 with the same `RUSTFLAGS`:
+
+```sh
+cargo install --path crates/heme-wc --locked
 ```
 
 ## Performance
