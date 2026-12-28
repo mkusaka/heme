@@ -72,6 +72,23 @@ def amount(entry, metric):
     return f"{v / 2**20:.1f}" if metric in ("peak_rss", "binary_bytes") else f"{v * 1000:.1f}"
 
 
+def save(parts, originals_of=None):
+    """Keeps what the charts and tables are made of: every value of every run, without the statistics that follow from them."""
+    whole = {k: v for k, v in parts[0].items() if k != "results"}
+    whole["load_before"], whole["load_after"] = (max(p[k] for p in parts) for k in ("load_before", "load_after"))
+    if originals_of:
+        whole["originals"] = originals_of
+    whole["results"] = [
+        {**r, "entries": {who: {k: {"values": v["values"]} if isinstance(v, dict) else v for k, v in e.items()}
+                          for who, e in r["entries"].items()}} for p in parts for r in p["results"]]
+    name = re.sub(r"[^a-z0-9]+", "-", system(whole).lower()).strip("-")
+    folder = ROOT / "benchmarks/data"
+    folder.mkdir(exist_ok=True)
+    head = json.dumps({k: v for k, v in whole.items() if k != "results"}, separators=(",", ":"))[:-1]
+    rows = ",\n".join(json.dumps(r, separators=(",", ":")) for r in whole["results"])
+    (folder / f"{name}.json").write_text(f'{head},"results":[\n{rows}\n]}}\n')
+
+
 def system(data):
     name, version, *_ = data["os"].split("-")
     cpu = data.get("cpu", data["machine"]).removesuffix(" Processor")
@@ -137,6 +154,7 @@ def draw(tools, names, data, clocks, timed):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("result", type=Path, nargs="+", help="several, if the tools were measured apart")
+    ap.add_argument("--save", action="store_true", help="also write the measured values to benchmarks/data, to draw the charts again")
     ap.add_argument("--times", type=Path, nargs="+", default=[], help="results of machines that did nothing else, for the times")
     a = ap.parse_args()
     parts = [json.loads(p.read_text()) for p in a.result]
@@ -162,7 +180,17 @@ def main():
     where = (f"{data['os']}, {data['cpus']} cores, {data['runs']} runs for each command, Heme at commit "
              f"`{data['heme_commit'][:7]}`, Blood {data['blood']['tag']}")
 
+    compared = data.get("originals") or {n: originals(n, rows) for n, rows in tools.items()}
     clocks = times(a.times, data["heme_commit"])
+    if a.save:
+        data.pop("originals", None)
+        save([data], compared)
+        machines = {}
+        for p in (json.loads(f.read_text()) for f in a.times):
+            # `times` has made sure that the sources are the same. The commit of a branch may be gone tomorrow.
+            machines.setdefault(system(p), []).append({**p, "heme_commit": data["heme_commit"]})
+        for of_one in machines.values():
+            save(of_one)
     draw(tools, names, data, clocks, timed)
 
     def clocked(rows, n):
@@ -173,7 +201,7 @@ def main():
     for n, rows in tools.items():
         table.append(f"| {n} | {names[n]} | {len(rows)} | " + " | ".join(
             [cell(rows, m) for m, _ in metrics] + [cell(clocked(c, n), "cpu") for c in clocks.values()])
-                     + f" | {cell(rows, 'binary_bytes', spread=False)} | {originals(n, rows)} | {cell(rows, 'instructions', 'original')} |")
+                     + f" | {cell(rows, 'binary_bytes', spread=False)} | {compared[n]} | {cell(rows, 'instructions', 'original')} |")
     every = [[mean([x for x in (ratio(r, m, "blood") for r in rows) if x]) for rows in tools.values()] for m, _ in metrics]
     every += [[mean(x) for n in tools if (x := [y for r in clocked(c, n) if (y := ratio(r, "cpu", "blood"))])] for c in clocks.values()]
     every.append([ratio(rows[0], "binary_bytes", "blood") for rows in tools.values()])
@@ -215,7 +243,7 @@ def main():
                 + (number(y) if (y := ratio(x, "cpu", "blood")) else "-")
                 for c in clocks.values() for x in [c.get((n, r["workload"]), {"entries": {}})]) + " |")
         out += ["", f"Binary: {sizes(rows)}."]
-        if (used := originals(n, rows)) != "-":
+        if (used := compared[n]) != "-":
             out += ["", f"Original: {used}."]
     (ROOT / "benchmarks/RESULTS.md").write_text("\n".join(out) + "\n")
     return 0

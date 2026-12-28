@@ -20,6 +20,13 @@ The commands take turns, `--rounds` times with a few runs each, and the medians 
 
 `--times FILE...` takes the CPU time from other machines that did nothing else, such as those of GitHub Actions. Give it the results of several rounds. Those with the same system and processor count as one, and the median of all runs is used. The sources have to be the same as those of `results.json`.
 
+`--save` keeps the measured values in `data/`, one file for each machine. The published tables and charts can be made again from them, for example after a change of [charts.py](charts.py):
+
+```sh
+python3 benchmarks/summary.py benchmarks/data/macos-*.json --times benchmarks/data/linux-*.json
+benchmarks/png.sh DIR             # the charts as PNG, with rsvg-convert
+```
+
 Workloads live in `workloads/<binary>.toml`:
 
 ```toml
