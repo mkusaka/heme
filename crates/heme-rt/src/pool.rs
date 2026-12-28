@@ -55,10 +55,136 @@ fn pause(looks: u32) {
     }
 }
 
+/// The waits of `std/rt/futex.blood`: a thread sleeps on a word as long as it has a value. On other systems, and on a macOS
+/// from before 14.4, which lacks the calls (Blood's programs do not start there), `std::thread::park` does it.
+mod word {
+    use std::sync::atomic::AtomicU32;
+    use std::time::Duration;
+
+    #[cfg(target_os = "macos")]
+    mod os {
+        use super::*;
+        use std::ffi::{CStr, c_int, c_void};
+        use std::sync::OnceLock;
+
+        type Wait = unsafe extern "C" fn(*mut c_void, u64, usize, u32) -> c_int;
+        type WaitFor = unsafe extern "C" fn(*mut c_void, u64, usize, u32, u32, u64) -> c_int;
+        type Wake = unsafe extern "C" fn(*mut c_void, usize, u32) -> c_int;
+        struct Calls {
+            wait: Wait,
+            wait_for: WaitFor,
+            wake: Wake,
+        }
+        /// `OS_CLOCK_MACH_ABSOLUTE_TIME`.
+        const CLOCK: u32 = 32;
+
+        fn calls() -> Option<&'static Calls> {
+            static CALLS: OnceLock<Option<Calls>> = OnceLock::new();
+            CALLS
+                .get_or_init(|| {
+                    // SAFETY: the name ends in a zero byte.
+                    let find =
+                        |name: &CStr| unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+                    let wait = find(c"os_sync_wait_on_address");
+                    let wait_for = find(c"os_sync_wait_on_address_with_timeout");
+                    let wake = find(c"os_sync_wake_by_address_any");
+                    if wait.is_null() || wait_for.is_null() || wake.is_null() {
+                        return None;
+                    }
+                    // SAFETY: these are the types of <os/os_sync_wait_on_address.h>.
+                    unsafe {
+                        Some(Calls {
+                            wait: std::mem::transmute::<*mut c_void, Wait>(wait),
+                            wait_for: std::mem::transmute::<*mut c_void, WaitFor>(wait_for),
+                            wake: std::mem::transmute::<*mut c_void, Wake>(wake),
+                        })
+                    }
+                })
+                .as_ref()
+        }
+        pub fn wait(word: &AtomicU32, value: u32, left: Option<Duration>) -> bool {
+            let Some(calls) = calls() else { return false };
+            let at = word.as_ptr().cast();
+            // SAFETY: `word` is borrowed, so it stays in place, and it has the four bytes that are looked at.
+            unsafe {
+                match left {
+                    None => (calls.wait)(at, value.into(), 4, 0),
+                    // A wait may end early, so a longer one is cut (`DARWIN_WAIT_MAX_NS`). Zero is not allowed.
+                    Some(d) => {
+                        let ns = d.as_nanos().clamp(1, 2_147_483_647_000_000_000) as u64;
+                        (calls.wait_for)(at, value.into(), 4, 0, CLOCK, ns)
+                    }
+                }
+            };
+            true
+        }
+        pub fn wake(word: &AtomicU32) -> bool {
+            let Some(calls) = calls() else { return false };
+            // SAFETY: as in `wait`. That nobody sleeps there is not an error for us.
+            unsafe { (calls.wake)(word.as_ptr().cast(), 4, 0) };
+            true
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    mod os {
+        use super::*;
+
+        pub fn wait(word: &AtomicU32, value: u32, left: Option<Duration>) -> bool {
+            let time = left.map(|d| libc::timespec {
+                tv_sec: d.as_secs().min(0x7fff_ffff) as _,
+                tv_nsec: d.subsec_nanos() as _,
+            });
+            let time = time.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+            // SAFETY: `word` is borrowed, so it stays in place, and `time` is null or lives until the call returns.
+            unsafe {
+                libc::syscall(
+                    libc::SYS_futex,
+                    word.as_ptr(),
+                    libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG,
+                    value,
+                    time,
+                )
+            };
+            true
+        }
+        pub fn wake(word: &AtomicU32) -> bool {
+            // SAFETY: `word` is borrowed, so it stays in place.
+            unsafe {
+                libc::syscall(
+                    libc::SYS_futex,
+                    word.as_ptr(),
+                    libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG,
+                    1,
+                )
+            };
+            true
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    mod os {
+        use super::*;
+
+        pub fn wait(_: &AtomicU32, _: u32, _: Option<Duration>) -> bool {
+            false
+        }
+        pub fn wake(_: &AtomicU32) -> bool {
+            false
+        }
+    }
+
+    /// Sleeps while `word` is `value`, at most for `left`. May return for no reason. `false`: this system has no such call.
+    pub use os::wait;
+    /// Wakes a thread that sleeps on `word`. `false`: this system has no such call.
+    pub use os::wake;
+}
+
 /// Where one thread sleeps.
 #[derive(Debug)]
 pub struct Parker {
-    woken: AtomicBool,
+    /// 1 once somebody has woken the thread.
+    woken: AtomicU32,
     thread: Thread,
 }
 
@@ -77,7 +203,7 @@ impl Parker {
         PARKER.with(|p| {
             Arc::clone(p.get_or_init(|| {
                 Arc::new(Parker {
-                    woken: AtomicBool::new(false),
+                    woken: AtomicU32::new(0),
                     thread: std::thread::current(),
                 })
             }))
@@ -85,25 +211,32 @@ impl Parker {
     }
 
     pub fn wake(&self) {
-        self.woken.store(true, Ordering::Release);
-        self.thread.unpark();
+        self.woken.store(1, Ordering::Release);
+        if !word::wake(&self.woken) {
+            self.thread.unpark();
+        }
     }
 
     /// Forgets an earlier wake.
     fn reset(&self) {
-        self.woken.store(false, Ordering::Relaxed);
+        self.woken.store(0, Ordering::Relaxed);
     }
 
     /// Sleeps until a wake, or until `end`. Returns whether it was woken.
     fn sleep(&self, end: Option<Instant>) -> bool {
         loop {
-            if self.woken.swap(false, Ordering::Acquire) {
+            if self.woken.swap(0, Ordering::Acquire) == 1 {
                 return true;
             }
-            match end.map(|e| e.saturating_duration_since(Instant::now())) {
-                None => std::thread::park(),
-                Some(Duration::ZERO) => return self.woken.swap(false, Ordering::Acquire),
-                Some(left) => std::thread::park_timeout(left),
+            let left = end.map(|e| e.saturating_duration_since(Instant::now()));
+            if left == Some(Duration::ZERO) {
+                return self.woken.swap(0, Ordering::Acquire) == 1;
+            }
+            if !word::wait(&self.woken, 0, left) {
+                match left {
+                    None => std::thread::park(),
+                    Some(left) => std::thread::park_timeout(left),
+                }
             }
         }
     }

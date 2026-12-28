@@ -124,8 +124,7 @@ fn results_appear_before_the_input_ends() {
     for args in [
         &["-c", "."][..],
         &["-c", "[.]|.[0]"],
-        &["-R", "."],
-        &["-c", "[.,input_line_number]"],
+        &["-c", "select(.[0] < 3)"],
     ] {
         let mut p = hjq(args).stdin(Stdio::piped()).spawn().unwrap();
         let mut stdin = p.stdin.take().unwrap();
@@ -151,6 +150,33 @@ fn results_appear_before_the_input_ends() {
     assert_eq!(line, "[1,2]\n");
     drop(stdin);
     assert!(p.wait().unwrap().success());
+}
+
+/// Where Blood reads ahead, so does `hjq`: these write only when the input ends or the output buffer is full.
+#[test]
+fn some_queries_wait_for_the_end_of_the_input() {
+    for (args, want) in [
+        (&["-R", "."][..], "\"[0]\"\n"),
+        (&["-c", "--stream", "."], "[[0],0]\n[[0]]\n"),
+        (&["-c", "[.,input_line_number]"], "[[0],1]\n"),
+    ] {
+        let mut p = hjq(args).stdin(Stdio::piped()).spawn().unwrap();
+        let mut stdin = p.stdin.take().unwrap();
+        stdin.write_all(b"[0]\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let out = p.stdout.take().unwrap();
+        let mut ready = libc::pollfd {
+            fd: out.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `ready` is one entry, and the call does not wait.
+        let waiting = unsafe { libc::poll(&mut ready, 1, 0) };
+        assert_eq!(waiting, 0, "{args:?}");
+        drop(stdin);
+        assert_eq!(std::io::read_to_string(out).unwrap(), want, "{args:?}");
+        assert!(p.wait().unwrap().success());
+    }
 }
 
 /// Runs with stdout on a new terminal and returns what it shows.
@@ -311,24 +337,63 @@ fn a_late_error_keeps_the_earlier_output() {
 }
 
 #[test]
-fn deep_values_and_calls_do_not_overflow_the_stack() {
+fn deep_values_do_not_overflow_the_stack() {
     let deep = "def d: reduce range(65000) as $i (null; [.]); ";
     for (filter, want) in [
         ("[d,d] | sort | .[0] == .[1]", "true\n"),
-        ("d | [walk(.) | ..] | length", "65001\n"),
-        ("d | tojson | length", "130004\n"),
+        // The time of `walk` grows with the square of the depth, as in Blood.
         (
-            "def f: if . < 4000 then try (. + 1 | f) catch error else . end; 0 | f",
-            "4000\n",
+            "reduce range(2000) as $i (null; [.]) | [walk(.) | ..] | length",
+            "2001\n",
         ),
+        ("d | tojson | length", "130004\n"),
     ] {
         let out = hjq(&["-n", &(deep.to_string() + filter)]).output().unwrap();
         assert_eq!(text(&out.stdout), want, "{filter}");
     }
-    let out = hjq(&["-n", "def f: [f]; f"]).output().unwrap();
-    assert_eq!(out.status.code(), Some(5));
-    let want = "jq: error (at <unknown>): recursion limit exceeded\n";
-    assert_eq!(text(&out.stderr), want);
+}
+
+/// The limit comes from the size of the stack, as in Blood: 4,096 calls where the program can raise it, and what 8 MiB hold on macOS,
+/// which fixes the stack of the main thread when a program starts.
+#[test]
+fn calls_go_as_deep_as_the_stack_allows_and_then_stop_with_an_error() {
+    let calls = if cfg!(target_os = "macos") { 178 } else { 4096 };
+    // The usual soft limit of macOS, whatever this shell has. The program raises it where the system lets it.
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `getrlimit` fills in the struct that it gets.
+    let got = unsafe { libc::getrlimit(libc::RLIMIT_STACK, &mut limit) };
+    assert_eq!(got, 0);
+    limit.rlim_cur = 8_372_224.min(limit.rlim_max);
+    let deep = |filter: &str| {
+        let mut c = hjq(&["-n", filter]);
+        // SAFETY: `setrlimit` is async-signal-safe, and `limit` outlives the call.
+        unsafe {
+            c.pre_exec(move || {
+                libc::setrlimit(libc::RLIMIT_STACK, &limit);
+                Ok(())
+            });
+        }
+        c.output().unwrap()
+    };
+    // `0 | f` is one call, and each step is one more.
+    for f in ["(. + 1 | f)", "try (. + 1 | f) catch error"] {
+        let out = deep(&format!(
+            "def f: if . < {} then {f} else . end; 0 | f",
+            calls - 1
+        ));
+        assert_eq!(text(&out.stdout), format!("{}\n", calls - 1), "{f}");
+    }
+    let one_more = format!("def f: if . < {calls} then (. + 1 | f) else . end; 0 | f");
+    for filter in [&one_more, "def f: [f]; f", "def f: f; f"] {
+        let out = deep(filter);
+        assert_eq!(out.status.code(), Some(5), "{filter}");
+        assert_eq!(text(&out.stdout), "", "{filter}");
+        let want = "jq: error (at <unknown>): recursion limit exceeded\n";
+        assert_eq!(text(&out.stderr), want, "{filter}");
+    }
 }
 
 #[test]

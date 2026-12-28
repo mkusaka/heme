@@ -1,0 +1,307 @@
+--- a/eval/binary.rs
++++ b/eval/binary.rs
+@@ -419,12 +419,6 @@
+         Node::Var(index) => {
+             // SAFETY: nothing here changes `vars`.
+-            apply_single_lhs_into(
+-                ast,
+-                op,
+-                left,
+-                unsafe { rt::held(&ast.vars[*index as usize].value) },
+-                input,
+-                out,
+-            )?;
++            let value = unsafe { rt::held(&ast.vars[*index as usize].value) };
++            apply_single_lhs_into(ast, op, left, value, input, out)?;
+             return Ok(());
+         }
+--- a/eval/owned.rs
++++ b/eval/owned.rs
+@@ -388,5 +388,5 @@
+     ast: &mut Ast,
+     start: NodeId,
+-    input: Value,
++    mut input: Value,
+     out: &mut Vec<Value>,
+ ) -> Result<(), Fault> {
+@@ -401,9 +401,9 @@
+                     rt::Flow::Value({
+                         if let Err(err) = eval_into(ast, cond, &input, &mut conds) {
+-                            drop_value_iter(input);
++                            drop_value_iter(std::mem::replace(&mut input, Value::Null));
+                             break 'defer_16 rt::Flow::Return(Err(err.clone()));
+                         }
+                         if conds.is_empty() {
+-                            drop_value_iter(input);
++                            drop_value_iter(std::mem::replace(&mut input, Value::Null));
+                             break 'defer_16 rt::Flow::Return(Ok(()));
+                         }
+@@ -420,5 +420,5 @@
+                             };
+                             if let Err(err) = eval_into(ast, branch, &input, out) {
+-                                drop_value_iter(input);
++                                drop_value_iter(std::mem::replace(&mut input, Value::Null));
+                                 break 'defer_16 rt::Flow::Return(Err(err));
+                             }
+--- a/fast/stream/identity.rs
++++ b/fast/stream/identity.rs
+@@ -581,4 +581,6 @@
+ }
+ 
++// Blood has the statement that is never reached, too.
++#[allow(unreachable_code)]
+ pub(crate) fn fast_identity_pretty_doc(ctx: &mut Ctx, doc: &[u8]) -> Result<bool, Fault> {
+     let n: u64 = doc.len() as u64;
+--- a/main.rs
++++ b/main.rs
+@@ -646,5 +646,5 @@
+     }
+     if matches!(cfg.show, Show::Build) {
+-        write_stdout(b"hjq: Blood native\n")?;
++        write_stdout(b"hjq: Rust native\n")?;
+         return Ok(0);
+     }
+--- a/paths/assign.rs
++++ b/paths/assign.rs
+@@ -561,5 +561,5 @@
+     op: AssignOp,
+     rhs: NodeId,
+-    input: Value,
++    mut input: Value,
+     out: &mut Vec<Value>,
+ ) -> Result<(), Fault> {
+@@ -577,5 +577,5 @@
+                 rt::Flow::Value({
+                     if rv.is_empty() {
+-                        drop_value_iter(input);
++                        drop_value_iter(std::mem::replace(&mut input, Value::Null));
+                         match raise_held(ast, &mut held) {
+                             Ok(v) => v,
+@@ -593,5 +593,5 @@
+                             out.push_grown(built);
+                         }
+-                        drop_value_iter(input);
++                        drop_value_iter(std::mem::replace(&mut input, Value::Null));
+                         match raise_held(ast, &mut held) {
+                             Ok(v) => v,
+@@ -754,8 +754,9 @@
+             }
+             // SAFETY: nothing here changes `nodes`.
++            let node = unsafe { rt::held(&ast.nodes[target.raw as usize]) };
+             if let Node::Field {
+                 name: outer_name,
+                 optional: false,
+-            } = unsafe { rt::held(&ast.nodes[target.raw as usize]) }
++            } = node
+             {
+                 let can_fast_2: bool = match &input {
+--- a/paths/edit.rs
++++ b/paths/edit.rs
+@@ -923,5 +923,10 @@
+                     rt::Jump,
+                 > = 'defer_20: {
+-                    node = match remove_keys(node, &ordered, &level.leaves, at) {
++                    node = match remove_keys(
++                        std::mem::replace(&mut node, Value::Null),
++                        &ordered,
++                        &level.leaves,
++                        at,
++                    ) {
+                         Ok(v) => v,
+                         Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
+@@ -932,5 +937,5 @@
+                             &(&ordered[(level.end - 1) as usize].steps)[from as usize..at as usize],
+                             &mut level.frames,
+-                            Some(node),
++                            Some(std::mem::replace(&mut node, Value::Null)),
+                         ) {
+                             Ok(v) => v,
+@@ -978,5 +983,5 @@
+                 rt::Flow::Value({
+                     node = match take_path(
+-                        node,
++                        std::mem::replace(&mut node, Value::Null),
+                         &steps[at as usize..below as usize],
+                         &mut frames,
+--- a/tests/cli.rs
++++ b/tests/cli.rs
+@@ -1018,5 +1018,5 @@
+                 ],
+             )?;
+-            assert!(bc_c == 0 && bc_o == "hjq: Blood native\n" && bc_e == "");
++            assert!(bc_c == 0 && bc_o == "hjq: Rust native\n" && bc_e == "");
+             let (vd_c, vd_o, vd_e) = cli_text(
+                 "",
+--- a/tests/language.rs
++++ b/tests/language.rs
+@@ -58,4 +58,6 @@
+ }
+ 
++// Blood has the statement that is never reached, too.
++#[allow(unreachable_code)]
+ pub(crate) fn expect_eval(filter: &str, input: &str, want: &str) -> Result<(), Fault> {
+     let got = match run_filter(filter, input, true) {
+@@ -1697,21 +1699,35 @@
+ }
+ 
++/// Runs a test whose calls go deep. Blood runs it on the main thread, whose stack `ensure_stack` lets grow; a thread of Rust's
++/// test harness has 2 MiB.
++fn on_a_deep_stack(test: impl FnOnce() + Send + 'static) {
++    let thread = std::thread::Builder::new()
++        .stack_size(256 << 20)
++        .spawn(test)
++        .expect("a thread");
++    if let Err(panic) = thread.join() {
++        std::panic::resume_unwind(panic);
++    }
++}
++
+ #[test]
+ fn infinite_and_runaway_recursion_stop_as_a_typed_fault() {
+-    rt::testing::check(|| {
+-        let stack_bytes = ensure_stack();
+-        assert!(matches!(
+-            fault_kind_deep("def f: f; f", "null", stack_bytes),
+-            FaultKind::Runtime
+-        ));
+-        assert!(matches!(
+-            fault_kind_deep(
+-                "def f($n): if $n <= 0 then 0 else 1 + f($n - 1) end; 0 | f(5000)",
+-                "null",
+-                stack_bytes
+-            ),
+-            FaultKind::Runtime
+-        ));
+-        Ok(())
++    on_a_deep_stack(|| {
++        rt::testing::check(|| {
++            let stack_bytes = ensure_stack();
++            assert!(matches!(
++                fault_kind_deep("def f: f; f", "null", stack_bytes),
++                FaultKind::Runtime
++            ));
++            assert!(matches!(
++                fault_kind_deep(
++                    "def f($n): if $n <= 0 then 0 else 1 + f($n - 1) end; 0 | f(5000)",
++                    "null",
++                    stack_bytes
++                ),
++                FaultKind::Runtime
++            ));
++            Ok(())
++        });
+     });
+ }
+@@ -1719,37 +1735,39 @@
+ #[test]
+ fn recursion_reaches_jq_s_depths_then_stops_as_a_typed_fault() {
+-    rt::testing::check(|| {
+-        let stack_bytes = ensure_stack();
+-        // 2048 calls of a bare (filter) parameter, 4096 of a value parameter, where the stack
+-        // can grow; both stay well inside the budget the cap was computed from.
+-        if cfg!(target_os = "linux") {
+-            assert_eq!(
+-                &*run_filter_deep(
+-                    "def f(n): if n <= 0 then 0 else f(n - 1) end; 0 | f(2000)",
++    on_a_deep_stack(|| {
++        rt::testing::check(|| {
++            let stack_bytes = ensure_stack();
++            // 2048 calls of a bare (filter) parameter, 4096 of a value parameter, where the stack
++            // can grow; both stay well inside the budget the cap was computed from.
++            if cfg!(target_os = "linux") {
++                assert_eq!(
++                    &*run_filter_deep(
++                        "def f(n): if n <= 0 then 0 else f(n - 1) end; 0 | f(2000)",
++                        "null",
++                        true,
++                        stack_bytes
++                    )?,
++                    "0"
++                );
++                assert_eq!(
++                    &*run_filter_deep(
++                        "def f($n): if $n <= 0 then 0 else f($n - 1) end; 0 | f(3000)",
++                        "null",
++                        true,
++                        stack_bytes
++                    )?,
++                    "0"
++                );
++            }
++            assert!(matches!(
++                fault_kind_deep(
++                    "def f(n): if n <= 0 then 0 else f(n - 1) end; 0 | f(20000)",
+                     "null",
+-                    true,
+                     stack_bytes
+-                )?,
+-                "0"
+-            );
+-            assert_eq!(
+-                &*run_filter_deep(
+-                    "def f($n): if $n <= 0 then 0 else f($n - 1) end; 0 | f(3000)",
+-                    "null",
+-                    true,
+-                    stack_bytes
+-                )?,
+-                "0"
+-            );
+-        }
+-        assert!(matches!(
+-            fault_kind_deep(
+-                "def f(n): if n <= 0 then 0 else f(n - 1) end; 0 | f(20000)",
+-                "null",
+-                stack_bytes
+-            ),
+-            FaultKind::Runtime
+-        ));
+-        Ok(())
++                ),
++                FaultKind::Runtime
++            ));
++            Ok(())
++        });
+     });
+ }
+--- a/value/tree.rs
++++ b/value/tree.rs
+@@ -486,4 +486,5 @@
+ }
+ 
++#[inline(always)]
+ pub(crate) fn has_depth_at_least(v: &Value, rem: u64) -> bool {
+     if rem == 0 {
+@@ -491,24 +492,15 @@
+     }
+     match v {
+-        Value::List(items) => {
+-            let s = &items[..items.len()];
+-            for i in 0..s.len() as u64 {
+-                if has_depth_at_least(&s[i as usize], rem - 1) {
+-                    return true;
+-                }
+-            }
+-            false
+-        }
+-        Value::Object(JsonObj { values, .. }) => {
+-            let s = &values[..values.len()];
+-            for i in 0..s.len() as u64 {
+-                if has_depth_at_least(&s[i as usize], rem - 1) {
+-                    return true;
+-                }
+-            }
+-            false
+-        }
++        Value::List(items) => any_depth_at_least(items, rem - 1),
++        Value::Object(JsonObj { values, .. }) => any_depth_at_least(values, rem - 1),
+         _ => false,
+     }
++}
++
++/// The loop of [`has_depth_at_least`]. In a function of its own: otherwise the compiler makes one function of both again,
++/// and each leaf costs a call.
++#[inline(never)]
++fn any_depth_at_least(s: &[Value], rem: u64) -> bool {
++    s.iter().any(|v| has_depth_at_least(v, rem))
+ }
+ 

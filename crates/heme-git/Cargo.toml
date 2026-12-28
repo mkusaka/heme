@@ -1,0 +1,20 @@
+[package]
+name = "heme-git"
+description = "The part of Blood's pkg/git that bfd uses, translated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[dev-dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

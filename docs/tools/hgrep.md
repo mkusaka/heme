@@ -103,7 +103,7 @@ What a file with a NUL prints depends on how ripgrep would have read it, and bgr
 | `std.os`, `std.sys` | `os.rs`, `sys.rs`, `readmap.rs` | rewritten on `libc` and Rust's `std`, only what bgrep calls |
 | `std.sync`, `std.tasks` | `sync.rs`, `tasks.rs` | rewritten on Rust's `std`; workers are scoped threads instead of a pool |
 | `std.path` | `path.rs` | rewritten, only what bgrep calls |
-| `std.compress` | `compress.rs` | `flate2` and `ruzstd` behind Blood's push interface |
+| `std.compress` | `compress.rs` | [`heme-compress`](heme-compress.md), Blood's decoders, translated. `flate2` and `ruzstd` only write inputs of tests |
 | `std.hash` | `std_misc.rs` | `xxhash-rust` |
 | `std.bytes`, `std.text`, `std.json`, `std.enc` | `std_misc.rs`, `heme-regex` | the SIMD searches are ported, the rest is Rust's `std` and `memchr` |
 | `pkg/walk` | `walker.rs` | adapts `heme-walk` to the integer types used here |

@@ -1,6 +1,10 @@
 # hbench
 
-Port of Blood's `bbench` (`apps/bbench`, plus the parts of `pkg/binfmt`, `std/perf` and `std/cli` it uses). Crate: `crates/heme-bench`.
+Port of Blood's `bbench`, translated from its source by `blood2rs`, at the pinned commit.
+
+- `crates/heme-bench` is `apps/bbench`.
+- `heme-binfmt` is `pkg/binfmt`: the readers and writers of ELF, Mach-O and PE files.
+- `std/perf`, `std/hash`, `std/crypto` and `std/json` are in `heme-rt`, `std/cli` in `heme-cli`.
 
 ## What it does
 
@@ -13,99 +17,90 @@ Runs one or more commands repeatedly and compares them.
 5. Warms up, then runs timed rounds in ABBA, balanced, sequential or seeded random order, for a fixed count or a time budget.
 6. Prints a table and summary; writes JSON (`bbench.v1`) and Markdown on request.
 
-## Algorithms
-
-| Part | Method | Module |
-|---|---|---|
-| Paired verdict | median of baseline/candidate ratios, 2,000-resample bootstrap with a fixed SplitMix64 seed, gates for IQR, MAD, bimodality, and a 2% minimum effect | `judge.rs` |
-| Welch's t-test | exact two-sided Student-t p-value through the incomplete beta function | `welch.rs` |
-| `--compare` | matches rows by label then position, Welch p-value, bootstrap of the unpaired median ratio | `compare.rs` |
-| Bootstrap medians | rank scan over draw counts, so a resample needs no sort | `judge.rs` |
-| Schedules | built up front for fixed counts, per round under a time budget | `schedule.rs` |
-| Lock | numbered lock files, taken by hard-linking a complete claim file; stale after 10 minutes | `lock.rs` |
-
 Commands run one at a time by design. Memory is proportional to the number of samples; `--verify-sort` also holds one command's whole stdout.
 
 ## OS-specific parts
 
-- Children start through `posix_spawnp` without spawn attributes. The child opens its own standard streams and enters its own directory, everything else is prepared before the clock starts, and it inherits our signal state. As in Blood, `SIGPIPE` is therefore ignored in children.
 - `wait4` reports CPU time, page faults, context switches and peak RSS for exactly one child.
 - Linux folds the parent's own RSS into a child's `ru_maxrss`. When a child reads at or below our own peak, one extra untimed run under `ptrace` measures it from `/proc/<pid>/status`. Without permission the row shows `<= floor`.
 - Linux only: `--hw` (inherited `perf_event_open` counters), `--pin`, `DT_NEEDED` scanning through `ldd`, steal time, CPU governor, SMT and THP facts.
-- Timing uses `CLOCK_UPTIME_RAW` on macOS and `CLOCK_MONOTONIC` on Linux.
+- Children inherit our signal state. As in Blood, `SIGPIPE` is therefore ignored in them.
 
-## Port map
+## File map
 
-Blood files are under `apps/bbench` unless noted, Heme files under `crates/heme-bench/src`. "Same" means the same algorithm and data flow; small functions are often merged. "Condensed" means the behavior was compared through tests and output, not function by function.
+Every file of Blood is one file here, with the same functions in the same order. Files are under `src`.
 
-| Blood | Heme | State | Notes |
-|---|---|---|---|
-| `main.blood` | `main.rs`, `startup.rs` | same | Descriptors closed at startup are recorded before the Rust runtime reopens them |
-| `cli_args.blood` | `cli.rs`, `shell.rs` | condensed | |
-| `std/cli` (the parts used) | `opt.rs`, `completions/` | condensed | Parser, help, error blocks, suggestions |
-| `types.blood` | `types.rs` | same | JSON goes through `serde_json` instead of Blood's derived codec |
-| `suite.blood`, `suite/probe_isa.blood`, `suite/report_ingest.blood` | `suite.rs`, `isa.rs` | same | |
-| `exec_unix.blood`: spawn, drain, reap | `exec.rs` | same | |
-| `exec_unix.blood`: host facts, pinning, ptrace probe | `host.rs` | same | |
-| `exec_win.blood` | none | missing | Windows only |
-| `parity.blood` | `parity.rs` | same | Lines are sorted with `sort_unstable` instead of a heap sort of spans: 0.3 s instead of 1.8 s CPU for 3 million lines |
-| `std/hash.blood` (BLAKE3) | `heme-blake3` | same | Shared with hhash. See [heme-blake3](heme-blake3.md) |
-| `std/crypto` (SHA-256) | `sha2` crate | replaced | Same digest, 1% less CPU than Blood. Version 0.10 has no ARM64 instructions and was five times slower |
-| `schedule.blood` | `schedule.rs`, `rng.rs` | same | |
-| `stats.blood` | `stats.rs` | same | |
-| `welch.blood` | `welch.rs` | same | `ln` and `exp` come from `heme-math` |
-| `std/perf/stats.blood` | `judge.rs` | same | Only the default policy |
-| `std/perf/epoch_lock.blood` | `lock.rs` | same | |
-| `std/perf` (counters) | `hw.rs` | condensed | Linux only |
-| `baseline.blood` | `compare.rs`, `ingest.rs` | same | |
-| `report.blood` | `report.rs`, `fmt.rs` | condensed | |
-| `binary.blood` | `binary.rs`, `inspect.rs` | same | Windows path rules are left out |
-| `binary/isa.blood` | `isa.rs` | same | The scanner is the same constant-space state machine |
-| `binary/ldd.blood` | `ldd.rs` | condensed | |
-| `binary/shell.blood` | `shell.rs` | same | |
-| `pkg/binfmt/{endian,elf64,macho64,pe}.blood` | `binfmt/` | same | Only the readers `bbench` calls. Header fields that neither it nor the tests read are not stored |
-| `pkg/binfmt`, the rest | none | missing | `bbench` does not call the writers, code signing, DWARF, patching, `ar`, universal binaries, symbol tables or import thunks |
+| Blood | Heme |
+|---|---|
+| `apps/bbench/{main,cli_args,types,suite,schedule,parity,stats,welch,baseline,report,binary}.blood` | the same names with `.rs` |
+| `apps/bbench/suite/{probe_isa,report_ingest}.blood` | `suite/` |
+| `apps/bbench/binary/{isa,ldd,shell}.blood` | `binary/` |
+| `apps/bbench/exec_unix.blood` | `exec_unix.rs` |
+| `apps/bbench/exec_win.blood` | `exec_win.rs`. Its pure functions run and are tested on every system; the calls into Windows are not available |
+| what Blood's derivers write for `types`, `baseline` and `cli_args` | `expanded/` |
+| `pkg/binfmt/{endian,elf64,macho64,pe,codesign,patch,dwarf_line,x86_isa_scan}.blood` | `heme-binfmt`, the same names |
+
+## Hand edits
+
+Written by hand:
+
+| File | Why |
+|---|---|
+| `src/bench_wait_sys.rs` | The Linux functions of `extern service BenchWaitSys` (`fork`, `dup2`, `chdir`, `getpid`, `execvpe`, `ptrace`, and the system call for `--pin`). Blood declares them for its own linker; here they call `libc` with the same names, parameters and answers |
+
+In `exec_unix.rs`, ten of the calls that prepare and start a child (`actions_*` and `spawn_attrs`) stand in `unsafe` with the reason: they work on memory of the C library, which has to be set up first and given up once. The other generated files are not edited.
+
+One element is copied where Blood only looks at it: a row in `baseline.blood`.
 
 ## Test map
 
-Each Blood test is one Rust test with a matching name. `(p)` marks files where some tests keep only the assertions about ported functions.
+All tests of Blood are translated and pass; none is left out.
 
-| Blood | Tests | Heme | Ported | Not ported |
-|---|---:|---|---:|---|
-| `bbench_tests.blood` (p) | 69 | `src/tests/{stats,render,cli_e2e,ingest,isa}.rs` | 66 | 3 for Windows: usage accounting through job objects, `CommandLineToArgvW` splitting, `.exe` and batch file suffixes |
-| `pkg/binfmt/binfmt_tests.blood` (p) | 99 | `src/binfmt/tests.rs` | 24 | 75 for functions that are not ported: byte sink and LEB128, dynamic and glibc tables, notes, `ar`, universal and symbol tables, signing, x86 decoder, string scanner, PE imports and checksum |
-| `pkg/binfmt/binfmt_audit_tests.blood` (p) | 24 | `src/binfmt/tests.rs` | 5 | 19, the same functions |
-| `pkg/binfmt/elf64_tests.blood` (p) | 6 | `src/binfmt/tests.rs` | 2 | 4 for dynamic and note parsing |
-| `pkg/binfmt/{pe_rva,patch,patch_miss,dwarf_line}_tests.blood` | 47 | none | 0 | 47 for the import index, patching and DWARF line tables |
-| `std/perf/stats_tests.blood` | 29 | `src/tests/judge.rs` | 18 | 11: 7 vary a policy that `bbench` never changes, 4 test helpers that Heme does not have or Blood's contract traps |
-
-Assertions left out of ported tests: Windows variants of path, environment and quoting helpers; absent file ids, which Unix always has; system call numbers, which `libc` provides; and the default seed and hash names as separate constants.
-
-Two test seams replace Blood's effect handlers: `resolve_exec_with` takes the path resolver, and `Lock` takes the clock.
+| Blood | Tests | Heme |
+|---|---:|---|
+| `apps/bbench/bbench_tests.blood` | 69 | `src/tests/bbench.rs` |
+| `pkg/binfmt/binfmt_tests.blood` | 99 | `heme-binfmt`, `src/tests/binfmt.rs` |
+| `pkg/binfmt/binfmt_audit_tests.blood` | 24 | `src/tests/binfmt_audit.rs` |
+| `pkg/binfmt/dwarf_line_tests.blood` | 16 | `src/tests/dwarf_line.rs` |
+| `pkg/binfmt/patch_tests.blood` | 13 | `src/tests/patch.rs` |
+| `pkg/binfmt/patch_miss_tests.blood` | 11 | `src/tests/patch_miss.rs` |
+| `pkg/binfmt/pe_rva_tests.blood` | 7 | `src/tests/pe_rva.rs` |
+| `pkg/binfmt/elf64_tests.blood` | 6 | `src/tests/elf64.rs` |
 
 ## Differences from Blood
 
-- The JSON `version` field says `hbench`. The schema name (`bbench.v1`) and the default lock directory (`bbench-epoch-lock`) are unchanged, so reports and locks work across both tools.
-- Creating a lock directory below a non-directory reports `Not a directory`; Blood says `File exists`.
-- With both standard input and standard output closed, a command that reads its input fails under Blood, because its descriptors collide. It runs normally here.
+The name in messages, help and the JSON `version` field is `hbench`. The schema name (`bbench.v1`) and the default lock directory (`bbench-epoch-lock`) are unchanged, so reports and locks work across both tools. The owner written into a lock file, and shown when the lock is held, is `bbench-PID` as well.
+
+On macOS, with both standard input and standard output closed at startup, a command that reads a file given with `--stdin` fails under Blood (`bbench --stdin f 'grep -c x' <&- >&-`: exit 1), because the pipe for its output takes the number of its input. It runs normally here, and then only the table cannot be printed (exit 2). In 56 runs with every combination of closed streams these 6 differ, and on Linux none. See "Closed standard streams" in [heme-rt](heme-rt.md).
+
+No other difference is known.
+
+### Changes from the port by hand
+
+The version before this one was written by hand and differed from Blood in two more places. Both now behave as in Blood:
+
+- The owner in a lock file, and in the message when the lock is held, is `bbench-PID`. It was `hbench-PID`. The test `a_held_lock_refuses_a_second_run` expects the new text.
+- Creating a lock directory below a file reports `File exists`. It was `Not a directory`.
 
 ## Verification
 
-- Conformance: 135 cases, all matching. Successful runs are fed recorded samples, so tables, verdicts and p-values are compared exactly.
-- Random comparison with Blood: of 3,200 generated `--ingest-jsonl` runs, all but one gave the same table, JSON and Markdown; that one differed in the 12th significant digit of a p-value. Live runs gave the same JSON structure, non-numeric values and exit codes.
-- 16,000 damaged ELF, Mach-O and PE images passed to `--bin` gave the same metadata as Blood.
-- 204 unit and integration tests, see the test map.
-- The Linux code passes `cargo clippy` for `x86_64-unknown-linux-gnu` but was not run while porting it. The end-to-end tests cover the `ptrace` probe and `--pin` when they run on Linux; `--hw` counters need a machine that allows them.
+Against the pinned Blood binary, with the release profile of the repository:
 
-Only the tests need a C compiler, for the `blake3` crate they compare against.
+| Compared | Linux x86-64 | Linux ARM64 | macOS ARM64 | Differences |
+|---|---:|---:|---:|---|
+| Tests of Blood | 245 | 245 | 245 | |
+| Conformance cases, live | 135 | 135 | 135 | none |
+| Further command lines and reports, including the widths of Unicode names | 215 | 215 | 215 | none |
+| Random `--ingest-jsonl` runs: table, JSON, Markdown, errors | 5,000 | 5,000 | 1,500 | none |
+| Damaged ELF, Mach-O and PE images given to `--bin`, with the JSON report | 16,000 | 8,000 | 3,000 | none |
+| Runs that launch commands: exit codes and output with the measured numbers masked | 9 | 9 | 9 | none |
+
+On Linux the tests of Blood include the run under `ptrace` that measures the memory of a child. The tests of the port by hand, `tests/cli.rs`, pass as well.
+
+Not verified: `--hw`, whose counters need a machine that allows them.
 
 ## Benchmark
 
-Provisional: median CPU time (user and system, including the launched commands) and peak RSS of 10 runs on macOS ARM64, with a 1-minute load average above 170 from other work. Do not publish these.
+Over 215 cases on macOS ARM64, relative to Blood (minimum of 7 runs, geometric mean): instructions 0.73, at most 0.97; peak RSS 0.96. Three small cases took 2 to 3 MiB more in this series and other ones in earlier series; repeated 11 times, they need at most 1.05 times the memory of Blood.
 
-| Workload | Blood | Heme |
-|---|---|---|
-| analyze-16000-samples | 156 ms / 21 MiB | 111 ms / 14 MiB |
-| launch-200-times | 369 ms / 4 MiB | 369 ms / 3 MiB |
-
-Outside the workloads, hashing output during the parity check (BLAKE3, 500 MB, including the command that writes it) took 530 ms of CPU against Blood's 551 ms.
+CPU time was not measured on a quiet machine.

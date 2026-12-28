@@ -1,76 +1,161 @@
-//! `apps/btoml/cli_path_fidelity_tests.blood`: names that are not UTF-8 are used as they are.
-//! Only Linux has file systems that take them.
-use super::world::{Stdout, enter};
-use super::*;
-use std::fs;
-use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
-
-/// `name` with the byte 0xff, and its sibling with U+FFFD in that place.
-fn seed_sibling(dir: &tempfile::TempDir, name: &str, raw: &str, shown: &str) -> [PathBuf; 2] {
-    let with = |odd: &[u8]| {
-        let name = [name.as_bytes(), odd, b".toml"].concat();
-        dir.path().join(std::ffi::OsStr::from_bytes(&name))
-    };
-    let paths = [with(b"\xff"), with("\u{fffd}".as_bytes())];
-    fs::write(&paths[0], raw).unwrap();
-    fs::write(&paths[1], shown).unwrap();
-    paths
-}
+//! `apps/btoml/cli_path_fidelity_tests.blood`.
+#[allow(unused_imports)]
+use crate::tests_btoml::*;
+use crate::*;
 
 #[test]
 fn btoml_raw_argv_preserves_non_utf_8_operand_refuses_bad_utf_8_get_and_isolates_u_fffd_sibling() {
-    let _world = enter(Stdout::Capture);
-    // The name is in the message as it was given.
-    assert_eq!(exec(&[&b"--"[..], b"-cfg-\xff.toml"]), 2);
-    assert!(stderr().contains("htoml: -cfg-\\xff.toml: "));
-    assert_eq!(
-        exec(&[&b"--check"[..], b"--", b"-cfg-\xff.toml", b"no.toml"]),
-        2
-    );
-    let err = stderr();
-    assert!(err.contains("htoml: -cfg-\\xff.toml: ") && err.contains("htoml: no.toml: "));
+    rt::testing::check(|| {
+        let dd: Bytes = heme_cli::raw_arg("--", &[]);
+        let raw_f: Bytes = heme_cli::raw_arg("-cfg-", &[0xff, 46, 116, 111, 109, 108]);
+        let o: Options = parse_raw(&[rt::clone_vec(&dd), rt::clone_vec(&raw_f)])?;
+        assert!(matches!(&o.raw_file, Some(p) if p.view_of() == b"-cfg-\xff.toml"));
+        let chk_flag: Bytes = heme_cli::raw_arg("--check", &[]);
+        let second_f: Bytes = heme_cli::raw_arg("ok.toml", &[]);
+        let oc: Options = parse_raw(&[
+            rt::clone_vec(&chk_flag),
+            rt::clone_vec(&dd),
+            raw_f,
+            second_f,
+        ])?;
+        match &oc.action {
+            Action::Check(files) => {
+                assert_eq!(files.len() as u64, 2);
+                assert!(matches!(&files[0], Some(p) if p.view_of() == b"-cfg-\xff.toml"));
+                assert!(matches!(&files[1], Some(p) if p.display_safe() == "ok.toml"));
+            }
+            _ => {
+                assert!(false);
+            }
+        }
+        {
+            let _layer_1 = rt::sys::SystemFs::provide();
+            let _layer_2 = rt::sys::SystemEnv::provide();
+            let _layer_3 = rt::sys::stdio::Capture::provide();
 
-    assert_eq!(exec(&[b"--get=\xff"]), 2);
-    let err = stderr();
-    assert!(err.contains("argument 1 is not valid UTF-8"));
-    assert!(!err.contains(char::REPLACEMENT_CHARACTER));
-
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let [raw, shown] = seed_sibling(&dir, "doc-", "answer = 42\n", "answer = 999\n");
-    let [raw, shown] = [&raw, &shown].map(|p| p.as_os_str().as_bytes());
-    assert_eq!(exec(&[b"--", raw]), 0);
-    assert_eq!(stdout(), "{\"answer\":42}\n");
-    stderr();
-    seed_sibling(&dir, "doc-", "answer = [\n", "answer = 999\n");
-    assert_eq!(exec(&[b"--check", &b"--"[..], raw, shown]), 2);
-    assert_eq!(stdout(), "");
-    let err = stderr();
-    assert!(err.contains("doc-\\xff.toml") && !err.contains('\u{fffd}'));
-    assert!(err.contains("unterminated"));
-    assert_eq!(err.lines().count(), 1);
+            let bad_get: Bytes = heme_cli::raw_arg("--get=", &[0xff]);
+            assert_eq!(exec_raw(&[bad_get]), 2);
+            heme_cli::assert_bad_utf8_named(&rt::sys::stdio::Capture::stderr_text()?, 1);
+            if !cfg!(target_os = "linux") {
+                return Ok(());
+            }
+            rt::sys::stdio::Capture::clear_stdout();
+            rt::sys::stdio::Capture::clear_stderr();
+            let td = rt::TempDir::with_prefix("btoml-raw-pf")?;
+            let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+            let td = &mut *td_scope;
+            let dir: Str = rt::TempDir::path(td);
+            let raw_in: Bytes = heme_cli::raw_arg(
+                &rt::text(&[&dir, &"/doc-"]),
+                &[0xff, 46, 116, 111, 109, 108],
+            );
+            let fffd_in: Str = rt::text(&[&dir, &"/doc-\u{FFFD}.toml"]);
+            heme_cli::seed_sibling(
+                &rt::clone_vec(&raw_in),
+                b"answer = 42\n",
+                &fffd_in,
+                b"answer = 999\n",
+            )?;
+            assert_eq!(exec_raw(&[rt::clone_vec(&dd), rt::clone_vec(&raw_in)]), 0);
+            assert_eq!(
+                &*rt::sys::stdio::Capture::stdout_text()?,
+                "{\"answer\":42}\n"
+            );
+            rt::sys::stdio::Capture::clear_stdout();
+            rt::sys::stdio::Capture::clear_stderr();
+            heme_cli::seed_sibling(
+                &rt::clone_vec(&raw_in),
+                b"answer = [\n",
+                &fffd_in.clone(),
+                b"answer = 999\n",
+            )?;
+            let raw_shown = rt::OsPath::from_bytes(&raw_in).display_safe();
+            assert_eq!(
+                exec_raw(&[
+                    chk_flag,
+                    dd,
+                    raw_in,
+                    heme_cli::raw_arg(&fffd_in.clone(), &[])
+                ]),
+                2
+            );
+            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
+            let chk_err: Str = rt::sys::stdio::Capture::stderr_text()?;
+            assert!(!raw_shown.is_empty());
+            assert!(chk_err.contains(&*raw_shown) && !chk_err.contains(&*fffd_in));
+            assert!(chk_err.contains("unterminated"));
+            assert_eq!(rt::text::split(&chk_err, "\n").len() as u64, 2);
+            Ok(())
+        }
+    });
 }
 
 #[test]
 fn btoml_fmt_i_and_set_i_preserve_non_utf_8_paths_and_isolate_u_fffd_sibling() {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let _world = enter(Stdout::Capture);
-    let dir = tempfile::tempdir().unwrap();
-    let [raw, shown] = seed_sibling(&dir, "cfg-", "# keep\na=1 # c\n", "a=999\n");
-    let arg = raw.as_os_str().as_bytes();
-    let check = |want: &str| {
-        assert_eq!(fs::read_to_string(&raw).unwrap(), want);
-        assert_eq!(fs::read_to_string(&shown).unwrap(), "a=999\n");
-    };
-    assert_eq!(exec(&[b"--set", &b"a=2"[..], b"-i", b"--", arg]), 0);
-    check("# keep\na=2 # c\n");
-    assert_eq!(exec(&[b"fmt", &b"-i"[..], b"--", arg]), 0);
-    check("# keep\na = 2 # c\n");
-    assert_eq!(exec(&[b"set", &b"-i"[..], b"a=5", b"--", arg]), 0);
-    check("# keep\na = 5 # c\n");
+    rt::testing::check(|| {
+        if !cfg!(target_os = "linux") {
+            return Ok(());
+        }
+        {
+            let _layer_4 = rt::sys::SystemFs::provide();
+            let _layer_5 = rt::sys::SystemEnv::provide();
+            let _layer_6 = rt::sys::stdio::Capture::provide();
+
+            let td = rt::TempDir::with_prefix("btoml-edit-pf")?;
+            let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+            let td = &mut *td_scope;
+            let dir: Str = rt::TempDir::path(td);
+            let raw_in: Bytes = heme_cli::raw_arg(
+                &rt::text(&[&dir, &"/cfg-"]),
+                &[0xff, 46, 116, 111, 109, 108],
+            );
+            let fffd_in: Str = rt::text(&[&dir, &"/cfg-\u{FFFD}.toml"]);
+            heme_cli::seed_sibling(
+                &rt::clone_vec(&raw_in),
+                b"# keep\na=1 # c\n",
+                &fffd_in.clone(),
+                b"a=999\n",
+            )?;
+            let set_flag: Bytes = heme_cli::raw_arg("--set", &[]);
+            let set_arg: Bytes = heme_cli::raw_arg("a=2", &[]);
+            let ip_flag: Bytes = heme_cli::raw_arg("-i", &[]);
+            let dd: Bytes = heme_cli::raw_arg("--", &[]);
+            assert_eq!(
+                exec_raw(&[
+                    set_flag,
+                    set_arg,
+                    rt::clone_vec(&ip_flag),
+                    rt::clone_vec(&dd),
+                    rt::clone_vec(&raw_in)
+                ]),
+                0
+            );
+            let after_set: Vec<u8> = rt::sys::fs::read_os(&rt::OsPath::from_bytes(&raw_in))?;
+            assert!(&after_set == b"# keep\na=2 # c\n");
+            assert_eq!(&*rt::sys::fs::read_text(&fffd_in.clone())?, "a=999\n");
+            let fmt_sub: Bytes = heme_cli::raw_arg("fmt", &[]);
+            assert_eq!(
+                exec_raw(&[
+                    fmt_sub,
+                    rt::clone_vec(&ip_flag),
+                    rt::clone_vec(&dd),
+                    rt::clone_vec(&raw_in)
+                ]),
+                0
+            );
+            let after_fmt: Vec<u8> = rt::sys::fs::read_os(&rt::OsPath::from_bytes(&raw_in))?;
+            assert!(&after_fmt == b"# keep\na = 2 # c\n");
+            assert_eq!(&*rt::sys::fs::read_text(&fffd_in.clone())?, "a=999\n");
+            let set_sub: Bytes = heme_cli::raw_arg("set", &[]);
+            let set_pair: Bytes = heme_cli::raw_arg("a=5", &[]);
+            assert_eq!(
+                exec_raw(&[set_sub, ip_flag, set_pair, dd, rt::clone_vec(&raw_in)]),
+                0
+            );
+            let after_sub: Vec<u8> = rt::sys::fs::read_os(&rt::OsPath::from_bytes(&raw_in))?;
+            assert!(&after_sub == b"# keep\na = 5 # c\n");
+            assert_eq!(&*rt::sys::fs::read_text(&fffd_in)?, "a=999\n");
+            Ok(())
+        }
+    });
 }

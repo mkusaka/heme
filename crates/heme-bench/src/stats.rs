@@ -1,305 +1,351 @@
-//! Descriptive statistics of one command's samples. Verdicts live in `judge` and `welch`.
-use crate::fmt::fixed;
-use crate::judge::analyze;
-use crate::types::{HwStats, ResourceStats, Sample, TimeStats};
+//! `apps/bbench/stats.blood`.
+use crate::*;
 
-pub fn midpoint(a: u64, b: u64) -> u64 {
-    (a & b) + ((a ^ b) >> 1)
+/// One decimal for a percentage, so `12.34` prints as `12.3`.
+pub(crate) fn fmt_pct(x: f64) -> Str {
+let mut s: Str = Str::new();
+rt::text::push_f64(&mut s, x, 1);
+s
 }
 
-/// Median as `(floor, half)`, exact over the whole `u64` range.
-fn median_parts(sorted: &[u64]) -> (u64, bool) {
-    match sorted.len() {
-        0 => (0, false),
-        n if n % 2 == 1 => (sorted[n / 2], false),
-        n => {
-            let (a, b) = (sorted[n / 2 - 1], sorted[n / 2]);
-            (midpoint(a, b), (a ^ b) & 1 == 1)
-        }
-    }
+/// Candidate/baseline duration pairs in run order. The ABBA schedule gives every command exactly
+/// one slot per round, so index `i` on both sides is the same round's measurement and host drift
+/// cancels inside the pair instead of widening the interval.
+pub(crate) fn perf_pairs(base_samples: &Vec<Sample>, cand_samples: &Vec<Sample>) -> Vec<rt::perf::stats::Sample> {
+let n: u64 = if cand_samples.len() < base_samples.len() {
+cand_samples.len() as u64
+} else {
+base_samples.len() as u64
+};
+let mut pairs: Vec<rt::perf::stats::Sample> = Vec::with_capacity(n as usize);
+for i in 0..n {
+pairs.push(rt::perf::stats::Sample { candidate_ns: cand_samples[i as usize].wall_ns, baseline_ns: base_samples[i as usize].wall_ns });
+}
+pairs
 }
 
-fn to_f64(p: (u64, bool)) -> f64 {
-    p.0 as f64 + if p.1 { 0.5 } else { 0.0 }
+/// Judges one candidate against the baseline with [[std.perf.stats.analyze]]: `ratio` is
+/// `median(baseline / candidate)`, so `> 1.0` means the candidate won, and the interval, noise
+/// gates, and inconclusive reason are the shared judge's, not bbench's.
+pub(crate) fn compute_speedup(base_samples: &Vec<Sample>, cand_samples: &Vec<Sample>) -> PerfVerdict {
+let pairs: Vec<rt::perf::stats::Sample> = perf_pairs(base_samples, cand_samples);
+rt::perf::stats::analyze(&pairs, rt::VerdictConfig::default())
 }
 
-fn median_floor(mut v: Vec<u64>) -> u64 {
-    v.sort_unstable();
-    median_parts(&v).0
+/// Overflow-safe floor average `floor((a + b) / 2)` for arbitrary `u64` values.
+pub(crate) fn midpoint_u64_floor(a: u64, b: u64) -> u64 {
+(a & b) + ((a ^ b) >> 1u64)
 }
 
-fn quantile(sorted: &[u64], p: f64) -> f64 {
-    let v: Vec<f64> = sorted.iter().map(|x| *x as f64).collect();
-    crate::judge::quantile(&v, p)
+/// Exact `f64` value of a `(floor_median, half_bit)` pair returned by [[median2_sorted]].
+pub(crate) fn median_parts_to_f64(parts: (u64, u8)) -> f64 {
+parts.0 as f64 + (if parts.1 != 0 {
+0.5
+} else {
+0.0
+})
 }
 
-/// `None` unless every sample measured the counter, so a missing one never reads as zero.
-fn median_counter(samples: &[Sample], f: impl Fn(&Sample) -> Option<u64>) -> Option<u64> {
-    samples
-        .iter()
-        .map(f)
-        .collect::<Option<Vec<u64>>>()
-        .map(median_floor)
+/// Overflow-safe floor median of non-empty sorted `xs` paired with its half-unit parity bit
+/// (`0` when exact, `1` when the true median is `floor + 0.5`), valid across all `u64` values.
+pub(crate) fn median2_sorted(sorted: &[u64]) -> (u64, u8) {
+let n: u64 = sorted.len() as u64;
+if n == 0 {
+(0, 0)
+} else if (n & 1) == 1 {
+(sorted[(n / 2) as usize], 0)
+} else {
+let a: u64 = sorted[(n / 2 - 1) as usize];
+let b: u64 = sorted[(n / 2) as usize];
+(midpoint_u64_floor(a, b), ((a ^ b) & 1) as u8)
+}
 }
 
-/// Bootstrap interval of the median: pairing every sample with 1 ns makes ratios of the values.
-fn median_ci(sorted: &[u64]) -> (f64, f64) {
-    let med = to_f64(median_parts(sorted));
-    if sorted.len() < 2 || sorted[0] == 0 {
-        return (med, med);
-    }
-    let (_, lo, hi) = analyze(sorted.iter().map(|w| (1, *w))).parts();
-    (lo, hi)
+/// Floor median of an OS counter, `None` when `vals` is empty or any sample lacks the counter,
+/// so an unmeasured counter never reads as a measured zero.
+pub(crate) fn median_counter(vals: &[Option<u64>]) -> Option<u64> {
+if vals.is_empty() {
+return None;
+}
+let mut present: Vec<u64> = Vec::with_capacity(vals.len());
+for &v in vals.iter() {
+match v {
+Some(x) => present.push(x),
+None => return None,
+}
+}
+Some(median_u64_floor(&mut present))
 }
 
-pub fn summarize_hw(samples: &[Sample]) -> Option<HwStats> {
-    let med = |f: fn(&crate::types::HwSample) -> Option<u64>| {
-        let v: Vec<u64> = samples
-            .iter()
-            .filter_map(|s| s.hw.as_ref().and_then(f))
-            .collect();
-        (!v.is_empty()).then(|| median_floor(v))
-    };
-    let (ins, cyc, br) = (
-        med(|h| h.instructions),
-        med(|h| h.cycles),
-        med(|h| h.branch_misses),
-    );
-    if ins.is_none() && cyc.is_none() && br.is_none() {
-        return None;
-    }
-    let ipc = match (ins, cyc) {
-        (Some(i), Some(c)) if c > 0 => Some(i as f64 / c as f64),
-        _ => None,
-    };
-    Some(HwStats {
-        instructions_median: ins,
-        cycles_median: cyc,
-        branch_misses_median: br,
-        ipc,
-        instructions_ratio: None,
-    })
+/// Floor median of unsorted `vals` for `rusage` counters, where a fractional median means nothing.
+pub(crate) fn median_u64_floor(vals: &mut Vec<u64>) -> u64 {
+let n: u64 = vals.len() as u64;
+if n == 0 {
+return 0;
+}
+rt::vec_::sort_u64(vals);
+if (n & 1) == 1 {
+vals[(n / 2) as usize]
+} else {
+midpoint_u64_floor(vals[(n / 2 - 1) as usize], vals[(n / 2) as usize])
+}
 }
 
-pub fn summarize(samples: &[Sample], warmup: u64) -> (TimeStats, ResourceStats, Vec<String>) {
-    let n = samples.len();
-    let mut warnings = vec![];
-    if n == 0 {
-        let r = ResourceStats {
-            rss_method: "none".into(),
-            ..Default::default()
-        };
-        return (TimeStats::default(), r, warnings);
-    }
-    let mut walls: Vec<u64> = samples.iter().map(|s| s.wall_ns).collect();
-    // Summed in run order: floating-point addition is order sensitive.
-    let mut sum = 0.0;
-    for w in &walls {
-        sum += *w as f64;
-    }
-    walls.sort_unstable();
-    let (floor, half) = median_parts(&walls);
-    let median = to_f64((floor, half));
-    // Deviations stay integral: with a half-unit median each one is `d + 0.5`.
-    let mut devs: Vec<u64> = walls
-        .iter()
-        .map(|w| {
-            if *w > floor {
-                w - floor - u64::from(half)
-            } else {
-                floor - w
-            }
-        })
-        .collect();
-    devs.sort_unstable();
-    let mad = to_f64(median_parts(&devs)) + if half { 0.5 } else { 0.0 };
-    let (ci_lo, ci_hi) = median_ci(&walls);
-    let mean = sum / n as f64;
-    let stddev = if n >= 2 {
-        let mut sq = 0.0;
-        for w in &walls {
-            sq += (*w as f64 - mean) * (*w as f64 - mean);
-        }
-        (sq / (n - 1) as f64).sqrt()
-    } else {
-        0.0
-    };
-    let (q1, q3) = (quantile(&walls, 0.25), quantile(&walls, 0.75));
-    let iqr = if q3 > q1 { q3 - q1 } else { 0.0 };
-    let cv = if mean > 0.0 {
-        stddev / mean * 100.0
-    } else {
-        0.0
-    };
-    let (lo_fence, hi_fence) = if iqr > 0.0 {
-        (q1 - 1.5 * iqr, q3 + 1.5 * iqr)
-    } else if mad > 0.0 {
-        let band = 3.5 * 1.4826 * mad;
-        (median - band, median + band)
-    } else {
-        (median * 0.95, median * 1.05)
-    };
-    let (mut low, mut high, mut extreme) = (0, 0, 0);
-    if n >= 4 && median > 0.0 {
-        for w in walls.iter().map(|w| *w as f64) {
-            low += u64::from(w < lo_fence);
-            high += u64::from(w > hi_fence);
-            extreme += u64::from(iqr > 0.0 && w > q3 + 3.0 * iqr);
-        }
-    }
-    if low + high > 0 {
-        warnings.push(format!(
-            "detected {} statistical outlier(s) ({high} slow, {low} fast) across {n} runs",
-            low + high
-        ));
-    }
-    if extreme > 0 {
-        warnings.push(format!(
-            "NOISY: {extreme} run(s) beyond Q3 + 3×IQR ({}% CV); results may not be reproducible",
-            fixed(cv, 1)
-        ));
-    } else if n >= 3 && cv > 10.0 {
-        warnings.push(format!(
-            "NOISY: coefficient of variation is {}% (> 10%); rerun on a quieter host or add --runs",
-            fixed(cv, 1)
-        ));
-    }
-    if warmup == 0 && n >= 3 && samples[0].wall_ns as f64 > median * 1.5 {
-        warnings.push("first run was >1.5x slower than median with --warmup 0 (cold cache likely; consider --warmup 3)".into());
-    }
-    if median > 0.0 && median < 5_000_000.0 {
-        warnings.push(
-            "median runtime is under 5 ms; process spawn/wait4 overhead contributes to wall time"
-                .into(),
-        );
-    }
-
-    let mut rss: Vec<u64> = samples.iter().map(|s| s.peak_rss_bytes).collect();
-    rss.sort_unstable();
-    let nonzero = rss.iter().filter(|b| **b > 0).count() as u64;
-    // Zero means "not measured": half of the samples missing leaves no honest median.
-    let rss_med = if rss[(n - 1) / 2] == 0 {
-        0
-    } else {
-        median_parts(&rss).0
-    };
-    let time = TimeStats {
-        runs: n as u64,
-        median_s: median / 1e9,
-        mad_s: mad / 1e9,
-        ci95_low_s: ci_lo / 1e9,
-        ci95_high_s: ci_hi / 1e9,
-        mean_s: mean / 1e9,
-        stddev_s: stddev / 1e9,
-        min_s: walls[0] as f64 / 1e9,
-        max_s: walls[n - 1] as f64 / 1e9,
-        iqr_s: iqr / 1e9,
-        p25_s: q1 / 1e9,
-        p75_s: q3 / 1e9,
-        p95_s: quantile(&walls, 0.95) / 1e9,
-        cv_pct: cv,
-        outliers_low: low,
-        outliers_high: high,
-    };
-    let ms = |f: fn(&Sample) -> u64| median_floor(samples.iter().map(f).collect()) as f64 / 1e6;
-    let res = ResourceStats {
-        peak_rss_median_bytes: rss_med,
-        peak_rss_kib: rss_med as f64 / 1024.0,
-        peak_rss_mib: rss_med as f64 / 1_048_576.0,
-        peak_rss_min_bytes: rss[0],
-        peak_rss_max_bytes: rss[n - 1],
-        max_rss_kb: rss[n - 1] as f64 / 1024.0,
-        user_median_ms: ms(|s| s.user_ns),
-        sys_median_ms: ms(|s| s.sys_ns),
-        minor_faults_median: median_counter(samples, |s| s.minor_faults),
-        major_faults_median: median_counter(samples, |s| s.major_faults),
-        voluntary_csw_median: median_counter(samples, |s| s.voluntary_csw),
-        involuntary_csw_median: median_counter(samples, |s| s.involuntary_csw),
-        page_faults_median: median_counter(samples, |s| s.page_faults),
-        peak_rss_floor_bytes: None,
-        rss_probe_samples: nonzero,
-        rss_method: if nonzero > 0 { "wait4" } else { "none" }.into(),
-    };
-    (time, res, warnings)
+/// Linear-interpolated quantile (`p` in `[0.0, 1.0]`) over sorted `u64` samples. Only the
+/// display-only Tukey IQR fences in [[summarize_samples]] read it; no verdict does.
+pub(crate) fn quantile_sorted(sorted: &[u64], p: f64) -> f64 {
+let n: u64 = sorted.len() as u64;
+if n == 0 {
+return 0.0;
+}
+if n == 1 {
+return sorted[0] as f64;
+}
+let pos: f64 = p * (n - 1) as f64;
+let lo_idx: u64 = pos.floor() as u64;
+let hi_idx: u64 = if lo_idx + 1 < n {
+lo_idx + 1
+} else {
+lo_idx
+};
+let frac: f64 = pos - lo_idx as f64;
+sorted[lo_idx as usize] as f64 * (1.0 - frac) + sorted[hi_idx as usize] as f64 * frac
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// 95% confidence interval of one duration series' median, answered by [[std.perf.stats.analyze]].
+/// The judge compares paired durations by ratio, and a series paired against a `1 ns` reference has
+/// ratios equal to the series itself, so its percentile-bootstrap median interval is this median's
+/// interval — one bootstrap implementation, not two. A zero-duration run has no honest ratio (the
+/// judge refuses it), so it cancels the interval and the observed median answers alone.
+pub(crate) fn median_ci95(walls: &[u64]) -> (f64, f64) {
+let n: u64 = walls.len() as u64;
+let med: f64 = median_parts_to_f64(median2_sorted(walls));
+if n <= 1 {
+return (med, med);
+}
+let mut pairs: Vec<rt::perf::stats::Sample> = Vec::with_capacity(n as usize);
+for &w in walls.iter() {
+if w == 0 {
+return (med, med);
+}
+pairs.push(rt::perf::stats::Sample { candidate_ns: 1, baseline_ns: w });
+}
+let verdict: PerfVerdict = rt::perf::stats::analyze(&pairs, rt::VerdictConfig::default());
+verdict.ci()
+}
 
-    fn series(ns: &[u64]) -> Vec<Sample> {
-        ns.iter()
-            .map(|w| Sample {
-                wall_ns: *w,
-                peak_rss_bytes: 1024,
-                minor_faults: Some(3),
-                ..Default::default()
-            })
-            .collect()
-    }
-    fn close(a: f64, b: f64) {
-        assert!((a - b).abs() <= 1e-12 * b.abs().max(1.0), "{a} != {b}");
-    }
+pub(crate) fn opt_median_u64(vals: &mut Vec<u64>) -> Option<u64> {
+if vals.is_empty() {
+None
+} else {
+Some(median_u64_floor(vals))
+}
+}
 
-    #[test]
-    fn odd_series_matches_hand_computed_statistics() {
-        let (t, ..) = summarize(
-            &series(&[19_000_000, 10_000_000, 15_000_000, 12_000_000, 14_000_000]),
-            3,
-        );
-        close(t.median_s, 0.014);
-        close(t.mad_s, 0.002);
-        close(t.mean_s, 0.014);
-        close(t.stddev_s, 11.5e-6f64.sqrt());
-        assert!(t.ci95_low_s <= t.median_s && t.median_s <= t.ci95_high_s);
-    }
+/// Summarizes per-sample user-space hardware PMU counter medians and derived IPC.
+/// Returns `None` when no sample carried any counter reading.
+pub(crate) fn summarize_hw(samples: &[Sample]) -> Option<HwStats> {
+let mut insts: Vec<u64> = Vec::new();
+let mut cycs: Vec<u64> = Vec::new();
+let mut bmiss: Vec<u64> = Vec::new();
+for s in samples.iter() {
+if let Some(h) = s.hw {
+if let Some(v) = h.instructions {
+insts.push(v);
+}
+if let Some(v) = h.cycles {
+cycs.push(v);
+}
+if let Some(v) = h.branch_misses {
+bmiss.push(v);
+}
+}
+}
+let instructions_median: Option<u64> = opt_median_u64(&mut insts);
+let cycles_median: Option<u64> = opt_median_u64(&mut cycs);
+let branch_misses_median: Option<u64> = opt_median_u64(&mut bmiss);
+if matches!(instructions_median, None) && matches!(cycles_median, None) && matches!(branch_misses_median, None) {
+return None;
+}
+let ipc: Option<f64> = match (instructions_median, cycles_median) {
+(Some(ins), Some(cyc)) if cyc > 0 => Some(ins as f64 / cyc as f64),
+_ => None,
+};
+Some(HwStats { instructions_median, cycles_median, branch_misses_median, ipc, instructions_ratio: None })
+}
 
-    #[test]
-    fn half_unit_median_and_mad_are_exact() {
-        let (t, ..) = summarize(&series(&[21, 10, 14, 13]), 3);
-        assert_eq!(t.median_s, 13.5e-9);
-        assert_eq!(t.mad_s, 2.0e-9);
-    }
+/// `baseline / candidate` median instruction ratio (`> 1.0` means fewer instructions, matching `speedup.ratio`).
+pub(crate) fn compute_instructions_ratio(base_ins: Option<u64>, cand_ins: Option<u64>) -> Option<f64> {
+match (base_ins, cand_ins) {
+(Some(b), Some(c)) if c > 0 => Some(b as f64 / c as f64),
+_ => None,
+}
+}
 
-    #[test]
-    fn textbook_quantiles_and_outliers() {
-        let s: Vec<u64> = [2, 4, 4, 4, 5, 5, 7, 9].map(|x| x * 1_000_000_000).into();
-        let (t, _, w) = summarize(&series(&s), 3);
-        close(t.median_s, 4.5);
-        close(t.stddev_s, (32.0f64 / 7.0).sqrt());
-        close(t.iqr_s, 1.5);
-        close(t.p95_s, 8.3);
-        close(t.cv_pct, 42.761_798_705_987_89);
-        assert_eq!((t.outliers_low, t.outliers_high, w.len()), (0, 1, 2));
-        assert!(w[0].contains("outlier") && w[1].contains("coefficient of variation"));
-    }
+/// Every sample's wall time in seconds, the report's one unit.
+pub(crate) fn samples_seconds(samples: &[Sample]) -> Vec<f64> {
+let mut out: Vec<f64> = Vec::with_capacity(samples.len());
+for s in samples.iter() {
+out.push(s.wall_ns as f64 / 1_000_000_000.0);
+}
+out
+}
 
-    #[test]
-    fn cold_first_run_and_spawn_floor_are_reported() {
-        let mut s = vec![500_000_000];
-        s.extend([20_000_000; 7]);
-        let (_, _, cold) = summarize(&series(&s), 0);
-        assert_eq!(cold.len(), 3);
-        assert!(cold[2].contains("--warmup 0"));
-        assert_eq!(summarize(&series(&s), 3).2.len(), 2);
-        assert!(summarize(&series(&[900_000; 3]), 3).2[0].contains("under 5 ms"));
-    }
-
-    #[test]
-    fn extreme_values_do_not_overflow() {
-        let (t, ..) = summarize(&series(&[u64::MAX, u64::MAX - 1]), 3);
-        assert!(t.median_s > 1.8e10 && t.mad_s >= 0.0);
-    }
-
-    #[test]
-    fn missing_measurements_never_read_as_zero() {
-        let mut s = series(&[10, 11, 12]);
-        assert_eq!(summarize(&s, 3).1.minor_faults_median, Some(3));
-        s[1].minor_faults = None;
-        s[0].peak_rss_bytes = 0;
-        s[1].peak_rss_bytes = 0;
-        let r = summarize(&s, 3).1;
-        assert_eq!((r.minor_faults_median, r.peak_rss_median_bytes), (None, 0));
-        assert_eq!(r.rss_probe_samples, 1);
-    }
+/// Summarizes timed `samples` into wall-clock statistics, `rusage` resource medians, and warnings.
+/// The median interval comes from [[median_ci95]]; everything here describes the table, and any
+/// claim about whether a candidate actually won is the shared judge's.
+pub(crate) fn summarize_samples(samples: &Vec<Sample>, warmup: u64) -> (TimeStats, ResourceStats, Vec<Str>) {
+let n: u64 = samples.len() as u64;
+if n == 0 {
+let empty_t: TimeStats = TimeStats { runs: 0, median_s: 0.0, mad_s: 0.0, ci95_low_s: 0.0, ci95_high_s: 0.0, mean_s: 0.0, stddev_s: 0.0, min_s: 0.0, max_s: 0.0, iqr_s: 0.0, p25_s: 0.0, p75_s: 0.0, p95_s: 0.0, cv_pct: 0.0, outliers_low: 0, outliers_high: 0 };
+let empty_r: ResourceStats = ResourceStats { peak_rss_median_bytes: 0, peak_rss_kib: 0.0, peak_rss_mib: 0.0, peak_rss_min_bytes: 0, peak_rss_max_bytes: 0, max_rss_kb: 0.0, user_median_ms: 0.0, sys_median_ms: 0.0, minor_faults_median: None, major_faults_median: None, voluntary_csw_median: None, involuntary_csw_median: None, page_faults_median: None, peak_rss_floor_bytes: None, rss_probe_samples: 0, rss_method: Str::lit("none") };
+return (empty_t, empty_r, Vec::new());
+}
+let first_wall_ns: u64 = samples[0].wall_ns;
+let mut walls: Vec<u64> = Vec::with_capacity(n as usize);
+let mut rsss: Vec<u64> = Vec::with_capacity(n as usize);
+let mut users: Vec<u64> = Vec::with_capacity(n as usize);
+let mut syss: Vec<u64> = Vec::with_capacity(n as usize);
+let mut minfs: Vec<Option<u64>> = Vec::with_capacity(n as usize);
+let mut majfs: Vec<Option<u64>> = Vec::with_capacity(n as usize);
+let mut vcsws: Vec<Option<u64>> = Vec::with_capacity(n as usize);
+let mut icsws: Vec<Option<u64>> = Vec::with_capacity(n as usize);
+let mut totfs: Vec<Option<u64>> = Vec::with_capacity(n as usize);
+let mut sum_ns: f64 = 0.0;
+let mut rss_nonzero: u64 = 0;
+for s in samples.iter() {
+walls.push(s.wall_ns);
+rsss.push(s.peak_rss_bytes);
+if s.peak_rss_bytes > 0 {
+rss_nonzero += 1;
+}
+users.push(s.user_ns);
+syss.push(s.sys_ns);
+minfs.push(s.minor_faults);
+majfs.push(s.major_faults);
+vcsws.push(s.voluntary_csw);
+icsws.push(s.involuntary_csw);
+totfs.push(s.page_faults);
+sum_ns += s.wall_ns as f64;
+}
+rt::vec_::sort_u64(&mut walls);
+let (med_floor, med_half): (u64, u8) = median2_sorted(&walls);
+let median_ns: f64 = median_parts_to_f64((med_floor, med_half));
+// When med_half == 1, |w - (med_floor + 0.5)| = d + 0.5 where d = (w - med_floor - 1) for
+// w > med_floor and d = (med_floor - w) for w <= med_floor, keeping every step in u64.
+let mut devs: Vec<u64> = Vec::with_capacity(n as usize);
+if med_half == 0 {
+for &w in walls.iter() {
+devs.push(if w >= med_floor {
+w - med_floor
+} else {
+med_floor - w
+});
+}
+} else {
+for &w in walls.iter() {
+devs.push(if w > med_floor {
+w - med_floor - 1
+} else {
+med_floor - w
+});
+}
+}
+rt::vec_::sort_u64(&mut devs);
+let mad_ns: f64 = median_parts_to_f64(median2_sorted(&devs)) + (if med_half != 0 {
+0.5
+} else {
+0.0
+});
+let (ci95_low_ns, ci95_high_ns) = median_ci95(&walls);
+let mean_ns: f64 = sum_ns / n as f64;
+let stddev_ns: f64 = if n >= 2 {
+let mut sq: f64 = 0.0;
+for &w in walls.iter() {
+let d: f64 = w as f64 - mean_ns;
+sq += d * d;
+}
+(sq / (n - 1) as f64).sqrt()
+} else {
+0.0
+};
+let q1: f64 = quantile_sorted(&walls, 0.25);
+let q3: f64 = quantile_sorted(&walls, 0.75);
+let p95_ns: f64 = quantile_sorted(&walls, 0.95);
+let iqr_ns: f64 = if q3 > q1 {
+q3 - q1
+} else {
+0.0
+};
+let cv_pct: f64 = if mean_ns > 0.0 {
+stddev_ns / mean_ns * 100.0
+} else {
+0.0
+};
+let (lo_fence, hi_fence) = if iqr_ns > 0.0 {
+(q1 - 1.5 * iqr_ns, q3 + 1.5 * iqr_ns)
+} else if mad_ns > 0.0 {
+let band: f64 = 3.5 * 1.4826 * mad_ns;
+(median_ns - band, median_ns + band)
+} else {
+(median_ns * 0.95, median_ns * 1.05)
+};
+// Far-out fence: the "> Q3 + 3*IQR" tail that no host noise explains, reported separately
+// from the Tukey 1.5*IQR flags so a single cold run is never mistaken for a noisy host.
+let extreme_fence: f64 = q3 + 3.0 * iqr_ns;
+let mut outliers_low: u64 = 0;
+let mut outliers_high: u64 = 0;
+let mut outliers_extreme: u64 = 0;
+if n >= 4 && median_ns > 0.0 {
+for &w in walls.iter() {
+let wf: f64 = w as f64;
+if wf < lo_fence {
+outliers_low += 1;
+} else if wf > hi_fence {
+outliers_high += 1;
+}
+if iqr_ns > 0.0 && wf > extreme_fence {
+outliers_extreme += 1;
+}
+}
+}
+let mut warnings: Vec<Str> = Vec::new();
+if outliers_low + outliers_high > 0 {
+warnings.push(rt::text(&[&"detected ", &(outliers_low + outliers_high), &" statistical outlier(s) (", &outliers_high, &" slow, ", &outliers_low, &" fast) across ", &n, &" runs"]));
+}
+if outliers_extreme > 0 {
+warnings.push(rt::text(&[&"NOISY: ", &outliers_extreme, &" run(s) beyond Q3 + 3×IQR (", &fmt_pct(cv_pct), &"% CV); results may not be reproducible"]));
+} else if n >= 3 && cv_pct > 10.0 {
+warnings.push(rt::text(&[&"NOISY: coefficient of variation is ", &fmt_pct(cv_pct), &"% (> 10%); rerun on a quieter host or add --runs"]));
+}
+if warmup == 0 && n >= 3 && first_wall_ns as f64 > median_ns * 1.5 {
+warnings.push(Str::lit("first run was >1.5x slower than median with --warmup 0 (cold cache likely; consider --warmup 3)"));
+}
+if median_ns > 0.0 && median_ns < 5_000_000.0 {
+warnings.push(Str::lit("median runtime is under 5 ms; process spawn/wait4 overhead contributes to wall time"));
+}
+rt::vec_::sort_u64(&mut rsss);
+let rss_min: u64 = rsss[0];
+let rss_max: u64 = rsss[(n - 1) as usize];
+let rss_med: u64 = if rsss[((n - 1) / 2) as usize] == 0 {
+0
+} else if (n & 1) == 1 {
+rsss[(n / 2) as usize]
+} else {
+midpoint_u64_floor(rsss[(n / 2 - 1) as usize], rsss[(n / 2) as usize])
+};
+let user_med_ns: u64 = median_u64_floor(&mut users);
+let sys_med_ns: u64 = median_u64_floor(&mut syss);
+let minf_med: Option<u64> = median_counter(&minfs);
+let majf_med: Option<u64> = median_counter(&majfs);
+let vcsw_med: Option<u64> = median_counter(&vcsws);
+let icsw_med: Option<u64> = median_counter(&icsws);
+let totf_med: Option<u64> = median_counter(&totfs);
+let tstats: TimeStats = TimeStats { runs: n, median_s: median_ns / 1_000_000_000.0, mad_s: mad_ns / 1_000_000_000.0, ci95_low_s: ci95_low_ns / 1_000_000_000.0, ci95_high_s: ci95_high_ns / 1_000_000_000.0, mean_s: mean_ns / 1_000_000_000.0, stddev_s: stddev_ns / 1_000_000_000.0, min_s: walls[0] as f64 / 1_000_000_000.0, max_s: walls[(n - 1) as usize] as f64 / 1_000_000_000.0, iqr_s: iqr_ns / 1_000_000_000.0, p25_s: q1 / 1_000_000_000.0, p75_s: q3 / 1_000_000_000.0, p95_s: p95_ns / 1_000_000_000.0, cv_pct, outliers_low, outliers_high };
+let rstats: ResourceStats = ResourceStats { peak_rss_median_bytes: rss_med, peak_rss_kib: rss_med as f64 / 1024.0, peak_rss_mib: rss_med as f64 / 1_048_576.0, peak_rss_min_bytes: rss_min, peak_rss_max_bytes: rss_max, max_rss_kb: rss_max as f64 / 1024.0, user_median_ms: user_med_ns as f64 / 1_000_000.0, sys_median_ms: sys_med_ns as f64 / 1_000_000.0, minor_faults_median: minf_med, major_faults_median: majf_med, voluntary_csw_median: vcsw_med, involuntary_csw_median: icsw_med, page_faults_median: totf_med, rss_probe_samples: rss_nonzero, rss_method: if rss_nonzero > 0 {
+Str::lit("wait4")
+} else {
+Str::lit("none")
+}, peak_rss_floor_bytes: None };
+(tstats, rstats, warnings)
 }

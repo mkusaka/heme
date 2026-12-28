@@ -1,388 +1,1144 @@
-//! `-c`: verification of checksum lists.
-use crate::digest::{
-    Alg, Digest, digest_fd, digest_if_regular, digest_many, digest_path, open_list,
-};
-use crate::{Options, Source, push_path, report, sys};
-use std::ffi::c_int;
-use std::os::fd::AsRawFd;
+//! `apps/bhash/check.blood`.
+use crate::*;
 
-/// Longer lines are reported as malformed without being kept in memory.
-const MAX_LINE: usize = 1024 * 1024;
-const READ: usize = 256 * 1024;
-const FLUSH: usize = 8 * 1024;
-const BAD_LINE: &str = "improperly formatted checksum line";
+pub const CHECK_CHUNK: u64 = 65536;
 
-#[derive(PartialEq, Eq, Debug)]
-struct Record {
-    want: Digest,
-    path: Vec<u8>,
-    /// Set by the tagged format only.
-    alg: Option<Alg>,
+/// Hard per-line memory ceiling (1 MiB) so pathological newline-free lists stay flat in RSS.
+pub const MAX_CHECK_LINE: u64 = 1048576;
+
+/// One parsed checksum line with exact raw OS path bytes and decoded 32-byte digest.
+#[derive(Debug)]
+pub struct CheckLine {
+    pub want: [u8; 32],
+    pub path: Bytes,
+    pub alg: Option<Alg>,
 }
 
-fn hex(text: &[u8]) -> Option<Digest> {
-    let mut out = [0; 32];
-    for (o, pair) in out.iter_mut().zip(text.as_chunks::<2>().0) {
-        let digit = |b: u8| (b as char).to_digit(16);
-        *o = (digit(pair[0])? << 4 | digit(pair[1])?) as u8;
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ParsedRef {
+    pub(crate) want: [u8; 32],
+    pub(crate) path_start: u64,
+    pub(crate) path_end: u64,
+    pub(crate) escaped: bool,
+    pub(crate) alg: Option<Alg>,
+}
+
+/// Parses 64 ASCII hex digits starting at `at` into a raw 32-byte digest, or `None`. The digit
+/// values are `std.enc.HEX_VALUES`, the one hex table (either case), and `255` rejects a byte.
+pub(crate) fn hex_digest_at(text: &[u8], at: u64) -> Option<[u8; 32]> {
+    let mut out: [u8; 32] = [0u8; 32];
+    let mut bad: u8 = 0;
+    for i in 0..32u64 {
+        let hi: u8 = rt::enc::HEX_VALUES[text[(at + i * 2) as usize] as u64 as usize];
+        let lo: u8 = rt::enc::HEX_VALUES[text[(at + i * 2 + 1) as usize] as u64 as usize];
+        bad = bad | hi | lo;
+        out[i as usize] = (hi << 4u8) | lo;
     }
-    Some(out)
-}
-
-fn unescape(name: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(name.len());
-    let mut it = name.iter();
-    while let Some(&b) = it.next() {
-        out.push(match b {
-            b'\\' => match it.next()? {
-                b'\\' => b'\\',
-                b'n' => b'\n',
-                b'r' => b'\r',
-                _ => return None,
-            },
-            b => b,
-        });
-    }
-    Some(out)
-}
-
-/// `<hex>  <path>`, `<hex> *<path>` or `ALG (<path>) = <hex>`; a leading backslash means that the
-/// path is escaped.
-fn parse(line: &[u8]) -> Option<Record> {
-    if memchr::memchr(0, line).is_some() {
+    if (bad & 0xf0) != 0 {
         return None;
     }
-    let line = line.trim_ascii_start_blanks();
-    let (escaped, body) = match line.strip_prefix(b"\\") {
-        Some(rest) => (true, rest),
-        None => (false, line),
-    };
-    let gnu = || {
-        let (digest, rest) = body.split_at_checked(64)?;
-        let path = rest.strip_prefix(b"  ").or(rest.strip_prefix(b" *"))?;
-        (!path.is_empty()).then_some(())?;
-        Some((hex(digest)?, path, None))
-    };
-    let tagged = || {
-        let (alg, rest) = [(Alg::Blake3, b"BLAKE3 ("), (Alg::Sha256, b"SHA256 (")]
-            .into_iter()
-            .find_map(|(a, p)| Some((a, body.strip_prefix(p)?)))?;
-        let (rest, digest) = rest.split_at_checked(rest.len().checked_sub(64)?)?;
-        let path = rest.strip_suffix(b") = ")?;
-        (!path.is_empty()).then_some(())?;
-        Some((hex(digest)?, path, Some(alg)))
-    };
-    let (want, path, alg) = gnu().or_else(tagged)?;
-    let path = if escaped {
-        unescape(path)?
-    } else {
-        path.to_vec()
-    };
-    Some(Record { want, path, alg })
+    Some(out)
 }
 
-trait Blanks {
-    fn trim_ascii_start_blanks(&self) -> &[u8];
-}
-impl Blanks for [u8] {
-    fn trim_ascii_start_blanks(&self) -> &[u8] {
-        let n = self
-            .iter()
-            .take_while(|b| matches!(b, b' ' | b'\t'))
-            .count();
-        &self[n..]
+/// `line[base..line.len]` as a GNU record: 64 hex digits, a space, a text/binary flag (space or
+/// `*`), and a non-empty raw path.
+pub(crate) fn parse_gnu_ref(line: &[u8], base: u64, escaped: bool) -> Option<ParsedRef> {
+    let blen: u64 = line.len() as u64 - base;
+    if blen < 67 {
+        return None;
+    }
+    if line[(base + 64) as usize] != 32 {
+        return None;
+    }
+    let flag: u8 = line[(base + 65) as usize];
+    if flag != 32 && flag != 42 {
+        return None;
+    }
+    match hex_digest_at(line, base) {
+        None => None,
+        Some(want) => Some(ParsedRef {
+            want,
+            path_start: base + 66,
+            path_end: line.len() as u64,
+            escaped,
+            alg: None,
+        }),
     }
 }
 
-enum Event {
-    Verify {
-        want: Digest,
-        path: Vec<u8>,
-        alg: Alg,
-    },
-    Malformed {
-        line: u64,
-        text: String,
-    },
+/// `bhash --tag`'s own record: `BLAKE3 (path) = <hex>` or `SHA256 (path) = <hex>`.
+pub(crate) fn parse_tag_ref(line: &[u8], base: u64, escaped: bool) -> Option<ParsedRef> {
+    let blen: u64 = line.len() as u64 - base;
+    if blen < 8 + 1 + 4 + 64 {
+        return None;
+    }
+    let body = &line[base as usize..line.len()];
+    let alg: Alg = if body.starts_with(b"BLAKE3 (") {
+        Alg::Blake3
+    } else if body.starts_with(b"SHA256 (") {
+        Alg::Sha256
+    } else {
+        return None;
+    };
+    let hex_at: u64 = line.len() as u64 - 64;
+    if line[(hex_at - 4) as usize] != 41
+        || line[(hex_at - 3) as usize] != 32
+        || line[(hex_at - 2) as usize] != 61
+        || line[(hex_at - 1) as usize] != 32
+    {
+        return None;
+    }
+    match hex_digest_at(line, hex_at) {
+        None => None,
+        Some(want) => Some(ParsedRef {
+            want,
+            path_start: base + 8,
+            path_end: hex_at - 4,
+            escaped,
+            alg: Some(alg),
+        }),
+    }
 }
 
-/// Verdicts. A reader that leaves silences them, but the exit code still tells the result.
-struct Verdicts {
-    fd: c_int,
-    buf: Vec<u8>,
-    limit: usize,
-    silenced: bool,
+pub(crate) fn parse_line_ref(line: &[u8], has_nul_checked: bool) -> Option<ParsedRef> {
+    if !has_nul_checked && rt::bytes::find_byte(line, 0, line.len() as u64, 0) < line.len() as u64 {
+        return None;
+    }
+    let mut start: u64 = 0;
+    while start < line.len() as u64
+        && (line[start as usize] == b' ' || line[start as usize] == b'\t')
+    {
+        start += 1;
+    }
+    let escaped: bool = start < line.len() as u64 && line[start as usize] == 92;
+    let base: u64 = if escaped { start + 1 } else { start };
+    match parse_gnu_ref(line, base, escaped) {
+        Some(rec) => Some(rec),
+        None => parse_tag_ref(line, base, escaped),
+    }
 }
 
-impl Verdicts {
-    fn flush(&mut self) -> Result<(), i32> {
-        let r = if self.silenced {
-            Ok(())
-        } else {
-            sys::write_all(self.fd, &self.buf)
-        };
-        self.buf.clear();
-        match r {
-            Err(libc::EPIPE) => {
-                self.silenced = true;
-                Ok(())
-            }
-            r => r,
+/// Parses one raw checksum line (accepting GNU leading spaces/tabs before the record marker,
+/// rejecting embedded NUL bytes).
+pub(crate) fn parse_line_bytes(line: &[u8]) -> Option<CheckLine> {
+    match parse_line_ref(line, false) {
+        None => None,
+        Some(rec) => {
+            let raw = &line[rec.path_start as usize..rec.path_end as usize];
+            let path: Bytes = if rec.escaped {
+                match unescape_bytes(raw) {
+                    Some(p) => p,
+                    None => return None,
+                }
+            } else {
+                bytes_from_slice(raw)
+            };
+            Some(CheckLine {
+                want: rec.want,
+                path,
+                alg: rec.alg,
+            })
         }
     }
-    fn push(&mut self, path: &[u8], verdict: &str) -> Result<(), i32> {
-        if self.silenced {
+}
+
+pub fn digests_equal(a: [u8; 32], b: [u8; 32]) -> bool {
+    rt::crypto::ed_key_equal(a, b)
+}
+
+pub fn format_verdict_into(out: &mut Bytes, path: &[u8], status: &str) {
+    push_display_path_bytes(out, path);
+    rt::push_bytes(out, ": ".as_bytes());
+    rt::push_bytes(out, status.as_bytes());
+    rt::push_byte(out, 10);
+}
+
+/// Buffered stdout for `-c` verdicts: once a write hits `EPIPE`, further verdicts and flushes are
+/// skipped so checking finishes and preserves its exit status; other write errors still fail.
+#[derive(Debug)]
+pub struct VerdictOut {
+    pub buf: StdoutWriter,
+    pub silenced: bool,
+}
+
+pub fn new_verdict_out() -> VerdictOut {
+    VerdictOut {
+        buf: new_out(),
+        silenced: false,
+    }
+}
+
+pub(crate) fn flush_verdicts(out: &mut VerdictOut) -> Result<(), Fault> {
+    if out.silenced {
+        return Ok(());
+    }
+    let open: bool = match 'try_3: {
+        match out.buf.flush() {
+            Ok(v) => v,
+            Err(e) => break 'try_3 Err(e),
+        };
+        Ok(true)
+    } {
+        Ok(v) => v,
+        Err(IoError { kind, .. }) => {
+            if matches!(kind, IoKind::BrokenPipe) {
+                false
+            } else {
+                return Err(Fault::StdoutIo(kind));
+            }
+        }
+    };
+    if !open {
+        out.silenced = true;
+    };
+    Ok(())
+}
+
+pub(crate) fn push_verdict_bytes(
+    out: &mut VerdictOut,
+    path: &[u8],
+    status: &str,
+) -> Result<(), Fault> {
+    if out.silenced {
+        return Ok(());
+    }
+    let open: bool = match 'try_4: {
+        match out
+            .buf
+            .write_with(|b: &mut Bytes| format_verdict_into(b, path, status))
+        {
+            Ok(v) => v,
+            Err(e) => break 'try_4 Err(e),
+        };
+        Ok(true)
+    } {
+        Ok(v) => v,
+        Err(IoError { kind, .. }) => {
+            if matches!(kind, IoKind::BrokenPipe) {
+                false
+            } else {
+                return Err(Fault::StdoutIo(kind));
+            }
+        }
+    };
+    if !open {
+        out.silenced = true;
+    };
+    Ok(())
+}
+
+pub(crate) fn report_list_msg(list: &[u8], number: u64, text: &str) {
+    let mut msg: Bytes = Bytes::with_capacity(list.len() + text.len() + 32);
+    rt::push_bytes(&mut msg, "hhash: ".as_bytes());
+    push_display_path_bytes(&mut msg, list);
+    rt::push_bytes(&mut msg, ": ".as_bytes());
+    if number > 0 {
+        rt::bytes::bytes_::push_u64(&mut msg, number);
+        rt::push_bytes(&mut msg, ": ".as_bytes());
+    }
+    rt::push_bytes(&mut msg, text.as_bytes());
+    emit_stderr_line(&mut msg);
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum LineSkip {
+    None,
+    Malformed,
+    Comment,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CheckStats {
+    pub good: u64,
+    pub failed: u64,
+    pub malformed: u64,
+    pub number: u64,
+    pub skip: LineSkip,
+}
+
+pub(crate) const PAR_CHECK_MIN: u64 = 32;
+
+pub(crate) const CHECK_BATCH_CHUNK: u64 = 262144;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BatchJob {
+    pub(crate) want: [u8; 32],
+    pub(crate) path_start: u64,
+    pub(crate) path_end: u64,
+    pub(crate) alg: Alg,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CheckOutcome {
+    Ok,
+    Mismatch,
+    IoErr(IoKind),
+    NonReg,
+}
+
+pub(crate) fn record_verdict(
+    quiet: bool,
+    path: &[u8],
+    res: CheckOutcome,
+    st: &mut CheckStats,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    match res {
+        CheckOutcome::Ok => {
+            st.good += 1;
+            if !quiet {
+                push_verdict_bytes(out, path, "OK")?;
+            };
+            Ok(())
+        }
+        CheckOutcome::Mismatch => {
+            st.failed += 1;
+            push_verdict_bytes(out, path, "FAILED")
+        }
+        CheckOutcome::IoErr(kind) => {
+            flush_verdicts(out)?;
+            report_io_err(path, kind);
+            st.failed += 1;
+            push_verdict_bytes(out, path, "FAILED open or read")
+        }
+        CheckOutcome::NonReg => Ok(()),
+    }
+}
+
+pub(crate) fn verify_raw_path(
+    base: &DirFd,
+    path: &[u8],
+    want: [u8; 32],
+    alg: Alg,
+    cfg: RunCfg,
+    hash_buf: &mut Bytes,
+) -> CheckOutcome {
+    match 'try_5: {
+        let got: [u8; 32] = if rt::bytes::eq(path, b"-") {
+            match digest_stdin_fast(alg, hash_buf, cfg) {
+                Ok(v) => v,
+                Err(e) => break 'try_5 Err(e),
+            }
+        } else {
+            match digest_file_fast(base, path, alg, hash_buf, true, cfg) {
+                Ok(v) => v,
+                Err(e) => break 'try_5 Err(e),
+            }
+        };
+        Ok(if digests_equal(want, got) {
+            CheckOutcome::Ok
+        } else {
+            CheckOutcome::Mismatch
+        })
+    } {
+        Ok(v) => v,
+        Err(IoError { kind, .. }) => CheckOutcome::IoErr(kind),
+    }
+}
+
+pub(crate) fn report_malformed(
+    list: &[u8],
+    st: &mut CheckStats,
+    out: &mut VerdictOut,
+    msg: &str,
+) -> Result<(), Fault> {
+    st.malformed += 1;
+    flush_verdicts(out)?;
+    report_list_msg(list, st.number, msg);
+    Ok(())
+}
+
+pub(crate) fn verify_parsed_path(
+    base: &DirFd,
+    o: &Options,
+    list: &[u8],
+    from_stdin: bool,
+    cfg: RunCfg,
+    path: &[u8],
+    want: [u8; 32],
+    rec_alg: Option<Alg>,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    if o.alg_explicit
+        && let Some(ta) = rec_alg
+        && ta != o.alg
+    {
+        report_malformed(
+            list,
+            st,
+            out,
+            &rt::text(&[
+                &"improperly formatted checksum line (expected ",
+                &alg_name(o.alg),
+                &", got ",
+                &alg_name(ta),
+                &")",
+            ]),
+        )?;
+        return Ok(());
+    }
+    if from_stdin && rt::bytes::eq(path, b"-") {
+        report_malformed(list, st, out, "improperly formatted checksum line")?;
+        return Ok(());
+    }
+    if !out.buf.is_empty()
+        && (rt::bytes::eq(path, b"-") || (par_cpus(cfg) >= 2 && !is_par_reg_file(base, path)))
+    {
+        flush_verdicts(out)?;
+    }
+    let alg: Alg = match rec_alg {
+        Some(a) => a,
+        None => o.alg,
+    };
+    record_verdict(
+        o.quiet,
+        path,
+        verify_raw_path(base, path, want, alg, cfg, hash_buf),
+        st,
+        out,
+    )
+}
+
+pub(crate) fn process_check_line(
+    base: &DirFd,
+    o: &Options,
+    list: &[u8],
+    from_stdin: bool,
+    cfg: RunCfg,
+    line: &[u8],
+    nul_free: bool,
+    path_scratch: &mut Bytes,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    st.number += 1;
+    if line.is_empty() || line[0] == 35 {
+        return Ok(());
+    }
+    let Some(rec) = parse_line_ref(line, nul_free) else {
+        report_malformed(list, st, out, "improperly formatted checksum line")?;
+        return Ok(());
+    };
+    let raw = &line[rec.path_start as usize..rec.path_end as usize];
+    if rec.escaped {
+        if !unescape_into(raw, path_scratch) {
+            report_malformed(list, st, out, "improperly formatted checksum line")?;
             return Ok(());
         }
-        push_path(&mut self.buf, path);
-        self.buf.extend_from_slice(b": ");
-        self.buf.extend_from_slice(verdict.as_bytes());
-        self.buf.push(b'\n');
-        if self.buf.len() >= self.limit {
-            self.flush()?;
-        }
-        Ok(())
+        verify_parsed_path(
+            base,
+            o,
+            list,
+            from_stdin,
+            cfg,
+            path_scratch,
+            rec.want,
+            rec.alg,
+            st,
+            hash_buf,
+            out,
+        )
+    } else {
+        verify_parsed_path(
+            base, o, list, from_stdin, cfg, raw, rec.want, rec.alg, st, hash_buf, out,
+        )
     }
 }
 
-struct List<'a> {
-    opts: &'a Options,
-    label: &'a [u8],
-    from_stdin: bool,
-    line: u64,
-    good: u64,
-    failed: u64,
-    malformed: u64,
-    events: Vec<Event>,
-}
-
-impl List<'_> {
-    fn malformed(&mut self, text: String) {
-        let line = self.line;
-        self.events.push(Event::Malformed { line, text });
+pub(crate) fn flush_check_batch(
+    base: &DirFd,
+    o: &Options,
+    cfg: RunCfg,
+    cpus: u64,
+    chunk: &[u8],
+    jobs: &mut Vec<BatchJob>,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    let n: u64 = jobs.len() as u64;
+    if n == 0 {
+        return Ok(());
     }
-
-    fn feed(&mut self, line: &[u8]) {
-        self.line += 1;
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.is_empty() || line[0] == b'#' {
-            return;
-        }
-        let Some(r) = parse(line) else {
-            return self.malformed(BAD_LINE.into());
+    let mut tail: u64 = 0;
+    if n >= PAR_CHECK_MIN && cpus >= 2 {
+        let raw_dir: i32 = base.borrow_dir().raw_fd();
+        let seq: RunCfg = RunCfg {
+            native_stdin: false,
+            parallel: false,
         };
-        match (self.opts.alg, r.alg) {
-            (Some(want), Some(got)) if want != got => self.malformed(format!(
-                "{BAD_LINE} (expected {}, got {})",
-                want.name(),
-                got.name()
-            )),
-            _ if self.from_stdin && r.path == b"-" => self.malformed(BAD_LINE.into()),
-            (set, tag) => self.events.push(Event::Verify {
-                want: r.want,
-                path: r.path,
-                alg: tag.or(set).unwrap_or(Alg::Blake3),
-            }),
+        let mut reg: Vec<u8> = vec![0; n as usize];
+        let mut probed: bool = false;
+        let mut probed_from: u64 = 0;
+        let mut i: u64 = 0;
+        while i < n {
+            while i < n {
+                let job: BatchJob = jobs[i as usize];
+                let pv = &chunk[job.path_start as usize..job.path_end as usize];
+                if (if probed {
+                    reg[(i - probed_from) as usize] != 0
+                } else {
+                    is_par_reg_file(base, pv)
+                }) {
+                    break;
+                }
+                flush_verdicts(out)?;
+                record_verdict(
+                    o.quiet,
+                    pv,
+                    verify_raw_path(base, pv, job.want, job.alg, cfg, hash_buf),
+                    st,
+                    out,
+                )?;
+                i += 1;
+            }
+            let rem: u64 = n - i;
+            if rem < PAR_CHECK_MIN {
+                break;
+            }
+            let base_i: u64 = i;
+            if !probed {
+                reg.truncate(rem as usize);
+                let c_len: u64 = ((rem + cpus - 1) / cpus).max(1);
+                {
+                    let jv0 = &*jobs;
+                    rt::tasks::par_for_chunks_mut::<u8>(&mut reg, c_len, |ci, slot| {
+                        let dfd: DirFd = rt::DirFd::from_raw(raw_dir);
+                        {
+                            for k in 0..slot.len() as u64 {
+                                let job: BatchJob = jv0[(base_i + ci * c_len + k) as usize];
+                                slot[k as usize] = if is_par_reg_file(
+                                    &dfd,
+                                    &chunk[job.path_start as usize..job.path_end as usize],
+                                ) {
+                                    1
+                                } else {
+                                    0
+                                };
+                            }
+                        }
+                        {
+                            let _ = rt::DirFd::into_raw(dfd);
+                        }
+                    });
+                }
+                probed = true;
+                probed_from = base_i;
+            }
+            let rel: u64 = base_i - probed_from;
+            let mut off: u64 = 0;
+            while off < rem && reg[(rel + off) as usize] != 0 {
+                off += 1;
+            }
+            let run: u64 = base_i + off;
+            if off >= PAR_CHECK_MIN {
+                let chunk_len: u64 = ((off + cpus - 1) / cpus).max(1);
+                let mut results: Vec<CheckOutcome> = vec![CheckOutcome::Mismatch; off as usize];
+                let jv = &*jobs;
+                rt::tasks::par_for_chunks_mut::<CheckOutcome>(
+                    &mut results,
+                    chunk_len,
+                    |ci, slot| {
+                        let start: u64 = base_i + ci * chunk_len;
+                        let mut wbuf: Bytes = Bytes::with_capacity(4096);
+                        let dfd: DirFd = rt::DirFd::from_raw(raw_dir);
+                        {
+                            for k in 0..slot.len() as u64 {
+                                let job: BatchJob = jv[(start + k) as usize];
+                                slot[k as usize] = match 'try_13: {
+                                    Ok(
+                                        match match digest_posix_reg_only(
+                                            &dfd,
+                                            &chunk[job.path_start as usize..job.path_end as usize],
+                                            job.alg,
+                                            &mut wbuf,
+                                            seq,
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) => break 'try_13 Err(e),
+                                        } {
+                                            Some(got) => {
+                                                if digests_equal(job.want, got) {
+                                                    CheckOutcome::Ok
+                                                } else {
+                                                    CheckOutcome::Mismatch
+                                                }
+                                            }
+                                            None => CheckOutcome::NonReg,
+                                        },
+                                    )
+                                } {
+                                    Ok(v) => v,
+                                    Err(IoError { kind, .. }) => CheckOutcome::IoErr(kind),
+                                };
+                            }
+                        }
+                        {
+                            let _ = rt::DirFd::into_raw(dfd);
+                        }
+                    },
+                );
+                for k in 0..off {
+                    let job: BatchJob = jobs[(base_i + k) as usize];
+                    let pv = &chunk[job.path_start as usize..job.path_end as usize];
+                    let r: CheckOutcome = if matches!(results[k as usize], CheckOutcome::NonReg) {
+                        flush_verdicts(out)?;
+                        verify_raw_path(base, pv, job.want, job.alg, cfg, hash_buf)
+                    } else {
+                        results[k as usize]
+                    };
+                    record_verdict(o.quiet, pv, r, st, out)?;
+                }
+            } else {
+                for j in base_i..run {
+                    let job: BatchJob = jobs[j as usize];
+                    let pv = &chunk[job.path_start as usize..job.path_end as usize];
+                    record_verdict(
+                        o.quiet,
+                        pv,
+                        verify_raw_path(base, pv, job.want, job.alg, cfg, hash_buf),
+                        st,
+                        out,
+                    )?;
+                }
+            }
+            if off < rem {
+                flush_verdicts(out)?;
+                let job: BatchJob = jobs[run as usize];
+                let pv = &chunk[job.path_start as usize..job.path_end as usize];
+                record_verdict(
+                    o.quiet,
+                    pv,
+                    verify_raw_path(base, pv, job.want, job.alg, cfg, hash_buf),
+                    st,
+                    out,
+                )?;
+                i = run + 1;
+            } else {
+                i = run;
+            }
         }
+        tail = i;
     }
+    for i in tail..n {
+        let job: BatchJob = jobs[i as usize];
+        let pv = &chunk[job.path_start as usize..job.path_end as usize];
+        if cpus >= 2 && !out.buf.is_empty() && !is_par_reg_file(base, pv) {
+            flush_verdicts(out)?;
+        }
+        record_verdict(
+            o.quiet,
+            pv,
+            verify_raw_path(base, pv, job.want, job.alg, cfg, hash_buf),
+            st,
+            out,
+        )?;
+    }
+    jobs.clear();
+    Ok(())
+}
 
-    /// Hashes regular files in parallel, then reports everything in list order.
-    fn settle(&mut self, out: &mut Verdicts) -> Result<(), i32> {
-        let events = std::mem::take(&mut self.events);
-        let ready = digest_many(&events, |e| match e {
-            Event::Verify { path, alg, .. } => Some((path, *alg)),
-            Event::Malformed { .. } => None,
-        });
-        for (e, ready) in events.iter().zip(ready) {
-            let (want, path, alg) = match e {
-                Event::Verify { want, path, alg } => (want, path, *alg),
-                Event::Malformed { line, text } => {
-                    self.malformed += 1;
-                    out.flush()?;
-                    report(self.label, &format!("{line}: {text}"));
+pub(crate) fn strip_cr(line: &[u8]) -> &[u8] {
+    if !line.is_empty() && line[line.len() - 1] == b'\r' {
+        &line[..line.len() - 1]
+    } else {
+        line
+    }
+}
+
+pub(crate) fn end_skipped_line(
+    list: &[u8],
+    st: &mut CheckStats,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    st.number += 1;
+    if matches!(st.skip, LineSkip::Malformed) {
+        st.malformed += 1;
+        flush_verdicts(out)?;
+        report_list_msg(list, st.number, "improperly formatted checksum line");
+    }
+    st.skip = LineSkip::None;
+    Ok(())
+}
+
+pub(crate) fn feed_check_chunk_with(
+    base: &DirFd,
+    o: &Options,
+    list: &[u8],
+    from_stdin: bool,
+    cfg: RunCfg,
+    cpus: u64,
+    chunk: &[u8],
+    pending: &mut Bytes,
+    path_scratch: &mut Bytes,
+    jobs: &mut Vec<BatchJob>,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    let nul_free: bool =
+        rt::bytes::find_byte(chunk, 0, chunk.len() as u64, 0) == chunk.len() as u64;
+    let mut pos: u64 = 0;
+    while pos < chunk.len() as u64 {
+        let nl: u64 = rt::bytes::find_byte(chunk, pos, chunk.len() as u64, 10);
+        if nl < chunk.len() as u64 {
+            if !matches!(st.skip, LineSkip::None) {
+                if !jobs.is_empty() {
+                    flush_check_batch(base, o, cfg, cpus, chunk, jobs, st, hash_buf, out)?;
+                }
+                end_skipped_line(list, st, out)?;
+            } else if pending.is_empty() {
+                let line = strip_cr(&chunk[pos as usize..nl as usize]);
+                if cpus >= 2 && !line.is_empty() && line[0] != 35 {
+                    if let Some(rec) = parse_line_ref(line, nul_free)
+                        && !rec.escaped
+                    {
+                        let alg_ok: bool =
+                            !(o.alg_explicit && matches!(rec.alg, Some(ta) if ta != o.alg));
+                        if alg_ok
+                            && !rt::bytes::eq(
+                                &line[rec.path_start as usize..rec.path_end as usize],
+                                b"-",
+                            )
+                        {
+                            let alg: Alg = match rec.alg {
+                                Some(a) => a,
+                                None => o.alg,
+                            };
+                            st.number += 1;
+                            jobs.push(BatchJob {
+                                want: rec.want,
+                                path_start: pos + rec.path_start,
+                                path_end: pos + rec.path_end,
+                                alg,
+                            });
+                            pos = nl + 1;
+                            continue;
+                        }
+                    }
+                    if !jobs.is_empty() {
+                        flush_check_batch(base, o, cfg, cpus, chunk, jobs, st, hash_buf, out)?;
+                        flush_verdicts(out)?;
+                    }
+                } else if !jobs.is_empty() && (line.is_empty() || line[0] == 35) {
+                    st.number += 1;
+                    pos = nl + 1;
                     continue;
                 }
-            };
-            let got = match ready.or_else(|| digest_if_regular(path, alg)) {
-                Some(r) => r,
-                None => {
-                    // This may block, so show what is known first.
-                    out.flush()?;
-                    if path == b"-" {
-                        digest_fd(0, alg)
+                process_check_line(
+                    base,
+                    o,
+                    list,
+                    from_stdin,
+                    cfg,
+                    line,
+                    nul_free,
+                    path_scratch,
+                    st,
+                    hash_buf,
+                    out,
+                )?;
+            } else {
+                let seg = &chunk[pos as usize..nl as usize];
+                if pending.len() as u64 + seg.len() as u64 > MAX_CHECK_LINE {
+                    st.skip = if pending[0] == 35 {
+                        LineSkip::Comment
                     } else {
-                        digest_path(path, alg)
-                    }
-                }
-            };
-            match got {
-                Ok(d) if d == *want => {
-                    self.good += 1;
-                    if !self.opts.quiet {
-                        out.push(path, "OK")?;
-                    }
-                }
-                Ok(_) => {
-                    self.failed += 1;
-                    out.push(path, "FAILED")?;
-                }
-                Err(e) => {
-                    self.failed += 1;
-                    out.flush()?;
-                    report(path, &sys::message(e));
-                    out.push(path, "FAILED open or read")?;
+                        LineSkip::Malformed
+                    };
+                    pending.clear();
+                    end_skipped_line(list, st, out)?;
+                } else {
+                    rt::push_bytes(pending, seg);
+                    process_check_line(
+                        base,
+                        o,
+                        list,
+                        from_stdin,
+                        cfg,
+                        strip_cr(pending),
+                        false,
+                        path_scratch,
+                        st,
+                        hash_buf,
+                        out,
+                    )?;
+                    pending.clear();
                 }
             }
+            pos = nl + 1;
+        } else {
+            if matches!(st.skip, LineSkip::None) {
+                let seg = &chunk[pos as usize..chunk.len()];
+                if pending.len() as u64 + seg.len() as u64 > MAX_CHECK_LINE {
+                    let is_c: bool = if !pending.is_empty() {
+                        pending[0] == 35
+                    } else {
+                        !seg.is_empty() && seg[0] == 35
+                    };
+                    pending.clear();
+                    st.skip = if is_c {
+                        LineSkip::Comment
+                    } else {
+                        LineSkip::Malformed
+                    };
+                } else {
+                    rt::push_bytes(pending, seg);
+                }
+            }
+            pos = chunk.len() as u64;
         }
-        Ok(())
+    }
+    if !jobs.is_empty() {
+        flush_check_batch(base, o, cfg, cpus, chunk, jobs, st, hash_buf, out)?;
+    };
+    Ok(())
+}
+
+pub(crate) fn feed_check_chunk(
+    base: &DirFd,
+    o: &Options,
+    list: &[u8],
+    from_stdin: bool,
+    chunk: &[u8],
+    pending: &mut Bytes,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<(), Fault> {
+    {
+        let _layer_18 = rt::tasks::deterministic();
+
+        let mut scratch: Bytes = Bytes::new();
+        let mut jobs: Vec<BatchJob> = Vec::new();
+        feed_check_chunk_with(
+            base,
+            o,
+            list,
+            from_stdin,
+            RunCfg {
+                native_stdin: false,
+                parallel: false,
+            },
+            1,
+            chunk,
+            pending,
+            &mut scratch,
+            &mut jobs,
+            st,
+            hash_buf,
+            out,
+        )
     }
 }
 
-fn check_list(opts: &Options, src: &Source, out: &mut Verdicts) -> Result<i32, i32> {
-    let opened = match src {
-        Source::Stdin => None,
-        Source::File(p) => match open_list(p) {
-            Ok(fd) => Some(fd),
-            Err(e) => {
-                out.flush()?;
-                report(p, &sys::message(e));
-                return Ok(2);
-            }
-        },
-    };
-    let fd = opened.as_ref().map_or(0, |f| f.as_raw_fd());
-    let mut list = List {
-        opts,
-        label: match src {
-            Source::Stdin => b"-",
-            Source::File(p) => p,
-        },
-        from_stdin: opened.is_none(),
-        line: 0,
+pub(crate) fn finish_check_stream_with(
+    base: &DirFd,
+    o: &Options,
+    list: &[u8],
+    from_stdin: bool,
+    cfg: RunCfg,
+    pending: &mut Bytes,
+    path_scratch: &mut Bytes,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<u8, Fault> {
+    if !matches!(st.skip, LineSkip::None) {
+        end_skipped_line(list, st, out)?;
+    } else if !pending.is_empty() {
+        process_check_line(
+            base,
+            o,
+            list,
+            from_stdin,
+            cfg,
+            strip_cr(pending),
+            false,
+            path_scratch,
+            st,
+            hash_buf,
+            out,
+        )?;
+        pending.clear();
+    }
+    if st.good + st.failed + st.malformed == 0 {
+        flush_verdicts(out)?;
+        report_list_msg(list, 0, "no properly formatted checksum lines found");
+        return Ok(1);
+    }
+    if st.failed > 0 || st.malformed > 0 {
+        Ok(1)
+    } else {
+        Ok(0)
+    }
+}
+
+pub(crate) fn finish_check_stream(
+    base: &DirFd,
+    o: &Options,
+    list: &[u8],
+    from_stdin: bool,
+    pending: &mut Bytes,
+    st: &mut CheckStats,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<u8, Fault> {
+    {
+        let _layer_19 = rt::tasks::deterministic();
+
+        let mut scratch: Bytes = Bytes::new();
+        finish_check_stream_with(
+            base,
+            o,
+            list,
+            from_stdin,
+            RunCfg {
+                native_stdin: false,
+                parallel: false,
+            },
+            pending,
+            &mut scratch,
+            st,
+            hash_buf,
+            out,
+        )
+    }
+}
+
+pub(crate) fn check_stream(
+    base: &DirFd,
+    o: &Options,
+    reader: Reader,
+    list: &[u8],
+    from_stdin: bool,
+    cfg: RunCfg,
+    raw_read: bool,
+    cpus: u64,
+    rlimit: u64,
+    rbuf: &mut Bytes,
+    pending: &mut Bytes,
+    path_scratch: &mut Bytes,
+    jobs: &mut Vec<BatchJob>,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<u8, Fault> {
+    let mut st: CheckStats = CheckStats {
         good: 0,
         failed: 0,
         malformed: 0,
-        events: Vec::new(),
+        number: 0,
+        skip: LineSkip::None,
     };
-    let mut buf = vec![0; READ];
-    // The start of a line whose end has not been read, and whether it already grew too long.
-    let mut pending: Vec<u8> = Vec::new();
-    let mut too_long = false;
     loop {
-        let n = match sys::read(fd, &mut buf, None) {
-            Ok(n) => n,
-            Err(e) => {
-                out.flush()?;
-                report(list.label, &sys::message(e));
+        rbuf.clear();
+        let got: u64 = match 'try_21: {
+            Ok(if raw_read {
+                match read_raw_fd_once(
+                    match reader {
+                        Reader::Fd(raw) => raw,
+                        Reader::Stdin => 0,
+                    },
+                    rbuf,
+                    rlimit,
+                    "",
+                ) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }
+            } else {
+                match reader.read(rbuf) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_21 Err(e),
+                }
+            })
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, .. }) => {
+                flush_verdicts(out)?;
+                report_io_err(list, kind);
                 return Ok(2);
             }
         };
-        if n == 0 {
+        if got == 0 {
             break;
         }
-        for part in buf[..n].split_inclusive(|b| *b == b'\n') {
-            let (text, ended) = match part.strip_suffix(b"\n") {
-                Some(t) => (t, true),
-                None => (part, false),
+        feed_check_chunk_with(
+            base,
+            o,
+            list,
+            from_stdin,
+            cfg,
+            cpus,
+            rbuf,
+            pending,
+            path_scratch,
+            jobs,
+            &mut st,
+            hash_buf,
+            out,
+        )?;
+    }
+    finish_check_stream_with(
+        base,
+        o,
+        list,
+        from_stdin,
+        cfg,
+        pending,
+        path_scratch,
+        &mut st,
+        hash_buf,
+        out,
+    )
+}
+
+pub(crate) fn check_one(
+    base: &DirFd,
+    o: &Options,
+    src: &Source,
+    cfg: RunCfg,
+    cpus: u64,
+    rlimit: u64,
+    rbuf: &mut Bytes,
+    pending: &mut Bytes,
+    path_scratch: &mut Bytes,
+    jobs: &mut Vec<BatchJob>,
+    hash_buf: &mut Bytes,
+    out: &mut VerdictOut,
+) -> Result<u8, Fault> {
+    pending.clear();
+    let posix: bool = is_posix_fast();
+    match src {
+        Source::Stdin => check_stream(
+            base,
+            o,
+            Reader::Stdin,
+            b"-",
+            true,
+            cfg,
+            cfg.native_stdin && posix,
+            cpus,
+            rlimit,
+            rbuf,
+            pending,
+            path_scratch,
+            jobs,
+            hash_buf,
+            out,
+        ),
+        Source::File(path) => {
+            let pv = path;
+            let fd: Fd = match 'try_22: {
+                Ok(if posix {
+                    match base.open_at_bytes(pv, rt::os::O_RDONLY, 0) {
+                        Ok(v) => v,
+                        Err(Errno { code }) => break 'try_22 Err(rt::sys::io_of(code, "")),
+                    }
+                } else {
+                    match open_raw_ro(base, pv) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_22 Err(e),
+                    }
+                })
+            } {
+                Ok(v) => v,
+                Err(IoError { kind, .. }) => {
+                    flush_verdicts(out)?;
+                    report_io_err(pv, kind);
+                    return Ok(2);
+                }
             };
-            if !too_long && pending.len() + text.len() > MAX_LINE {
-                too_long = true;
-                // Only the first byte still matters: it tells a comment.
-                pending.extend_from_slice(&text[..text.len().min(1)]);
-                pending.truncate(1);
-            } else if !too_long && !(ended && pending.is_empty()) {
-                pending.extend_from_slice(text);
-            }
-            if !ended {
-                continue;
-            }
-            if too_long {
-                end_long_line(&mut list, &pending);
-            } else if pending.is_empty() {
-                list.feed(text);
+            let end_23__ = {
+                check_stream(
+                    base,
+                    o,
+                    Reader::Fd(fd.raw),
+                    pv,
+                    false,
+                    cfg,
+                    posix,
+                    if posix { cpus } else { 1 },
+                    if posix { rlimit } else { CHECK_CHUNK },
+                    rbuf,
+                    pending,
+                    path_scratch,
+                    jobs,
+                    hash_buf,
+                    out,
+                )
+            };
+            if posix {
+                let _ = rt::os::close(fd);
             } else {
-                list.feed(&pending);
+                let _ = rt::sys::fs::close(fd);
             }
-            pending.clear();
-            too_long = false;
+            end_23__
         }
-        list.settle(out)?;
-    }
-    if too_long {
-        end_long_line(&mut list, &pending);
-    } else if !pending.is_empty() {
-        list.feed(&pending);
-    }
-    list.settle(out)?;
-    if list.good + list.failed + list.malformed == 0 {
-        out.flush()?;
-        report(list.label, "no properly formatted checksum lines found");
-        return Ok(1);
-    }
-    Ok(i32::from(list.failed + list.malformed > 0))
-}
-
-fn end_long_line(list: &mut List, first: &[u8]) {
-    list.line += 1;
-    if first != b"#" {
-        list.malformed(BAD_LINE.into());
     }
 }
 
-/// The worst result over all lists: 2 for an unreadable list, 1 for a failed check.
-pub fn check_all(opts: &Options, sources: &[Source]) -> Result<i32, i32> {
-    let mut out = Verdicts {
-        fd: sys::STDOUT,
-        buf: Vec::new(),
-        limit: if sys::is_tty(sys::STDOUT) { 0 } else { FLUSH },
-        silenced: false,
+/// Every list named on the command line (standard input when none): all of them are checked;
+/// an unreadable list (2) takes precedence over a verification failure (1). A broken pipe on
+/// stdout silences further verdicts without stopping verification or hiding that exit code.
+pub(crate) fn check_lists(base: &DirFd, o: &Options, cfg: RunCfg) -> Result<u8, Fault> {
+    let cpus: u64 = par_cpus(cfg);
+    let rlimit: u64 = if cpus >= 2 {
+        CHECK_BATCH_CHUNK
+    } else {
+        CHECK_CHUNK
     };
-    let mut code = 0;
-    for s in sources {
-        code = code.max(check_list(opts, s, &mut out)?);
+    let mut hash_buf: Bytes = Bytes::with_capacity(4096);
+    let mut rbuf: Bytes = Bytes::with_capacity(rlimit as usize);
+    let mut pending: Bytes = Bytes::with_capacity(256);
+    let mut path_scratch: Bytes = Bytes::with_capacity(256);
+    let mut jobs: Vec<BatchJob> = if cpus >= 2 {
+        Vec::with_capacity(1024)
+    } else {
+        Vec::new()
+    };
+    let mut out: VerdictOut = new_verdict_out();
+    if o.files.is_empty() {
+        let rc: u8 = check_one(
+            base,
+            o,
+            &Source::Stdin,
+            cfg,
+            cpus,
+            rlimit,
+            &mut rbuf,
+            &mut pending,
+            &mut path_scratch,
+            &mut jobs,
+            &mut hash_buf,
+            &mut out,
+        )?;
+        flush_verdicts(&mut out)?;
+        return Ok(rc);
     }
-    out.flush()?;
-    Ok(code)
-}
-
-#[cfg(test)]
-mod bhash_tests;
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_every_line_format() {
-        let h = "aB".repeat(32);
-        let ok = |line: String, path: &[u8], alg| {
-            let want = Record {
-                want: [0xAB; 32],
-                path: path.to_vec(),
-                alg,
-            };
-            assert_eq!(parse(line.as_bytes()), Some(want), "{line}");
-        };
-        ok(format!("{h}  a b"), b"a b", None);
-        ok(format!(" \t{h} *f"), b"f", None);
-        ok(format!("\\{h}  a\\\\\\n\\r"), b"a\\\n\r", None);
-        ok(
-            format!("SHA256 (a) = b) = {h}"),
-            b"a) = b",
-            Some(Alg::Sha256),
-        );
-        ok(format!("\\BLAKE3 (\\n) = {h}"), b"\n", Some(Alg::Blake3));
-        for bad in [
-            format!("{h}  "),
-            format!("{h} x"),
-            format!("{h}  a\0"),
-            format!("\\{h}  a\\t"),
-            format!("\\{h}  a\\"),
-            format!("BLAKE3 () = {h}"),
-            format!("MD5 (a) = {h}"),
-            format!("g{}  a", &h[1..]),
-            String::new(),
-        ] {
-            assert_eq!(parse(bad.as_bytes()), None, "{bad}");
+    let mut code: u8 = 0;
+    for i in 0..o.files.len() as u64 {
+        let rc: u8 = check_one(
+            base,
+            o,
+            &o.files[i as usize],
+            cfg,
+            cpus,
+            rlimit,
+            &mut rbuf,
+            &mut pending,
+            &mut path_scratch,
+            &mut jobs,
+            &mut hash_buf,
+            &mut out,
+        )?;
+        if rc > code {
+            code = rc;
         }
     }
+    flush_verdicts(&mut out)?;
+    Ok(code)
 }

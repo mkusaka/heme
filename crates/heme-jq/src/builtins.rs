@@ -1,959 +1,1123 @@
-//! Builtins that work on values. The ones that run filters are in `eval.rs`.
-use crate::eval::{Exc, Out, R, fail, iterable, iterate};
-use crate::json::{self, Keys};
-use crate::jstr::JStr;
-use crate::ops::{BUILTINS, Op};
-use crate::value::{self, Obj, Rule, Value, arith_err, take_rc};
-use crate::{format, math, paths, time};
-use std::cmp::Ordering;
-use std::rc::Rc;
+//! `apps/bjq/builtins.blood`.
+use crate::*;
 
-/// Length-like: what `reverse`, `bsearch`, and `combinations` ask before indexing.
-fn is_empty(v: &Value) -> R<bool> {
-    Ok(length(v)?.as_f64() == Some(0.0))
-}
-
-pub fn length(v: &Value) -> R<Value> {
-    Ok(match v {
-        Value::Null => Value::Int(0),
-        Value::Bool(_) => return fail(format!("{} has no length", v.describe())),
-        Value::Str(s) => Value::len(s.chars().count()),
-        Value::Arr(a) => Value::len(a.len()),
-        Value::Obj(o) => Value::len(o.len()),
-        n => value::magnitude(n),
-    })
-}
-
-/// `arrays`, `scalars`, and the like: they pass their input through or drop it.
-pub fn selects(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Arrays
-            | Op::Objects
-            | Op::Iterables
-            | Op::Booleans
-            | Op::Values
-            | Op::Numbers
-            | Op::Strings
-            | Op::Scalars
-            | Op::Finites
-            | Op::Normals
-            | Op::Nulls
-    )
-}
-
-pub fn is_kind(op: Op, v: &Value) -> bool {
-    let num = |f: fn(f64) -> bool| v.as_f64().is_some_and(f);
-    match op {
-        Op::Arrays => matches!(v, Value::Arr(_)),
-        Op::Objects => matches!(v, Value::Obj(_)),
-        Op::Iterables => v.is_container(),
-        Op::Booleans => matches!(v, Value::Bool(_)),
-        Op::Numbers => v.is_num(),
-        Op::Normals | Op::Isnormal => num(f64::is_normal),
-        Op::Finites | Op::Isfinite => num(|f| !f.is_infinite()),
-        Op::Isnan => num(f64::is_nan),
-        Op::Isinfinite => num(f64::is_infinite),
-        Op::Strings => matches!(v, Value::Str(_)),
-        Op::Nulls => matches!(v, Value::Null),
-        Op::Values => !matches!(v, Value::Null),
-        _ => !v.is_container(),
+/// Every builtin on a borrowed input, pushing produced values onto `out`.
+pub(crate) fn builtin_into(
+    ast: &mut Ast,
+    b: Builtin,
+    arg: Option<NodeId>,
+    input: &Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    match arg {
+        Some(value) => run_with_arg(ast, b, value, input, out),
+        None => run_plain(ast, b, input, out),
     }
 }
 
-fn stderr(text: &[u8]) {
-    use std::io::Write;
-    // A diagnostic that cannot be written is dropped.
-    let _ = std::io::stderr().write_all(text);
-}
-
-pub fn debug(v: &Value) {
-    stderr(format!("[\"DEBUG:\",{}]\n", v.to_json()).as_bytes());
-}
-
-pub fn halt_error(v: &Value, code: &Value) -> Exc {
-    let Some(x) = code.as_f64() else {
-        let msg = format!("{} halt_error/1: number required", v.describe());
-        return Exc::from(msg);
-    };
-    match v {
-        Value::Str(s) => stderr(s.as_bytes()),
-        Value::Null => {}
-        v => stderr((v.to_json() + "\n").as_bytes()),
-    }
-    let limit = 2_147_483_648.0;
-    let ok = x > -limit && x < limit;
-    Exc::Halt(if ok { x as i64 % 256 } else { 0 })
-}
-
-/// Strips White_Space scalars, which is what jq's table holds.
-fn trim(op: Op, v: &Value) -> R<Value> {
-    let Value::Str(s) = v else {
-        return fail("trim input must be a string");
-    };
-    let t = match op {
-        Op::Ltrim => s.trim_start(),
-        Op::Rtrim => s.trim_end(),
-        _ => s.trim(),
-    };
-    Ok(if t.len() == s.len() {
-        v.clone()
-    } else {
-        Value::from(t)
-    })
-}
-
-fn implode(v: &Value) -> R<Value> {
-    let Value::Arr(a) = v else {
-        return fail("implode input must be an array");
-    };
-    let mut out = String::with_capacity(a.len());
-    for x in a.iter() {
-        let cp = x.as_f64().filter(|f| !f.is_nan());
-        let Some(cp) = cp else {
-            let what = if x.is_num() {
-                "number (null)".into()
-            } else {
-                x.describe()
-            };
-            return fail(format!(
-                "{what} can't be imploded, unicode codepoint needs to be numeric"
-            ));
-        };
-        let c = if cp <= -1.0 {
-            None
-        } else {
-            char::from_u32(cp as u32)
-        };
-        out.push(c.unwrap_or('\u{fffd}'));
-    }
-    Ok(Value::from(out))
-}
-
-fn transpose(v: &Value) -> R<Value> {
-    iterable(v)?;
-    let mut rows = vec![];
-    iterate(v.clone(), false, &mut |r| {
-        rows.push(r);
-        Ok(())
-    })?;
-    let (mut wide, mut bad) = (0, None);
-    for r in &rows {
-        match r {
-            Value::Arr(a) => wide = wide.max(a.len()),
-            Value::Null => {}
-            r => {
-                // jq measures every row before reading the first column.
-                if length(r)?.as_f64().is_some_and(|n| n > 0.0) {
-                    wide = wide.max(1);
-                }
-                bad = bad.or(Some(r));
-            }
-        }
-    }
-    if let Some(r) = bad.filter(|_| wide > 0) {
-        paths::step(r.clone(), &Value::Int(0), false)?;
-    }
-    let cell = |r: &Value, c: usize| match r {
-        Value::Arr(a) => a.get(c).cloned().unwrap_or(Value::Null),
-        _ => Value::Null,
-    };
-    let col = |c| Value::arr(rows.iter().map(|r| cell(r, c)).collect());
-    Ok(Value::arr((0..wide).map(col).collect()))
-}
-
-pub fn to_entries(v: &Value) -> R<Value> {
-    let entry = |k: Value, v: &Value| {
-        Value::obj(Obj::from_unique(vec![
-            ("key".into(), k),
-            ("value".into(), v.clone()),
-        ]))
-    };
-    Ok(Value::arr(match v {
-        Value::Obj(o) => o
-            .iter()
-            .map(|(k, v)| entry(Value::Str(k.clone()), v))
-            .collect(),
-        Value::Arr(a) => (0..a.len()).map(|i| entry(Value::len(i), &a[i])).collect(),
-        v => return fail(format!("{} has no keys", v.describe())),
-    }))
-}
-
-pub fn from_entries(items: &[Value]) -> R<Value> {
-    let mut out = Obj::new();
-    for e in items {
-        paths::step(e.clone(), &Value::from("key"), false)?;
-        let field = |k: &str| match e {
-            Value::Obj(o) => o.get(k).cloned(),
-            _ => None,
-        };
-        let names = ["key", "Key", "name"];
-        let key = names
-            .iter()
-            .find_map(|k| field(k).filter(Value::truthy))
-            .or_else(|| field("Name"))
-            .unwrap_or(Value::Null);
-        let v = field("value").or_else(|| field("Value"));
-        match key {
-            Value::Str(k) => out.set(k, v.unwrap_or(Value::Null)),
-            k => return fail(format!("Cannot use {} as object key", k.describe())),
-        }
-    }
-    Ok(Value::obj(out))
-}
-
-/// `add`. A type error names the first item of a string or array sum, as jq does.
-fn add_all(v: Value) -> R<Value> {
-    let mut acc = Value::Null;
-    let mut first: Option<Value> = None;
-    iterate(v, false, &mut |x| {
-        if matches!(x, Value::Null) {
-            return Ok(());
-        }
-        let Some(f) = &first else {
-            first = Some(match &x {
-                Value::Str(_) | Value::Arr(_) => x.clone(),
-                _ => Value::Null,
-            });
-            acc = x;
-            return Ok(());
-        };
-        if !matches!(f, Value::Null) && !f.same_kind(&x) {
-            return Err(arith_err(f, &x, "added").into());
-        }
-        let mut sum = std::mem::replace(&mut acc, Value::Null);
-        // A failed sum names the total, which is no longer a literal.
-        if let Some(n) = sum.as_f64().filter(|_| !x.is_num()) {
-            sum = Value::Num(n);
-        }
-        acc = value::add(sum, x)?;
-        Ok(())
-    })?;
-    Ok(acc)
-}
-
-fn flatten(v: Value, depth: f64) -> R<Value> {
-    fn go(v: Value, depth: f64, out: &mut Vec<Value>) -> R {
-        iterate(v, false, &mut |x| {
-            if matches!(x, Value::Arr(_)) && depth != 0.0 {
-                return go(x, depth - 1.0, out);
-            }
-            out.push(x);
-            Ok(())
-        })
-    }
-    let mut out = vec![];
-    go(v, depth, &mut out)?;
-    Ok(Value::arr(out))
-}
-
-fn flatten_by(v: &Value, d: &Value) -> R<Value> {
-    let depth = match d {
-        Value::Null | Value::Bool(_) => -1.0,
-        d => match d.as_f64() {
-            Some(x) => x,
-            None => {
-                // The depth is only subtracted from on meeting a nested array.
-                if v.is_container() {
-                    iterate(v.clone(), false, &mut |x| match x {
-                        Value::Arr(_) => Err(arith_err(d, &Value::Num(1.0), "subtracted").into()),
-                        _ => Ok(()),
-                    })?;
-                }
-                0.0
-            }
-        },
-    };
-    if depth.is_nan() || depth < 0.0 {
-        return fail("flatten depth must not be negative");
-    }
-    flatten(v.clone(), depth)
-}
-
-pub fn fromjson(v: &Value, keys: &mut Keys) -> R<Value> {
-    let Value::Str(s) = v else {
-        return fail(format!("{} only strings can be parsed", v.describe()));
-    };
-    let r = json::single(json::strip_bom(s.as_bytes()), keys);
-    r.map_err(|m| format!("{m} (while parsing '{}')", json::before_nul(s)).into())
-}
-
-/// A stable merge sort. The standard sort may panic when an order is not total, and jq's is not
-/// quite: exact literals and rounded doubles can disagree.
-pub fn stable_sort<T>(v: &mut Vec<T>, cmp: impl Fn(&T, &T) -> Ordering) {
-    if v.windows(2).all(|w| cmp(&w[0], &w[1]) != Ordering::Greater) {
-        return;
-    }
-    let n = v.len();
-    let mut idx: Vec<u32> = (0..n as u32).collect();
-    let mut tmp = idx.clone();
-    let mut width = 1;
-    while width < n {
-        for lo in (0..n).step_by(width * 2) {
-            let mid = (lo + width).min(n);
-            let hi = (lo + width * 2).min(n);
-            let (mut i, mut j) = (lo, mid);
-            for slot in &mut tmp[lo..hi] {
-                let left = j >= hi
-                    || (i < mid && cmp(&v[idx[j] as usize], &v[idx[i] as usize]) != Ordering::Less);
-                let from = if left { &mut i } else { &mut j };
-                *slot = idx[*from];
-                *from += 1;
-            }
-        }
-        std::mem::swap(&mut idx, &mut tmp);
-        width *= 2;
-    }
-    let mut old: Vec<Option<T>> = v.drain(..).map(Some).collect();
-    v.extend(idx.into_iter().filter_map(|i| old[i as usize].take()));
-}
-
-/// Whether a slice of scalars has one kind whose order is total.
-fn plain<'a>(mut it: impl Iterator<Item = &'a Value>) -> bool {
-    let kind = |v: &Value| match v {
-        Value::Str(_) => 1,
-        Value::Int(_) => 2,
-        Value::Num(f) if !f.is_nan() => 3,
-        _ => 0,
-    };
-    let Some(k) = it.next().map(kind) else {
-        return true;
-    };
-    k != 0 && it.all(|v| kind(v) == k)
-}
-
-fn sort_values(v: &mut Vec<Value>) {
-    let order = |a: &Value, b: &Value| value::cmp(a, b, Rule::Total);
-    if plain(v.iter()) {
-        v.sort_by(order);
-    } else {
-        stable_sort(v, order);
-    }
-}
-
-fn order_err(v: &Value, keys: &Value, how: &str) -> Exc {
-    format!("{} and {} cannot be {how}", v.describe(), keys.describe()).into()
-}
-const NOT_SORTED: &str = "sorted, as they are not both arrays";
-
-fn sort(op: Op, v: Value) -> R<Value> {
-    let Value::Arr(a) = v else {
-        if op == Op::Sort {
-            let what = v.describe();
-            return fail(format!("{what} cannot be sorted, as it is not an array"));
-        }
-        let mut keys = vec![];
-        iterate(v.clone(), false, &mut |x| {
-            keys.push(Value::arr(vec![x]));
-            Ok(())
-        })?;
-        return Err(order_err(&v, &Value::arr(keys), NOT_SORTED));
-    };
-    let int = |v: &Value| match v {
-        Value::Int(i) => Some(*i),
-        _ => None,
-    };
-    // Integers of up to 18 digits sort as machine words.
-    if a.len() >= 32
-        && let Some(mut ints) = a.iter().map(int).collect::<Option<Vec<i64>>>()
-    {
-        ints.sort_unstable();
-        if op == Op::Unique {
-            ints.dedup();
-        }
-        return Ok(Value::arr(ints.into_iter().map(Value::Int).collect()));
-    }
-    let mut a = take_rc(a);
-    sort_values(&mut a);
-    if op == Op::Unique {
-        a.dedup_by(|b, a| value::eq(a, b));
-    }
-    Ok(Value::arr(a))
-}
-
-/// Whether `x` replaces the best so far: ties favor the last maximum and the first minimum.
-fn better(op: Op, x: &Value, best: &Value) -> bool {
-    let less = value::cmp(x, best, Rule::Relation) == Ordering::Less;
-    less == matches!(op, Op::Min | Op::MinBy)
-}
-
-fn extreme(op: Op, v: Value) -> R<Value> {
-    let Value::Arr(a) = &v else {
-        return Err(order_err(&v, &v, "iterated over"));
-    };
-    let best = a.iter().reduce(|b, x| if better(op, x, b) { x } else { b });
-    Ok(best.cloned().unwrap_or(Value::Null))
-}
-
-/// `sort_by`, `group_by`, `unique_by`, `min_by`, and `max_by`, given each item's keys.
-pub fn by_key(op: Op, v: Value, keys: Vec<Vec<Value>>) -> R<Value> {
-    let pick = matches!(op, Op::MinBy | Op::MaxBy);
-    let Value::Arr(a) = v else {
-        let keys = Value::arr(keys.into_iter().map(Value::arr).collect());
-        let how = if pick { "iterated over" } else { NOT_SORTED };
-        return Err(order_err(&v, &keys, how));
-    };
-    // A single key orders exactly like the one-element list jq builds from it.
-    let keys: Vec<Value> = if keys.iter().all(|k| k.len() == 1) {
-        keys.into_iter().flatten().collect()
-    } else {
-        keys.into_iter().map(Value::arr).collect()
-    };
-    if pick {
-        let best = (0..a.len()).reduce(|b, i| if better(op, &keys[i], &keys[b]) { i } else { b });
-        return Ok(best.map_or(Value::Null, |i| a[i].clone()));
-    }
-    let total = plain(keys.iter());
-    let mut rows: Vec<(Value, Value)> = keys.into_iter().zip(take_rc(a)).collect();
-    let order = |a: &(Value, Value), b: &(Value, Value)| value::cmp(&a.0, &b.0, Rule::Total);
-    if total {
-        rows.sort_by(order);
-    } else {
-        stable_sort(&mut rows, order);
-    }
-    if op == Op::SortBy {
-        return Ok(Value::arr(rows.into_iter().map(|r| r.1).collect()));
-    }
-    let mut out: Vec<Value> = vec![];
-    let mut group: Vec<Value> = vec![];
-    let mut prev: Option<Value> = None;
-    for (k, v) in rows {
-        let joins = prev.as_ref().is_some_and(|p| value::eq(p, &k));
-        prev = Some(k);
-        if op == Op::UniqueBy {
-            if !joins {
-                out.push(v);
-            }
-            continue;
-        }
-        if !joins && !group.is_empty() {
-            out.push(Value::arr(std::mem::take(&mut group)));
-        }
-        group.push(v);
-    }
-    if !group.is_empty() {
-        out.push(Value::arr(group));
-    }
-    Ok(Value::arr(out))
-}
-
-pub fn nullary(op: Op, v: Value) -> R<Value> {
-    let need_str = |v: &Value, name: &str| match v {
-        Value::Str(s) => Ok(s.clone()),
-        _ => fail::<JStr>(format!("{name} input must be a string")),
-    };
-    Ok(match op {
-        Op::HaveDecnum | Op::HaveLiteralNumbers => Value::Bool(true),
-        Op::Nan => Value::Num(f64::NAN),
-        Op::Infinite => Value::Num(f64::INFINITY),
-        Op::Type => Value::from(v.kind()),
-        Op::Length => length(&v)?,
-        Op::Utf8bytelength => match &v {
-            Value::Str(s) => Value::len(s.len()),
-            v => {
-                return fail(format!(
-                    "{} only strings have UTF-8 byte length",
-                    v.describe()
-                ));
-            }
-        },
-        Op::Isnan | Op::Isinfinite | Op::Isfinite | Op::Isnormal => Value::Bool(is_kind(op, &v)),
-        Op::Error => return Err(Exc::Err(v)),
-        Op::Halt => return Err(Exc::Halt(0)),
-        Op::HaltError => return Err(halt_error(&v, &Value::Int(5))),
-        Op::Debug => {
-            debug(&v);
-            v
-        }
-        Op::Stderr => {
-            stderr(v.text().as_bytes());
-            v
-        }
-        Op::Env => {
-            let mut o = Obj::new();
-            for (k, x) in std::env::vars_os() {
-                let text = |s: &std::ffi::OsStr| s.to_string_lossy().into_owned();
-                o.set(text(&k).into(), Value::from(text(&x)));
-            }
-            Value::obj(o)
-        }
-        Op::Builtins => {
-            let it = BUILTINS.iter();
-            Value::arr(
-                it.map(|(o, n)| Value::from(format!("{}/{n}", o.name())))
-                    .collect(),
-            )
-        }
-        Op::Now => Value::Num(time::now()),
-        Op::Gmtime | Op::Localtime => time::broken_down(op, &v)?,
-        Op::Mktime => time::mktime(&v)?,
-        Op::Fromdate | Op::Fromdateiso8601 => time::from_iso(&v)?,
-        Op::Todate | Op::Todateiso8601 => time::to_iso(&v)?,
-        Op::Sort | Op::Unique => sort(op, v)?,
-        Op::Min | Op::Max => extreme(op, v)?,
-        Op::Add => add_all(v)?,
-        Op::First => paths::step(v, &Value::Int(0), false)?.unwrap_or(Value::Null),
-        Op::Last => paths::step(v, &Value::Int(-1), false)?.unwrap_or(Value::Null),
-        Op::Reverse => match v {
-            Value::Arr(a) => {
-                let mut a = take_rc(a);
-                a.reverse();
-                Value::arr(a)
-            }
-            v if is_empty(&v)? => Value::arr(vec![]),
-            v => {
-                let last = value::sub(length(&v)?, Value::Int(1))?;
-                paths::step(v, &last, false)?;
-                Value::arr(vec![])
-            }
-        },
-        Op::Keys | Op::KeysUnsorted => match &v {
-            Value::Obj(o) => {
-                let mut ks: Vec<JStr> = o.iter().map(|e| e.0.clone()).collect();
-                if op == Op::Keys {
-                    ks.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
-                }
-                Value::arr(ks.into_iter().map(Value::Str).collect())
-            }
-            Value::Arr(a) => Value::arr((0..a.len()).map(Value::len).collect()),
-            v => return fail(format!("{} has no keys", v.describe())),
-        },
-        Op::ToEntries => to_entries(&v)?,
-        Op::FromEntries => {
-            let mut items = vec![];
-            iterate(v, false, &mut |x| {
-                items.push(x);
-                Ok(())
-            })?;
-            from_entries(&items)?
-        }
-        Op::Transpose => transpose(&v)?,
-        Op::Flatten => flatten(v, -1.0)?,
-        Op::Tostring => Value::Str(v.text()),
-        Op::Tojson => Value::from(v.to_json()),
-        Op::Tonumber => {
-            let n = match &v {
-                Value::Str(s) => json::loose_number(s),
-                v if v.is_num() => Some(v.clone()),
-                _ => None,
-            };
-            match n {
-                Some(n) => n,
-                None => return fail(format!("{} cannot be parsed as a number", v.describe())),
-            }
-        }
-        Op::Toboolean => match &v {
-            Value::Bool(_) => v,
-            Value::Str(s) if matches!(s.as_str(), "true" | "false") => {
-                Value::Bool(s.as_str() == "true")
-            }
-            v => return fail(format!("{} cannot be parsed as a boolean", v.describe())),
-        },
-        Op::AsciiDowncase => Value::from(need_str(&v, op.name())?.to_ascii_lowercase()),
-        Op::AsciiUpcase => Value::from(need_str(&v, op.name())?.to_ascii_uppercase()),
-        Op::Explode => {
-            let s = need_str(&v, "explode")?;
-            Value::arr(
-                s.chars()
-                    .map(|c| Value::Int(i64::from(u32::from(c))))
-                    .collect(),
-            )
-        }
-        Op::Implode => implode(&v)?,
-        Op::Trim | Op::Ltrim | Op::Rtrim => trim(op, &v)?,
-        Op::Abs => match &v {
-            v if v.is_num() => {
-                if value::cmp(v, &Value::Int(0), Rule::Total) == Ordering::Less {
-                    value::negate(v)?
-                } else {
-                    v.clone()
-                }
-            }
-            Value::Null | Value::Bool(_) => {
-                return fail(format!("{} cannot be negated", v.describe()));
-            }
-            _ => v,
-        },
-        op => math::unary(op, &v)?,
-    })
-}
-
-fn has(v: &Value, k: &Value) -> R<Value> {
-    Ok(Value::Bool(match (v, k) {
-        (Value::Null, _) => false,
-        (Value::Obj(o), Value::Str(k)) => o.get(k).is_some(),
-        (Value::Arr(a), k) if k.is_num() => k
-            .as_f64()
-            .is_some_and(|f| f > -1.0 && f < a.len() as f64 && !a.is_empty()),
-        _ => {
-            let (v, k) = (v.kind(), k.kind());
-            return fail(format!("Cannot check whether {v} has a {k} key"));
-        }
-    }))
-}
-
-fn contains(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Str(x), Value::Str(y)) => {
-            memchr::memmem::find(x.as_bytes(), y.as_bytes()).is_some()
-        }
-        (Value::Arr(x), Value::Arr(y)) => {
-            // Strings and containers match partially, so only other scalars can use a set.
-            let partial = |v: &Value| v.is_container() || matches!(v, Value::Str(_));
-            if !y.iter().any(partial) {
-                let set = value::Set::new(x, y.len());
-                return y.iter().all(|v| set.has(v));
-            }
-            y.iter().all(|v| x.iter().any(|u| contains(u, v)))
-        }
-        (Value::Obj(x), Value::Obj(y)) => y
-            .iter()
-            .all(|(k, v)| x.get(k).is_some_and(|u| contains(u, v))),
-        _ => value::eq(a, b),
-    }
-}
-
-fn contained(a: &Value, b: &Value) -> R<Value> {
-    if a.same_kind(b) {
-        return Ok(Value::Bool(contains(a, b)));
-    }
-    let (a, b) = (a.describe(), b.describe());
-    fail(format!("{a} and {b} cannot have their containment checked"))
-}
-
-fn join(v: &Value, sep: &Value) -> R<Value> {
-    let mut out = String::new();
-    let mut first = true;
-    iterate(v.clone(), false, &mut |x| {
-        if !std::mem::take(&mut first) {
-            match sep {
-                Value::Null => {}
-                Value::Str(s) => out.push_str(s),
-                sep => return Err(arith_err(&Value::from(&*out), sep, "added").into()),
-            }
-        }
-        match &x {
-            Value::Null => {}
-            Value::Str(s) => out.push_str(s),
-            x if x.is_container() => {
-                return Err(arith_err(&Value::from(&*out), x, "added").into());
-            }
-            x => out.push_str(&x.to_json()),
-        }
-        Ok(())
-    })?;
-    Ok(Value::from(out))
-}
-
-fn bsearch(v: &Value, want: &Value) -> R<Value> {
-    let Value::Arr(a) = v else {
-        if !is_empty(v)? {
-            paths::step(v.clone(), &Value::Int(0), false)?;
-        }
-        return Ok(Value::Int(-1));
-    };
-    let (mut lo, mut hi) = (0, a.len());
-    while lo < hi {
-        let mid = usize::midpoint(lo, hi);
-        match value::cmp(want, &a[mid], Rule::Relation) {
-            Ordering::Greater => lo = mid + 1,
-            Ordering::Less => hi = mid,
-            Ordering::Equal => return Ok(Value::len(mid)),
-        }
-    }
-    Ok(Value::Int(-1 - lo as i64))
-}
-
-/// Where `sub` starts inside `a`.
-pub fn positions(a: &[Value], sub: &[Value]) -> Value {
-    if sub.is_empty() || sub.len() > a.len() {
-        return Value::arr(vec![]);
-    }
-    let starts = 0..=a.len() - sub.len();
-    let hit = |i: &usize| sub.iter().zip(&a[*i..]).all(|(x, y)| value::eq(y, x));
-    Value::arr(starts.filter(hit).map(Value::len).collect())
-}
-
-fn search(op: Op, v: &Value, want: &Value) -> R<Value> {
-    let hits = match (v, want) {
-        (Value::Arr(a), Value::Arr(s)) => positions(a, s),
-        (Value::Arr(a), w) => {
-            let it = (0..a.len()).filter(|i| value::eq(&a[*i], w));
-            Value::arr(it.map(Value::len).collect())
-        }
-        (Value::Str(h), Value::Str(n)) => {
-            let mut out = vec![];
-            if !n.is_empty() {
-                let find = memchr::memmem::Finder::new(n.as_bytes());
-                let (mut at, mut chars, mut done) = (0, 0, 0);
-                // Matches may overlap: resume one character after each.
-                while let Some(i) = find.find(&h.as_bytes()[at..]) {
-                    let hit = at + i;
-                    chars += h[done..hit].chars().count();
-                    out.push(Value::len(chars));
-                    done = hit;
-                    at = hit + h[hit..].chars().next().map_or(1, char::len_utf8);
-                }
-            }
-            Value::arr(out)
-        }
-        _ => paths::step(v.clone(), want, false)?.unwrap_or(Value::Null),
-    };
-    let at = |v: Value, k: &Value| Ok::<_, Exc>(paths::step(v, k, false)?.unwrap_or(Value::Null));
-    match op {
-        Op::Indices => Ok(hits),
-        Op::Index => at(hits, &Value::Int(0)),
-        _ => {
-            let tail = at(hits, &paths::slice_key(Value::Int(-1), Value::Null))?;
-            at(tail, &Value::Int(0))
-        }
-    }
-}
-
-fn trimstr(op: Op, v: &Value, affix: &Value) -> R<Value> {
-    let (Value::Str(s), Value::Str(a)) = (v, affix) else {
-        let name = if op == Op::Rtrimstr {
-            "endswith"
-        } else {
-            "startswith"
-        };
-        return fail(format!("{name}() requires string inputs"));
-    };
-    let mut t = s.as_str();
-    if op != Op::Rtrimstr {
-        t = t.strip_prefix(a.as_str()).unwrap_or(t);
-    }
-    if op != Op::Ltrimstr {
-        t = t.strip_suffix(a.as_str()).unwrap_or(t);
-    }
-    Ok(if t.len() == s.len() {
-        v.clone()
-    } else {
-        Value::from(t)
-    })
-}
-
-/// Builtins of one value argument.
-pub fn unary(op: Op, v: &Value, a: &Value) -> R<Value> {
-    match op {
-        Op::Has => has(v, a),
-        Op::In => has(a, v),
-        Op::Contains => contained(v, a),
-        Op::Inside => contained(a, v),
-        Op::Ltrimstr | Op::Rtrimstr | Op::Trimstr => trimstr(op, v, a),
-        Op::Startswith | Op::Endswith => match (v, a) {
-            (Value::Str(s), Value::Str(t)) => Ok(Value::Bool(if op == Op::Startswith {
-                s.starts_with(t.as_str())
-            } else {
-                s.ends_with(t.as_str())
-            })),
-            _ => fail(format!("{}() requires string inputs", op.name())),
-        },
-        Op::Split => match (v, a) {
-            (Value::Str(s), Value::Str(t)) => Ok(value::split(s, t)),
-            _ => fail("split input and separator must be strings"),
-        },
-        Op::Format => format::apply(v, a),
-        Op::Getpath => match a {
-            Value::Arr(p) => paths::get(v, p),
-            _ => fail("Path must be specified as an array"),
-        },
-        Op::Delpaths => {
-            let Value::Arr(ps) = a else {
-                return fail("Paths must be specified as an array");
-            };
-            let mut all = vec![];
-            for p in ps.iter() {
-                let Value::Arr(p) = p else {
-                    let k = p.kind();
-                    return fail(format!("Path must be specified as array, not {k}"));
+/// Every builtin on an owned input: `sort`, `unique`, `reverse`, `values`, `select`, `map` and
+/// the `*_by` family consume or transform `input` in place without cloning.
+pub(crate) fn builtin_owned_into(
+    ast: &mut Ast,
+    b: Builtin,
+    arg: Option<NodeId>,
+    input: Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    match arg {
+        Some(value) => match b {
+            Builtin::Select => select_by_owned_into(ast, value, input, out),
+            Builtin::Map => map_by_owned_into(ast, value, input, out),
+            Builtin::Walk => walk_owned_into(ast, value, input, out),
+            Builtin::SortBy => by_key_owned_into(ast, value, input, ByMode::Sort, out),
+            Builtin::UniqueBy => by_key_owned_into(ast, value, input, ByMode::Unique, out),
+            Builtin::GroupBy => by_key_owned_into(ast, value, input, ByMode::Group, out),
+            _ => {
+                let err_opt: Option<Fault> = match 'try_1: {
+                    match run_with_arg(ast, b, value, &input, out) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_1 Err(e),
+                    };
+                    Ok(None)
+                } {
+                    Ok(v) => v,
+                    Err(err) => Some(err.clone()),
                 };
-                all.push(p.to_vec());
+                drop_value_iter(input);
+                if let Some(err) = &err_opt {
+                    return Err(err.clone());
+                };
+                Ok(())
             }
-            paths::delete(v.clone(), all)
-        }
-        Op::Nth => Ok(paths::step(v.clone(), a, false)?.unwrap_or(Value::Null)),
-        Op::Join => join(v, a),
-        Op::Bsearch => bsearch(v, a),
-        Op::Indices | Op::Index | Op::Rindex => search(op, v, a),
-        Op::Strptime => time::strptime(v, a),
-        Op::Strftime | Op::Strflocaltime => time::strftime(op, v, a),
-        Op::Flatten => flatten_by(v, a),
-        op => fail(format!("{}/1 is not implemented", op.name())),
-    }
-}
-
-/// Builtins of two value arguments.
-pub fn binary(op: Op, v: Value, a: Value, b: Value) -> R<Value> {
-    if op == Op::Setpath {
-        let Value::Arr(p) = &a else {
-            return fail("Path must be specified as an array");
-        };
-        return paths::set(v, p, b);
-    }
-    math::binary(op, &a, &b)
-}
-
-pub enum Bound {
-    /// Not a number, but ordered above zero: jq faults when a value arrives.
-    Bad,
-    All,
-    Count(usize),
-}
-
-pub fn count_bound(op: Op, n: &Value) -> R<Bound> {
-    if n.is_container() || matches!(n, Value::Str(_)) {
-        return Ok(Bound::Bad);
-    }
-    match value::cmp(n, &Value::Int(0), Rule::Total) {
-        Ordering::Less => fail(match op {
-            Op::Nth => "nth doesn't support negative indices".into(),
-            op => format!("{} doesn't support negative count", op.name()),
-        }),
-        Ordering::Equal => Ok(Bound::Count(0)),
-        Ordering::Greater => {
-            let x = n.as_f64().unwrap_or(f64::from(u8::from(n.truthy())));
-            if x >= 9_007_199_254_740_992.0 {
-                return Ok(Bound::All);
+        },
+        None => match b {
+            Builtin::Values => {
+                if matches!(input, Value::Null) {
+                    drop_value_iter(input);
+                    Ok(())
+                } else {
+                    out.push_grown(input);
+                    Ok(())
+                }
             }
-            // A positive literal that rounds to zero still takes one value.
-            Ok(Bound::Count(if op == Op::Limit {
-                x.ceil().max(1.0) as usize
-            } else {
-                x as usize
-            }))
-        }
+            Builtin::Reverse => reverse_of_owned_into(input, out),
+            Builtin::Sort => sorted_of_owned_into(input, false, out),
+            Builtin::Unique => sorted_of_owned_into(input, true, out),
+            _ => {
+                let err_opt: Option<Fault> = match 'try_2: {
+                    match run_plain(ast, b, &input, out) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_2 Err(e),
+                    };
+                    Ok(None)
+                } {
+                    Ok(v) => v,
+                    Err(err) => Some(err.clone()),
+                };
+                drop_value_iter(input);
+                if let Some(err) = &err_opt {
+                    return Err(err.clone());
+                };
+                Ok(())
+            }
+        },
     }
 }
 
-pub fn range_bound(v: &Value) -> R<f64> {
-    v.as_f64()
-        .map_or_else(|| fail("Range bounds must be numeric"), Ok)
-}
-
-const MAX_PICKS: usize = 65_536;
-
-pub fn check_picks(n: usize) -> R {
-    if n > MAX_PICKS {
-        return fail(format!("combinations count exceeds {MAX_PICKS}"));
-    }
-    Ok(())
-}
-
-pub fn pick_count(n: &Value) -> R<usize> {
-    let n = range_bound(n)?;
-    if n <= 0.0 {
-        return Ok(0);
-    }
-    // NaN and infinity saturate past the limit.
-    let n = if n.is_nan() {
-        usize::MAX
-    } else {
-        n.ceil() as usize
-    };
-    check_picks(n)?;
-    Ok(n)
-}
-
-/// An odometer over the pools, the last one turning fastest.
-pub fn combinations(v: &Value, repeat: Option<usize>, out: Out) -> R {
-    let pool = |v: &Value| -> R<Vec<Value>> {
-        let mut items = vec![];
-        iterate(v.clone(), false, &mut |x| {
-            items.push(x);
+pub(crate) fn run_plain(
+    ast: &mut Ast,
+    b: Builtin,
+    input: &Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    match b {
+        Builtin::Tostream => tostream_into(ast, input, out),
+        Builtin::Input => {
+            let Some(value) = read_input(ast)? else {
+                return Err(runtime("break"));
+            };
+            observe_value_depth(ast, &value);
+            out.push_grown(value);
             Ok(())
-        })?;
-        Ok(items)
-    };
-    let mut pools: Vec<Rc<Vec<Value>>> = vec![];
-    match (repeat, v) {
-        (Some(0), _) => {}
-        (Some(n), v) => {
-            let p = Rc::new(pool(v)?);
-            if p.is_empty() {
+        }
+        Builtin::Inputs => {
+            {
+                while let Some(row) = read_input(ast)? {
+                    observe_value_depth(ast, &row);
+                    out.push_grown(row);
+                }
+            };
+            Ok(())
+        }
+        Builtin::InputFilename => {
+            if ast.site.name.is_empty() {
+                out.push_grown(Value::Null);
+                Ok(())
+            } else {
+                out.push_grown(Value::Str(ast.site.name.clone()));
+                Ok(())
+            }
+        }
+        Builtin::InputLineNumber => {
+            out.push_grown(number_of(ast.site.line as f64));
+            Ok(())
+        }
+        Builtin::Env => {
+            out.push_grown(query_host::environment());
+            Ok(())
+        }
+        Builtin::GetJqOrigin => {
+            out.push_grown(Value::Str(query_host::origin()));
+            Ok(())
+        }
+        Builtin::GetProgOrigin => {
+            out.push_grown(Value::Str(if ast.program_origin.is_empty() {
+                query_host::directory()
+            } else {
+                ast.program_origin.clone()
+            }));
+            Ok(())
+        }
+        Builtin::GetSearchList => {
+            let mut paths = Vec::new();
+            for name in search_paths(&ast.libraries, &Value::Null).iter() {
+                paths.push_grown(Value::Str(name.to_str_lossy()));
+            }
+            out.push_grown(list_of(paths));
+            Ok(())
+        }
+        Builtin::Modulemeta => match input {
+            Value::Str(name) => {
+                out.push_grown(module_meta(&ast.libraries, name)?);
+                Ok(())
+            }
+            _ => Err(runtime("modulemeta input module name must be a string")),
+        },
+        Builtin::Length => length_into(input, out),
+        Builtin::Utf8bytelength => match input {
+            Value::Str(value) => {
+                out.push_grown(Value::Number(Number {
+                    text: u64_text(value.len() as u64),
+                }));
+                Ok(())
+            }
+            other => Err(runtime(&rt::text(&[
+                &describe(other),
+                &" only strings have UTF-8 byte length",
+            ]))),
+        },
+        Builtin::Keys => keys_into(input, true, out),
+        Builtin::KeysUnsorted => keys_into(input, false, out),
+        Builtin::Values => {
+            if !matches!(input, Value::Null) {
+                out.push_grown(clone_value(input));
+            };
+            Ok(())
+        }
+        Builtin::Type => {
+            out.push_grown(Value::Str(type_name(input)));
+            Ok(())
+        }
+        Builtin::Empty => Ok(()),
+        Builtin::Not => {
+            out.push_grown(Value::Bool(!truthy(input)));
+            Ok(())
+        }
+        Builtin::First => index_into(input, 0, false, out),
+        Builtin::Last => index_into(input, -1, false, out),
+        Builtin::Reverse => reverse_into(input, out),
+        Builtin::Sort => sorted_into(input, false, out),
+        Builtin::Unique => sorted_into(input, true, out),
+        Builtin::Min => minmax_into(input, End::First, out),
+        Builtin::Max => minmax_into(input, End::Last, out),
+        Builtin::Add => add_into(input, out),
+        Builtin::Tostring => {
+            tostring_into(input, out);
+            Ok(())
+        }
+        Builtin::Tonumber => tonumber_into(input, out),
+        Builtin::Toboolean => toboolean_into(input, out),
+        Builtin::Tojson => {
+            out.push_grown(Value::Str(to_json_text(input)));
+            Ok(())
+        }
+        Builtin::Fromjson => fromjson_into(ast, input, out),
+        Builtin::AsciiDowncase => ascii_case_into(input, true, out),
+        Builtin::AsciiUpcase => ascii_case_into(input, false, out),
+        Builtin::ToEntries => entries_into(ast, input, out),
+        Builtin::FromEntries => from_entries_into(input, out),
+        Builtin::Transpose => transpose_into(ast, input, out),
+        Builtin::Combinations => combinations_into(ast, input, None, out),
+        Builtin::Error => {
+            let msg: Str = error_message(&clone_value(input));
+            Err(raise_error_value(ast, clone_value(input), msg))
+        }
+        Builtin::Fromdate | Builtin::Fromdateiso8601 => fromdate_into(input, out),
+        Builtin::Todate | Builtin::Todateiso8601 => todate_into(input, out),
+        Builtin::Abs => abs_into(input, out),
+        Builtin::Floor => floor_into(input, false, out),
+        Builtin::Ceil => floor_into(input, true, out),
+        Builtin::Round => round_into(input, out),
+        Builtin::Explode => explode_into(input, out),
+        Builtin::Implode => implode_into(input, out),
+        Builtin::Trim => trim_into(input, TrimSide::Both, out),
+        Builtin::Ltrim => trim_into(input, TrimSide::Left, out),
+        Builtin::Rtrim => trim_into(input, TrimSide::Right, out),
+        Builtin::Any => any_all_into(ast, None, None, input, false, out),
+        Builtin::All => any_all_into(ast, None, None, input, true, out),
+        Builtin::Flatten => {
+            out.push_grown(flattened(input, -1.0)?);
+            Ok(())
+        }
+        Builtin::Arrays => {
+            type_select_into(TypePick::Arrays, input, out);
+            Ok(())
+        }
+        Builtin::Objects => {
+            type_select_into(TypePick::Objects, input, out);
+            Ok(())
+        }
+        Builtin::Iterables => {
+            type_select_into(TypePick::Iterables, input, out);
+            Ok(())
+        }
+        Builtin::Booleans => {
+            type_select_into(TypePick::Booleans, input, out);
+            Ok(())
+        }
+        Builtin::Numbers => {
+            type_select_into(TypePick::Numbers, input, out);
+            Ok(())
+        }
+        Builtin::Normals => {
+            type_select_into(TypePick::Normals, input, out);
+            Ok(())
+        }
+        Builtin::Finites => {
+            type_select_into(TypePick::Finites, input, out);
+            Ok(())
+        }
+        Builtin::Strings => {
+            type_select_into(TypePick::Strings, input, out);
+            Ok(())
+        }
+        Builtin::Nulls => {
+            type_select_into(TypePick::Nulls, input, out);
+            Ok(())
+        }
+        Builtin::Scalars => {
+            type_select_into(TypePick::Scalars, input, out);
+            Ok(())
+        }
+        Builtin::Recurse => recurse_all_into(ast, None, None, input, out),
+        Builtin::RecurseDown => recurse_all_into(ast, None, None, input, out),
+        Builtin::LeafPaths => paths_into_values(ast, None, true, input, out),
+        Builtin::Paths => paths_into_values(ast, None, false, input, out),
+        Builtin::Builtins => {
+            builtins_into(out);
+            Ok(())
+        }
+        Builtin::HaveDecnum => {
+            out.push_grown(Value::Bool(true));
+            Ok(())
+        }
+        Builtin::HaveLiteralNumbers => {
+            out.push_grown(Value::Bool(true));
+            Ok(())
+        }
+        Builtin::Nan => {
+            out.push_grown(number_of(f64::NAN));
+            Ok(())
+        }
+        Builtin::Infinite => {
+            out.push_grown(number_of(1.0 / 0.0));
+            Ok(())
+        }
+        Builtin::Isnan | Builtin::Isinfinite | Builtin::Isfinite | Builtin::Isnormal => {
+            predicate_into(b, input, out);
+            Ok(())
+        }
+        Builtin::Erf
+        | Builtin::Erfc
+        | Builtin::Lgamma
+        | Builtin::Gamma
+        | Builtin::LgammaR
+        | Builtin::Tgamma
+        | Builtin::J0
+        | Builtin::J1
+        | Builtin::Y0
+        | Builtin::Y1 => {
+            ensure_number(input)?;
+            out.push_grown(special_unary(b, as_f64(input)));
+            Ok(())
+        }
+        Builtin::Frexp
+        | Builtin::Modf
+        | Builtin::Acosh
+        | Builtin::Asinh
+        | Builtin::Atanh
+        | Builtin::Cosh
+        | Builtin::Sinh
+        | Builtin::Tanh
+        | Builtin::Exp10
+        | Builtin::Expm1
+        | Builtin::Log1p
+        | Builtin::Logb
+        | Builtin::Nearbyint
+        | Builtin::Rint
+        | Builtin::Significand => {
+            ensure_number(input)?;
+            out.push_grown(extra_unary(b, as_f64(input))?);
+            Ok(())
+        }
+        Builtin::Fabs
+        | Builtin::Trunc
+        | Builtin::Sqrt
+        | Builtin::Cbrt
+        | Builtin::Log
+        | Builtin::Log2
+        | Builtin::Log10
+        | Builtin::Exp
+        | Builtin::Exp2
+        | Builtin::Sin
+        | Builtin::Cos
+        | Builtin::Tan
+        | Builtin::Asin
+        | Builtin::Acos
+        | Builtin::Atan => math_unary_into(b, input, out),
+        Builtin::Debug => debug_into(ast, None, input, out),
+        Builtin::Stderr => {
+            stderr_into(ast, input, out);
+            Ok(())
+        }
+        Builtin::Halt => Err(halt_fault("0")),
+        Builtin::HaltError => {
+            let text: Str = halt_error_text_of(input);
+            if !text.is_empty() {
+                queue_diag(ast, &text);
+            }
+            Err(halt_fault("5"))
+        }
+        Builtin::Now => {
+            now_into(out);
+            Ok(())
+        }
+        Builtin::Gmtime | Builtin::Localtime => gmtime_into(b, input, out),
+        Builtin::Mktime => mktime_into(input, out),
+        _ => Err(runtime("this builtin needs an argument")),
+    }
+}
+
+pub(crate) fn run_with_arg(
+    ast: &mut Ast,
+    b: Builtin,
+    arg: NodeId,
+    input: &Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    match b {
+        Builtin::Select => select_by_into(ast, arg, input, out),
+        Builtin::Map => map_by_into(ast, arg, input, out),
+        Builtin::MapValues => map_values_into(ast, arg, input, out),
+        Builtin::SortBy => by_key_into(ast, arg, input, ByMode::Sort, out),
+        Builtin::UniqueBy => by_key_into(ast, arg, input, ByMode::Unique, out),
+        Builtin::GroupBy => by_key_into(ast, arg, input, ByMode::Group, out),
+        Builtin::MinBy => minmax_by_into(ast, arg, input, End::First, out),
+        Builtin::MaxBy => minmax_by_into(ast, arg, input, End::Last, out),
+        // `first(f)` is jq's `limit(1; f)`: one cap, one stopping rule, one implementation.
+        Builtin::First => first_by_into(ast, arg, input, out),
+        Builtin::Last => stream_item(ast, arg, input, StreamPick::Last, out),
+        Builtin::Walk => walk_by_into(ast, arg, input, out),
+        Builtin::Combinations => combinations_by_into(ast, arg, input, out),
+        Builtin::Isempty => isempty_by_into(ast, arg, input, out),
+        Builtin::Repeat => repeat_by_into(ast, arg, input, out),
+        Builtin::Any => any_all_into(ast, None, Some(arg), input, false, out),
+        Builtin::All => any_all_into(ast, None, Some(arg), input, true, out),
+        Builtin::WithEntries => with_entries_into(ast, arg, input, out),
+        Builtin::InStream => in_stream_into(ast, arg, None, input, out),
+        Builtin::IndexStream => index_stream_into(ast, None, arg, input, out),
+        Builtin::Path => named_paths_into(ast, arg, input, out),
+        Builtin::Pick => pick_into(ast, arg, input, out),
+        Builtin::Recurse => recurse_all_into(ast, Some(arg), None, input, out),
+        Builtin::Paths => paths_into_values(ast, Some(arg), false, input, out),
+        Builtin::Debug => debug_into(ast, Some(arg), input, out),
+        Builtin::HaltError => {
+            let mut codes: Vec<Value> = Vec::new();
+            eval_limited_buf(ast, arg, input, Some(1), &mut codes)?;
+            if !codes.is_empty() {
+                let code: Str = halt_code_text(input, &codes[0])?;
+                let text: Str = halt_error_text_of(input);
+                if !text.is_empty() {
+                    queue_diag(ast, &text);
+                }
+                return Err(halt_fault(&code));
+            };
+            Ok(())
+        }
+        Builtin::Add => add_by_into(ast, arg, input, out),
+        Builtin::TruncateStream | Builtin::Fromstream => events_into(ast, b, arg, input, out),
+        Builtin::Error => error_by_into(ast, arg, input, out),
+        _ => {
+            if let Node::Literal(value) = &ast.nodes[arg.raw as usize] {
+                out.push_grown(apply_one(b, input, value)?);
                 return Ok(());
             }
-            pools = vec![p; n];
+            let mut values = Vec::new();
+            eval_into(ast, arg, input, &mut values)?;
+            for i in 0..values.len() as u64 {
+                out.push_grown(apply_one(b, input, &values[i as usize])?);
+            }
+            Ok(())
         }
-        (None, Value::Arr(a)) => {
-            for x in a.iter() {
-                let p = pool(x)?;
-                if p.is_empty() {
-                    return Ok(());
+    }
+}
+
+/// Ordinary one-argument functions apply to a single argument value.
+/// A generator argument resumes this very same operation in `apply_argument`;
+/// no function needs its own collector or a second streaming implementation.
+pub(crate) fn apply_one(op: Builtin, input: &Value, arg: &Value) -> Result<Value, Fault> {
+    match op {
+        Builtin::Has => Ok(Value::Bool(has_single(input, arg)?)),
+        Builtin::In => Ok(Value::Bool(has_single(arg, input)?)),
+        Builtin::Contains => Ok(Value::Bool(contains_single(input, arg)?)),
+        Builtin::Inside => Ok(Value::Bool(contains_single(arg, input)?)),
+        Builtin::Ltrimstr | Builtin::Rtrimstr | Builtin::Trimstr => trimstr_apply(op, input, arg),
+        Builtin::Startswith | Builtin::Endswith | Builtin::Split => {
+            if let Value::Str(s) = input
+                && let Value::Str(t) = arg
+            {
+                if matches!(op, Builtin::Split) {
+                    return Ok(split_to_list(s, t));
                 }
-                pools.push(Rc::new(p));
+                return Ok(Value::Bool(if matches!(op, Builtin::Startswith) {
+                    s.starts_with(&**t)
+                } else {
+                    s.ends_with(&**t)
+                }));
+            }
+            if matches!(op, Builtin::Split) {
+                return Err(runtime("split input and separator must be strings"));
+            }
+            let name = builtin_name(op);
+            Err(runtime(&rt::text(&[&name, &"() requires string inputs"])))
+        }
+        Builtin::Format => format_value(input, arg),
+        Builtin::Getpath => get_path_value(input, arg),
+        Builtin::Delpaths => remove_paths(input, arg),
+        Builtin::Nth => subscript(input, arg),
+        Builtin::Join => join_value(input, arg),
+        Builtin::Bsearch => bsearch(input, arg),
+        Builtin::Indices | Builtin::Index | Builtin::Rindex => search_value(op, input, arg),
+        Builtin::Strptime | Builtin::Strftime | Builtin::Strflocaltime => {
+            time_apply(op, input, arg)
+        }
+        Builtin::Flatten => flattened(input, flatten_depth(input, arg)?),
+        _ => Err(runtime("internal: invalid value argument")),
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ByMode {
+    Sort,
+    Unique,
+    Group,
+}
+
+pub(crate) fn value_noun(v: &Value) -> Str {
+    match v {
+        Value::Null => Str::lit("null"),
+        Value::Bool(..) => Str::lit("a boolean"),
+        Value::Number(..) => Str::lit("a number"),
+        Value::Str(..) => Str::lit("a string"),
+        Value::List(..) => Str::lit("an array"),
+        Value::Object { .. } => Str::lit("an object"),
+    }
+}
+
+pub(crate) fn split_to_list(s: &str, sep: &str) -> Value {
+    let mut out: Vec<Value> = Vec::new();
+    if s.is_empty() {
+        return Value::List(out);
+    }
+    if sep.is_empty() {
+        buf_reserve(&mut out, s.len() as u64);
+        let mut i: u64 = 0;
+        while i < s.len() as u64 {
+            let w: u64 = rt::text::scalar_len(s.as_bytes()[i as usize]);
+            let end: u64 = if i + w < s.len() as u64 {
+                i + w
+            } else {
+                s.len() as u64
+            };
+            out.push_grown(Value::Str(Str::from(&s[i as usize..end as usize])));
+            i = end;
+        }
+        return Value::List(out);
+    }
+    let mut parts: Vec<Str> = rt::text::split(s, sep);
+    let n: u64 = parts.len() as u64;
+    buf_reserve(&mut out, n);
+    for i in 0..n {
+        out.push_grown(Value::Str(std::mem::replace(
+            &mut parts[i as usize],
+            Str::new(),
+        )));
+    }
+    Value::List(out)
+}
+
+pub(crate) fn entry_obj(key: Value, val: Value) -> Value {
+    let mut k: Vec<Str> = Vec::new();
+    buf_reserve(&mut k, 2);
+    let mut v: Vec<Value> = Vec::new();
+    buf_reserve(&mut v, 2);
+    k.push_grown(Str::lit("key"));
+    v.push_grown(key);
+    k.push_grown(Str::lit("value"));
+    v.push_grown(val);
+    object_of(k, v)
+}
+
+// ---------------------------------------------------------------- arithmetic
+pub(crate) fn value_add(a: &Value, b: &Value) -> Result<Value, Fault> {
+    match a {
+        Value::Null => Ok(clone_value(b)),
+        Value::Number(av) => match b {
+            Value::Null => Ok(clone_value(a)),
+            Value::Number(bv) => match int_text_sum(&av.text, &bv.text, false) {
+                Some(exact) => Ok(exact),
+                None => Ok(number_of(text_f64(&av.text) + text_f64(&bv.text))),
+            },
+            _ => Err(arithmetic_fault(a, b, "added")),
+        },
+        Value::Str(av) => match b {
+            Value::Null => Ok(clone_value(a)),
+            Value::Str(bv) => Ok(Value::Str(rt::str_concat(av, bv))),
+            _ => Err(arithmetic_fault(a, b, "added")),
+        },
+        Value::List(ai) => match b {
+            Value::Null => Ok(clone_value(a)),
+            Value::List(bi) => {
+                let mut out: Vec<Value> = Vec::new();
+                buf_reserve(&mut out, ai.len() as u64 + bi.len() as u64);
+                for i in 0..ai.len() as u64 {
+                    out.push_grown(clone_value(&ai[i as usize]));
+                }
+                for i in 0..bi.len() as u64 {
+                    out.push_grown(clone_value(&bi[i as usize]));
+                }
+                Ok(Value::List(out))
+            }
+            _ => Err(arithmetic_fault(a, b, "added")),
+        },
+        Value::Object { .. } => match b {
+            Value::Null => Ok(clone_value(a)),
+            Value::Object { .. } => Ok(merge_objects(a, b)),
+            _ => Err(arithmetic_fault(a, b, "added")),
+        },
+        Value::Bool(..) => match b {
+            Value::Null => Ok(clone_value(a)),
+            _ => Err(arithmetic_fault(a, b, "added")),
+        },
+    }
+}
+
+/// `a + b` that keeps `a`'s buffer instead of copying it: an array's items are appended to it,
+/// an object's members merged into it, and a string or number added the way `value_add` does.
+/// A `reduce` accumulator is the one owner of `a`, so this is where `reduce ... (. + [x])` stops
+/// being quadratic.
+pub(crate) fn value_add_owned(mut a: Value, mut b: Value) -> Result<Value, Fault> {
+    // Append directly into an owned left string (e.g. `reduce .[] as $x (""; . + $x)`) instead of
+    // reallocating via `av.concat(bv)` on every step; also reuse `a` on `str + null`.
+    if matches!(a, Value::Str(_)) {
+        if matches!(b, Value::Null) {
+            return Ok(a);
+        }
+        if matches!(b, Value::Str(_)) {
+            let Value::Str(left) = &mut a else {
+                return Ok(Value::Null);
+            };
+            let mut left = rt::deep::take(left);
+            let Value::Str(right) = &mut b else {
+                return Ok(Value::Str(left));
+            };
+            let right = rt::deep::take(right);
+            if !right.is_empty() {
+                left.push_str(&right);
+            }
+            return Ok(Value::Str(left));
+        }
+        return value_add(&a, &b);
+    }
+    // Every remaining non-list/non-object sum goes through `value_add`, checked before the match so
+    // no arm borrows `a` a second time.
+    if !matches!(a, Value::List(_)) && !matches!(a, Value::Object(_)) {
+        return value_add(&a, &b);
+    }
+    if matches!(b, Value::Null) {
+        return Ok(a);
+    }
+    if kind_rank(&a) != kind_rank(&b) {
+        return Err(arithmetic_fault(&a, &b, "added"));
+    }
+    if matches!(a, Value::List(_))
+        && let Value::List(more) = &b
+        && more.is_empty()
+    {
+        return Ok(a);
+    }
+    if matches!(a, Value::Object(_))
+        && let Value::Object(JsonObj {
+            keys: more_keys, ..
+        }) = &b
+        && more_keys.is_empty()
+    {
+        return Ok(a);
+    }
+    match &mut a {
+        Value::List(items) => {
+            let items = rt::deep::take(items);
+            match &mut b {
+                Value::List(more) => {
+                    let more = rt::deep::take(more);
+                    let mut out: Vec<Value> = items;
+                    move_buf_into(more, &mut out);
+                    Ok(list_of(out))
+                }
+                Value::Null => Ok(list_of(items)),
+                _ => Err(runtime("Invalid add operands")),
             }
         }
-        (None, v) => {
-            if !is_empty(v)? {
-                paths::step(v.clone(), &Value::Int(0), false)?;
+        Value::Object(aobj) => {
+            let aobj = rt::deep::take(aobj);
+            match &mut b {
+                Value::Object(bobj) => {
+                    let bobj = rt::deep::take(bobj);
+                    let mut acc: ObjAccum = ObjAccum::from_json_obj(aobj);
+                    let more_keys = bobj.keys;
+                    let mut more_values = bobj.values;
+                    for i in 0..more_keys.len() as u64 {
+                        acc.set(&more_keys[i as usize], take_slot_null(&mut more_values, i));
+                    }
+                    drop_value_iter(list_of(more_values));
+                    Ok(acc.into_value())
+                }
+                Value::Null => Ok(Value::Object(aobj)),
+                _ => Err(runtime("Invalid add operands")),
             }
+        }
+        // The shape check above lets only these two through.
+        _ => Err(runtime("internal: a scalar reached the owned add")),
+    }
+}
+
+/// Parses a plain or computed (`+`-prefixed) JSON integer within `[-EXACT_INT_MAX, EXACT_INT_MAX]`
+/// (`±2^53`), where `f64` representation is exact so literal and computed forms agree with `i64`
+/// equality under `number_eq`.
+#[inline]
+pub(crate) fn exact_int_key(text: &str) -> Option<i64> {
+    let body: &str = if !text.is_empty() && text.as_bytes()[0] == 43 {
+        &text[1..text.len()]
+    } else {
+        text
+    };
+    match canon_i64_text(body) {
+        Some(n) if n >= -EXACT_INT_MAX && n <= EXACT_INT_MAX => Some(n),
+        _ => None,
+    }
+}
+
+pub(crate) fn value_sub(a: &Value, b: &Value) -> Result<Value, Fault> {
+    match a {
+        Value::Number(av) => match b {
+            Value::Number(bv) => match int_text_sum(&av.text, &bv.text, true) {
+                Some(exact) => Ok(exact),
+                None => Ok(number_of(text_f64(&av.text) - text_f64(&bv.text))),
+            },
+            _ => Err(arithmetic_fault(a, b, "subtracted")),
+        },
+        Value::List(ai) => match b {
+            Value::List(bi) => {
+                let mut out: Vec<Value> = Vec::new();
+                buf_reserve(&mut out, ai.len() as u64);
+                if bi.is_empty() {
+                    for i in 0..ai.len() as u64 {
+                        out.push_grown(clone_value(&ai[i as usize]));
+                    }
+                    return Ok(Value::List(out));
+                }
+                if bi.len() as u64 >= OBJ_MAP_THRESHOLD && ai.len() as u64 >= OBJ_MAP_THRESHOLD {
+                    let mut all_scalar: bool = true;
+                    let mut has_null: bool = false;
+                    let mut has_false: bool = false;
+                    let mut has_true: bool = false;
+                    let mut str_count: u64 = 0;
+                    let mut int_count: u64 = 0;
+                    for k in 0..bi.len() as u64 {
+                        match &bi[k as usize] {
+                            Value::Null => {
+                                has_null = true;
+                            }
+                            Value::Bool(bv) => {
+                                if *bv {
+                                    has_true = true;
+                                } else {
+                                    has_false = true;
+                                }
+                            }
+                            Value::Str(..) => {
+                                str_count += 1;
+                            }
+                            Value::Number(nv) => {
+                                if matches!(exact_int_key(&nv.text), Some(_)) {
+                                    int_count += 1;
+                                } else {
+                                    all_scalar = false;
+                                    break;
+                                }
+                            }
+                            Value::List(..) | Value::Object(_) => {
+                                all_scalar = false;
+                                break;
+                            }
+                        }
+                    }
+                    if all_scalar {
+                        let mut strs: Map<Str, bool> =
+                            rt::Map::<Str, bool>::with_capacity(str_count * 2);
+                        let mut ints: Set<i64> = rt::Set::<i64>::with_capacity(int_count * 2);
+                        for k in 0..bi.len() as u64 {
+                            match &bi[k as usize] {
+                                Value::Str(s) => strs.insert_str_view(s, true),
+                                Value::Number(nv) => {
+                                    if let Some(n) = exact_int_key(&nv.text) {
+                                        let _ = ints.insert(n);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        for i in 0..ai.len() as u64 {
+                            let el = &ai[i as usize];
+                            let drop: bool = match el {
+                                Value::Null => has_null,
+                                Value::Bool(bv) => {
+                                    if *bv {
+                                        has_true
+                                    } else {
+                                        has_false
+                                    }
+                                }
+                                Value::Str(s) => {
+                                    str_count > 0 && matches!(strs.lookup_str(s), Some(_))
+                                }
+                                Value::Number(nv) => {
+                                    if int_count == 0 {
+                                        false
+                                    } else {
+                                        match exact_int_key(&nv.text) {
+                                            Some(n) => ints.contains(&n),
+                                            _ => {
+                                                // Non-canonical / float / |n| > 2^53: preserve exact `number_eq` semantics.
+                                                'find_15: {
+                                                    for k in 0..bi.len() as u64 {
+                                                        if let Value::Number(bv) = &bi[k as usize]
+                                                            && number_eq(&nv.text, &bv.text)
+                                                        {
+                                                            break 'find_15 true;
+                                                        }
+                                                    }
+                                                    false
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Value::List(..) | Value::Object(_) => false,
+                            };
+                            if !drop {
+                                out.push_grown(clone_value(el));
+                            }
+                        }
+                        return Ok(Value::List(out));
+                    }
+                }
+                for i in 0..ai.len() as u64 {
+                    let mut drop: bool = false;
+                    for k in 0..bi.len() as u64 {
+                        if value_eq(&ai[i as usize], &bi[k as usize]) {
+                            drop = true;
+                            break;
+                        }
+                    }
+                    if !drop {
+                        out.push_grown(clone_value(&ai[i as usize]));
+                    }
+                }
+                Ok(Value::List(out))
+            }
+            _ => Err(arithmetic_fault(a, b, "subtracted")),
+        },
+        _ => Err(arithmetic_fault(a, b, "subtracted")),
+    }
+}
+
+pub(crate) fn value_mul(a: &Value, b: &Value) -> Result<Value, Fault> {
+    match a {
+        Value::Number(av) => match b {
+            Value::Number(bv) => Ok(int_text_mul(&av.text, &bv.text)
+                .unwrap_or_else(|| number_of(text_f64(&av.text) * text_f64(&bv.text)))),
+            Value::Str(bv) => repeat_str(bv, text_f64(&av.text)),
+            _ => Err(arithmetic_fault(a, b, "multiplied")),
+        },
+        Value::Str(av) => match b {
+            Value::Number(bv) => repeat_str(av, text_f64(&bv.text)),
+            _ => Err(arithmetic_fault(a, b, "multiplied")),
+        },
+        Value::Object { .. } => match b {
+            Value::Object { .. } => Ok(deep_merge(a, b)),
+            _ => Err(arithmetic_fault(a, b, "multiplied")),
+        },
+        _ => Err(arithmetic_fault(a, b, "multiplied")),
+    }
+}
+
+pub(crate) fn value_div(a: &Value, b: &Value) -> Result<Value, Fault> {
+    match a {
+        Value::Number(av) => match b {
+            Value::Number(bv) => {
+                let y: f64 = text_f64(&bv.text);
+                if y == 0.0 {
+                    return Err(arithmetic_fault(
+                        a,
+                        b,
+                        "divided because the divisor is zero",
+                    ));
+                }
+                Ok(number_of(text_f64(&av.text) / y))
+            }
+            _ => Err(arithmetic_fault(a, b, "divided")),
+        },
+        Value::Str(av) => match b {
+            Value::Str(bv) => Ok(split_to_list(av, bv)),
+            _ => Err(arithmetic_fault(a, b, "divided")),
+        },
+        _ => Err(arithmetic_fault(a, b, "divided")),
+    }
+}
+
+/// Saturates a non-NaN `f64` into `[i64.MIN, i64.MAX]` before `to_i64()` so huge floats and
+/// infinities never trigger LLVM `fptosi` poison and match jq 1.7's `intmax_t` `%` saturation.
+pub(crate) fn f64_mod_i64(v: f64) -> i64 {
+    if v >= 9223372036854775808.0 {
+        return 9223372036854775807;
+    }
+    if v <= -9223372036854775808.0 {
+        return 0 - 9223372036854775807 - 1;
+    }
+    v as i64
+}
+
+pub(crate) fn value_mod(a: &Value, b: &Value) -> Result<Value, Fault> {
+    if matches!(a, Value::Number(_)) && matches!(b, Value::Number(_)) {
+        // jq 1.7 returns NaN (type "number", prints as null) for NaN operands, truncates finite
+        // sides to `intmax_t` (so zero remainder is always `0`, never `-0`), and yields `0` for
+        // `i64.MIN % -1`.
+        let x: f64 = as_f64(a);
+        let y: f64 = as_f64(b);
+        if x.is_nan() || y.is_nan() {
+            return Ok(number_of(f64::NAN));
+        }
+        let d: i64 = f64_mod_i64(y);
+        if d == 0 {
+            return Err(arithmetic_fault(
+                a,
+                b,
+                "divided (remainder) because the divisor is zero",
+            ));
+        }
+        let n: i64 = f64_mod_i64(x);
+        let r: i64 = if d == -1 { 0 } else { n % d };
+        return Ok(number_of(r as f64));
+    }
+    Err(arithmetic_fault(a, b, "divided (remainder)"))
+}
+
+/// How large a repeated string may grow before it is refused (`INT32_MAX`, matching jq 1.7's
+/// `"Repeat string result too long"` on `"a" * 2147483648` and `"ab" * 1073741824`).
+pub(crate) const REPEAT_LIMIT: u64 = 2147483647;
+
+/// `s * n`: jq answers null for a negative multiplier, keeps zero and the empty string free, and
+/// refuses a result past `REPEAT_LIMIT`. Uses `std.text.repeat` (word fill / doubling copy).
+pub(crate) fn repeat_str(s: &str, times: f64) -> Result<Value, Fault> {
+    if times.is_nan() || times < 0.0 {
+        return Ok(Value::Null);
+    }
+    if s.is_empty() || times < 1.0 {
+        return Ok(Value::Str(Str::new()));
+    }
+    if times >= 9223372036854775808.0 {
+        return Err(runtime("Repeat string result too long"));
+    }
+    let count: u64 = times as i64 as u64;
+    if count > REPEAT_LIMIT / s.len() as u64 {
+        return Err(runtime("Repeat string result too long"));
+    }
+    Ok(Value::Str(rt::text::repeat(s, count)))
+}
+
+/// jq's object `+`: the right side's members replace the left's in place, new keys join at the
+/// end; O(M + N) via `ObjAccum`.
+pub(crate) fn merge_objects(a: &Value, b: &Value) -> Value {
+    let mut acc: ObjAccum = ObjAccum::from_value(a);
+    match b {
+        Value::Object(JsonObj { keys, values, .. }) => {
+            for i in 0..keys.len() as u64 {
+                acc.set(&keys[i as usize], clone_value(&values[i as usize]));
+            }
+        }
+        _ => {}
+    }
+    acc.into_value()
+}
+
+#[derive(Debug)]
+pub(crate) struct MergeFrame {
+    pub acc: ObjAccum,
+    pub bk: Vec<Str>,
+    pub bv: Vec<Value>,
+    pub at: u64,
+    pub slot: u64,
+}
+
+pub(crate) fn merge_frame_of(
+    acc: ObjAccum,
+    bk: Vec<Str>,
+    bv: Vec<Value>,
+    at: u64,
+    slot: u64,
+) -> MergeFrame {
+    MergeFrame {
+        acc,
+        bk,
+        bv,
+        at,
+        slot,
+    }
+}
+
+pub(crate) fn accum_of_owned(v: Value) -> ObjAccum {
+    take_object_accum(v)
+}
+
+/// Extracts `(keys, values)` from an owned `.Object` into `out_k` / `out_v` and returns `true`
+/// AFTER `v` is dropped, so the extracted buffers keep `rc == 1` (zero COW deep-clones on mutation).
+pub(crate) fn unpack_object_owned(
+    mut v: Value,
+    out_k: &mut Vec<Vec<Str>>,
+    out_v: &mut Vec<Vec<Value>>,
+) -> bool {
+    match &mut v {
+        Value::Object(obj) => {
+            let obj = rt::deep::take(obj);
+            let ks = obj.keys;
+            let vs = obj.values;
+            out_k.push_grown(ks);
+            out_v.push_grown(vs);
+            true
+        }
+        Value::List(items) => {
+            let items = rt::deep::take(items);
+            drop_value_iter(list_of(items));
+            false
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn merge_scan_rhs(
+    acc: ObjAccum,
+    keys: Vec<Str>,
+    values: Vec<Value>,
+    start_at: u64,
+    stack: &mut Vec<MergeFrame>,
+    handoff: &mut Vec<Value>,
+) -> bool {
+    let mut a = acc;
+    let bk = keys;
+    let mut bv = values;
+    let mut idx = start_at;
+    while idx < bk.len() as u64 {
+        let key = &bk[idx as usize];
+        let incoming = take_slot_null(&mut bv, idx);
+        idx += 1;
+        match a.find_pos(key) {
+            Some(pos) => {
+                if matches!(a.values[pos as usize], Value::Object(_))
+                    && matches!(incoming, Value::Object(_))
+                {
+                    let existing = take_slot(&mut a.values, pos);
+                    stack.push_grown(merge_frame_of(a, bk, bv, idx, pos));
+                    handoff.push_grown(existing);
+                    handoff.push_grown(incoming);
+                    return true;
+                } else {
+                    let old = take_slot(&mut a.values, pos);
+                    drop_value_iter(old);
+                    put_slot(&mut a.values, pos, incoming);
+                }
+            }
+            None => a.set(key, incoming),
         }
     }
-    let mut at = vec![0; pools.len()];
+    drop_value_iter(object_of(bk, bv));
+    handoff.push_grown(a.into_value());
+    false
+}
+
+pub(crate) fn deep_merge_owned(a: Value, b: Value) -> Value {
+    let mut stack: Vec<MergeFrame> = Vec::new();
+    let mut handoff = Vec::new();
+    let mut kbox: Vec<Vec<Str>> = Vec::new();
+    let mut vbox: Vec<Vec<Value>> = Vec::new();
+    let mut cur_a = a;
+    let mut cur_b = b;
     loop {
-        let row = pools.iter().zip(&at).map(|(p, i)| p[*i].clone());
-        out(Value::arr(row.collect()))?;
-        let mut i = pools.len();
-        while i > 0 && at[i - 1] + 1 == pools[i - 1].len() {
-            i -= 1;
-            at[i] = 0;
+        let acc = accum_of_owned(cur_a);
+        cur_a = Value::Null;
+        let has_rhs = unpack_object_owned(cur_b, &mut kbox, &mut vbox);
+        cur_b = Value::Null;
+        if has_rhs {
+            let rk = kbox.pop().expect("pop of an empty buffer");
+            let rv = vbox.pop().expect("pop of an empty buffer");
+            if merge_scan_rhs(acc, rk, rv, 0, &mut stack, &mut handoff) {
+                cur_b = handoff.pop().expect("pop of an empty buffer");
+                cur_a = handoff.pop().expect("pop of an empty buffer");
+                continue;
+            }
+        } else {
+            handoff.push_grown(acc.into_value());
         }
-        if i == 0 {
-            return Ok(());
+        let mut merged = handoff.pop().expect("pop of an empty buffer");
+        let mut stepped = false;
+        while !stack.is_empty() {
+            let top = stack.pop().expect("pop of an empty buffer");
+            let mut parent_acc = top.acc;
+            let bk = top.bk;
+            let bv = top.bv;
+            put_slot(&mut parent_acc.values, top.slot, merged);
+            if top.at >= bk.len() as u64 {
+                merged = parent_acc.into_value();
+                continue;
+            }
+            if merge_scan_rhs(parent_acc, bk, bv, top.at, &mut stack, &mut handoff) {
+                cur_b = handoff.pop().expect("pop of an empty buffer");
+                cur_a = handoff.pop().expect("pop of an empty buffer");
+                merged = Value::Null;
+                stepped = true;
+                break;
+            }
+            merged = handoff.pop().expect("pop of an empty buffer");
         }
-        at[i - 1] += 1;
+        if !stepped {
+            return merged;
+        }
     }
 }
 
-fn event_at(e: &Value, i: i64) -> R<Value> {
-    Ok(paths::step(e.clone(), &Value::Int(i), false)?.unwrap_or(Value::Null))
+pub(crate) fn deep_merge_at(a: &Value, b: &Value, depth: u64) -> Value {
+    if depth >= 4 {
+        return deep_merge_owned(clone_value(a), clone_value(b));
+    }
+    let mut acc: ObjAccum = ObjAccum::from_value(a);
+    match b {
+        Value::Object(JsonObj { keys, values, .. }) => {
+            for i in 0..keys.len() as u64 {
+                let key = &keys[i as usize];
+                let incoming = &values[i as usize];
+                match acc.find_pos(key) {
+                    Some(pos) => {
+                        let existing = &acc.values[pos as usize];
+                        if matches!(existing, Value::Object(_))
+                            && matches!(incoming, Value::Object(_))
+                        {
+                            let merged: Value = deep_merge_at(existing, incoming, depth + 1);
+                            acc.values[pos as usize] = merged;
+                        } else {
+                            acc.values[pos as usize] = clone_value(incoming);
+                        }
+                    }
+                    None => acc.set(key, clone_value(incoming)),
+                }
+            }
+        }
+        _ => {}
+    }
+    acc.into_value()
 }
 
-fn is_len(v: &Value, n: i64) -> R<bool> {
-    Ok(value::eq(&length(v)?, &Value::Num(n as f64)))
-}
-
-/// One step of `fromstream`: a completed top-level value, if this event closes one.
-pub fn from_event(partial: &mut Option<Value>, e: &Value) -> R<Option<Value>> {
-    let path = event_at(e, 0)?;
-    let leaf = is_len(e, 2)?;
-    if leaf {
-        let Value::Arr(p) = &path else {
-            return fail("Path must be specified as an array");
-        };
-        let base = partial.take().unwrap_or(Value::Null);
-        *partial = Some(paths::set(base, p, event_at(e, 1)?)?);
-    }
-    if !is_len(&path, if leaf { 0 } else { 1 })? {
-        return Ok(None);
-    }
-    Ok(Some(partial.take().unwrap_or(Value::Null)))
-}
-
-pub fn truncate_event(depth: &Value, e: &Value) -> R<Option<Value>> {
-    let path = event_at(e, 0)?;
-    if value::cmp(&length(&path)?, depth, Rule::Total) != Ordering::Greater {
-        return Ok(None);
-    }
-    let key = paths::slice_key(depth.clone(), Value::Null);
-    let rest = paths::step(path, &key, false)?.unwrap_or(Value::Null);
-    Ok(Some(paths::set(e.clone(), &[Value::Int(0)], rest)?))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn merge_sort_is_stable_and_survives_an_inconsistent_order() {
-        let mut v: Vec<(u32, usize)> = (0..200).map(|i| ((i * 7 % 13) as u32, i)).collect();
-        let mut want = v.clone();
-        want.sort_by_key(|x| x.0);
-        stable_sort(&mut v, |a, b| a.0.cmp(&b.0));
-        assert_eq!(v, want);
-        let mut w: Vec<u32> = (0..100).rev().collect();
-        stable_sort(&mut w, |_, _| Ordering::Greater);
-        assert_eq!(w.len(), 100);
-    }
+/// jq's object `*`: objects merge key by key, and two objects under the same key merge again;
+/// O(M + N) per level via `ObjAccum`.
+pub(crate) fn deep_merge(a: &Value, b: &Value) -> Value {
+    deep_merge_at(a, b, 0)
 }

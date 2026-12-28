@@ -58,20 +58,33 @@ fn an_early_close_keeps_the_result_of_a_check() {
     assert_eq!(unread(d.path(), &["-c", "list"]), Some(1));
 }
 
+/// As in Blood: the row of a file that is done waits for the input behind it.
 #[test]
-fn rows_before_a_blocking_input_are_written_first() {
-    use std::io::Read;
+fn rows_come_out_after_an_input_that_is_still_open() {
+    use std::os::fd::AsRawFd;
     let d = dir(&[("a", b"abc")]);
     let mut c = hhash(d.path(), &["a", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut row = vec![0; 68];
-    c.stdout.as_mut().unwrap().read_exact(&mut row).unwrap();
-    assert_eq!(row, format!("{ABC}  a\n").as_bytes());
-    drop(c.stdin.take());
-    assert!(c.wait().unwrap().success());
+    // More than a pipe holds: once all of it is written, the program is reading this input, and `a` is done.
+    let mut input = c.stdin.take().unwrap();
+    input.write_all(&vec![b'x'; 4 << 20]).unwrap();
+    let mut out = libc::pollfd {
+        fd: c.stdout.as_ref().unwrap().as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: `out` is one live entry, and the call waits for nothing.
+    assert_eq!(unsafe { libc::poll(&mut out, 1, 0) }, 0);
+    drop(input);
+    let o = c.wait_with_output().unwrap();
+    let rows: Vec<&[u8]> = o.stdout.split_inclusive(|&b| b == b'\n').collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0], format!("{ABC}  a\n").as_bytes());
+    assert!(rows[1].ends_with(b"  -\n"));
+    assert!(o.status.success());
 }
 
 #[test]

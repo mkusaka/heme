@@ -6,23 +6,25 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+autobins = false
+
+[lib]
+path = "src/root.rs"
+doctest = false
 
 [[bin]]
 name = "hbench"
-path = "src/main.rs"
+path = "src/bin.rs"
 
 [dependencies]
-heme-blake3 = { path = "../heme-blake3", version = "0.1.0" }
-heme-math = { path = "../heme-math", version = "0.1.0" }
+heme-binfmt = { path = "../heme-binfmt", version = "0.1.0" }
+heme-cli = { path = "../heme-cli", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
 libc = "0.2"
-serde = { version = "1", features = ["derive"] }
-# Saved reports must read back as the numbers that were written.
-serde_json = { version = "1", features = ["float_roundtrip"] }
-sha2 = "0.11"
-unicode-width = "0.2"
 
 [dev-dependencies]
 blake3 = "1.8"
+serde_json = "1"
 tempfile = "3"
 
 [lints]

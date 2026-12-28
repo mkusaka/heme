@@ -1,152 +1,88 @@
-//! hbench: a Rust port of Blood's bbench, a statistical benchmark runner for command lines.
-mod binary;
-mod binfmt;
-mod cli;
-mod compare;
-mod exec;
-mod fmt;
-mod host;
-mod hw;
-mod ingest;
-mod inspect;
-mod isa;
-mod judge;
-mod ldd;
-mod lock;
-mod opt;
-mod parity;
-mod report;
-mod rng;
-mod schedule;
-mod shell;
-mod startup;
-mod stats;
-mod suite;
-#[cfg(test)]
-mod tests;
-mod types;
-mod welch;
+//! `apps/bbench/main.blood`.
+use crate::*;
 
-use crate::binary::os_text;
-use crate::cli::Color;
-use crate::opt::Stop;
-use std::io::{ErrorKind, IsTerminal, Write};
-use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-
-/// Arguments as UTF-8, or a message naming the first bad byte.
-fn words() -> Result<Vec<String>, String> {
-    let mut out = vec![];
-    for (i, a) in std::env::args_os().skip(1).enumerate() {
-        out.push(String::from_utf8(a.into_vec()).map_err(|e| {
-            let (at, b) = (e.utf8_error().valid_up_to(), e.as_bytes());
-            // The offending byte is the one that breaks the sequence, not its lead byte.
-            let at = at
-                + match e.utf8_error().error_len() {
-                    Some(n) if n > 1 => n,
-                    Some(_) if b.len() > at + 1 && matches!(b[at], 0xc2..=0xf4) => 1,
-                    Some(_) => 0,
-                    None => b.len() - at,
-                };
-            let bad = b.get(at).copied().unwrap_or(0);
-            format!(
-                "argument {} is not valid UTF-8 (byte {at}: 0x{bad:02x})",
-                i + 1
-            )
-        })?);
-    }
-    Ok(out)
+pub(crate) fn write_artifact_file(path: &str, content: &str, flag_name: &str) -> Result<(), Str> {
+let raw: Vec<u8> = content.as_bytes().to_vec();
+match 'try_1: {
+match rt::fs_ops::ensure_parent(path) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
+match rt::fs_ops::write_atomic(path, &raw) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
+Ok(Ok(()))
+} { Ok(v) => v, Err(Errno { code }) => Err(rt::text(&[&"failed writing ", &flag_name, &" '", &path, &"': ", &rt::Errno::message(Errno { code })])), }
 }
 
-/// Writes to stdout. A reader that hung up is a quiet success.
-fn print(text: &str) -> Result<(), u8> {
-    match startup::stdout().and_then(|mut o| o.write_all(text.as_bytes())) {
-        Err(e) if e.kind() != ErrorKind::BrokenPipe => {
-            eprintln!("hbench: <stdout>: {}", os_text(&e));
-            Err(2)
-        }
-        _ => Ok(()),
-    }
+pub fn exec_raw(raw: &[Bytes]) -> u8 {
+let words: Vec<Str> = match heme_cli::decode_words(raw) { Ok(v) => v, Err(err) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: ", &err.message()]));
+return 2;
+}, };
+exec_words(&words)
 }
 
-/// Replaces `path` atomically, creating its parent directories.
-fn write_file(path: &str, text: &str, flag: &str) -> Result<(), u8> {
-    let p = Path::new(path);
-    let write = || -> std::io::Result<()> {
-        if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(d)?;
-        }
-        let mut tmp = p.as_os_str().to_owned();
-        tmp.push(format!(".{}.tmp", std::process::id()));
-        let tmp = PathBuf::from(tmp);
-        let done = std::fs::File::create_new(&tmp)
-            .and_then(|mut f| {
-                f.write_all(text.as_bytes())?;
-                f.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&tmp, p));
-        if done.is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        done
-    };
-    write().map_err(|e| {
-        eprintln!("hbench: failed writing {flag} '{path}': {}", os_text(&e));
-        2
-    })
+/// Testable CLI entry seam taking argv words (excluding `argv[0]`).
+/// Exit codes: `0` success (or `EPIPE`), `1` output parity mismatch or child failure, `2` usage, I/O, or preflight gate error.
+pub fn exec_words(words: &Vec<Str>) -> u8 {
+let opts: BenchOptions = match parse_cli(words) { Ok(v) => v, Err(u) => return match u.kind {
+heme_cli::UsageKind::Help(_) | heme_cli::UsageKind::Version | heme_cli::UsageKind::Completion(_) => {
+let wrote: Result<bool, Str> = match 'try_2: {
+Ok(Ok(match rt::sys::stdio::write_out_or_broken_pipe(u.message.as_bytes()) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }))
+} { Ok(v) => v, Err(IoError { kind, .. }) => Err(rt::text(&[&kind])), };
+return match &wrote {
+Ok(_) => 0,
+Err(msg) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: <stdout>: ", &msg]));
+2
+},
+}
+},
+heme_cli::UsageKind::Error(_) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: ", &u.message]));
+2
+},
+}, };
+let (report, verdict_code) = match execute_suite(&opts) {
+Ok(pair) => pair,
+Err(err) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: ", &err.message()]));
+return err.exit_code();
+},
+};
+for note in report.notes.iter() {
+if note.starts_with("--hw:") {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: ", &note]));
+}
+}
+if let Some(jpath) = &opts.json_out {
+let jtext: Str = render_json(&report);
+if let Err(e) = write_artifact_file(jpath, &jtext, "--json") {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: ", &e]));
+return 2;
+}
+}
+if let Some(mpath) = &opts.markdown_out {
+let mdtext: Str = render_markdown(&report);
+if let Err(e) = write_artifact_file(mpath, &mdtext, "--markdown") {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: ", &e]));
+return 2;
+}
+}
+let use_color: bool = opts.color.is_enabled(1);
+let term_out: Str = render_terminal(&report, use_color, opts.quiet);
+let stdout_ok: Result<bool, Str> = match 'try_4: {
+Ok(Ok(match rt::sys::stdio::write_out_or_broken_pipe(term_out.as_bytes()) { Ok(v) => v, Err(e) => break 'try_4 Err(e) }))
+} { Ok(v) => v, Err(IoError { kind, .. }) => Err(rt::text(&[&kind])), };
+match &stdout_ok {
+Ok(_) => verdict_code,
+Err(msg) => {
+rt::sys::stdio::eprintln(&rt::text(&[&"hbench: <stdout>: ", &msg]));
+2
+},
+}
 }
 
-fn use_color(c: Color) -> bool {
-    let var = |k: &str| std::env::var(k).unwrap_or_default();
-    let forced = |k: &str| !matches!(var(k).as_str(), "" | "0");
-    match c {
-        Color::Never => false,
-        Color::Always => true,
-        Color::Auto if !var("NO_COLOR").is_empty() => false,
-        Color::Auto if forced("FORCE_COLOR") || forced("CLICOLOR_FORCE") => true,
-        Color::Auto => {
-            var("CLICOLOR") != "0" && var("TERM") != "dumb" && std::io::stdout().is_terminal()
-        }
-    }
+pub fn main() -> u8 {
+{
+rt::sys::process::ignore_sigpipe();
+let raw_args: Vec<Bytes> = rt::os::args_bytes();
+exec_raw(&raw_args)
 }
-
-/// Runs one command line and returns its exit code.
-fn exec_words(words: &[String]) -> u8 {
-    run(words).unwrap_or_else(|code| code)
-}
-
-fn run(words: &[String]) -> Result<u8, u8> {
-    let fail = |code: u8, msg: &str| {
-        eprintln!("hbench: {msg}");
-        code
-    };
-    let o = match cli::parse(words) {
-        Ok(o) => o,
-        Err(Stop::Info(t)) => return print(&t).map(|()| 0),
-        Err(Stop::Error(m)) => return Err(fail(2, &m)),
-    };
-    let (r, code) = suite::run(&o).map_err(|e| fail(e.exit_code(), &e.message))?;
-    for n in r.notes.iter().filter(|n| n.starts_with("--hw:")) {
-        eprintln!("hbench: {n}");
-    }
-    if let Some(p) = &o.json {
-        let text = serde_json::to_string_pretty(&r).expect("a report always serializes");
-        write_file(p, &(text + "\n"), "--json")?;
-    }
-    if let Some(p) = &o.markdown {
-        write_file(p, &report::markdown(&r), "--markdown")?;
-    }
-    print(&report::terminal(&r, use_color(o.color), o.quiet))?;
-    Ok(code)
-}
-
-fn main() -> ExitCode {
-    ExitCode::from(match words() {
-        Ok(w) => exec_words(&w),
-        Err(m) => {
-            eprintln!("hbench: {m}");
-            2
-        }
-    })
 }

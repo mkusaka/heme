@@ -3,6 +3,8 @@
 Port of `btoml` 0.2.0 (`apps/btoml`, `pkg/toml`): converts TOML 1.1 (or 1.0) to JSON, validates it, selects
 values by path, and edits and formats documents without losing comments.
 
+The code is translated file by file with `blood2rs`: every function, type and constant has the name it has in Blood, in the case that Rust uses, and the comments come from Blood.
+
 ## How btoml works
 
 - Validation, JSON output and `--get` run in one pass over the text. Runs of `key = value` lines take fast
@@ -11,18 +13,6 @@ values by path, and edits and formats documents without losing comments.
 - Edits and formatting use a lossless tree of byte spans. A single `--set` of an existing key skips even that
   and scans for the entry. Several edits are collected into one splice pass and replayed one by one if they
   interact.
-
-## How htoml works
-
-- `parse.rs` holds the entry points. `parse/flat.rs` and `parse/fast.rs` read runs of plain `key = value` lines and
-  write JSON straight from the source. `parse/document.rs`, `value.rs` and `tree.rs` are the exact parser, which owns
-  all error messages.
-- `lex.rs` and `text.rs`: strings, numbers and dates. Vectors find the end of a string or a key.
-- `cst.rs`: the lossless view, built only from documents that the parser accepted, so it cannot fail.
-- `edit/`: several edits are collected into one pass of splices (`batch.rs`). A change of one existing key only looks
-  for its entry (`target.rs`).
-- `fmt.rs` and `fmt/stream.rs`: one printer that writes while it reads.
-- Files are mapped. `save.rs` replaces a file through a synced temporary file in the same directory.
 
 ## Behavior worth knowing (same as btoml)
 
@@ -39,67 +29,61 @@ values by path, and edits and formats documents without losing comments.
 ## Differences
 
 - Shell completion functions are called `_htoml_complete`. The runner rewrites the name before comparing.
-- Temporary files are called `.NAME.heme-tmp-PID-N`.
+- What happens when a standard stream is closed is the same for all tools: see [Closed standard streams](heme-rt.md#closed-standard-streams-all-tools).
+- Temporary files have another name than in Blood: see [Names of temporary files](heme-rt.md#names-of-temporary-files-all-tools).
 
-## Port map
+## Files
 
-| Blood | Heme | State | Reason |
-|---|---|---|---|
-| `toml/parse/*.blood`: strings and scalars | `lex.rs`, `text.rs`, `parse/value.rs` | same | |
-| `toml/parse/*.blood`: `value/fast`, `core/flat`, `core/document` | `parse/fast.rs`, `flat.rs`, `document.rs` | same | |
-| `toml/parse/*.blood`: tree | `parse/tree.rs` | same | |
-| `toml/json.blood` | `json.rs` | same, except below | |
-| `toml/json.blood`: digits of floats | `json.rs`, the `zmij` crate | replaced | Of two shortest numbers that are equally near both take the even one; `{:?}` of Rust takes the other. 45,000 numbers, 857 of them such ties, give the same text |
-| `toml/json.blood`: `JsonCursor` | one buffer | replaced | The output is written when it is complete |
-| `toml/cst.blood` | `cst.rs` | same | |
-| `toml/fmt.blood` | `fmt.rs`, `fmt/stream.rs` | same | |
-| `toml/edit.blood`, `edit/*.blood` | `edit/*.rs` | same | |
-| `btoml/main.blood` | `options.rs`, `main.rs`, `save.rs` | same | |
-| `std/cli` | [`heme-cli`](heme-cli.md) | same | |
-| `std/rt`: large blocks | [`heme-alloc`](heme-alloc.md) | same | Keeps the memory for many files at that for the largest one |
+| Blood | Heme |
+|---|---|
+| `apps/btoml/main.blood` | `main.rs`, `expanded/main.rs` |
+| `pkg/toml/cst.blood` | `cst.rs` |
+| `pkg/toml/edit.blood` | `edit.rs` |
+| `pkg/toml/fmt.blood` | `fmt.rs` |
+| `pkg/toml/json.blood` | `json.rs` |
+| `pkg/toml/value.blood` | `value.rs` |
+| `pkg/toml/edit/batch.blood` | `edit/batch.rs` |
+| `pkg/toml/edit/containers.blood` | `edit/containers.rs` |
+| `pkg/toml/edit/sections.blood` | `edit/sections.rs` |
+| `pkg/toml/parse/core.blood` | `parse/core.rs` |
+| `pkg/toml/parse/doc.blood` | `parse/doc.rs` |
+| `pkg/toml/parse/string.blood` | `parse/string.rs` |
+| `pkg/toml/parse/value.blood` | `parse/value.rs` |
+| `pkg/toml/parse/core/document.blood` | `parse/core/document.rs` |
+| `pkg/toml/parse/core/flat.blood` | `parse/core/flat.rs` |
+| `pkg/toml/parse/doc/tree.blood` | `parse/doc/tree.rs` |
+| `pkg/toml/parse/value/fast.blood` | `parse/value/fast.rs` |
+| `pkg/toml/parse/value/scalar.blood` | `parse/value/scalar.rs` |
+
+`expanded/` has what `@derive(cli.Command)` and `@derive(cli.Value)` write, as the Blood compiler prints it. See [`heme-cli`](heme-cli.md). The standard library of Blood is [`heme-rt`](heme-rt.md).
+
+## Hand edits
+
+None.
 
 ## Test map
 
-114 of Blood's 116 tests are ported, one for one, in `src/tests/`. Generated documents use eight seeds, as
-`blood test` does, but not Blood's random numbers.
+| Blood test file | Tests | Rust | Translated |
+|---|---|---|---|
+| `apps/btoml/btoml_tests.blood` | 35 | `tests/btoml.rs` | 35 |
+| `apps/btoml/cli_path_fidelity_tests.blood` | 2 | `tests/cli_path_fidelity.rs` | 2 |
+| `pkg/toml/cst_path_tests.blood` | 2 | `tests/cst_path.rs` | 2 |
+| `pkg/toml/edit_fmt_tests.blood` | 28 | `tests/edit_fmt.rs` | 28 |
+| `pkg/toml/rules_tests.blood` | 15 | `tests/rules.rs` | 15 |
+| `pkg/toml/toml_tests.blood` | 34 | `tests/toml.rs` | 34 |
+| Total | 116 | | 116 |
 
-| Blood test file | Tests | Rust file | Ported | No counterpart |
-|---|---|---|---|---|
-| `apps/btoml/btoml_tests.blood` | 35 | `tests/btoml.rs` (28), `args.rs` (7) | 35 | |
-| `apps/btoml/cli_path_fidelity_tests.blood` | 2 | `tests/cli_path_fidelity.rs` | 2 | |
-| `pkg/toml/toml_tests.blood` | 34 | `tests/toml.rs` | 34 | |
-| `pkg/toml/edit_fmt_tests.blood` | 28 | `tests/edit_fmt.rs` | 28 | |
-| `pkg/toml/rules_tests.blood` | 15 | `tests/rules.rs`, `model.rs` | 15 | |
-| `pkg/toml/cst_path_tests.blood` | 2 | | 0 | 2 |
-| Total | 116 | | 114 | 2 |
-
-`tests/world.rs` holds standard streams in memory and changes files behind the back of a run.
-
-No counterpart:
-
-- parse_path reports the byte offset and column of a negative bracket index: `parse_path` is library API that `btoml`
-  does not call. Paths are read by `parse_segments` (`path::parse`), which accepts negative indices.
-- find_aot_count_with_tail bounds probe steps: it damages the slots of a hash table written by hand. `cst.rs` uses
-  `HashMap`.
-
-Parts of ported tests that are left out or differ:
-
-- `JsonCursor.fill` stops at a number of bytes. htoml writes one buffer, so the test of long strings and the generated
-  documents check the whole output only.
-- In "btoml --check accepts multiple files" and "btoml raw argv preserves non-UTF-8 operand", the parsed options are
-  left to the parser. The runs are ported.
-- An indent above 64 is refused by the options and not by the printer, so that part of the test runs the command, and
-  `indent_cols` has no counterpart.
-- The getters of `Value` (`get_str` and others) are library API. They are in `tests/mod.rs`, for the tests that read
-  values with them.
-- An argument cannot hold a zero byte. That case calls the function behind `-i`.
-- Names that are not UTF-8 are only created on Linux, as in Blood.
+`tests/process.rs` starts the program itself and is not from Blood.
 
 ## Verification
 
-- Conformance: `heme-conformance htoml`. bconform has no suite for btoml.
-- Unit tests: see the test map.
-- 24,000 random documents (LF, CRLF, mixed, damaged and not UTF-8) with random paths, edits and format options
-  gave the same output, message and exit code as `btoml`, as did 6,000 random command lines, files included.
-- `tests/process.rs`: in-place edits, links, permissions, FIFOs and stdout errors.
-- Not checked: execution on Linux.
+Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
+
+- Upstream tests: all of the test map pass.
+- Conformance: `heme-conformance --live htoml`, 577 cases, compared with the Blood binary that runs beside it. No difference.
+- 24,000 random documents with random paths, edits and format options, and 1,600,000 random numbers with a point or an exponent, gave the same output as Blood.
+
+Instructions and memory on macOS ARM64, against the Blood binary, with 466 combinations of options and inputs, many of them with text that is not ASCII:
+0.87 times the instructions and 0.91 times the memory (geometric means). No case takes more than 1.10 times the instructions. The largest ratio of memory is 1.20.
+
+Time on Linux x86-64 (`x86-64-v3`, 4 processors of a shared machine), with the 6 workloads of `benchmarks/workloads/htoml.toml`: 0.63 to 0.75 times that of Blood.

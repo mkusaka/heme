@@ -324,43 +324,67 @@ mod imp {
         }
         #[inline(always)]
         fn blocks(d: &[u8], at: usize) -> [Avx2; 16] {
-            let half = |at: usize| {
-                let r: [__m256i; 8] = std::array::from_fn(|k| {
-                    let from = at + k * 1024;
+            let (a, b) = (Avx2::half(d, at), Avx2::half(d, at + 32));
+            [
+                a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], //
+                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+            ]
+        }
+    }
+
+    impl Avx2 {
+        /// The first eight words of eight blocks, turned as in [`Lanes::blocks`].
+        ///
+        /// There is no closure in here: one that goes to a function of the standard library is compiled there, without AVX2, and
+        /// then every instruction becomes a call.
+        #[inline(always)]
+        fn half(d: &[u8], at: usize) -> [Avx2; 8] {
+            macro_rules! row {
+                ($k:literal) => {{
+                    let from = at + $k * 1024;
                     let b: &[u8; 32] = d[from..from + 32].try_into().expect("a slice of 32");
-                    // SAFETY: the caller made sure of AVX2, and `b` holds 32 readable bytes.
-                    unsafe { _mm256_loadu_si256(b.as_ptr().cast()) }
-                });
-                avx!({
-                    // Rows 0-3 and 4-7: words, then pairs of words.
-                    let quarter = |a, b, c, d| {
-                        let (ab, cd) = (_mm256_unpacklo_epi32(a, b), _mm256_unpacklo_epi32(c, d));
-                        let (ef, gh) = (_mm256_unpackhi_epi32(a, b), _mm256_unpackhi_epi32(c, d));
-                        [
-                            _mm256_unpacklo_epi64(ab, cd),
-                            _mm256_unpackhi_epi64(ab, cd),
-                            _mm256_unpacklo_epi64(ef, gh),
-                            _mm256_unpackhi_epi64(ef, gh),
-                        ]
-                    };
-                    let x = quarter(r[0], r[1], r[2], r[3]);
-                    let y = quarter(r[4], r[5], r[6], r[7]);
-                    let low = |i: usize| Avx2(_mm256_permute2x128_si256::<0x20>(x[i], y[i]));
-                    let high = |i: usize| Avx2(_mm256_permute2x128_si256::<0x31>(x[i], y[i]));
+                    _mm256_loadu_si256(b.as_ptr().cast())
+                }};
+            }
+            // Rows 0-3 and 4-7: words, then pairs of words.
+            macro_rules! quarter {
+                ($a:expr, $b:expr, $c:expr, $d:expr) => {{
+                    let (a, b, c, d) = ($a, $b, $c, $d);
+                    let (ab, cd) = (_mm256_unpacklo_epi32(a, b), _mm256_unpacklo_epi32(c, d));
+                    let (ef, gh) = (_mm256_unpackhi_epi32(a, b), _mm256_unpackhi_epi32(c, d));
                     [
-                        low(0),
-                        low(1),
-                        low(2),
-                        low(3),
-                        high(0),
-                        high(1),
-                        high(2),
-                        high(3),
+                        _mm256_unpacklo_epi64(ab, cd),
+                        _mm256_unpackhi_epi64(ab, cd),
+                        _mm256_unpacklo_epi64(ef, gh),
+                        _mm256_unpackhi_epi64(ef, gh),
                     ]
-                })
-            };
-            let (a, b) = (half(at), half(at + 32));
-            std::array::from_fn(|i| if i < 8 { a[i] } else { b[i - 8] })
+                }};
+            }
+            // SAFETY: the caller made sure of AVX2, and each load is from an array of 32 readable bytes.
+            unsafe {
+                let r = [
+                    row!(0),
+                    row!(1),
+                    row!(2),
+                    row!(3),
+                    row!(4),
+                    row!(5),
+                    row!(6),
+                    row!(7),
+                ];
+                let x = quarter!(r[0], r[1], r[2], r[3]);
+                let y = quarter!(r[4], r[5], r[6], r[7]);
+                [
+                    Avx2(_mm256_permute2x128_si256::<0x20>(x[0], y[0])),
+                    Avx2(_mm256_permute2x128_si256::<0x20>(x[1], y[1])),
+                    Avx2(_mm256_permute2x128_si256::<0x20>(x[2], y[2])),
+                    Avx2(_mm256_permute2x128_si256::<0x20>(x[3], y[3])),
+                    Avx2(_mm256_permute2x128_si256::<0x31>(x[0], y[0])),
+                    Avx2(_mm256_permute2x128_si256::<0x31>(x[1], y[1])),
+                    Avx2(_mm256_permute2x128_si256::<0x31>(x[2], y[2])),
+                    Avx2(_mm256_permute2x128_si256::<0x31>(x[3], y[3])),
+                ]
+            }
         }
     }
 }

@@ -1,12 +1,8 @@
-//! The table and the JSON document.
-use crate::lang::LANGS;
-use crate::scan::Counts;
-use crate::walk::FileRow;
-use std::cmp::Reverse;
-use std::fmt::Write;
+//! `apps/blood-loc/report.blood`.
+use crate::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Sort {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortKey {
     Code,
     Files,
     Lines,
@@ -16,239 +12,413 @@ pub enum Sort {
     Name,
 }
 
-impl Sort {
-    pub fn parse(s: &str) -> Option<Sort> {
-        Some(match s {
-            "code" => Sort::Code,
-            "files" => Sort::Files,
-            "lines" => Sort::Lines,
-            "comments" => Sort::Comments,
-            "blanks" => Sort::Blanks,
-            "bytes" => Sort::Bytes,
-            "name" => Sort::Name,
-            _ => return None,
-        })
-    }
-    fn key(self, c: &Counts) -> u64 {
-        match self {
-            Sort::Code => c.code,
-            Sort::Files => c.files,
-            Sort::Lines => c.lines,
-            Sort::Comments => c.comments,
-            Sort::Blanks => c.blanks,
-            Sort::Bytes => c.bytes,
-            Sort::Name => 0,
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableStyle {
+    Full,
+    Compact,
 }
 
-/// A language with its counts, in output order.
-pub type LangRow = (usize, Counts);
-
-/// Where the files of each language are in the sorted list, so that no list has to be searched or
-/// copied.
-struct Buckets {
-    /// The files of language `l` are at `starts[l]..starts[l + 1]` in `order`.
-    starts: [usize; LANGS.len() + 1],
-    order: Vec<usize>,
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RowKind {
+    Summary,
+    File,
 }
 
-impl Buckets {
-    fn new(files: &[FileRow]) -> Buckets {
-        let mut starts = [0; LANGS.len() + 1];
-        for f in files {
-            starts[f.lang + 1] += 1;
-        }
-        for l in 0..LANGS.len() {
-            starts[l + 1] += starts[l];
-        }
-        let mut next = starts;
-        let mut order = vec![0; files.len()];
-        for (i, f) in files.iter().enumerate() {
-            order[next[f.lang]] = i;
-            next[f.lang] += 1;
-        }
-        Buckets { starts, order }
-    }
-    fn of<'f>(&self, files: &'f [FileRow], lang: usize) -> impl Iterator<Item = &'f FileRow> {
-        let part = &self.order[self.starts[lang]..self.starts[lang + 1]];
-        part.iter().map(|i| &files[*i])
+#[derive(Clone, Copy, Debug)]
+pub struct LangRow {
+    pub lang: LangId,
+    pub counts: Counts,
+}
+
+#[derive(Debug)]
+pub struct FileRow {
+    pub path: Str,
+    pub lang: LangId,
+    pub counts: Counts,
+}
+
+pub(crate) fn key_val(c: Counts, k: SortKey) -> u64 {
+    match k {
+        SortKey::Code => c.code,
+        SortKey::Files => c.files,
+        SortKey::Lines => c.lines,
+        SortKey::Comments => c.comments,
+        SortKey::Blanks => c.blanks,
+        SortKey::Bytes => c.bytes,
+        SortKey::Name => 0,
     }
 }
 
-pub struct Report {
-    pub langs: Vec<LangRow>,
-    pub total: Counts,
-    /// Every file, if they are shown.
-    pub files: Vec<FileRow>,
+/// Deterministic sort for aggregated language rows (`<= LANG_COUNT`).
+pub fn sort_langs(rows: &mut Vec<LangRow>, k: SortKey) {
+    rt::sure(rt::vec_::sort_by(
+        rows,
+        |&a, &b| -> Result<_, std::convert::Infallible> {
+            Ok(key_val(b.counts, k)
+                .cmp(&key_val(a.counts, k))
+                .then(a.lang.name().cmp(&b.lang.name())))
+        },
+    ));
 }
 
-pub fn sort_files(files: &mut [FileRow], sort: Sort) {
-    files.sort_unstable_by(|a, b| {
-        let key = |r: &FileRow| Reverse(sort.key(&r.counts));
-        key(a).cmp(&key(b)).then_with(|| a.path.cmp(&b.path))
-    });
+/// Deterministic sort for `--files` rows.
+pub fn sort_files(rows: &mut Vec<FileRow>, k: SortKey) {
+    rt::sure(rt::vec_::sort_by(
+        rows,
+        |a: &FileRow, b: &FileRow| -> Result<_, std::convert::Infallible> {
+            Ok(key_val(b.counts, k)
+                .cmp(&key_val(a.counts, k))
+                .then(a.path.cmp(&b.path)))
+        },
+    ));
 }
 
-impl Report {
-    pub fn new(totals: &[Counts], mut files: Vec<FileRow>, sort: Sort) -> Report {
-        let mut total = Counts::default();
-        let mut langs = Vec::new();
-        for (l, c) in totals.iter().enumerate().filter(|t| t.1.files > 0) {
-            total.add(c);
-            langs.push((l, *c));
-        }
-        langs.sort_by_key(|(l, c)| (Reverse(sort.key(c)), LANGS[*l].name));
-        sort_files(&mut files, sort);
-        Report {
-            langs,
-            total,
-            files,
-        }
-    }
+/// Groups already-sorted `files` indices by `lang` in a single O(N) pass so rendering avoids O(L * N) scans.
+#[derive(Debug)]
+pub(crate) struct FileBuckets {
+    pub starts: Vec<u64>,
+    pub order: Vec<u64>,
+}
 
-    pub fn table(&self, compact: bool) -> String {
-        const HEAD: [&str; 6] = ["Files", "Lines", "Code", "Comments", "Blanks", "Bytes"];
-        let gap = if compact { 1 } else { 2 };
-        let t = &self.total;
-        // Widths count bytes, as in the pinned version.
-        let names = self.langs.iter().map(|(l, _)| LANGS[*l].name.len());
-        let paths = self.files.iter().map(|f| 2 + escaped_len(&f.path));
-        let label = names.chain(paths).fold("Language".len(), usize::max);
-        let totals = [t.files, t.lines, t.code, t.comments, t.blanks, t.bytes];
-        let widths: [usize; 6] =
-            std::array::from_fn(|i| digits(totals[i]).max(HEAD[i].len()) + gap);
-        let width = label + widths.iter().sum::<usize>();
-        let mut out = String::new();
-        out.reserve((self.langs.len() + self.files.len() + 6) * (width + 1));
-        let rule = |out: &mut String, c: char| {
-            if !compact {
-                out.extend(std::iter::repeat_n(c, width));
-                out.push('\n');
-            }
-        };
-        let row = |out: &mut String, from: usize, c: &Counts, file: bool| {
-            pad(out, label.saturating_sub(out.len() - from));
-            let cells = [c.files, c.lines, c.code, c.comments, c.blanks, c.bytes];
-            for (i, (n, width)) in cells.into_iter().zip(widths).enumerate() {
-                if i == 0 && file {
-                    pad(out, width);
-                } else {
-                    let _ = write!(out, "{n:>width$}");
-                }
-            }
-            out.push('\n');
-        };
-        rule(&mut out, '=');
-        let _ = write!(out, "{:<label$}", "Language");
-        for (head, width) in HEAD.into_iter().zip(widths) {
-            let _ = write!(out, "{head:>width$}");
-        }
-        out.push('\n');
-        rule(&mut out, '-');
-        let buckets = Buckets::new(&self.files);
-        for (l, c) in &self.langs {
-            let from = out.len();
-            out += LANGS[*l].name;
-            row(&mut out, from, c, false);
-            for f in buckets.of(&self.files, *l) {
-                let from = out.len();
-                out += "  ";
-                push_escaped(&mut out, &f.path);
-                row(&mut out, from, &f.counts, true);
-            }
-        }
-        rule(&mut out, '=');
-        let from = out.len();
-        out += "Total";
-        row(&mut out, from, t, false);
-        rule(&mut out, '=');
-        out
+pub(crate) fn bucket_files(files: &Vec<FileRow>) -> FileBuckets {
+    let mut counts: Vec<u64> = vec![0; LANG_COUNT as usize];
+    for j in 0..files.len() as u64 {
+        let l: u64 = files[j as usize].lang.index();
+        counts[l as usize] = counts[l as usize] + 1;
     }
+    let mut starts: Vec<u64> = vec![0; (LANG_COUNT + 1) as usize];
+    let mut acc: u64 = 0;
+    for l in 0..LANG_COUNT {
+        starts[l as usize] = acc;
+        acc = acc + counts[l as usize];
+        counts[l as usize] = starts[l as usize];
+    }
+    starts[LANG_COUNT as usize] = acc;
+    let mut order: Vec<u64> = vec![0; files.len()];
+    for j in 0..files.len() as u64 {
+        let l: u64 = files[j as usize].lang.index();
+        let pos: u64 = counts[l as usize];
+        order[pos as usize] = j;
+        counts[l as usize] = pos + 1;
+    }
+    FileBuckets { starts, order }
+}
 
-    pub fn json(&self) -> String {
-        let metrics = |out: &mut String, c: &Counts| {
-            let _ = write!(
-                out,
-                ",\"lines\":{},\"code\":{},\"comments\":{},\"blanks\":{},\"bytes\":{}",
-                c.lines, c.code, c.comments, c.blanks, c.bytes
-            );
-        };
-        let mut out = String::with_capacity(128 + self.langs.len() * 112 + self.files.len() * 128);
-        let _ = write!(out, "{{\"total\":{{\"files\":{}", self.total.files);
-        metrics(&mut out, &self.total);
-        out += "},\"languages\":[";
-        let buckets = Buckets::new(&self.files);
-        for (i, (l, c)) in self.langs.iter().enumerate() {
-            let comma = if i > 0 { "," } else { "" };
-            let name = LANGS[*l].name;
-            let _ = write!(out, "{comma}{{\"name\":\"{name}\",\"files\":{}", c.files);
-            metrics(&mut out, c);
-            for (i, f) in buckets.of(&self.files, *l).enumerate() {
-                out += if i > 0 { "," } else { ",\"reports\":[" };
-                out += "{\"path\":";
-                push_quoted(&mut out, &f.path);
-                metrics(&mut out, &f.counts);
-                out.push('}');
-            }
-            if buckets.starts[*l] < buckets.starts[*l + 1] {
-                out.push(']');
-            }
-            out.push('}');
-        }
-        out + "]}\n"
+pub(crate) fn digits(n: u64) -> u64 {
+    let mut x: u64 = n;
+    let mut d: u64 = 1;
+    while x >= 10 {
+        x = x / 10;
+        d = d + 1;
+    }
+    d
+}
+
+pub(crate) const PAD_SP: [u8; 64] = [32u8; 64];
+
+pub(crate) const PAD_EQ: [u8; 64] = [61u8; 64];
+
+pub(crate) const PAD_DS: [u8; 64] = [45u8; 64];
+
+pub(crate) fn push_rep(out: &mut Bytes, b: u8, n: u64) {
+    let pad = if b == 32 {
+        &PAD_SP[..]
+    } else if b == 61 {
+        &PAD_EQ[..]
+    } else {
+        &PAD_DS[..]
+    };
+    let mut rem: u64 = n;
+    while rem >= 64 {
+        rt::push_bytes(out, pad);
+        rem = rem - 64;
+    }
+    if rem > 0 {
+        rt::push_bytes(out, &pad[..rem as usize]);
     }
 }
 
-fn digits(n: u64) -> usize {
-    n.checked_ilog10().unwrap_or(0) as usize + 1
-}
-
-fn pad(out: &mut String, n: usize) {
-    out.extend(std::iter::repeat_n(' ', n));
-}
-
-/// The length of a path as [`push_escaped`] writes it.
-fn escaped_len(s: &str) -> usize {
-    s.len() + 3 * s.bytes().filter(u8::is_ascii_control).count()
-}
-
-/// Control bytes as `\xHH`, so that a file name cannot break the table.
-fn push_escaped(out: &mut String, s: &str) {
-    if !s.bytes().any(|b| b.is_ascii_control()) {
-        *out += s;
-        return;
+pub(crate) fn push_right_u64(out: &mut Bytes, x: u64, w: u64) {
+    let d: u64 = digits(x);
+    if w > d {
+        push_rep(out, 32, w - d);
     }
-    for c in s.chars() {
-        if c.is_ascii_control() {
-            let _ = write!(out, "\\x{:02x}", c as u32);
+    rt::bytes::bytes_::push_u64(out, x);
+}
+
+pub(crate) fn escaped_label_len(s: &str) -> u64 {
+    let mut n: u64 = s.len() as u64;
+    for i in 0..s.len() as u64 {
+        let b: u8 = s.as_bytes()[i as usize];
+        if b < 32 || b == 127 {
+            n = n + 3;
+        }
+    }
+    n
+}
+
+pub(crate) fn push_table_label(out: &mut Bytes, s: &str) -> u64 {
+    let before: u64 = out.len() as u64;
+    let mut dirty: bool = false;
+    for i in 0..s.len() as u64 {
+        let b: u8 = s.as_bytes()[i as usize];
+        if b < 32 || b == 127 {
+            dirty = true;
+            break;
+        }
+    }
+    if !dirty {
+        rt::push_bytes(out, s.as_bytes());
+        return s.len() as u64;
+    }
+    let hex: Str = Str::lit("0123456789abcdef");
+    for i in 0..s.len() as u64 {
+        let b: u8 = s.as_bytes()[i as usize];
+        if b < 32 || b == 127 {
+            rt::push_byte(out, 92);
+            rt::push_byte(out, 120);
+            rt::push_byte(out, hex.as_bytes()[(b >> 4u8) as u64 as usize]);
+            rt::push_byte(out, hex.as_bytes()[(b & 15) as u64 as usize]);
         } else {
-            out.push(c);
+            rt::push_byte(out, b);
         }
+    }
+    out.len() as u64 - before
+}
+
+pub(crate) fn push_row(
+    out: &mut Bytes,
+    label: &str,
+    c: Counts,
+    kind: RowKind,
+    gap: u64,
+    ws: [u64; 7],
+    any_ctrl: bool,
+) {
+    let is_file: bool = matches!(kind, RowKind::File);
+    let vis_len: u64 = if is_file {
+        rt::push_bytes(out, "  ".as_bytes());
+        2 + (if any_ctrl {
+            push_table_label(out, label)
+        } else {
+            rt::push_bytes(out, label.as_bytes());
+            label.len() as u64
+        })
+    } else {
+        rt::push_bytes(out, label.as_bytes());
+        label.len() as u64
+    };
+    if ws[0] > vis_len {
+        push_rep(out, 32, ws[0] - vis_len + gap);
+    } else {
+        push_rep(out, 32, gap);
+    }
+    if !is_file {
+        push_right_u64(out, c.files, ws[1]);
+    } else {
+        push_rep(out, 32, ws[1]);
+    }
+    let vals: [u64; 5] = [c.lines, c.code, c.comments, c.blanks, c.bytes];
+    for k in 0..5u64 {
+        push_right_u64(out, vals[k as usize], ws[(k + 2) as usize] + gap);
+    }
+    rt::push_byte(out, 10);
+}
+
+/// Renders an aligned ASCII summary table (with optional `--files` and `TableStyle.Compact`).
+pub fn render_table(
+    rows: &Vec<LangRow>,
+    files: &Vec<FileRow>,
+    total: Counts,
+    show_files: bool,
+    style: TableStyle,
+    out: &mut Bytes,
+) {
+    let mut ws: [u64; 7] = [
+        8,
+        digits(total.files).max(5),
+        digits(total.lines).max(5),
+        digits(total.code).max(4),
+        digits(total.comments).max(8),
+        digits(total.blanks).max(6),
+        digits(total.bytes).max(5),
+    ];
+    for i in 0..rows.len() as u64 {
+        ws[0] = ws[0].max(rows[i as usize].lang.name().len() as u64);
+    }
+    let mut any_ctrl: bool = false;
+    if show_files {
+        for i in 0..files.len() as u64 {
+            let p = &files[i as usize].path;
+            let el: u64 = escaped_label_len(p);
+            if el != p.len() as u64 {
+                any_ctrl = true;
+            }
+            ws[0] = ws[0].max(el + 2);
+        }
+    }
+    let compact: bool = matches!(style, TableStyle::Compact);
+    let gap: u64 = if compact { 1 } else { 2 };
+    let mut rw: u64 = gap * 6;
+    for k in 0..7u64 {
+        rw = rw + ws[k as usize];
+    }
+    bytes_reserve(
+        out,
+        (rows.len() as u64 + (if show_files { files.len() as u64 } else { 0 }) + 6) * (rw + 1),
+    );
+    if !compact {
+        push_rep(out, 61, rw);
+        rt::push_byte(out, 10);
+    }
+    let hdrs: [Str; 6] = [
+        Str::lit("Files"),
+        Str::lit("Lines"),
+        Str::lit("Code"),
+        Str::lit("Comments"),
+        Str::lit("Blanks"),
+        Str::lit("Bytes"),
+    ];
+    rt::push_bytes(out, "Language".as_bytes());
+    if ws[0] > 8 {
+        push_rep(out, 32, ws[0] - 8);
+    }
+    for k in 0..6u64 {
+        let h = &hdrs[k as usize];
+        push_rep(out, 32, ws[(k + 1) as usize] - h.len() as u64 + gap);
+        rt::push_bytes(out, h.as_bytes());
+    }
+    rt::push_byte(out, 10);
+    if !compact {
+        push_rep(out, 45, rw);
+        rt::push_byte(out, 10);
+    }
+    if show_files {
+        let b: FileBuckets = bucket_files(files);
+        for i in 0..rows.len() as u64 {
+            let r: LangRow = rows[i as usize];
+            push_row(
+                out,
+                &r.lang.name(),
+                r.counts,
+                RowKind::Summary,
+                gap,
+                ws,
+                false,
+            );
+            let lo: u64 = b.starts[r.lang.index() as usize];
+            let hi: u64 = b.starts[(r.lang.index() + 1) as usize];
+            for p in lo..hi {
+                let idx: u64 = b.order[p as usize];
+                push_row(
+                    out,
+                    &files[idx as usize].path,
+                    files[idx as usize].counts,
+                    RowKind::File,
+                    gap,
+                    ws,
+                    any_ctrl,
+                );
+            }
+        }
+    } else {
+        for i in 0..rows.len() as u64 {
+            let r: LangRow = rows[i as usize];
+            push_row(
+                out,
+                &r.lang.name(),
+                r.counts,
+                RowKind::Summary,
+                gap,
+                ws,
+                false,
+            );
+        }
+    }
+    if !compact {
+        push_rep(out, 61, rw);
+        rt::push_byte(out, 10);
+    }
+    push_row(out, "Total", total, RowKind::Summary, gap, ws, false);
+    if !compact {
+        push_rep(out, 61, rw);
+        rt::push_byte(out, 10);
     }
 }
 
-fn push_quoted(out: &mut String, s: &str) {
-    out.push('"');
-    if !s.bytes().any(|b| b < b' ' || matches!(b, b'"' | b'\\')) {
-        *out += s;
-        out.push('"');
-        return;
-    }
-    for c in s.chars() {
-        match c {
-            '"' => *out += "\\\"",
-            '\\' => *out += "\\\\",
-            '\n' => *out += "\\n",
-            '\r' => *out += "\\r",
-            '\t' => *out += "\\t",
-            '\u{8}' => *out += "\\b",
-            '\u{c}' => *out += "\\f",
-            c if c < ' ' => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
+pub(crate) fn push_json_metrics(out: &mut Bytes, c: Counts) {
+    rt::push_bytes(out, ",\"lines\":".as_bytes());
+    rt::bytes::bytes_::push_u64(out, c.lines);
+    rt::push_bytes(out, ",\"code\":".as_bytes());
+    rt::bytes::bytes_::push_u64(out, c.code);
+    rt::push_bytes(out, ",\"comments\":".as_bytes());
+    rt::bytes::bytes_::push_u64(out, c.comments);
+    rt::push_bytes(out, ",\"blanks\":".as_bytes());
+    rt::bytes::bytes_::push_u64(out, c.blanks);
+    rt::push_bytes(out, ",\"bytes\":".as_bytes());
+    rt::bytes::bytes_::push_u64(out, c.bytes);
+}
+
+/// Renders compact deterministic JSON for agents and scripts.
+pub fn render_json(
+    rows: &Vec<LangRow>,
+    files: Vec<FileRow>,
+    total: Counts,
+    show_files: bool,
+    out: &mut Bytes,
+) {
+    let est: u64 = 128
+        + rows.len() as u64 * 112
+        + (if show_files {
+            files.len() as u64 * 128
+        } else {
+            0
+        });
+    bytes_reserve(out, est);
+    rt::push_bytes(out, "{\"total\":{\"files\":".as_bytes());
+    rt::bytes::bytes_::push_u64(out, total.files);
+    push_json_metrics(out, total);
+    rt::push_bytes(out, "},\"languages\":[".as_bytes());
+    let b: FileBuckets = if show_files {
+        bucket_files(&files)
+    } else {
+        FileBuckets {
+            starts: Vec::new(),
+            order: Vec::new(),
         }
+    };
+    for i in 0..rows.len() as u64 {
+        if i > 0 {
+            rt::push_byte(out, 44);
+        }
+        let r: LangRow = rows[i as usize];
+        rt::push_bytes(out, "{\"name\":".as_bytes());
+        rt::json::push_str(out, &r.lang.name());
+        rt::push_bytes(out, ",\"files\":".as_bytes());
+        rt::bytes::bytes_::push_u64(out, r.counts.files);
+        push_json_metrics(out, r.counts);
+        if show_files {
+            let (lo, hi): (u64, u64) = (
+                b.starts[r.lang.index() as usize],
+                b.starts[(r.lang.index() + 1) as usize],
+            );
+            if hi > lo {
+                rt::push_bytes(out, ",\"reports\":[".as_bytes());
+                for p in lo..hi {
+                    if p > lo {
+                        rt::push_byte(out, 44);
+                    }
+                    let idx: u64 = b.order[p as usize];
+                    rt::push_bytes(out, "{\"path\":".as_bytes());
+                    rt::json::push_str(out, &files[idx as usize].path);
+                    push_json_metrics(out, files[idx as usize].counts);
+                    rt::push_byte(out, 125);
+                }
+                rt::push_byte(out, 93);
+            }
+        }
+        rt::push_byte(out, 125);
     }
-    out.push('"');
+    rt::push_bytes(out, "]}\n".as_bytes());
+    let _ = files;
 }

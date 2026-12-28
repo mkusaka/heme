@@ -1,0 +1,18 @@
+--- a/main.rs
++++ b/main.rs
+@@ -14,5 +14,5 @@
+     "hloc ",
+     env!("CARGO_PKG_VERSION"),
+-    " — fast pure-Blood code line counter"
++    " — fast code line counter"
+ );
+ 
+--- a/tests/loc.rs
++++ b/tests/loc.rs
+@@ -762,5 +762,5 @@
+             "hloc ",
+             env!("CARGO_PKG_VERSION"),
+-            " — fast pure-Blood code line counter\n\n"
++            " — fast code line counter\n\n"
+         )));
+         assert!(help.contains("Usage: hloc [OPTIONS] [PATH]..."));

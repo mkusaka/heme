@@ -340,12 +340,15 @@ fn a_rewritten_stream_without_a_destination_is_an_error() {
 }
 
 #[test]
-fn a_stream_after_a_failed_file_is_still_complete() {
+fn a_stream_after_a_failed_file_ends_after_its_first_block() {
+    // As in Blood, which drops the rest. The exit code tells of the file that failed.
     let dir = tempfile::tempdir().unwrap();
     let text = "foo\n".repeat(300_000);
     let out = sd(dir.path(), &["foo", "bar", "missing", "-"], text.as_bytes());
     assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout == text.replace("foo", "bar").as_bytes());
+    let whole = text.replace("foo", "bar");
+    assert!(!out.stdout.is_empty() && out.stdout.len() < whole.len());
+    assert!(whole.as_bytes().starts_with(&out.stdout));
 }
 
 #[test]

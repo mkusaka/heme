@@ -74,6 +74,16 @@ macro_rules! rounds {
     };
 }
 
+/// `[f(0), f(1), ..]` for vectors. `std::array::from_fn` would compile `f` without the instructions that the caller made sure of.
+macro_rules! each {
+    ([$($n:literal)*] $i:ident => $e:expr) => {
+        [$({
+            let $i: usize = $n;
+            $e
+        }),*]
+    };
+}
+
 /// Compresses one full block in every lane.
 #[inline(always)]
 fn mix<V: Lanes>(cv: &[V; 8], m: &[V; 16], low: V, high: V, flags: u32) -> [V; 8] {
@@ -111,7 +121,7 @@ fn mix<V: Lanes>(cv: &[V; 8], m: &[V; 16], low: V, high: V, flags: u32) -> [V; 8
         };
     }
     rounds!(round);
-    std::array::from_fn(|i| v[i].xor(v[i + 8]))
+    each!([0 1 2 3 4 5 6 7] i => v[i].xor(v[i + 8]))
 }
 
 fn block_flags(block: usize) -> u32 {
@@ -129,7 +139,7 @@ fn chunks<V: Lanes, const N: usize>(d: &[u8], counter: u64, blocks: usize) -> Gr
     let counters: [u64; N] = std::array::from_fn(|k| counter + k as u64);
     let low = V::load(&counters.map(|c| c as u32));
     let high = V::load(&counters.map(|c| (c >> 32) as u32));
-    let mut cv = IV.map(V::splat);
+    let mut cv = each!([0 1 2 3 4 5 6 7] i => V::splat(IV[i]));
     for b in 0..blocks {
         let m = V::blocks(d, b * BLOCK);
         cv = mix(&cv, &m, low, high, block_flags(b));
@@ -149,12 +159,13 @@ fn spread<V: Lanes, const N: usize>(cv: [V; 8]) -> Group<N> {
 /// The `N` parents of `2 * N` neighbors: even lanes are left children, odd ones right children.
 #[inline(always)]
 fn parents<V: Lanes, const N: usize, const M: usize>(g: &Group<M>) -> Group<N> {
-    let m = std::array::from_fn(|i| {
+    let m = each!([0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15] i => {
         let words: [u32; N] = std::array::from_fn(|k| g[i % 8][2 * k + i / 8]);
         V::load(&words)
     });
     let zero = V::splat(0);
-    spread(mix(&IV.map(V::splat), &m, zero, zero, PARENT))
+    let iv = each!([0 1 2 3 4 5 6 7] i => V::splat(IV[i]));
+    spread(mix(&iv, &m, zero, zero, PARENT))
 }
 
 /// Eight lanes on the baseline of the target.

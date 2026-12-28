@@ -1,0 +1,9 @@
+--- a/tests/spine.rs
++++ b/tests/spine.rs
+@@ -264,5 +264,5 @@
+ let exited: bool = (status & 127) == 0;
+ let code: i32 = (status >> 8i32) & 255;
+-assert!(exited && code == 101 && msg.contains("blood trap:") && !msg.contains("integer_overflow"));
++assert!(!exited && msg.contains("memory allocation of") && !msg.contains("attempt to"));
+ Ok(())
+ },

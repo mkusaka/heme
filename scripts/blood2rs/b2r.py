@@ -945,7 +945,7 @@ class Emit:
             if n=='Bytes': return 'Bytes'
             if n=='Task' and len(a)==2 and n not in s.w.user: return f"rt::tasks::Task<{lt or "'_"}, Result<{s.ty(a[0])}, {s.ty(a[1])}>>"
             if n=='Shared' and a and a[0] and a[0][:2]==('path','Mutex'): return f'std::sync::Arc<rt::sync::Mutex<{s.ty(a[0][2][0])}>>'
-            if n=='Shared': return f'std::sync::Arc<{s.ty(a[0])}>' if a and a[0] and a[0]!=P('Atomic',P('u64')) else 'std::sync::Arc<std::sync::atomic::AtomicU64>'
+            if n=='Shared': return f'std::sync::Arc<{s.ty(a[0])}>' if a and a[0] and (not CONF.std or a[0]!=P('Atomic',P('u64'))) else 'std::sync::Arc<std::sync::atomic::AtomicU64>'
             if n=='SecureMap' and a and len(a)==2 and False: pass
             parts=[]
             if n in s.w.lt: parts.append(lt or "'_")
@@ -1878,7 +1878,7 @@ class Emit:
             d=next((f for f in sv.fns if f.name.split('.')[-1]==n),None)
             if d:
                 cs,rt,fal,m=s.callsig(d,e.args,e,x)
-                c=f'{s.w.rawpath(sv) if getattr(sv,"foreign",False) and not sv.user else s.svcpath(sv)}::{rn(n)}({", ".join(cs)})'
+                c=f'{s.w.rawpath(sv) if getattr(sv,"foreign",False) and (not sv.user or sv.name.split(".")[-1] in CONF.raw) else s.svcpath(sv)}::{rn(n)}({", ".join(cs)})'
                 if getattr(sv,'foreign',False) and not sv.user: s.w.used.add('raw '+sv.name+'.'+n)
                 elif not sv.user: s.w.used.add(sv.name+'.'+n)
                 return s.retkind(R(s.hoisted(c),rt,fal=fal),d)
@@ -3954,6 +3954,7 @@ Emit.svc=_svc;Emit.sfn=_sfn;Emit.lay=_lay
 SKIPFN=set();EQ=set();PATCH={};PATCHED=set()
 _pf=os.path.join(os.path.dirname(os.path.abspath(__file__)),'patches.rs')
 if os.path.exists(_pf):
+    paths.part(_pf,'code by hand for items')
     for chunk in re.split(r'^//@ ',open(_pf).read(),flags=re.M)[1:]:
         h,b=chunk.split('\n',1);h=h.strip();fl=''
         if ' in ' in h: h,fl=h.split(' in ')

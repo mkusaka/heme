@@ -1,0 +1,17 @@
+[package]
+name = "heme-fuzzy"
+description = "Rust port of Blood's pkg/fuzzy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[lints]
+workspace = true

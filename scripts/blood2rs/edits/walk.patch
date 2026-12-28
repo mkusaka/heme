@@ -1,0 +1,48 @@
+--- a/par_walk.rs
++++ b/par_walk.rs
+@@ -644,5 +644,5 @@
+ return;
+ };
+-let mut snaps = bank.snaps.values_mut();
++let snaps = bank.snaps.values_mut();
+ if snaps[at as usize].refs > 1 {
+ snaps[at as usize].refs -= 1;
+@@ -667,5 +667,5 @@
+ }
+ rt::sure(dig_mx.with(|bank: &mut DigBank| -> Result<_, std::convert::Infallible> { { if let Some((_, at)) = bank.find(dig_id) {
+-let mut snaps = bank.snaps.values_mut();
++let snaps = bank.snaps.values_mut();
+ snaps[at as usize].refs += extra_refs;
+ }; Ok(()) } }));
+@@ -679,5 +679,5 @@
+ return DirIgnore::root(false);
+ };
+-let mut snaps = self.snaps.values_mut();
++let snaps = self.snaps.values_mut();
+ if snaps[at as usize].refs > 1 {
+ snaps[at as usize].refs -= 1;
+--- a/tests/walk.rs
++++ b/tests/walk.rs
+@@ -4228,9 +4228,9 @@
+ let (stop_a, next_a) = w1.dispatch_children(&sh1, 2, fd_a, &mut kids_a);
+ assert!(!stop_a && w1.pins.pinned_count() == 1 && sh1.1.load(rt::sync::Ordering::Acquire) == 3);
+-let info_a: Option<(DirJob, bool)> = take_active_dir_info(next_a);
++let mut info_a: Option<(DirJob, bool)> = take_active_dir_info(next_a);
+ assert!(matches!(info_a, Some(_)));
+-if let Some((self_a, had_dir_a)) = &info_a {
++if let Some((self_a, had_dir_a)) = &mut info_a {
+ assert!(!*had_dir_a && matches!(self_a.parent_pin, Some(_)));
+-detach_job_pin(&mut self_a, &w1.pins);
++detach_job_pin(self_a, &w1.pins);
+ assert!(matches!(self_a.parent_pin, None) && w1.pins.pinned_count() == 1);
+ }
+--- a/walk.rs
++++ b/walk.rs
+@@ -1013,6 +1013,5 @@
+ return None;
+ }
+-// SAFETY: nothing here changes `opts`.
+-let root = unsafe { rt::held(&self.opts.roots[self.root_at as usize]) };
++let root = &self.opts.roots[self.root_at as usize];
+ self.root_at = self.root_at.wrapping_add(1);
+ let st: Stat = match root_stat(root) { Ok(v) => v, Err(IoError { .. }) => {

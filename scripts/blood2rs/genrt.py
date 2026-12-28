@@ -2,7 +2,7 @@
 import sys,os,re,collections
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(20000)
-import b2r,fixes
+import b2r,fixes,paths
 from b2r import *
 def hand(d):
     """Functions that heme-rt has by hand: `module::name`, and names of the root."""
@@ -65,6 +65,7 @@ def main():
     sh=os.environ.get('SHADOW','');real=b2r.cached
     if sh:
         alt={f:os.path.join(sh,os.path.relpath(f,ROOT)) for f in b2r.sources('std',True) if os.path.exists(os.path.join(sh,os.path.relpath(f,ROOT)))}
+        for f in alt.values(): paths.part(f,'a changed source')
         back={os.path.relpath(v,ROOT):os.path.relpath(k,ROOT) for k,v in alt.items()}
         b2r.cached=lambda key,files,sig=False:[(back.get(n,n),v) for n,v in real(key,[alt.get(f,f) for f in files],sig)]
     rt=sys.argv[1];tf=[a[2:] for a in sys.argv if a.startswith('t=')];sys.argv=[a for a in sys.argv if not a.startswith('t=')];src0=b2r.sources;b2r.sources=lambda d,tests=True,skip=():src0(d,tests,skip)+([ROOT+'std/'+f for f in tf] if d=='std' else [])  # TESTFILES
@@ -90,6 +91,9 @@ def main():
     # `memfs.blood` calls its own functions by their short names.
     testpriv={i.name for i in files['std/test/memfs.blood'] if i.k=='fn' and '.' not in i.name}
     svcnames={i.name for i in svcs if i.k=='service'};par={}
+    for k in('SKIPFILE','ONLY'):
+        if os.environ.get(k): paths.part(os.environ[k],'the list '+k)
+    for u in sys.argv[2:]: paths.part(u,'names')
     skips=set(open(os.environ['SKIPFILE']).read().split()) if os.path.exists(os.environ.get('SKIPFILE','')) else set();edges=collections.defaultdict(set)
     def ext(us,n):
         edges[n]|=set(us)

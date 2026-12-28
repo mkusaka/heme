@@ -1,0 +1,21 @@
+[package]
+name = "heme-walk"
+description = "Blood's pkg/walk, translated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

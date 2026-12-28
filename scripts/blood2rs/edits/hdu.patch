@@ -1,0 +1,92 @@
+--- a/main.rs
++++ b/main.rs
+@@ -109,5 +109,5 @@
+ 
+ /// One-line help header paired with the derived [[Cli]] spec.
+-pub const ABOUT: &str = concat!("hdu ", env!("CARGO_PKG_VERSION"), " — fast pure-Blood disk usage analyzer");
++pub const ABOUT: &str = concat!("hdu ", env!("CARGO_PKG_VERSION"), " — fast disk usage analyzer");
+ 
+ /// The complete CLI spec, shared by option pre-scans, parsing, and `--help`.
+--- a/ncdu.rs
++++ b/ncdu.rs
+@@ -637,5 +637,6 @@
+ 0
+ }) });
+-tree.dirs.push(DirMeta { node: cid, child_start: 0, child_len: 0, hl_stamp: 0, items: 0, mtime: dm.mtime, own_dsize: od, own_asize: oa, dev_idx: tree.intern_dev(dev), scan_state: if is_excl {
++let dev_idx__ = tree.intern_dev(dev);
++tree.dirs.push(DirMeta { node: cid, child_start: 0, child_len: 0, hl_stamp: 0, items: 0, mtime: dm.mtime, own_dsize: od, own_asize: oa, dev_idx: dev_idx__, scan_state: if is_excl {
+ SCAN_DONE
+ } else {
+--- a/sum_fast.rs
++++ b/sum_fast.rs
+@@ -405,10 +405,20 @@
+ /// `DT_DIR` entries until opened. Returns `false` if a record is malformed (`EINVAL`).
+ pub(crate) fn fast_process_chunk(cfg: FastSumCfg, dir: &DirFd, filled: u64, sc: &mut FastScratch) -> bool {
+-if filled > sc.buf.len() as u64 {
++let buf = std::mem::take(&mut sc.buf);
++let excl = std::mem::take(&mut sc.fast_excl);
++let ok = fast_process_chunk_lent(cfg, dir, filled, &buf, &excl, sc);
++sc.buf = buf;
++sc.fast_excl = excl;
++ok
++}
++
++/// `fast_process_chunk`. the names of a chunk are read while the rest of `sc` changes; Blood shares the buffer, here it is taken out of `sc` and put back.
++fn fast_process_chunk_lent(cfg: FastSumCfg, dir: &DirFd, filled: u64, buf: &Bytes, excl: &[FastExcl], sc: &mut FastScratch) -> bool {
++if filled > buf.len() as u64 {
+ fast_diag_dir(sc, libc::EINVAL);
+ return false;
+ }
+-let v = &sc.buf[..filled as usize];
+-let fx = &sc.fast_excl[..];
++let v = &buf[..filled as usize];
++let fx = excl;
+ let one_fs: bool = cfg.one_file_system;
+ let apparent: bool = cfg.apparent;
+@@ -443,5 +453,5 @@
+ }
+ let code: i32 = match 'try_10: {
+-match bdir.statx_in(&sc.buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
++match bdir.statx_in(buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+ Ok(0)
+ } { Ok(v) => v, Err(Errno { code }) => code, };
+@@ -495,10 +505,20 @@
+ 
+ pub(crate) fn fast_process_sum_chunk(cfg: FastSumCfg, dir: &DirFd, filled: u64, sc: &mut FastScratch) -> bool {
+-if filled > sc.buf.len() as u64 {
++let buf = std::mem::take(&mut sc.buf);
++let excl = std::mem::take(&mut sc.fast_excl);
++let ok = fast_process_sum_chunk_lent(cfg, dir, filled, &buf, &excl, sc);
++sc.buf = buf;
++sc.fast_excl = excl;
++ok
++}
++
++/// `fast_process_sum_chunk`. the names of a chunk are read while the rest of `sc` changes; Blood shares the buffer, here it is taken out of `sc` and put back.
++fn fast_process_sum_chunk_lent(cfg: FastSumCfg, dir: &DirFd, filled: u64, buf: &Bytes, excl: &[FastExcl], sc: &mut FastScratch) -> bool {
++if filled > buf.len() as u64 {
+ fast_diag_dir(sc, libc::EINVAL);
+ return false;
+ }
+-let v = &sc.buf[..filled as usize];
+-let fx = &sc.fast_excl[..];
++let v = &buf[..filled as usize];
++let fx = excl;
+ let one_fs: bool = cfg.one_file_system;
+ let apparent: bool = cfg.apparent;
+@@ -566,5 +586,5 @@
+ }
+ let code: i32 = match 'try_12: {
+-match bdir.statx_in(&sc.buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
++match bdir.statx_in(buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+ Ok(0)
+ } { Ok(v) => v, Err(Errno { code }) => code, };
+--- a/tests/du_cli.rs
++++ b/tests/du_cli.rs
+@@ -1446,5 +1446,5 @@
+ rt::testing::check(|| {
+ let help: Str = usage_text();
+-assert!(help.starts_with(&*rt::text(&[&VERSION, &" — fast pure-Blood disk usage analyzer\n\n"])));
++assert!(help.starts_with(&*rt::text(&[&VERSION, &" — fast disk usage analyzer\n\n"])));
+ assert!(help.contains("Usage: hdu [OPTIONS] [PATH]..."));
+ assert!(help.contains("--top <N>"));

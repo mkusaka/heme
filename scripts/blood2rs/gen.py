@@ -1,7 +1,7 @@
 """gen.py TOOL [OUT]: translates a tool; prints what has no rule."""
 import sys,os,collections,re,subprocess
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-import b2r,paths
+import b2r,paths,stage
 # `zeroed=False`: hsed and the regular expressions take no more instructions without it (measured on 719 combinations)
 TOOLS={'hsed':b2r.Conf('hsed','apps/bsed','bsed',{'regex':'heme_regex'},zeroed=False),
  'hsort':b2r.Conf('hsort','apps/bsort','bsort',{'cli':'heme_cli'},inline=r'cmp_num_parse|cmp_numeric|cmp_slices_keys_only',hidden=r'KEY_LUT_PRINT(?:_FOLD)?'),
@@ -24,7 +24,7 @@ TOOLS={'hsed':b2r.Conf('hsed','apps/bsed','bsed',{'regex':'heme_regex'},zeroed=F
  'hcsv':b2r.Conf('hcsv','apps/bcsv','bcsv',{'csv':'heme_csv_lib','cli':'heme_cli'}),
  'git':b2r.Conf('git','pkg/git','git',{'gitindex':'crate::gitindex'}),'gitindex':b2r.Conf('gitindex','pkg/gitindex','gitindex',{'git':'crate::git'}),
  'deflate':b2r.Conf('deflate','pkg/deflate','deflate'),'gzip':b2r.Conf('gzip','pkg/gzip','gzip',{'deflate':'crate::deflate'}),'zstd':b2r.Conf('zstd','pkg/zstd','zstd'),
- 'hfd':b2r.Conf('hfd','apps/bfd','bfd',{'walk':'heme_walk','git':'heme_git::git','gitindex':'heme_git::gitindex','regex':'heme_regex','cli':'heme_cli'}),
+ 'hfd':b2r.Conf('hfd','apps/bfd','bfd',{'walk':'heme_walk','git':'heme_git::git','gitindex':'heme_git::gitindex','regex':'heme_regex','cli':'heme_cli'},raw={'SpecialFileSys':'crate::raw::special_file_sys'}),
  'hsd':b2r.Conf('hsd','apps/blood-sd','blood_sd',{'regex':'heme_regex','cli':'heme_cli'},rename={'blood-sd':'hsd'}),
  'ansi':b2r.Conf('ansi','pkg/ansi','ansi'),'hbat':b2r.Conf('hbat','apps/bbat','bbat',{'ansi':'heme_ansi','cli':'heme_cli'},rename={'bbat':'hbat'},raw={'PagerSigSym':'crate::raw::pager_sig_sym','GitEnvTestSys':'crate::raw::git_env_test_sys'}),
  'html':b2r.Conf('html','pkg/html','html',skip=tuple(f for f in os.listdir(b2r.ROOT+'pkg/html') if not f.startswith('entity'))+('entity/syntax',)),   # only the entities
@@ -34,6 +34,11 @@ TOOLS={'hsed':b2r.Conf('hsed','apps/bsed','bsed',{'regex':'heme_regex'},zeroed=F
  'hdiff':b2r.Conf('hdiff','apps/bdiff','bdiff',{'cli':'heme_cli','diff':'heme_diff_lib'}),'htoml':b2r.Conf('htoml','apps/btoml','btoml',{'cli':'heme_cli','toml':'heme_toml_lib','diff':'heme_diff_lib'},grown=True),
  'hloc':b2r.Conf('hloc','apps/blood-loc','bloc',{'cli':'heme_cli','walk':'heme_walk'}),
  'cli':b2r.Conf('cli','std/cli','cli',skip=b2r.MACROS),
+ 'tokens':b2r.Conf('tokens','pkg/ui_tokens','ui_tokens'),'doc':b2r.Conf('doc','pkg/ui_doc','ui_doc',{'ui_tokens':'heme_ui_tokens'}),
+ 'terminal':b2r.Conf('terminal','pkg/terminal','terminal',{'ansi':'heme_ansi','ui_tokens':'heme_ui_tokens'}),
+ 'tui':b2r.Conf('tui','pkg/tui','tui',{'terminal':'heme_terminal','ui_tokens':'heme_ui_tokens','ui_doc':'heme_ui_doc','fuzzy':'heme_fuzzy'}),
+ 'hdu':b2r.Conf('hdu','apps/bdu','bdu',{'cli':'heme_cli','walk':'heme_walk','terminal':'heme_terminal','ui_tokens':'heme_ui_tokens'}),
+ 'hpm':b2r.Conf('hpm','apps/bpm','bpm',{'cli':'heme_cli','terminal':'heme_terminal','tui':'heme_tui','ui_tokens':'heme_ui_tokens'}),
 }
 def out_name(f): return 'tests/'+('expanded_' if f.startswith('expanded/') else '')+os.path.basename(f).replace('_tests.blood','.rs') if f.endswith('_tests.blood') else f.replace('.blood','.rs')
 def expand(conf):
@@ -79,8 +84,15 @@ def compile_time(w):
         its[:]=keep
     return gone
 def main():
+    if os.environ.get('B2R_EXPANDED'): paths.part(os.environ['B2R_EXPANDED'],'derives that are there already')
     t=sys.argv[1];b2r.CONF=TOOLS[t];out=sys.argv[2] if len(sys.argv)>2 else f'{paths.WORK}/{t}/gen'
-    expand(b2r.CONF);w=b2r.World();msgs=[];gone=compile_time(w)
+    if t in stage.NEEDS_UI:
+        b2r.ROOT=stage.make_ui(paths.WORK+'/stage_ui');b2r.EXPANDED=paths.WORK+'/stage_ui_exp';stage.expand_ui(b2r.CONF,b2r.EXPANDED)
+        import b2r_std
+        b2r_std.STDFN['std.arena.check_ordinal_bound']=lambda s,e,x: b2r.R(f'assert!({s.rv(s.ex(e.args[0].e,b2r.U64)).c} < {s.rv(s.ex(e.args[1].e,b2r.U64)).c})',b2r.UNIT)
+    else: expand(b2r.CONF)
+    if t in stage.NEEDS: b2r.ROOT=stage.make(paths.WORK+'/stage')
+    w=b2r.World();msgs=[];gone=compile_time(w)
     os.makedirs(out,exist_ok=True);open(os.path.join(out,'omitted.txt'),'w').write('\n'.join(gone)+'\n')
     if any('for C)' in g for g in gone): print(sum(g.endswith('(for C)') for g in gone),'functions for C and',sum('needs functions for C' in g for g in gone),'tests of them left out, see omitted.txt')
     if gone: print(sum(' test ' in g and ' (kept ' not in g and 'for C' not in g for g in gone),'tests of compile-time derivers left out, see omitted.txt')

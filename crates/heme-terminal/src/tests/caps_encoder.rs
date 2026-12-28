@@ -1,0 +1,409 @@
+//! `pkg/terminal/caps_encoder_tests.blood`.
+use crate::*;
+#[allow(unused_imports)]
+use crate::tests_bulk::*;
+#[allow(unused_imports)]
+use crate::tests_clip::*;
+#[allow(unused_imports)]
+use crate::tests_decode::*;
+#[allow(unused_imports)]
+use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode::*;
+#[allow(unused_imports)]
+use crate::tests_exit_ir_audit::*;
+#[allow(unused_imports)]
+use crate::tests_exit_signal_r7::*;
+#[allow(unused_imports)]
+use crate::tests_grid_draw::*;
+#[allow(unused_imports)]
+use crate::tests_grid::*;
+#[allow(unused_imports)]
+use crate::tests_ground::*;
+#[allow(unused_imports)]
+use crate::tests_host_modes::*;
+#[allow(unused_imports)]
+use crate::tests_host::*;
+#[allow(unused_imports)]
+use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input::*;
+#[allow(unused_imports)]
+use crate::tests_opentui_conformance::*;
+#[allow(unused_imports)]
+use crate::tests_palette::*;
+#[allow(unused_imports)]
+use crate::tests_r11::*;
+#[allow(unused_imports)]
+use crate::tests_r12::*;
+#[allow(unused_imports)]
+use crate::tests_r7::*;
+#[allow(unused_imports)]
+use crate::tests_resize_reuse::*;
+#[allow(unused_imports)]
+use crate::tests_sanitize::*;
+#[allow(unused_imports)]
+use crate::tests_screen_r7::*;
+#[allow(unused_imports)]
+use crate::tests_screen::*;
+#[allow(unused_imports)]
+use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_subcell::*;
+#[allow(unused_imports)]
+use crate::tests_torture::*;
+#[allow(unused_imports)]
+use crate::tests_tty::*;
+#[allow(unused_imports)]
+use crate::tests_wake::*;
+#[allow(unused_imports)]
+use crate::tests_win_console::*;
+
+/// One frame of an `A` in `style` at the depth `caps_for` reads from `term_name`, and nothing on the
+/// next unchanged frame.
+pub(crate) fn cap_test_frame(term_name: &str, style: Style, want: &str) -> bool {
+let c = caps_for(term_name, "", &None, &None);
+let mut g: Grid = new_grid(4, 1);
+let mut e: Encoder = new_encoder(false);
+e.depth = c.color;
+let mut out: Bytes = Bytes::with_capacity(256);
+put_char(&mut g, 0, 0, rt::text::Char(65), style);
+let n: u64 = diff(&mut g, &mut e, &mut out);
+let exact: bool = tit_is(&out, want);
+out.clear();
+n == want.len() as u64 && exact && diff(&mut g, &mut e, &mut out) == 0 && tit_is(&out, "")
+}
+
+#[test]
+fn an_rgb_ink_is_written_at_the_depth_the_terminal_s_name_gives() {
+rt::testing::check(|| {
+let style: Style = style_fg_bg(rgb(255, 0, 0), rgb(0, 0, 255));
+assert!(cap_test_frame("xterm-256color", style, "\u{1b}[H\u{1b}[0;38;5;196;48;5;21mA\u{1b}[?25l"));
+assert!(cap_test_frame("vt100", style, "\u{1b}[H\u{1b}[0;91;104mA\u{1b}[?25l"));
+Ok(())
+});
+}
+
+#[test]
+fn a_new_encoder_maps_an_rgb_ink_to_the_nearest_colour_its_depth_has() {
+rt::testing::check(|| {
+for &depth in [ColorDepth::C256, ColorDepth::C16].iter() {
+let mut g: Grid = new_grid(1, 1);
+let mut e: Encoder = new_encoder(false);
+e.depth = depth;
+let mut out: Bytes = Bytes::with_capacity(64);
+put_char(&mut g, 0, 0, rt::text::Char(65), style_fg(rgb(255, 0, 0)));
+diff(&mut g, &mut e, &mut out);
+assert!(tit_is(&out, if depth == ColorDepth::C256 {
+"\u{1b}[H\u{1b}[0;38;5;196mA\u{1b}[?25l"
+} else {
+"\u{1b}[H\u{1b}[0;91mA\u{1b}[?25l"
+}));
+}
+Ok(())
+});
+}
+
+#[test]
+fn extended_ansi_indices_follow_the_palette_at_the_negotiated_depth() {
+rt::testing::check(|| {
+let style: Style = style_fg_bg(ansi(196), palette(21));
+assert!(cap_test_frame("vt100", style, "\u{1b}[H\u{1b}[0;91;104mA\u{1b}[?25l"));
+assert!(cap_test_frame("xterm-256color", style, "\u{1b}[H\u{1b}[0;38;5;196;48;5;21mA\u{1b}[?25l"));
+Ok(())
+});
+}
+
+#[test]
+fn ordinary_frame_deltas_use_the_negotiated_depth_until_it_changes() {
+rt::testing::check(|| {
+let mut g: Grid = new_grid(1, 1);
+let mut e: Encoder = new_encoder(false);
+e.depth = caps_for("vt100", "", &None, &None).color;
+let mut out: Bytes = Bytes::with_capacity(64);
+put_char(&mut g, 0, 0, rt::text::Char(65), style_fg(ansi(196)));
+diff(&mut g, &mut e, &mut out);
+assert!(tit_is(&out, "\u{1b}[H\u{1b}[0;91mA\u{1b}[?25l"));
+out.clear();
+put_char(&mut g, 0, 0, rt::text::Char(66), style_fg(ansi(21)));
+diff(&mut g, &mut e, &mut out);
+assert!(tit_is(&out, "\u{1b}[H\u{1b}[94mB"));
+out.clear();
+e.depth = ColorDepth::C256;
+redraw(&mut g, &mut e);
+diff(&mut g, &mut e, &mut out);
+assert!(tit_is(&out, "\u{1b}[H\u{1b}[0;38;5;21mB\u{1b}[?25l"));
+Ok(())
+});
+}
+
+#[test]
+fn with_no_reply_vt100_is_16_colours_and_an_explicit_glyph_choice_holds() {
+rt::testing::check(|| {
+let c = caps_for("vt100", "", &Some(Str::lit("block")), &None);
+assert!(c.color == ColorDepth::C16 && c.glyphs == Glyphs::Block && c.glyph_override);
+Ok(())
+});
+}
+
+#[test]
+fn caps_bce_reaches_encoder_bce_through_the_look() {
+rt::testing::check(|| {
+let screen_caps = caps_for("screen-256color", "", &None, &None);
+assert!(!screen_caps.bce);
+let mut e: Encoder = new_encoder(false);
+encoder_follow(&mut e, look_from_caps(screen_caps, heme_ui_tokens::Theme::Dark));
+assert!(!e.bce);
+let vt_caps = caps_for("xterm-256color", "", &None, &None);
+assert!(vt_caps.bce);
+encoder_follow(&mut e, look_from_caps(vt_caps, heme_ui_tokens::Theme::Dark));
+assert!(e.bce);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_caps_for_env_no_color_overrides_colorterm_truecolor() {
+rt::testing::check(|| {
+let c = caps_for_env("xterm-256color", "truecolor", &None, &None, true);
+assert!(c.color == ColorDepth::Mono);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_caps_for_env_term_dumb_is_mono_with_ascii_glyphs() {
+rt::testing::check(|| {
+let c = caps_for_env("dumb", "truecolor", &None, &None, false);
+assert!(c.color == ColorDepth::Mono && c.glyphs == Glyphs::Ascii);
+let delegated = caps_for("dumb", "", &None, &None);
+assert!(delegated.color == ColorDepth::Mono && delegated.glyphs == Glyphs::Ascii);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_caps_from_env_no_color_only_disables_colour_when_non_empty() {
+rt::testing::check(|| {
+{
+let _layer_2 = rt::sys::env::Test::provide();
+
+rt::sys::env::Test::set("TERM", "xterm-256color");
+rt::sys::env::Test::set("COLORTERM", "truecolor");
+rt::sys::env::Test::set("NO_COLOR", "1");
+let mono: Caps = caps_from_env();
+assert!(mono.color == ColorDepth::Mono);
+rt::sys::env::Test::set("NO_COLOR", "");
+let color: Caps = caps_from_env();
+assert!(color.color == ColorDepth::Truecolor);
+rt::sys::env::Test::unset("NO_COLOR");
+rt::sys::env::Test::set("BLOOD_TERM_GLYPHS", "ascii");
+rt::sys::env::Test::set("TERM_PROGRAM", "ghostty");
+let glyph: Caps = caps_from_env();
+assert!(glyph.color == ColorDepth::Truecolor && glyph.glyphs == Glyphs::Ascii && glyph.glyph_override);
+rt::sys::env::Test::unset("BLOOD_TERM_GLYPHS");
+let octant: Caps = caps_from_env();
+assert!(octant.glyphs == Glyphs::Octant);
+Ok(())
+}
+});
+}
+
+#[test]
+fn tcap_screen_in_mono_ignores_a_truecolor_reply() {
+rt::testing::check(|| {
+let mut u = Screen::new(Look { theme: heme_ui_tokens::Theme::Dark, depth: ColorDepth::Mono, undercurl: false, links: false, bce: true, glyphs: Glyphs::Octant, glyph_override: false, explicit_cursor_pos: false, width_method: heme_ui_tokens::WidthMethod::Unicode, block_truecolor: false, force_truecolor: false, force_hyperlink: None, hover: None, ground: Ground { follow: false, rgb: None, tones: [0u32; 5], c256: [0u8; 5] } }, 8, 2);
+sc_heard(&mut u, Event::Truecolor);
+assert!(u.look.depth == ColorDepth::Mono);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_mono_tone_color_and_ink_pen_stay_colourless() {
+rt::testing::check(|| {
+let look: Look = Look { theme: heme_ui_tokens::Theme::Dark, depth: ColorDepth::Mono, undercurl: false, links: false, bce: true, glyphs: Glyphs::Octant, glyph_override: false, explicit_cursor_pos: false, width_method: heme_ui_tokens::WidthMethod::Unicode, block_truecolor: false, force_truecolor: false, force_hyperlink: None, hover: None, ground: Ground { follow: false, rgb: None, tones: [0u32; 5], c256: [0u8; 5] } };
+assert!(tone_color(look, heme_ui_tokens::Tone::Selected) == Color::Default);
+assert!(tone_color(Look { theme: heme_ui_tokens::Theme::Dark, depth: ColorDepth::Mono, ground: Ground { follow: true, rgb: None, tones: [0u32; 5], c256: [0u8; 5] }, undercurl: false, links: false, bce: true, glyphs: Glyphs::Octant, glyph_override: false, explicit_cursor_pos: false, width_method: heme_ui_tokens::WidthMethod::Unicode, block_truecolor: false, force_truecolor: false, force_hyperlink: None, hover: None }, heme_ui_tokens::Tone::Raised) == Color::Default);
+let text: Pen = ink_pen(look, heme_ui_tokens::Ink::Text, 0);
+assert!(text.fg == Color::Default);
+let quiet: Pen = ink_pen(look, heme_ui_tokens::Ink::Quiet, 0);
+assert!(quiet.fg == Color::Default && (quiet.attr.bits & ATTR_DIM.bits) != 0);
+let ok: Pen = ink_pen(look, heme_ui_tokens::Ink::Ok, 0);
+let styled: Pen = ink_pen(look, heme_ui_tokens::Ink::Text, heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_ITALIC | heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_STRIKE);
+assert_eq!((styled.attr.bits & (ATTR_BOLD.bits | ATTR_ITALIC.bits | ATTR_UNDERLINE.bits | ATTR_STRIKE.bits)), (ATTR_BOLD.bits | ATTR_ITALIC.bits | ATTR_UNDERLINE.bits | ATTR_STRIKE.bits));
+assert!(ok.fg == Color::Default && (ok.attr.bits & ATTR_BOLD.bits) != 0);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_mono_palette_suppressed_and_depth_switch_invalidates() {
+rt::testing::check(|| {
+let mut e: Encoder = new_encoder(false);
+let mut g: Grid = new_grid(4, 1);
+let mut out: Bytes = Bytes::with_capacity(256);
+let st: Style = style_fg_bg(rgb(255, 0, 0), rgb(0, 0, 255));
+put_str(&mut g, 0, 0, "A", st);
+let n1: u64 = diff(&mut g, &mut e, &mut out);
+assert!(n1 > 0 && e.has_frame);
+// Switching depth after a frame marks depth_dirty so unchanged cells repaint without color.
+encoder_follow(&mut e, Look { theme: heme_ui_tokens::Theme::Dark, depth: ColorDepth::Mono, undercurl: false, links: false, bce: true, glyphs: Glyphs::Octant, glyph_override: false, explicit_cursor_pos: false, width_method: heme_ui_tokens::WidthMethod::Unicode, block_truecolor: false, force_truecolor: false, force_hyperlink: None, hover: None, ground: Ground { follow: false, rgb: None, tones: [0u32; 5], c256: [0u8; 5] } });
+assert!(e.depth_dirty);
+out.clear();
+let n2: u64 = diff(&mut g, &mut e, &mut out);
+assert!(n2 > 0 && !e.depth_dirty);
+// Mono must not emit OSC 4 palette definitions even when palette colors are configured.
+let mut pal: Vec<u32> = Vec::new();
+pal.push(0xff0000);
+palette_define(&mut e, &pal[..pal.len()]);
+out.clear();
+write_palette(&e, &mut out);
+assert_eq!(out.len() as u64, 0);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_look_from_caps_preserves_glyph_override() {
+rt::testing::check(|| {
+let c = caps_for_env("xterm-256color", "truecolor", &Some(Str::lit("ascii")), &Some(Str::lit("ghostty")), false);
+let mut u: Screen = Screen::new(look_from_caps(c, heme_ui_tokens::Theme::Dark), 8, 2);
+assert!(u.grid.glyphs == Glyphs::Ascii && u.look.glyph_override);
+sc_heard(&mut u, Event::TermVersion { kind: Kind::Kitty, major: 0, minor: 40, patch: 0 });
+assert!(u.grid.glyphs == Glyphs::Ascii);
+let d = caps_for_env("dumb", "", &None, &None, false);
+let mut ud: Screen = Screen::new(look_from_caps(d, heme_ui_tokens::Theme::Dark), 8, 2);
+assert!(ud.grid.glyphs == Glyphs::Ascii && ud.look.glyph_override);
+sc_heard(&mut ud, Event::TermVersion { kind: Kind::Kitty, major: 0, minor: 40, patch: 0 });
+assert!(ud.grid.glyphs == Glyphs::Ascii);
+Ok(())
+});
+}
+
+#[test]
+fn tcap_truecolor_fg_bg_swap_updates_bg() {
+rt::testing::check(|| {
+let mut e: Encoder = new_encoder(false);
+let mut g: Grid = new_grid(2, 1);
+let mut out: Bytes = Bytes::with_capacity(128);
+let ab: Style = style_fg_bg(rgb(255, 0, 0), rgb(0, 0, 255));
+let ba: Style = style_fg_bg(rgb(0, 0, 255), rgb(255, 0, 0));
+put_str(&mut g, 0, 0, "A", ab);
+put_str(&mut g, 1, 0, "B", ba);
+let _ = diff(&mut g, &mut e, &mut out);
+let s: Str = rt::text::from_utf8_lossy(&out);
+assert!(s.contains("38;2;0;0;255") && s.contains("48;2;255;0;0"));
+Ok(())
+});
+}
+
+#[test]
+fn r5_force_hyperlink_override_persists_across_xtversion_in_caps_look_screen_and_encoder() {
+rt::testing::check(|| {
+let c_off = caps_from_term_env(&Env { force_hyperlink: Some(false), term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_truecolor: false, force_width: None });
+assert!(!c_off.osc8);
+let mut u_from: Screen = Screen::from_caps(c_off, heme_ui_tokens::Theme::Dark, 8, 2);
+let mut u_look: Screen = Screen::new(look_from_caps(c_off, heme_ui_tokens::Theme::Dark), 8, 2);
+assert!(matches!(sc_read_str(&mut u_from, "\u{1b}P>|kitty(0.40.1)\u{1b}\\", 10), Event::TermVersion { .. }));
+assert!(matches!(sc_read_str(&mut u_look, "\u{1b}P>|kitty(0.40.1)\u{1b}\\", 10), Event::TermVersion { .. }));
+assert!(!u_from.caps.osc8 && !u_from.look.links && !u_from.enc.osc8 && u_from.enc.rep);
+assert!(!u_look.caps.osc8 && !u_look.look.links && !u_look.enc.osc8 && u_look.enc.rep);
+let c_on = caps_from_term_env(&Env { force_hyperlink: Some(true), term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_truecolor: false, force_width: None });
+assert!(c_on.osc8);
+let mut u_on: Screen = Screen::from_caps(c_on, heme_ui_tokens::Theme::Dark, 8, 2);
+assert!(matches!(sc_read_str(&mut u_on, "\u{1b}P>|screen 4.9.0\u{1b}\\", 10), Event::TermVersion { .. }));
+assert!(u_on.caps.osc8 && u_on.look.links && u_on.enc.osc8);
+let c_auto: Caps = caps_from_term_env(&Env { term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut u_auto: Screen = Screen::from_caps(c_auto, heme_ui_tokens::Theme::Dark, 8, 2);
+assert!(matches!(sc_read_str(&mut u_auto, "\u{1b}P>|kitty(0.40.1)\u{1b}\\", 10), Event::TermVersion { .. }));
+assert!(u_auto.caps.osc8 && u_auto.look.links && u_auto.enc.osc8);
+Ok(())
+});
+}
+
+#[test]
+fn r6_write_caps_probe_options_gates_xtgettcap_rgb_with_probes_not_kitty() {
+rt::testing::check(|| {
+let mut out: Bytes = Bytes::with_capacity(128);
+write_caps_probe_options(&mut out, HostOptions { kitty: true, probes: false, mouse: true, inline: 0 });
+assert!(tit_is(&out, "\u{1b}[?u\u{1b}[c"));
+out.clear();
+write_caps_probe_options(&mut out, HostOptions { kitty: false, probes: true, mouse: true, inline: 0 });
+assert!(tit_is(&out, "\u{1b}P+q524742\u{1b}\\\u{1b}[>q\u{1b}]11;?\u{1b}\\\u{1b}[?2031$p\u{1b}[?2027$p\u{1b}[?1016$p\u{1b}[?2026$p\u{1b}[c"));
+out.clear();
+write_caps_probe_options(&mut out, HostOptions { kitty: false, probes: true, mouse: false, inline: 0 });
+assert!(tit_is(&out, "\u{1b}P+q524742\u{1b}\\\u{1b}[>q\u{1b}]11;?\u{1b}\\\u{1b}[?2031$p\u{1b}[?2027$p\u{1b}[?2026$p\u{1b}[c"));
+out.clear();
+write_caps_probe_options(&mut out, HostOptions { kitty: false, probes: false, mouse: false, inline: 0 });
+assert!(tit_is(&out, "\u{1b}[c"));
+Ok(())
+});
+}
+
+#[test]
+fn tracks_mode_2027_unset_valid_0_4_replies_and_ignores_out_of_range_255() {
+rt::testing::check(|| {
+let lit: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Octant, glyph_override: false, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None };
+assert!(lit.mode_2027 == MODE_2027_UNKNOWN && !lit.grapheme_clusters && lit.select_width_method() == heme_ui_tokens::WidthMethod::Unicode);
+// Out-of-range replies (5, 255) are ignored before any valid reply arrives.
+let mut c: Caps = caps_from_term_env(&Env { term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+assert!(c.mode_2027 == MODE_2027_UNKNOWN && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
+assert!(!c.apply_event(Event::Mode { mode: 2027, value: 5 }));
+assert!(!c.apply_event(Event::Mode { mode: 2027, value: 255 }));
+assert!(c.mode_2027 == MODE_2027_UNKNOWN && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
+// DECRPM 2027 values 0..4 update mode_2027, grapheme_clusters, and width_method.
+assert!(c.apply_event(Event::Mode { mode: 2027, value: 0 }));
+assert!(c.mode_2027 == 0 && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+assert!(c.apply_event(Event::Mode { mode: 2027, value: 1 }));
+assert!(c.mode_2027 == 1 && c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
+assert!(!c.apply_event(Event::Mode { mode: 2027, value: 255 }));
+assert!(c.mode_2027 == 1 && c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
+assert!(!c.apply_event(Event::Mode { mode: 2027, value: 2 }));
+assert!(c.mode_2027 == 2 && c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
+assert!(!c.apply_event(Event::Mode { mode: 2027, value: 3 }));
+assert!(c.mode_2027 == 3 && c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
+assert!(c.apply_event(Event::Mode { mode: 2027, value: 4 }));
+assert!(c.mode_2027 == 4 && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+assert!(!c.apply_event(Event::Mode { mode: 2027, value: 255 }));
+assert!(c.mode_2027 == 4 && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+// In tmux without XTVERSION, unset uses the tmux version branch while 0/2/3 follow DECRPM 2027.
+let mut tm35: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, mux: Mux::Tmux, kind: Kind::Tmux, ver_major: 3, ver_minor: 5, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None };
+assert!(tm35.select_width_method() == heme_ui_tokens::WidthMethod::Wcwidth);
+let _ = tm35.apply_event(Event::Mode { mode: 2027, value: 2 });
+assert!(tm35.width_method == heme_ui_tokens::WidthMethod::Unicode);
+let _ = tm35.apply_event(Event::Mode { mode: 2027, value: 0 });
+assert!(tm35.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+let mut tm36: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, mux: Mux::Tmux, kind: Kind::Tmux, ver_major: 3, ver_minor: 6, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None };
+assert!(tm36.select_width_method() == heme_ui_tokens::WidthMethod::Unicode);
+let _ = tm36.apply_event(Event::Mode { mode: 2027, value: 0 });
+assert!(tm36.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+assert!(!tm36.apply_event(Event::Mode { mode: 2027, value: 255 }));
+assert!(tm36.mode_2027 == 0 && tm36.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+Ok(())
+});
+}
+
+#[test]
+fn write_palette_skips_osc_4_output_on_c16_and_mono_while_writing_on_c256_and_truecolor() {
+rt::testing::check(|| {
+let mut e: Encoder = new_encoder(false);
+let pal: [u32; 2] = [0xff0000, 0x00ff00];
+let _ = palette_define(&mut e, &pal);
+let mut out: Bytes = Bytes::with_capacity(128);
+e.depth = ColorDepth::C16;
+write_palette(&e, &mut out);
+assert_eq!(out.len() as u64, 0);
+e.depth = ColorDepth::Mono;
+write_palette(&e, &mut out);
+assert_eq!(out.len() as u64, 0);
+e.depth = ColorDepth::C256;
+write_palette(&e, &mut out);
+assert!(!out.is_empty());
+out.clear();
+e.depth = ColorDepth::Truecolor;
+write_palette(&e, &mut out);
+assert!(!out.is_empty());
+Ok(())
+});
+}

@@ -1,0 +1,50 @@
+--- a/deflate/encode/dispatch.rs
++++ b/deflate/encode/dispatch.rs
+@@ -839,5 +839,5 @@
+             &data[from.wrapping_sub(PLAN_HERE) as usize..n as usize]
+         } else {
+-            wcopy
++            &*wcopy
+         };
+         let check_base: u64 = if has_short { se_base } else { le_base };
+--- a/tests/deflate.rs
++++ b/tests/deflate.rs
+@@ -4563,9 +4563,9 @@
+                 inflate_opts_err(
+                     Frame::Raw,
+-                    if r.trail > 0 {
+-                        &bits_finish_fixed(bl, 0)[..]
++                    &if r.trail > 0 {
++                        bits_finish_fixed(bl, 0)
+                     } else {
+-                        &bits_into_bytes(bl, 0)[..]
+-                    },
++                        bits_into_bytes(bl, 0)
++                    }[..],
+                     Options {
+                         max_out: 2_048,
+@@ -6024,5 +6024,5 @@
+                 Str::lit("corrupt"),
+                 Frame::Raw,
+-                b_cor,
++                &b_cor[..],
+                 Options {
+                     max_out: 1_024,
+@@ -6035,5 +6035,5 @@
+                 Str::lit("mal"),
+                 Frame::Raw,
+-                b_mal,
++                &b_mal[..],
+                 Options::default(),
+                 Error::Malformed,
+@@ -8703,7 +8703,7 @@
+         );
+         for &(wsv, wa, wo, wm) in [
+-            (ws_exact, 33_200u64, 16_705u64, 1u64),
+-            (ws_over, 33_002, 16_705, 0),
+-            (ws_next, 33_200, 16_706, 1),
++            (&ws_exact[..], 33_200u64, 16_705u64, 1u64),
++            (&ws_over[..], 33_002, 16_705, 0),
++            (&ws_next[..], 33_200, 16_706, 1),
+         ]
+         .iter()

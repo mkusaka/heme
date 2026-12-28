@@ -4,12 +4,10 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 # These take 10 to 40 s. Started last, they leave the other processors idle at the end.
 [[profile.default.overrides]]
 filter = '''
-test(=tests::rules::many_values_set_at_once_come_out_as_if_set_one_at_a_time)
+test(=tests_rules::many_values_set_at_once_come_out_as_if_set_one_at_a_time)
 | test(=parallel_and_streamed_counts_agree)
-| test(=count::tests::every_scalar_has_the_width_of_the_table)
-| test(=count::tests::agrees_with_the_scalar_reference_across_chunk_sizes)
-| test(=tests::rules::every_reader_gives_the_value_toml_s_rules_give_or_refuses_at_the_statement_that_breaks_one)
-| test(=tests::rules::a_damaged_document_is_refused_at_one_real_place_or_read_alike_by_every_reader)
+| test(=tests_rules::every_reader_gives_the_value_toml_s_rules_give_or_refuses_at_the_statement_that_breaks_one)
+| test(=tests_rules::a_damaged_document_is_refused_at_one_real_place_or_read_alike_by_every_reader)
 | test(=threads_and_spilling_do_not_change_the_result)
 '''
 priority = 100
@@ -35,7 +33,7 @@ success-output = "final"
 # 24 commands of 100 ms across 8 workers must take less than 1.2 s, against 2.4 s one at a time. A
 # longer limit would prove nothing, so on a busy shared machine run it alone and try again.
 [[profile.ci.overrides]]
-filter = "package(heme-fd) and test(=tests::output::x_runs_results_across_j_workers_instead_of_one_at_a_time)"
+filter = "package(heme-fd) and test(=tests_output::x_runs_results_across_j_workers_instead_of_one_at_a_time)"
 threads-required = "num-cpus"
 retries = 2
 
@@ -50,6 +48,14 @@ retries = 2
 # A scan stalls for 220 ms and must report within that time, 120 ms after the start. The times are
 # those of the upstream test.
 [[profile.ci.overrides]]
-filter = "package(heme-du) and test(=tests::du_scan::phase_1_probe_root_bytes_stall_emits_root_path_heartbeat_in_both_streaming_summary_and_tree_modes)"
+filter = "package(heme-du) and test(=tests_du_scan::phase_1_probe_root_bytes_stall_emits_root_path_heartbeat_in_both_streaming_summary_and_tree_modes)"
+threads-required = "num-cpus"
+retries = 2
+
+# hdu must be done within 20 ms after the key that ends it, and a scan that is done must wake who waits for it within 2 ms. The
+# limits are those of the upstream tests. Longer ones would prove nothing, so on a busy shared machine these run alone and may
+# try three times. What fails three times is a failure.
+[[profile.ci.overrides]]
+filter = "package(heme-du) and (test(=tests_du_tui::phase_2_a_worker_stalled_2s_shows_its_live_path_in_the_status_bar_and_q_exits_in_20_ms) or test(=tests_du_tui::phase_2_ctrl_c_during_a_wedged_root_openat_on_j_1_restores_the_terminal_and_exits_in_20_ms) or test(=tests_du_scan::phase_1_fast_tty_scan_wakes_in_2_ms_with_0_progress_lines_no_20_ms_pause_us_tail))"
 threads-required = "num-cpus"
 retries = 2

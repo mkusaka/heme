@@ -1,0 +1,103 @@
+--- a/literal.rs
++++ b/literal.rs
+@@ -117,7 +117,7 @@
+ let mut at: u64 = first;
+ while n.wrapping_sub(at) >= 64 {
+-let w0_: &[_; 64] = rt::window(dst, at);
+-let v0: U8x32 = U8x32::load(w0_, 0);
+-let v1: U8x32 = U8x32::load(w0_, 32);
++let part = &mut dst[at as usize..][..64];
++let v0: U8x32 = U8x32::load(part, 0);
++let v1: U8x32 = U8x32::load(part, 32);
+ let eq0: M8x32 = if mask == 0 {
+ v0.eq(vp)
+@@ -132,6 +132,6 @@
+ let m: u64 = eq0.bitmask() as u64 | ((eq1.bitmask() as u64) << 32u64);
+ cnt = cnt.wrapping_add(m.count_ones() as u64);
+-eq0.select(rep_v, v0).store(dst, at as usize);
+-eq1.select(rep_v, v1).store(dst, at.wrapping_add(32) as usize);
++eq0.select(rep_v, v0).store(part, 0);
++eq1.select(rep_v, v1).store(part, 32);
+ at = at.wrapping_add(64);
+ }
+--- a/main.rs
++++ b/main.rs
+@@ -429,5 +429,5 @@
+ Err(e) => {
+ let mut tot: u64 = first_cnt;
+-let drained: Result<u64, IoError> = match {
++let drained: Result<u64, IoError> = match 'drain: {
+ if !spos.at_eof && (o.max_repl == 0 || tot < o.max_repl) {
+ let rem: u64 = if o.max_repl > 0 {
+@@ -437,5 +437,5 @@
+ };
+ let mut roff: u64 = resume_at;
+-tot = tot + stream_apply(engine, rem, re_scratch, &mut spos, |into: &mut Bytes| {
++tot = tot + match stream_apply(engine, rem, re_scratch, &mut spos, |into: &mut Bytes| {
+ let sp: u64 = into.capacity() as u64 - into.len() as u64;
+ let got: u64 = rt::sys::fs::read_at(fd, roff, if sp > STREAM_CHUNK {
+@@ -446,5 +446,5 @@
+ roff = roff + got;
+ Ok(got)
+-}, |_data, _c, _consumed| Ok(true));
++}, |_data, _c, _consumed| Ok(true)) { Ok(v) => v, Err(e) => break 'drain Err(e) };
+ }
+ Ok(Ok(tot))
+--- a/replace.rs
++++ b/replace.rs
+@@ -208,18 +208,18 @@
+ pub(crate) fn write_gap_and_repl32(dst: &mut [u8], wp: u64, src: &[u8], pos: u64, gap: u64, rv: U8x32, rlen: u64) -> u64 {
+ if gap <= 32 && pos <= src.len() as u64 && (src.len() as u64).wrapping_sub(pos) >= 32 && wp <= dst.len() as u64 && (dst.len() as u64).wrapping_sub(wp) >= 64 {
+-U8x32::load(src, pos as usize).store(dst, wp as usize);
+-let wp2: u64 = wp.wrapping_add(gap);
++let (from, to) = (&src[pos as usize..][..32], &mut dst[wp as usize..][..64]);
++U8x32::load(from, 0).store(to, 0);
+ if rlen > 0 {
+-rv.store(dst, wp2 as usize);
+-}
+-wp2.wrapping_add(rlen)
++rv.store(to, gap as usize);
++}
++wp.wrapping_add(gap).wrapping_add(rlen)
+ } else if gap <= 64 && pos <= src.len() as u64 && (src.len() as u64).wrapping_sub(pos) >= 64 && wp <= dst.len() as u64 && (dst.len() as u64).wrapping_sub(wp) >= 96 {
+-U8x32::load(src, pos as usize).store(dst, wp as usize);
+-U8x32::load(src, pos.wrapping_add(32) as usize).store(dst, wp.wrapping_add(32) as usize);
+-let wp2: u64 = wp.wrapping_add(gap);
++let (from, to) = (&src[pos as usize..][..64], &mut dst[wp as usize..][..96]);
++U8x32::load(from, 0).store(to, 0);
++U8x32::load(from, 32).store(to, 32);
+ if rlen > 0 {
+-rv.store(dst, wp2 as usize);
+-}
+-wp2.wrapping_add(rlen)
++rv.store(to, gap as usize);
++}
++wp.wrapping_add(gap).wrapping_add(rlen)
+ } else {
+ write_gap_and_repl_slow(dst, wp, src, pos, gap, rv, rlen)
+@@ -502,6 +502,5 @@
+ 
+ pub(crate) fn step_cap_with_work(matcher: &heme_regex::Matcher, pike: &heme_regex::Pike, parts: &Vec<CapPart>, tpl_len: u64, lead: &str, span_local: bool, cap1_wrap: Option<(u64, u64)>, input: &[u8], rem: u64, pike_work: &mut Option<heme_regex::PikeWork>, re_scratch: &mut ReplaceScratch, out_buf: &mut Bytes) -> u64 {
+-let pw = pike_work;
+-match pw.take() {
++match pike_work.take() {
+ Some(value) => {
+ let mut w: heme_regex::PikeWork = value;
+--- a/tests/sd.rs
++++ b/tests/sd.rs
+@@ -429,12 +429,12 @@
+ assert!(o_stdin.files.len() == 1 && matches!(o_stdin.files[0], Target::Stdin));
+ let o_lit: Options = parse_words(&vec![Str::lit("foo"), Str::lit("bar"), Str::lit("--"), Str::lit("-")])?;
+-assert!(o_lit.files.len() == 1 && matches!(o_lit.files[0], Target::File(text_26) if text_26 == "-"));
++assert!(o_lit.files.len() == 1 && matches!(o_lit.files[0], Target::File(ref text_26) if text_26 == "-"));
+ let o_both: Options = parse_words(&vec![Str::lit("-f"), Str::lit("i"), Str::lit("-Fn1"), Str::lit("foo"), Str::lit("bar"), Str::lit("-"), Str::lit("--"), Str::lit("-")])?;
+ assert_eq!(o_both.files.len() as u64, 2);
+ assert!(matches!(o_both.files[0], Target::Stdin));
+-assert!(matches!(o_both.files[1], Target::File(text_27) if text_27 == "-"));
++assert!(matches!(o_both.files[1], Target::File(ref text_27) if text_27 == "-"));
+ let o_dd_all: Options = parse_words(&vec![Str::lit("--"), Str::lit("-find"), Str::lit("-repl"), Str::lit("-")])?;
+ assert!(o_dd_all.find == "-find" && o_dd_all.repl == "-repl");
+-assert!(o_dd_all.files.len() == 1 && matches!(o_dd_all.files[0], Target::File(text_28) if text_28 == "-"));
++assert!(o_dd_all.files.len() == 1 && matches!(o_dd_all.files[0], Target::File(ref text_28) if text_28 == "-"));
+ let o_s_ok: Options = parse_words(&vec![Str::lit("--stdin"), Str::lit("foo"), Str::lit("bar"), Str::lit("-")])?;
+ assert!(o_s_ok.files.len() == 1 && matches!(o_s_ok.files[0], Target::Stdin));

@@ -1,0 +1,158 @@
+--- a/gzip/huffman.rs
++++ b/gzip/huffman.rs
+@@ -97,5 +97,6 @@
+     }
+     let incomplete: bool = used_u == 0 || (max_len == 1 && counts[1] == 1);
+-    let syms_v = &h.symbols[..used_u as usize];
++    let symbols = std::mem::take(&mut h.symbols);
++    let syms_v = &symbols[..used_u as usize];
+     build_lookup(
+         h,
+@@ -106,4 +107,5 @@
+         incomplete,
+     );
++    h.symbols = symbols;
+     Ok(())
+ }
+--- a/gzip/stream.rs
++++ b/gzip/stream.rs
+@@ -95,30 +95,38 @@
+         return 0;
+     }
++    let lit_main = &lit_table[..=lit_mask as usize];
++    let dist_main = &dist_table[..=dist_mask as usize];
++    let lit_at = |buf: u64| lit_main[buf as usize & (lit_main.len() - 1)] as u64;
+     let mut status: u8 = 0;
+-    while p <= dst_safe && at <= in_safe && p >= hist_slack {
+-        buf |= load_u64_le(input, at) << (cnt & 63);
++    while p >= hist_slack
++        && let Some(out) = dst
++            .get_mut(p as usize..)
++            .and_then(|d| d.first_chunk_mut::<640>())
++        && let Some(word) = input.get(at as usize..).and_then(|b| b.first_chunk::<8>())
++    {
++        buf |= u64::from_le_bytes(*word) << (cnt & 63);
+         at = at.wrapping_add((63 ^ (cnt & 63)) >> 3u64);
+         cnt |= 56;
+-        let mut e = lit_table[(buf & lit_mask) as usize] as u64;
++        let mut e = lit_at(buf);
+         if e >= 0x8000_0000 {
+-            dst[p as usize] = (e >> 16u64) as u8;
++            out[0] = (e >> 16u64) as u8;
+             let n1 = e & 15;
+             buf = buf.wrapping_shr(n1 as u32);
+             cnt = cnt.wrapping_sub(n1);
+-            let e2 = lit_table[(buf & lit_mask) as usize] as u64;
++            let e2 = lit_at(buf);
+             if e2 >= 0x8000_0000 {
+-                dst[p.wrapping_add(1) as usize] = (e2 >> 16u64) as u8;
++                out[1] = (e2 >> 16u64) as u8;
+                 let n2 = e2 & 15;
+                 buf = buf.wrapping_shr(n2 as u32);
+                 cnt = cnt.wrapping_sub(n2);
+-                let e3 = lit_table[(buf & lit_mask) as usize] as u64;
++                let e3 = lit_at(buf);
+                 if e3 >= 0x8000_0000 {
+-                    dst[p.wrapping_add(2) as usize] = (e3 >> 16u64) as u8;
++                    out[2] = (e3 >> 16u64) as u8;
+                     let n3 = e3 & 15;
+                     buf = buf.wrapping_shr(n3 as u32);
+                     cnt = cnt.wrapping_sub(n3);
+-                    let e4 = lit_table[(buf & lit_mask) as usize] as u64;
++                    let e4 = lit_at(buf);
+                     if e4 >= 0x8000_0000 {
+-                        dst[p.wrapping_add(3) as usize] = (e4 >> 16u64) as u8;
++                        out[3] = (e4 >> 16u64) as u8;
+                         let n4 = e4 & 15;
+                         buf = buf.wrapping_shr(n4 as u32);
+@@ -149,5 +157,5 @@
+                 e = lit_table[sub_idx as usize] as u64;
+                 if e >= 0x8000_0000 {
+-                    dst[p as usize] = (e >> 16u64) as u8;
++                    out[0] = (e >> 16u64) as u8;
+                     p = p.wrapping_add(1);
+                     let n = e & 15;
+@@ -174,5 +182,5 @@
+             & 511;
+         buf = buf.wrapping_shr(ltot as u32);
+-        let mut de = dist_table[(buf & dist_mask) as usize] as u64;
++        let mut de = dist_main[buf as usize & (dist_main.len() - 1)] as u64;
+         if de >= 0x8000_0000 {
+             let sub_ex = de & 15;
+@@ -206,5 +214,6 @@
+         if dist >= 32 {
+             let src_at = p.wrapping_sub(dist);
+-            U8x32::load(dst, src_at as usize).store(dst, p as usize);
++            let (done, next) = dst.split_at_mut(p as usize);
++            U8x32::load(&done[done.len() - dist as usize..], 0).store(next, 0);
+             if length > 32 {
+                 let mut dst_at = p.wrapping_add(32);
+@@ -246,4 +255,29 @@
+     eof: bool,
+ ) -> Result<Step, Error> {
++    let feed = std::mem::take(&mut d.feed);
++    let lit = std::mem::replace(&mut d.lit, huffman_empty());
++    let dist = std::mem::replace(&mut d.dist, huffman_empty());
++    let r = step_compressed_with(
++        d,
++        if use_ext { ext } else { &feed },
++        &lit,
++        &dist,
++        fixed,
++        eof,
++    );
++    d.feed = feed;
++    d.lit = lit;
++    d.dist = dist;
++    r
++}
++
++fn step_compressed_with(
++    d: &mut Decoder,
++    input: &[u8],
++    lit: &Huffman,
++    dist: &Huffman,
++    fixed: bool,
++    eof: bool,
++) -> Result<Step, Error> {
+     if d.win_ring {
+         linearize_win(d);
+@@ -252,5 +286,5 @@
+         compact_keep(d);
+     }
+-    let input = if use_ext { ext } else { &d.feed[..] };
++
+     let in_len: u64 = input.len() as u64;
+     let mut bits: Bits = d.bits;
+@@ -258,13 +292,13 @@
+         &FIXED_LIT_TABLE[..]
+     } else {
+-        &d.lit.table[..d.lit.table.len()]
++        &lit.table[..lit.table.len()]
+     };
+-    let lit_root: u64 = if fixed { 9 } else { d.lit.root_bits };
++    let lit_root: u64 = if fixed { 9 } else { lit.root_bits };
+     let dist_table: &[u32] = if fixed {
+         &FIXED_DIST_TABLE[..]
+     } else {
+-        &d.dist.table[..d.dist.table.len()]
++        &dist.table[..dist.table.len()]
+     };
+-    let dist_root: u64 = if fixed { 5 } else { d.dist.root_bits };
++    let dist_root: u64 = if fixed { 5 } else { dist.root_bits };
+     while in_len >= 8 && bits.at <= in_len - 8 {
+         let pos0: u64 = d.win.len() as u64;
+@@ -339,5 +373,5 @@
+             fixed_lit_slow(input, &mut bits)
+         } else {
+-            hdecode_slow(input, &mut bits, &d.lit)?
++            hdecode_slow(input, &mut bits, &lit)?
+         };
+         let symbol: u64 = match tail_sym {
+@@ -383,5 +417,5 @@
+             fixed_dist_slow(input, &mut bits)
+         } else {
+-            hdecode_slow(input, &mut bits, &d.dist)?
++            hdecode_slow(input, &mut bits, &dist)?
+         };
+         let dsym: u64 = match tail_dist {

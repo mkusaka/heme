@@ -310,7 +310,7 @@ fn a_held_lock_refuses_a_second_run() {
     }
     let o = run(d.path(), &["-q", "-r1", "-w0", "--lock", "true"]);
     assert_eq!(o.status.code(), Some(2));
-    assert!(text(&o.stderr).contains(&format!("lock is held by 'hbench-{}'", first.id())));
+    assert!(text(&o.stderr).contains(&format!("lock is held by 'bbench-{}'", first.id())));
     assert!(first.wait().unwrap().success());
     assert!(
         run(d.path(), &["-q", "-r1", "-w0", "--lock", "true"])

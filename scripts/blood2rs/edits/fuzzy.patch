@@ -1,0 +1,57 @@
+--- a/fuzzy.rs
++++ b/fuzzy.rs
+@@ -4957,21 +4957,19 @@
+                 0
+             };
+-            for c in (i + 1)..cend {
++            // The row before and this one, picked once for the row.
++            let (prev, cur) = if use_ab {
++                (&ra_s[..wlim as usize], &mut rb_s[..wlim as usize])
++            } else {
++                (&rb_s[..wlim as usize], &mut ra_s[..wlim as usize])
++            };
++            for c in (i + 1)..cend.min(wlim) {
+                 let k: u64 = c - 2;
+                 let step_bytes: i32 = (u_hoff[c as usize] - u_hoff[(c - 1) as usize]) as i32;
+-                let pk: i32 = if use_ab {
+-                    ra_s[k as usize]
+-                } else {
+-                    rb_s[k as usize]
+-                };
++                let pk: i32 = prev[k as usize];
+                 let (rv, ra) = dp_step_run(run_v, run_a, pk, k, step_bytes, trace);
+                 run_v = rv;
+                 run_a = ra;
+                 let val_c: i32 = if u_hf[c as usize] == nfi {
+-                    let pd: i32 = if use_ab {
+-                        ra_s[(c - 1) as usize]
+-                    } else {
+-                        rb_s[(c - 1) as usize]
+-                    };
++                    let pd: i32 = prev[(c - 1) as usize];
+                     let (best, from) =
+                         dp_pick_pred(pd, c - 1, run_v, run_a, bon_s[c as usize] as i32, trace);
+@@ -4987,9 +4985,5 @@
+                     UNREACHABLE_DP
+                 };
+-                if use_ab {
+-                    rb_s[c as usize] = val_c;
+-                } else {
+-                    ra_s[c as usize] = val_c;
+-                }
++                cur[c as usize] = val_c;
+             }
+         }
+@@ -5841,6 +5835,10 @@
+                 let ml: u64 = self.nc_masks[i as usize];
+                 let mh: u64 = self.nc_masks_hi[i as usize];
+-                let prev = if (i & 1) == 1 { ra } else { rb };
+-                let mut cur = if (i & 1) == 1 { rb } else { ra };
++                // The row before and this one. Rust has to see in one step that they are two buffers.
++                let (prev, mut cur) = if (i & 1) == 1 {
++                    (&*ra, &mut *rb)
++                } else {
++                    (&*rb, &mut *ra)
++                };
+                 let mut pi: u64 = 0;
+                 let mut bg: i32 = UNREACHABLE_DP;

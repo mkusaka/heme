@@ -1,792 +1,1466 @@
-//! What both engines share: how `hfd`'s flags become the settings of the walk, which entries they
-//! admit, and how a path is printed.
-
-use crate::cli::{Options, Want, When};
-use crate::pair::{alpha_mask, eq_folded_lower, fold_word_mask, load_u32};
-use crate::paths;
-use crate::pattern::{Edge, Pattern, Span};
-use crate::sys;
-use heme_walk::os::{cstr_in, stat_path, with_cstr};
-use heme_walk::{
-    BulkMeta, DirCursor, DirFd, DirMeta, EntryKind, EntryScratch, Errno, FileKind, GitIgnorePolicy,
-    Glob, IgnoreOptions, RootIgnore, ToolIgnore, build_root_ignore_with_tool_options,
-    exclude_verdict_entry,
-};
-use std::ffi::CStr;
-use std::os::fd::AsRawFd;
+//! `apps/bfd/walk.blood`.
+use crate::*;
 
 pub(crate) const WANT_FILE: u16 = 1;
+
 pub(crate) const WANT_DIR: u16 = 2;
+
 pub(crate) const WANT_LINK: u16 = 4;
+
 pub(crate) const WANT_EMPTY: u16 = 8;
+
 pub(crate) const WANT_EXEC: u16 = 16;
-/// The special files, which only a mode tells apart.
+
+/// `-t s`/`-t p`/`-t b`/`-t c`: the special files no dirent `d_type` distinguishes, so their bit
+/// is only ever read from `st_mode` (and only for a `FileKind.Other` entry).
 pub(crate) const WANT_SOCKET: u16 = 32;
+
 pub(crate) const WANT_PIPE: u16 = 64;
+
 pub(crate) const WANT_BLOCK: u16 = 128;
+
 pub(crate) const WANT_CHAR: u16 = 256;
+
+/// Every special-kind bit, the ones a `st_mode` answers.
 pub(crate) const WANT_SPECIAL: u16 = WANT_SOCKET | WANT_PIPE | WANT_BLOCK | WANT_CHAR;
 
-const EMPTY_DIR_CHUNK: usize = 4096;
+pub(crate) const EMPTY_DIR_CHUNK: u64 = 4096;
 
-pub(crate) fn build_want_mask(wants: &[Want]) -> u16 {
-    wants.iter().fold(0, |mask, want| {
-        mask | match want {
-            Want::File => WANT_FILE,
-            Want::Dir => WANT_DIR,
-            Want::Link => WANT_LINK,
-            Want::Empty => WANT_EMPTY,
-            Want::Exec => WANT_EXEC,
-            Want::Socket => WANT_SOCKET,
-            Want::Pipe => WANT_PIPE,
-            Want::Block => WANT_BLOCK,
-            Want::Char => WANT_CHAR,
-        }
-    })
+/// Windows' `PATHEXT` when the environment does not name one.
+pub(crate) const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+pub(crate) fn build_want_mask(wants: &Vec<Want>) -> u16 {
+let mut m: u16 = 0;
+for i in 0..wants.len() as u64 {
+m = m | (match wants[i as usize] {
+Want::File => WANT_FILE,
+Want::Dir => WANT_DIR,
+Want::Link => WANT_LINK,
+Want::Empty => WANT_EMPTY,
+Want::Exec => WANT_EXEC,
+Want::Socket => WANT_SOCKET,
+Want::Pipe => WANT_PIPE,
+Want::Block => WANT_BLOCK,
+Want::Char => WANT_CHAR,
+});
+}
+m
 }
 
-/// Everything a search reads and never changes.
-pub(crate) struct Search<'a> {
-    pub(crate) opts: &'a Options,
-    pub(crate) pat: &'a Pattern,
-    pub(crate) style: &'a crate::out::Style,
-    /// Collects the records for `-x` instead of printing them.
-    pub(crate) capture: bool,
-    /// The current directory. Only `-a` and `-p` need it.
-    pub(crate) cwd: Vec<u8>,
-    /// The contents of each `--ignore-file`.
-    pub(crate) custom_ignores: Vec<Vec<u8>>,
-    pub(crate) global_ignore: Option<Vec<u8>>,
-    pub(crate) mask: u16,
-    pub(crate) ext: ExtFilter,
-    pub(crate) excl: ExcludeFilter,
-    /// Whether a filter reads metadata, which one bulk listing of macOS answers for a directory.
-    pub(crate) want_meta: bool,
-    /// Whether the system answers that in the listing.
-    pub(crate) meta_in_listing: bool,
-    pub(crate) keep_cwd_prefix: bool,
+pub(crate) fn bytes_from_slice(s: &[u8]) -> Bytes {
+let mut b: Bytes = Bytes::with_capacity(s.len());
+rt::push_bytes(&mut b, s);
+b
 }
 
-impl<'a> Search<'a> {
-    pub(crate) fn new(
-        opts: &'a Options,
-        pat: &'a Pattern,
-        style: &'a crate::out::Style,
-        cwd: Vec<u8>,
-        custom_ignores: Vec<Vec<u8>>,
-    ) -> Search<'a> {
-        let mask = build_want_mask(&opts.wants);
-        // `-I` and `--no-ignore-vcs` read no global gitignore.
-        let reads_global = !opts.no_ignore && opts.ignore_vcs;
-        Search {
-            opts,
-            pat,
-            style,
-            capture: !opts.exec.is_empty(),
-            cwd,
-            custom_ignores,
-            global_ignore: reads_global
-                .then(|| heme_walk::resolve_global_ignore_vars(sys::env_var))
-                .flatten(),
-            mask,
-            ext: ExtFilter::new(&opts.exts),
-            excl: ExcludeFilter::new(&opts.excludes),
-            want_meta: wants_bulk_meta(mask, opts),
-            meta_in_listing: cfg!(target_os = "macos"),
-            keep_cwd_prefix: keeps_cwd_prefix(opts),
-        }
-    }
-
-    /// Whether no rule of any file can apply, so that entries can be printed while the directory
-    /// is still read.
-    pub(crate) fn no_rules(&self) -> bool {
-        self.opts.no_ignore && self.custom_ignores.is_empty()
-    }
-
-    /// What the records of `raw_root` start with. With `-C` its base is cut off, and with `-a` the
-    /// path is absolute.
-    pub(crate) fn shown_prefix(&self, raw_root: &[u8]) -> Vec<u8> {
-        let slashed = paths::with_slash(raw_root);
-        if self.opts.absolute {
-            return paths::with_slash(&paths::absolute(&self.cwd, &slashed));
-        }
-        let shown = if self.keep_cwd_prefix {
-            slashed
-        } else {
-            paths::strip_dot_slash(&slashed).to_vec()
-        };
-        let Some(base) = &self.opts.base else {
-            return shown;
-        };
-        match shown.strip_prefix(&paths::with_slash(base)[..]) {
-            // `fd -C d '' .` prints `./one.txt`, and `fd -C d ''` prints `one.txt`.
-            Some(b"") if self.keep_cwd_prefix => b"./".to_vec(),
-            Some(rest) => rest.to_vec(),
-            None => shown,
-        }
-    }
-
-    /// Where the rules of `--ignore-file` are anchored for `raw_root`: its path below the base of
-    /// the search, or empty when it is that base or outside it.
-    fn ignore_anchor(&self, raw_root: &[u8]) -> Vec<u8> {
-        ignore_anchor(self.opts.base.as_deref().unwrap_or(&self.cwd), raw_root)
-    }
-
-    /// The rules of one root: the files that the flags allow, then those of `--ignore-file`.
-    pub(crate) fn root_ignore(
-        &self,
-        raw_root: &[u8],
-        dir: &DirFd,
-        dots: &DirMeta,
-        errors: &mut Vec<String>,
-    ) -> RootIgnore {
-        let mut rules = build_root_ignore_with_tool_options(
-            raw_root,
-            dir,
-            dots,
-            ignore_policy(self.opts),
-            self.global_ignore.as_deref(),
-            ToolIgnore::FdIgnore,
-            &ignore_options(self.opts),
-            errors,
-        );
-        if !self.custom_ignores.is_empty() {
-            let anchor = self.ignore_anchor(raw_root);
-            for data in &self.custom_ignores {
-                rules.add_custom_ignore_bytes(&anchor, data);
-            }
-        }
-        rules
-    }
-
-    /// Decides on an entry from its kind and name alone.
-    #[inline]
-    pub(crate) fn gate(&self, kind: FileKind, leaf: &[u8]) -> EntryGate {
-        filter_entry(self.mask, kind, leaf, self.opts, &self.ext)
-    }
-
-    #[inline]
-    pub(crate) fn excluded(
-        &self,
-        parent_rel: &[u8],
-        leaf: &[u8],
-        is_dir: bool,
-        scratch: &mut EntryScratch,
-    ) -> bool {
-        self.excl
-            .excludes(&self.opts.excludes, parent_rel, leaf, is_dir, scratch)
-    }
-
-    /// Whether `dir`, or its child named by `prefix`, holds an `--ignore-contain` entry.
-    pub(crate) fn contains_marker(&self, dir: &DirFd, prefix: &[u8]) -> bool {
-        self.opts.ignore_contain.iter().any(|name| {
-            // A name that cannot be looked up counts as missing.
-            !name.is_empty()
-                && with_cstr(&[prefix, name.as_bytes()].concat(), |path| {
-                    dir.fstatat(path, false)
-                })
-                .is_ok()
-        })
-    }
-
-    pub(crate) fn child_contains_marker(&self, dir: &DirFd, leaf: &[u8]) -> bool {
-        !self.opts.ignore_contain.is_empty() && self.contains_marker(dir, &[leaf, b"/"].concat())
-    }
+/// The prefix records are printed in front of, with `-C`'s base stripped: a run under
+/// `--base-directory` prints every record relative to the base it searched from, while `-a` keeps
+/// the absolute path it built (the roots are already absolute, so nothing needs stripping there).
+pub fn shown_prefix_for(opts: &Options, raw_root: &[u8], print_cwd: &str, keep_cwd_pfx: bool) -> (Bytes, Bytes) {
+let (base_sep, shown): (Bytes, Bytes) = compute_shown_prefix(raw_root, print_cwd, keep_cwd_pfx);
+if !print_cwd.is_empty() {
+return (base_sep, shown);
+}
+match &opts.base {
+None => (base_sep, shown),
+Some(base) => {
+let flavor: PathFlavor = rt::path::host_flavor();
+let br: Bytes = ensure_trailing_slash_in(flavor, base.as_bytes());
+let bv = &br[..];
+let sv = &shown[..];
+if sv.len() >= bv.len() && rt::bytes::eq(&sv[..bv.len()], bv) {
+let rest = &sv[bv.len()..sv.len()];
+// A root written `.` (or `./`) is the base itself once joined, and `fd -C d '' .`
+// prints `./one.txt`: the walk keeps the `./` it wrote even though what remains
+// after the base is nothing. An implicit root keeps nothing, as `fd -C d ''` does.
+if rest.is_empty() && keep_cwd_pfx {
+return (base_sep, bytes_from_slice(b"./"));
+}
+return (base_sep, bytes_from_slice(rest));
+}
+(base_sep, shown)
+},
+}
 }
 
-/// When git's ignore files apply. `.ignore` and `.fdignore` are not among them.
-pub(crate) fn ignore_policy(opts: &Options) -> GitIgnorePolicy {
-    if opts.no_ignore || !opts.ignore_vcs {
-        GitIgnorePolicy::Never
-    } else if opts.require_git {
-        GitIgnorePolicy::RepoOnly
-    } else {
-        GitIgnorePolicy::Always
-    }
+/// The git-ignore policy this run asks for: `.gitignore`, `.git/info/exclude` and the global git
+/// ignore apply unless `--no-ignore-vcs` turned them off. `.ignore` and `.fdignore` are not VCS
+/// files, so they keep working either way, exactly as `fd` reads the flag.
+pub fn ignore_policy(opts: &Options) -> heme_walk::GitIgnorePolicy {
+if opts.no_ignore || !opts.ignore_vcs {
+heme_walk::GitIgnorePolicy::Never
+} else if !opts.require_git {
+// `--no-require-git`: every git ignore source applies even outside a repository.
+heme_walk::GitIgnorePolicy::Always
+} else {
+heme_walk::GitIgnorePolicy::RepoOnly
+}
 }
 
-pub(crate) fn ignore_options(opts: &Options) -> IgnoreOptions {
-    IgnoreOptions {
-        no_ignore_dot: opts.no_ignore,
-        no_ignore_global: opts.no_ignore,
-        no_ignore_exclude: opts.no_ignore,
-        no_ignore_parent: !opts.ignore_parent,
-        ..IgnoreOptions::default()
-    }
+/// The ignore sources this run reads, in the walk's own vocabulary: `-I`/`-u` turn every default
+/// source off (a custom `--ignore-file` still applies), and `--no-ignore-parent` keeps a parent
+/// directory's rules out.
+pub fn ignore_opts(opts: &Options) -> heme_walk::IgnoreOptions {
+heme_walk::IgnoreOptions { no_ignore_dot: opts.no_ignore, no_ignore_global: opts.no_ignore, no_ignore_exclude: opts.no_ignore, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: !opts.ignore_parent, report_non_utf8: false }
 }
 
-/// `raw_root` relative to `anchor`, without a leading `./` and trailing separators.
-pub(crate) fn ignore_anchor(anchor: &[u8], raw_root: &[u8]) -> Vec<u8> {
-    let mut root = raw_root;
-    while let Some(rest) = root.strip_prefix(b"./") {
-        root = rest;
-        while let Some(rest) = root.strip_prefix(b"/") {
-            root = rest;
-        }
-    }
-    while root.len() > 1 && root.ends_with(b"/") {
-        root = &root[..root.len() - 1];
-    }
-    let rel = if root.starts_with(b"/") {
-        if !anchor.starts_with(b"/") {
-            return Vec::new();
-        }
-        paths::relative(anchor, root)
-    } else {
-        root.to_vec()
-    };
-    if matches!(&rel[..], b"." | b"..") || rel.starts_with(b"../") {
-        Vec::new()
-    } else {
-        rel
-    }
+/// The `--ignore-file` anchor for one root: the root's own path relative to the directory the
+/// search treats as its current one (`-C`'s base, else the process cwd), `'/'`-separated, with a
+/// leading `./` run and trailing separator removed, and empty when the root is that directory.
+/// `fd` anchors custom rule files at that directory, so `bfd --ignore-file ig sub` reads
+/// `/sub/x.txt` against `sub/x.txt`.
+pub fn custom_ignore_anchor(opts: &Options, raw_root: &[u8], cwd: &str) -> Str {
+let anchor: Str = match &opts.base {
+Some(b) => rt::owned(&b),
+None => rt::owned(&cwd),
+};
+ignore_anchor_in(rt::path::host_flavor(), &anchor, raw_root)
 }
 
-/// Whether a relative result keeps its `./`: `fd` prints it for a root of the command line, with
-/// `-0`, and in the paths it hands to a command.
+/// [[custom_ignore_anchor]] over an explicit `anchor`, so both the relative and the absolute
+/// root forms are pinned without a process-wide chdir.
+pub fn ignore_anchor_in(flavor: PathFlavor, anchor: &str, raw_root: &[u8]) -> Str {
+let root: Str = anchor_text_in(flavor, &rt::text::from_utf8_lossy(raw_root));
+let rel_own__;
+let rel: &str = if rt::path::is_abs_in(flavor, &root) {
+if !rt::path::is_abs_in(flavor, anchor) {
+return Str::new();
+}
+rel_own__ = rt::path::relative_in(flavor, anchor, &root);
+&*rel_own__
+} else {
+&root
+};
+let norm: Str = anchor_slashes_in(flavor, rel);
+if norm == "." || norm == ".." || norm.starts_with("../") {
+return Str::new();
+}
+norm
+}
+
+/// Strips a leading `./` run and trailing separators from `p`, with `.` itself becoming empty.
+pub(crate) fn anchor_text_in(flavor: PathFlavor, p: &str) -> Str {
+let mut lo: u64 = 0;
+while lo + 2 <= p.len() as u64 && p.as_bytes()[lo as usize] == b'.' && rt::path::is_sep_in(flavor, p.as_bytes()[(lo + 1) as usize]) {
+lo += 2;
+while lo < p.len() as u64 && rt::path::is_sep_in(flavor, p.as_bytes()[lo as usize]) {
+lo += 1;
+}
+}
+let mut hi: u64 = p.len() as u64;
+while hi > 1 && hi > lo && rt::path::is_sep_in(flavor, p.as_bytes()[(hi - 1) as usize]) {
+hi -= 1;
+}
+if hi <= lo || (hi - lo == 1 && p.as_bytes()[lo as usize] == b'.') {
+return Str::new();
+}
+Str::from(&p[lo as usize..hi as usize])
+}
+
+/// Custom ignore rules read gitignore syntax, so every separator is `'/'` whatever the host.
+pub(crate) fn anchor_slashes_in(flavor: PathFlavor, p: &str) -> Str {
+if !matches!(flavor, PathFlavor::Windows) {
+return rt::owned(&p);
+}
+rt::text::replace_ascii_byte(p, 92, 47)
+}
+
+/// The immutable root ignore set for one root: the default sources the flags allow, then every
+/// `--ignore-file` at the lowest precedence tier (`fd` reads custom ignore files last too).
+pub fn root_ignore_for(opts: &Options, raw_root: &[u8], cwd: &str, root_dir: &DirFd, dm: heme_walk::DirMeta, global_ignore: &Option<Str>, errors: &mut Vec<Str>) -> heme_walk::RootIgnore {
+let mut rig: heme_walk::RootIgnore = heme_walk::build_root_ignore_with_tool_options(raw_root, root_dir, dm, ignore_policy(opts), global_ignore, heme_walk::ToolIgnore::FdIgnore, ignore_opts(opts), errors);
+let anchor: Str = custom_ignore_anchor(opts, raw_root, cwd);
+for i in 0..opts.custom_ignores.len() as u64 {
+rig.add_custom_ignore_bytes(&bytes_from_slice(anchor.as_bytes()), &opts.custom_ignores[i as usize]);
+}
+rig
+}
+
+/// Whether open directory `dir` holds an entry named any of `names` (the `--ignore-contain` test).
+pub fn dir_contains(dir: &DirFd, names: &Vec<Str>) -> bool {
+for i in 0..names.len() as u64 {
+let name = names[i as usize].as_bytes();
+if name.is_empty() {
+continue;
+}
+// A missing name is the normal answer; any other errno (a permission a root cannot read
+// through) answers the same way, so the flag never turns a probe into a search failure.
+let found: bool = match 'try_7: {
+let _ = match dir.fstatat_bytes(name, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, };
+if found {
+return true;
+}
+}
+false
+}
+
+/// Whether the directory at `leaf` under `dir` holds one of `names`: the child is named without
+/// being opened, one `fstatat` per name, so the flag costs a directory nothing unless asked.
+pub fn child_contains(dir: &DirFd, leaf: &[u8], names: &Vec<Str>) -> bool {
+let flavor: PathFlavor = rt::path::host_flavor();
+for i in 0..names.len() as u64 {
+let name = names[i as usize].as_bytes();
+if name.is_empty() {
+continue;
+}
+let mut b: Bytes = Bytes::with_capacity(leaf.len() + name.len() + 1);
+rt::push_bytes(&mut b, leaf);
+rt::push_byte(&mut b, sep_byte_in(flavor));
+rt::push_bytes(&mut b, name);
+let found: bool = match 'try_9: {
+let _ = match dir.fstatat_bytes(&b, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, };
+if found {
+return true;
+}
+}
+false
+}
+
+/// Whether the global git ignore is read at all: `-I`/`-u` skip every ignore source, and
+/// `--no-ignore-vcs` skips the VCS ones.
+pub fn reads_global_ignore(opts: &Options) -> bool {
+!opts.no_ignore && opts.ignore_vcs
+}
+
+/// Whether a relative result keeps the `./` that `fd` prints when the root was named on the
+/// command line or `-0`/`--print0` is in use (its default, `auto`).
 pub(crate) fn keeps_cwd_prefix(opts: &Options) -> bool {
-    match opts.strip {
-        When::Auto => opts.roots_given || opts.print0 || !opts.exec.is_empty(),
-        When::Always => false,
-        When::Never => true,
-    }
+match opts.strip {
+// `fd` hands `-x`/`-X` the unmodified walk path, so its own default keeps `./` there
+// even when a printed search would drop it.
+StripCwd::Auto => opts.roots_given || opts.print0 || !opts.exec.is_empty(),
+StripCwd::Always => false,
+StripCwd::Never => true,
+}
 }
 
-/// Maps a match in the absolute `subject_len` bytes onto the printed `body`. The two share their
-/// end; a match that starts before it highlights nothing.
-pub(crate) fn span_in_printed(span: Span, subject_len: usize, body: &[u8]) -> Span {
-    let skip = if paths::has_dot_slash(body) { 2 } else { 0 };
-    match subject_len.checked_sub(body.len() - skip) {
-        Some(before) if span.0 >= before => (
-            span.0 - before + skip,
-            (span.1 - before + skip).min(body.len()),
-        ),
-        _ => (0, 0),
-    }
-}
-
-/// Whether a filter reads the metadata of entries. Without one, no entry costs a call.
-pub(crate) fn wants_bulk_meta(mask: u16, opts: &Options) -> bool {
-    let meta = &opts.meta;
-    mask & (WANT_EMPTY | WANT_EXEC | WANT_SPECIAL) != 0
-        || !meta.sizes.is_empty()
-        || meta.timed()
-        || meta.owner.is_some()
-}
-
-/// What an entry still has to satisfy once its kind and name did.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(crate) struct EntryProbe {
-    pub(crate) empty: bool,
-    pub(crate) exec: bool,
-    pub(crate) size: bool,
-    pub(crate) time: bool,
-    pub(crate) owner: bool,
-    /// The special files that its mode may name. 0 when the kind has decided.
-    pub(crate) special: u16,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum EntryGate {
-    Drop,
-    Probe(EntryProbe),
-    Emit,
-}
-
-/// Applies `-t`, `-e` and the need for metadata, as `fd` does. The kinds of `-t` add up, while
-/// `-t x` and `-t e` are conditions on all of them. Alone, `-t x` admits files and `-t e` files and
-/// directories.
 #[inline]
-pub(crate) fn filter_entry(
-    mask: u16,
-    kind: FileKind,
-    leaf: &[u8],
-    opts: &Options,
-    ext: &ExtFilter,
-) -> EntryGate {
-    let mut kinds = mask & !(WANT_EMPTY | WANT_EXEC);
-    let empty = mask & WANT_EMPTY != 0;
-    let exec = mask & WANT_EXEC != 0;
-    if exec {
-        kinds |= WANT_FILE;
-    }
-    if empty && kinds & (WANT_FILE | WANT_DIR) == 0 {
-        kinds |= WANT_FILE | WANT_DIR;
-    }
-    let size = !opts.meta.sizes.is_empty();
-    // `fd` sizes files only, but asks through a link first.
-    let sizable = kind == FileKind::File || (kind == FileKind::Symlink && !opts.follow);
-    if (size && !sizable) || !ext.matches(leaf) {
-        return EntryGate::Drop;
-    }
-    let special = if kind == FileKind::Other {
-        kinds & WANT_SPECIAL
-    } else {
-        0
-    };
-    if kinds != 0 && kinds & kind_bit(kind) == 0 && special == 0 {
-        return EntryGate::Drop;
-    }
-    let probe = EntryProbe {
-        empty,
-        exec,
-        size,
-        time: opts.meta.timed(),
-        owner: opts.meta.owner.is_some(),
-        special,
-    };
-    if probe == EntryProbe::default() {
-        EntryGate::Emit
-    } else {
-        EntryGate::Probe(probe)
-    }
+pub(crate) fn root_depth_ok(opts: &Options) -> bool {
+!opts.min_depth_explicit || opts.min_depth == 0
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[inline]
+pub(crate) fn sep_byte_in(flavor: PathFlavor) -> u8 {
+match flavor {
+PathFlavor::Posix => b'/',
+PathFlavor::Windows => b'\\',
+}
+}
+
+#[inline]
+pub(crate) fn is_bare_win_drive_in(flavor: PathFlavor, p: &[u8]) -> bool {
+matches!(flavor, PathFlavor::Windows) && p.len() == 2 && p[0].is_ascii_alphabetic() && p[1] == b':'
+}
+
+#[inline]
+pub(crate) fn has_dotslash_in(flavor: PathFlavor, b: &[u8]) -> bool {
+b.len() >= 2 && b[0] == b'.' && rt::path::is_sep_in(flavor, b[1])
+}
+
+#[inline]
+pub(crate) fn has_dotslash(b: &[u8]) -> bool {
+has_dotslash_in(rt::path::host_flavor(), b)
+}
+
+/// The path `fd` prints once it strips a leading `./`: the stripped path, except when that would
+/// begin with `-`, where `fd` keeps the `./` so the printed path never reads as a flag.
+#[inline]
+pub(crate) fn strip_cwd_display(b: &[u8]) -> &[u8] {
+if b.len() > 2 && b[2] == b'-' {
+b
+} else {
+&b[2..b.len()]
+}
+}
+
+/// Whether `p` is already absolute/rooted under `flavor` (`/` on POSIX; drive-absolute, UNC,
+/// verbatim, device, or rooted `\`/`/` on Windows). Drive-relative `C:` and `C:foo` are false.
+#[inline]
+pub(crate) fn is_abs_or_rooted_in(flavor: PathFlavor, p: &[u8]) -> bool {
+match flavor {
+PathFlavor::Posix => !p.is_empty() && p[0] == b'/',
+PathFlavor::Windows => rt::path::parse_win_prefix(p).has_root,
+}
+}
+
+/// Resolves `path` against `cwd` for `-a` under `flavor` without mixing separators or prepending
+/// `cwd` onto rooted/foreign-drive paths. Same-drive `C:foo` / bare `C:` joins onto `cwd`.
+pub(crate) fn resolve_abs_bytes_in(flavor: PathFlavor, cwd: &str, path: &[u8]) -> Bytes {
+let mut out: Bytes = Bytes::new();
+fill_abs_bytes_in(flavor, cwd, path, &mut out);
+out
+}
+
+/// [[resolve_abs_bytes_in]] into a caller-owned buffer: the same join, without allocating, so `-p`
+/// builds one subject per entry in place.
+pub(crate) fn fill_abs_bytes_in(flavor: PathFlavor, cwd: &str, path: &[u8], out: &mut Bytes) {
+out.clear();
+if is_abs_or_rooted_in(flavor, path) {
+rt::push_bytes(out, path);
+return;
+}
+if matches!(flavor, PathFlavor::Windows) {
+let wp: WinPrefix = rt::path::parse_win_prefix(path);
+if matches!(wp.kind, WinPrefixKind::DriveRel) {
+let cp: WinPrefix = rt::path::parse_win_prefix(cwd.as_bytes());
+if cp.drive != 0 && cp.drive == wp.drive {
+let rel = &path[wp.prefix_end as usize..path.len()];
+rt::push_bytes(out, cwd.as_bytes());
+if !rel.is_empty() {
+if !out.is_empty() && !rt::path::is_sep_in(flavor, out[out.len() - 1]) {
+rt::push_byte(out, sep_byte_in(flavor));
+}
+rt::push_bytes(out, rel);
+}
+return;
+}
+rt::push_bytes(out, path);
+return;
+}
+}
+let mut tail = if has_dotslash_in(flavor, path) {
+&path[2..path.len()]
+} else {
+path
+};
+// `.` names the current directory itself: the absolute form is `cwd`, not `<cwd>/.`.
+if tail.len() == 1 && tail[0] == b'.' {
+tail = &path[..0];
+}
+rt::push_bytes(out, cwd.as_bytes());
+if !tail.is_empty() {
+if !out.is_empty() && !rt::path::is_sep_in(flavor, out[out.len() - 1]) {
+rt::push_byte(out, sep_byte_in(flavor));
+}
+rt::push_bytes(out, tail);
+}
+}
+
+/// Resolves `path` against `cwd` and collapses `.` / `..` segments under `PathFlavor.Windows`
+/// so Win32 `std.sys.win_encode_wide_path_into` can prepend `\\?\` when a relative search root
+/// crosses `MAX_PATH` (260 UTF-16 units). Verbatim (`\\?\`) and device (`\\.\`) paths pass through.
+pub fn win_open_path_bytes(cwd: &str, path: &[u8]) -> Bytes {
+let flavor: PathFlavor = PathFlavor::Windows;
+let wp0: WinPrefix = rt::path::parse_win_prefix(path);
+if rt::path::win_kind_is_verbatim(wp0.kind) {
+return bytes_from_slice(path);
+}
+let abs: Bytes = if matches!(wp0.kind, WinPrefixKind::Rooted) {
+let cwd_b = cwd.as_bytes();
+let cp: WinPrefix = rt::path::parse_win_prefix(cwd_b);
+if cp.prefix_end > 0 {
+let mut b: Bytes = Bytes::with_capacity((cp.prefix_end + path.len() as u64) as usize);
+rt::push_bytes(&mut b, &cwd_b[..cp.prefix_end as usize]);
+rt::push_bytes(&mut b, path);
+b
+} else {
+bytes_from_slice(path)
+}
+} else if wp0.has_root {
+bytes_from_slice(path)
+} else {
+resolve_abs_bytes_in(flavor, cwd, path)
+};
+let av = &abs[..];
+let wp: WinPrefix = rt::path::parse_win_prefix(av);
+if !matches!(wp.kind, WinPrefixKind::DriveAbs) && !matches!(wp.kind, WinPrefixKind::Unc) {
+return abs;
+}
+let mut segs: Vec<(u64, u64)> = Vec::new();
+let mut i: u64 = wp.root_end;
+while i < av.len() as u64 {
+while i < av.len() as u64 && rt::path::is_sep_in(flavor, av[i as usize]) {
+i += 1;
+}
+if i >= av.len() as u64 {
+break;
+}
+let start: u64 = i;
+while i < av.len() as u64 && !rt::path::is_sep_in(flavor, av[i as usize]) {
+i += 1;
+}
+let seg = &av[start as usize..i as usize];
+if seg.len() == 1 && seg[0] == b'.' {
+continue;
+}
+if seg.len() == 2 && seg[0] == b'.' && seg[1] == b'.' {
+if !segs.is_empty() {
+segs.truncate(segs.len() - 1);
+}
+continue;
+}
+segs.push((start, i));
+}
+let mut out: Bytes = Bytes::with_capacity(av.len() + 1);
+for k in 0u64..wp.root_end {
+let b: u8 = av[k as usize];
+rt::push_byte(&mut out, if b == b'/' {
+b'\\'
+} else {
+b
+});
+}
+if !segs.is_empty() && !out.is_empty() && out[out.len() - 1] != b'\\' {
+rt::push_byte(&mut out, b'\\');
+}
+for s in 0u64..segs.len() as u64 {
+if s > 0 {
+rt::push_byte(&mut out, b'\\');
+}
+let (lo, hi) = segs[s as usize];
+rt::push_bytes(&mut out, &av[lo as usize..hi as usize]);
+}
+out
+}
+
+/// Opens `path` as a directory for the walk; on Windows, resolves relative paths against `cwd`
+/// so `std.sys.win_encode_wide_path_into` automatically applies `\\?\` beyond `MAX_PATH`.
+pub fn open_walk_dir_bytes(path: &[u8], cwd: &str, follow: bool) -> Result<DirFd, Errno> {
+rt::DirFd::open_path_bytes(path, follow)
+}
+
+/// Stats a walk root; on Windows, resolves relative paths against `cwd` so roots past `MAX_PATH`
+/// get `\\?\` automatically.
+pub fn stat_walk_root_bytes(path: &[u8], cwd: &str) -> Result<Stat, IoError> {
+heme_walk::raw_root_stat(path)
+}
+
+/// The text `-p` matches for the walk `path`: the absolute path `fd 10.5.2` builds, which is this
+/// entry's path resolved against the current directory once, with `..` and interior `.` kept as
+/// written and only a leading `./` dropped. `buf` is the caller's, so no entry allocates.
+pub(crate) fn fill_abs_subject_in(flavor: PathFlavor, cwd: &str, path: &[u8], buf: &mut Bytes) {
+fill_abs_bytes_in(flavor, cwd, path, buf);
+}
+
+/// Maps the span a `-p` pattern found in the absolute subject onto the printed `body`: the two
+/// share their relative tail, so the span shifts by the difference of the two prefixes
+/// (`rel_in_subject == 0` when the caller prints the subject itself, as `-a` does). A match that
+/// reached into a directory prefix the record does not print colours nothing.
+#[inline]
+pub(crate) fn span_in_body(sp: Span, rel_in_subject: u64, rel_in_body: u64, body_len: u64) -> Span {
+if sp.lo < rel_in_subject {
+return Span { lo: 0, hi: 0 };
+}
+let lo: u64 = sp.lo - rel_in_subject + rel_in_body;
+let hi: u64 = sp.hi - rel_in_subject + rel_in_body;
+Span { lo, hi: if hi > body_len {
+body_len
+} else {
+hi
+} }
+}
+
+/// [[span_in_body]] for a record whose `body` is the printed path itself: both it and
+/// `subject` end in the same relative tail, measured past the `./` a dash guard keeps (which the
+/// subject has already dropped), so neither length is ever subtracted from the other. A match
+/// that reached into the current directory's own prefix, which the record does not print, colours
+/// nothing.
+#[inline]
+pub(crate) fn span_in_printed(sp: Span, subject_len: u64, body: &[u8]) -> Span {
+let skip: u64 = if body.len() >= 2 && body[0] == b'.' && rt::path::is_sep_in(rt::path::host_flavor(), body[1]) {
+2
+} else {
+0
+};
+let tail: u64 = body.len() as u64 - skip;
+if subject_len < tail {
+return Span { lo: 0, hi: 0 };
+}
+span_in_body(sp, subject_len - tail, skip, body.len() as u64)
+}
+
+pub(crate) fn empty_entry_raw(path: &[u8], kind: FileKind, follow: bool) -> Result<bool, Errno> {
+if matches!(kind, FileKind::Dir) {
+let d: DirFd = rt::DirFd::open_path_bytes(path, follow)?;
+let mut d_scope = Scoped::new(d, rt::DirFd::close_quiet);
+let d = &mut *d_scope;
+let mut buf: Bytes = vec![0; EMPTY_DIR_CHUNK as usize];
+let mut cur: DirCursor = rt::DirCursor::new();
+Ok(matches!(cur.next(d, &mut buf, EMPTY_DIR_CHUNK)?, None))
+} else if matches!(kind, FileKind::File) {
+let flags: i32 = if follow {
+0
+} else {
+rt::os::AT_SYMLINK_NOFOLLOW
+};
+let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
+let end_15__ = 'defer_15: {
+Ok(rt::sys::stat_meta(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'defer_15 Err(e) }).len == 0)
+};
+let _ = rt::DirFd::into_raw(cwd);
+end_15__
+} else {
+Ok(false)
+}
+}
+
+/// What the filters still need from the entry's own metadata before it can be a result: `-t e`'s
+/// emptiness, `-t x`'s execute bit, `-S`'s size, `--changed-*`'s modification time and the
+/// `st_mode` that names `-t s`/`-t p`/`-t b`/`-t c`. None of them is read unless a flag asks, so
+/// an ordinary search stays one listing per directory.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EntryProbe {
+pub empty: bool,
+pub exec: bool,
+pub size: bool,
+pub time: bool,
+/// `-o`/`--owner`: the entry's own uid and gid must satisfy the filter.
+pub owner: bool,
+/// The special-kind bit `st_mode` must name (`0` when the dirent's own kind decided).
+pub special: u16,
+}
+
+/// Whether any filter reads the entry's own metadata, which is what makes one Darwin
+/// `getattrlistbulk` pass pay for itself: `-S`, `--changed-*`, `-t e`, `-t x` and the
+/// `-t s`/`p`/`b`/`c` bits that only `st_mode` names. Nothing else asks for a `fstatat`,
+/// so an ordinary search stays one listing per directory.
+pub fn wants_bulk_meta(want_mask: u16, opts: &Options) -> bool {
+(want_mask & (WANT_EMPTY | WANT_EXEC | WANT_SPECIAL)) != 0 || !opts.sizes.is_empty() || matches!(opts.changed_within, Some(_)) || matches!(opts.changed_before, Some(_)) || matches!(opts.owner, Some(_))
+}
+
+/// Whether an entry can be a result: the `-t` kind mask first (cheapest), then the probes the
+/// caller owns, then `-e`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EntryGate {
+Drop,
+Probe(EntryProbe),
+Emit,
+}
+
+/// The one entry filter the serial walker and the parallel workers share, holding `fd`'s model:
+/// the kind bits are a union (`-t f -t l` is files and links), while `-t x` and `-t e` are probes
+/// that gate every entry the kinds admit. `fd`'s `-t x` is executable *files*, so it adds files to
+/// the kind set and then asks the execute probe of every result: `-t f -t x` is executable files
+/// only, `-t x -t l` is executable files and executable-target symlinks (a link is judged by its
+/// target, and a broken link never is), and `-t d -t x` is executable directories beside them.
+/// `-t e` alone widens to empty files and directories; beside an explicit file or directory bit
+/// it only gates those kinds.
+#[inline]
+pub(crate) fn filter_entry(want_mask: u16, kind: FileKind, leaf: &[u8], opts: &Options) -> EntryGate {
+let mut kinds: u16 = want_mask & !(WANT_EMPTY | WANT_EXEC);
+let wants_empty: bool = (want_mask & WANT_EMPTY) != 0;
+let wants_exec: bool = (want_mask & WANT_EXEC) != 0;
+if wants_exec {
+kinds |= WANT_FILE;
+}
+if wants_empty && (kinds & (WANT_FILE | WANT_DIR)) == 0 {
+kinds |= WANT_FILE | WANT_DIR;
+}
+let is_file: bool = matches!(kind, FileKind::File);
+let wants_size: bool = !opts.sizes.is_empty();
+let wants_time: bool = matches!(opts.changed_within, Some(_)) || matches!(opts.changed_before, Some(_));
+let wants_owner: bool = matches!(opts.owner, Some(_));
+// `fd`'s size filter counts regular files only, so `-S` beside `-t d` answers nothing. It
+// asks `path.is_file()` first, though, and that follows a symlink, so a link to a file is
+// judged by the link's own size (the probe below confirms the target).
+let size_kind_ok: bool = is_file || (matches!(kind, FileKind::Symlink) && !opts.follow);
+if wants_size && !size_kind_ok {
+return EntryGate::Drop;
+}
+// Cheap facts first, always: a name `-e` rejects can never be a result, so it never reaches a
+// `fstatat`/`opendir`. `fd` reads the extension right after the kind, before any metadata.
+if !ext_ok_bytes(&opts.exts, &opts.raw_exts, leaf) {
+return EntryGate::Drop;
+}
+// No type filter at all admits everything; every other mask is the union its bits name.
+let kind_ok: bool = kinds == 0 || (kinds & kind_bit(kind)) != 0;
+// `-t s`/`p`/`b`/`c` are the one kind test no dirent answers: an `Other` entry is refused only
+// after its `st_mode` is read, and only for the special bits the mask actually asks for.
+let special: u16 = if matches!(kind, FileKind::Other) {
+kinds & WANT_SPECIAL
+} else {
+0
+};
+if !kind_ok && special == 0 {
+return EntryGate::Drop;
+}
+if wants_empty || wants_exec || wants_size || wants_time || wants_owner || special != 0 {
+return EntryGate::Probe(EntryProbe { empty: wants_empty, exec: wants_exec, size: wants_size, time: wants_time, owner: wants_owner, special });
+}
+EntryGate::Emit
+}
+
+/// Result of evaluating an [[EntryProbe]] on one entry. Returning `ReadErr` lets each caller
+/// format and push a `ParDiag.ReadErr` only when a failed emptiness probe actually happened.
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum ProbeOutcome {
-    Pass,
-    Reject,
-    /// `-t e` could not read the entry.
-    ReadErr,
+Pass,
+Reject,
+ReadErr,
 }
 
-/// Where a probed entry is: a name in an open directory, or a path.
-#[derive(Clone, Copy)]
-pub(crate) enum Target<'a> {
-    In(&'a DirFd, &'a CStr),
-    Path(&'a [u8]),
+/// Evaluates `needs` on `target` (either a leaf inside `dir` when `by_path` is false, or a raw
+/// path when `by_path` is true, reusing `meta` whenever Darwin's bulk record already holds the
+/// requested fields). Inlined so callers constant-fold `by_path` and `follow` with zero extra
+/// allocation on the walk hot paths.
+#[inline]
+pub(crate) fn probe_entry(dir: &DirFd, target: &[u8], by_path: bool, needs: EntryProbe, kind: FileKind, follow: bool, meta: heme_walk::BulkMeta, opts: &Options, empty_buf: &mut Bytes) -> ProbeOutcome {
+let mut empty_ok: bool = true;
+let mut exec_ok: bool = true;
+// A regular file's emptiness is its size, and Darwin's bulk record already holds it; a
+// directory still has to be read, and a link is never empty.
+if needs.empty {
+if meta.present && matches!(kind, FileKind::File) {
+empty_ok = meta.size == 0;
+} else {
+empty_ok = match 'try_16: {
+Ok(if by_path {
+match empty_entry_raw(target, kind, follow) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }
+} else {
+match empty_entry_in_dir(dir, target, kind, follow, empty_buf) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }
+})
+} { Ok(v) => v, Err(Errno { .. }) => return ProbeOutcome::ReadErr, };
+}
+}
+// `fd` asks `path.executable()`: the OS's effective-access probe, which follows a link and
+// answers whether this user may run the target (a broken link never is).
+if needs.exec {
+exec_ok = if by_path {
+entry_exec_raw(target, &opts.pathext)
+} else {
+entry_exec_in_dir(dir, target, &opts.pathext)
+};
+}
+let mut size_ok_v: bool = true;
+let mut time_ok_v: bool = true;
+let mut owner_ok_v: bool = true;
+let mut mode: u16 = 0;
+if needs.size || needs.time || needs.owner || needs.special != 0 {
+// `-S` asks `path.is_file()` (which follows a symlink) and then compares the link's own
+// size, so a symlink still needs the one following stat; the owner is never in the bulk
+// record, so `-o` always takes the `fstatat` branch.
+let check_link_target: bool = needs.size && matches!(kind, FileKind::Symlink) && !follow;
+if meta.present && !needs.owner && !check_link_target {
+if needs.size {
+size_ok_v = size_ok(&opts.sizes, meta.size);
+}
+if needs.time {
+time_ok_v = changed_ok(meta.mtime_ns, window_of(opts));
+}
+if needs.special != 0 {
+mode = meta.mode;
+}
+} else {
+let st_opt: Option<CStat> = if by_path {
+stat_path_raw(target, follow)
+} else {
+stat_leaf_in_dir(dir, target, follow)
+};
+match st_opt {
+Some(st) => {
+if needs.size {
+size_ok_v = size_ok(&opts.sizes, stat_len(st));
+if size_ok_v && check_link_target {
+let tgt: Option<CStat> = if by_path {
+stat_path_raw(target, true)
+} else {
+stat_leaf_in_dir(dir, target, true)
+};
+size_ok_v = match tgt {
+Some(t) => stat_is_file(t),
+None => false,
+};
+}
+}
+if needs.time {
+time_ok_v = changed_ok(stat_mtime_ns(st), window_of(opts));
+}
+if needs.owner {
+if let Some(of) = opts.owner {
+owner_ok_v = OwnerFilter::matches(of, st);
+}
+}
+if needs.special != 0 {
+mode = rt::sys::stat_mode(st);
+}
+},
+None => return ProbeOutcome::Reject,
+}
+}
+}
+if entry_accepted(empty_ok, exec_ok, size_ok_v, time_ok_v, owner_ok_v, needs.special, mode) {
+ProbeOutcome::Pass
+} else {
+ProbeOutcome::Reject
+}
 }
 
-impl Target<'_> {
-    fn stat(self, follow: bool) -> Result<heme_walk::Stat, Errno> {
-        match self {
-            Target::In(dir, leaf) => dir.fstatat(leaf, follow),
-            Target::Path(path) => stat_path(path, follow),
-        }
-    }
-
-    fn open_dir(self, follow: bool) -> Result<DirFd, Errno> {
-        match self {
-            Target::In(dir, leaf) => dir.open_dir_at(leaf, follow),
-            Target::Path(path) => DirFd::open_path_bytes(path, follow),
-        }
-    }
-
-    fn can_execute(self) -> bool {
-        match self {
-            Target::In(dir, leaf) => sys::can_execute(dir.as_raw_fd(), leaf),
-            Target::Path(path) => {
-                with_cstr(path, |path| Ok(sys::can_execute(libc::AT_FDCWD, path))) == Ok(true)
-            }
-        }
-    }
-
-    fn is_empty(self, kind: FileKind, follow: bool, buf: &mut Vec<u8>) -> Result<bool, Errno> {
-        match kind {
-            FileKind::Dir => {
-                let dir = self.open_dir(follow)?;
-                let first = DirCursor::new().next(&dir, buf, EMPTY_DIR_CHUNK)?;
-                Ok(first.is_none())
-            }
-            FileKind::File => Ok(self.stat(follow)?.is_empty()),
-            FileKind::Symlink | FileKind::Other => Ok(false),
-        }
-    }
+/// Evaluates `needs` for one directory entry reached through `dir`.
+#[inline]
+pub(crate) fn probe_entry_in_dir(dir: &DirFd, leaf: &[u8], needs: EntryProbe, kind: FileKind, follow: bool, meta: heme_walk::BulkMeta, opts: &Options, empty_buf: &mut Bytes) -> ProbeOutcome {
+probe_entry(dir, leaf, false, needs, kind, follow, meta, opts, empty_buf)
 }
 
-/// Asks the metadata of an entry what `needs` wants to know. `meta` holds what a bulk listing has
-/// already answered.
-pub(crate) fn probe_entry(
-    target: Target<'_>,
-    needs: EntryProbe,
-    kind: FileKind,
-    follow: bool,
-    meta: BulkMeta,
-    opts: &Options,
-    buf: &mut Vec<u8>,
-) -> ProbeOutcome {
-    use ProbeOutcome::{Pass, ReadErr, Reject};
-    if needs.empty {
-        let empty = if meta.present && kind == FileKind::File {
-            Ok(meta.size == 0)
-        } else {
-            target.is_empty(kind, follow, buf)
-        };
-        match empty {
-            Ok(true) => {}
-            Ok(false) => return Reject,
-            Err(_) => return ReadErr,
-        }
-    }
-    // This follows a link, so a broken one is never executable.
-    if needs.exec && !target.can_execute() {
-        return Reject;
-    }
-    if !(needs.size || needs.time || needs.owner || needs.special != 0) {
-        return Pass;
-    }
-    let filter = &opts.meta;
-    // `fd` asks whether the target is a file and then measures the link itself.
-    let link = needs.size && kind == FileKind::Symlink && !follow;
-    let mode = if meta.present && !needs.owner && !link {
-        if !filter.size_ok(meta.size) || !filter.time_ok(meta.mtime_ns) {
-            return Reject;
-        }
-        u32::from(meta.mode)
-    } else {
-        let Ok(st) = target.stat(follow) else {
-            return Reject;
-        };
-        if !filter.stat_ok(&st) {
-            return Reject;
-        }
-        if link
-            && !target
-                .stat(true)
-                .is_ok_and(|st| st.kind() == FileKind::File)
-        {
-            return Reject;
-        }
-        st.mode()
-    };
-    if needs.special == 0 || needs.special & special_bit(mode) != 0 {
-        Pass
-    } else {
-        Reject
-    }
+/// Evaluates `needs` for one entry reached by path (a file/link root or a `--tracked` entry).
+#[inline]
+pub(crate) fn probe_entry_path(path: &[u8], needs: EntryProbe, kind: FileKind, follow: bool, opts: &Options) -> ProbeOutcome {
+let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
+let end_17__ = {
+let mut empty_buf: Bytes = Bytes::new();
+probe_entry(&cwd, path, true, needs, kind, follow, heme_walk::BulkMeta::none(), opts, &mut empty_buf)
+};
+let _ = rt::DirFd::into_raw(cwd);
+end_17__
 }
 
-/// The special file that a mode names, as a `WANT_` bit.
-pub(crate) fn special_bit(mode: u32) -> u16 {
-    match mode & 0o170_000 {
-        0o140_000 => WANT_SOCKET,
-        0o010_000 => WANT_PIPE,
-        0o060_000 => WANT_BLOCK,
-        0o020_000 => WANT_CHAR,
-        _ => 0,
-    }
+/// Whether the probes [[EntryProbe]] asked for accepted the entry: each `*_ok` is true when that
+/// probe was not asked for, and `st_mode` must name the `special` bit when one was (an entry whose
+/// dirent kind already decided passes `0`).
+#[inline]
+pub(crate) fn entry_accepted(empty_ok: bool, exec_ok: bool, size_ok: bool, time_ok: bool, owner_ok: bool, special: u16, mode: u16) -> bool {
+empty_ok && exec_ok && size_ok && time_ok && owner_ok && (special == 0 || (special & special_bit(mode)) != 0)
 }
 
-#[inline(always)]
+/// The `-t s`/`-t p`/`-t b`/`-t c` bit one `st_mode` names: `S_IFSOCK`, `S_IFIFO`, `S_IFBLK`,
+/// `S_IFCHR` (`S_IFMT`'s high nibble). Windows has no such nodes, so every mode answers `0` there.
+pub(crate) fn special_bit(mode: u16) -> u16 {
+let format: u16 = mode & 61440;
+if format == 49152 {
+WANT_SOCKET
+} else if format == 4096 {
+WANT_PIPE
+} else if format == 24576 {
+WANT_BLOCK
+} else if format == 8192 {
+WANT_CHAR
+} else {
+0
+}
+}
+
+#[inline]
+pub(crate) fn ends_with_ignore_ascii_case(leaf: &[u8], suffix: &[u8]) -> bool {
+if suffix.is_empty() || leaf.len() < suffix.len() {
+return false;
+}
+let off: u64 = leaf.len() as u64 - suffix.len() as u64;
+for i in 0..suffix.len() as u64 {
+if leaf[(off + i) as usize].to_ascii_lowercase() != suffix[i as usize].to_ascii_lowercase() {
+return false;
+}
+}
+true
+}
+
+/// Whether `leaf` names an executable under Windows `PATHEXT` (`;`-separated, matched
+/// case-insensitively, defaulting to `.COM;.EXE;.BAT;.CMD` when the table is empty). Windows has
+/// no POSIX execute bits, so the extension table is the whole answer there.
+pub(crate) fn pathext_exec(leaf: &[u8], pathext: &str) -> bool {
+let table: &str = if !pathext.is_empty() {
+pathext
+} else {
+DEFAULT_PATHEXT
+};
+let n: u64 = table.len() as u64;
+let mut start: u64 = 0;
+while start <= n {
+let end: u64 = rt::bytes::find_byte(table.as_bytes(), start, n, b';');
+if end > start && ends_with_ignore_ascii_case(leaf, (&table[start as usize..end as usize]).as_bytes()) {
+return true;
+}
+if end >= n {
+break;
+}
+start = end + 1;
+}
+false
+}
+
+/// `-t x` for one entry reached through an open directory: whether the effective user/group may
+/// execute it (`faccessat(AT_EACCESS, X_OK)`, the probe `fd`'s `path.executable()` makes), or the
+/// Windows `PATHEXT` answer. A symlink is always judged by its target, as `fd` follows it there;
+/// a broken link or any failed probe is not executable.
+pub(crate) fn entry_exec_in_dir(dir: &DirFd, leaf: &[u8], pathext: &str) -> bool {
+dir.access_bytes(leaf, rt::os::X_OK)
+}
+
+/// `-t x` for one entry reached by path (a root file, `--tracked`, or the serial walker's entry).
+pub(crate) fn entry_exec_raw(path: &[u8], pathext: &str) -> bool {
+let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
+let end_20__ = {
+cwd.access_bytes(path, rt::os::X_OK)
+};
+let _ = rt::DirFd::into_raw(cwd);
+end_20__
+}
+
+/// `st`'s size as `fd` reads it: a negative `st_size` (a pseudo-file) counts as zero.
+pub(crate) fn stat_len(st: CStat) -> u64 {
+let n: i64 = rt::sys::stat_size(st);
+if n > 0 {
+n as u64
+} else {
+0
+}
+}
+
+/// `st`'s modification time in nanoseconds, clamped at the `i64` bounds the way
+/// `std.sys.stat_meta` clamps it.
+pub(crate) fn stat_mtime_ns(st: CStat) -> i64 {
+let ts: Timespec = rt::sys::stat_mtime(st);
+let base: i64 = match ts.sec.checked_mul(1_000_000_000).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return if ts.sec > 0 {
+i64::MAX
+} else {
+i64::MIN
+}, };
+match base.checked_add(ts.nsec).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => if ts.nsec > 0 {
+i64::MAX
+} else {
+i64::MIN
+}, }
+}
+
+/// Whether a stat names a regular file (what `fd`'s size filter asks `path.is_file()`).
+pub(crate) fn stat_is_file(st: CStat) -> bool {
+matches!(rt::sys::stat_meta(st).kind, FileKind::File)
+}
+
+/// Stats one entry reached through an open directory (`-S`, `--changed-*`); `.None` is a failed
+/// stat, which drops the entry as `fd`'s filter does.
+pub(crate) fn stat_leaf_in_dir(dir: &DirFd, leaf: &[u8], follow: bool) -> Option<CStat> {
+let flags: i32 = if follow {
+0
+} else {
+rt::os::AT_SYMLINK_NOFOLLOW
+};
+dir.fstatat_bytes(leaf, flags).ok()
+}
+
+/// Stats one entry by path (a root file, or the serial walker's entry).
+pub(crate) fn stat_path_raw(path: &[u8], follow: bool) -> Option<CStat> {
+let flags: i32 = if follow {
+0
+} else {
+rt::os::AT_SYMLINK_NOFOLLOW
+};
+let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
+let end_21__ = {
+cwd.fstatat_bytes(path, flags).ok()
+};
+let _ = rt::DirFd::into_raw(cwd);
+end_21__
+}
+
+#[inline]
 pub(crate) fn kind_bit(kind: FileKind) -> u16 {
-    match kind {
-        FileKind::File => WANT_FILE,
-        FileKind::Dir => WANT_DIR,
-        FileKind::Symlink => WANT_LINK,
-        FileKind::Other => 0,
-    }
+match kind {
+FileKind::File => WANT_FILE,
+FileKind::Dir => WANT_DIR,
+FileKind::Symlink => WANT_LINK,
+FileKind::Other => 0,
 }
-
-/// The extensions of `-e`, lowercase, with what rejects most names at once. An extension may hold
-/// dots (`tar.gz`), and a name needs something before it.
-#[derive(Default)]
-pub(crate) struct ExtFilter {
-    /// One extension: its last byte and that byte's folding mask are compared first.
-    single: Option<Single>,
-    many: Vec<Box<[u8]>>,
-    /// The length of the shortest matching name, and the last bytes that one can have.
-    many_min_len: usize,
-    many_last: [u64; 4],
-}
-
-struct Single {
-    /// The extension with its dot.
-    dotted: Box<[u8]>,
-    last: u8,
-    last_mask: u8,
-    /// The first four bytes of `dotted` and their masks, when it has four.
-    word: u32,
-    word_mask: u32,
-}
-
-impl ExtFilter {
-    pub(crate) fn new(exts: &[Vec<u8>]) -> ExtFilter {
-        let mut filter = ExtFilter::default();
-        match exts {
-            [] => {}
-            [ext] => {
-                let dotted = [b".", &ext.to_ascii_lowercase()[..]].concat();
-                let last = dotted[dotted.len() - 1];
-                let long = dotted.len() >= 4;
-                filter.single = Some(Single {
-                    last,
-                    last_mask: alpha_mask(last),
-                    word: if long { load_u32(&dotted, 0) } else { 0 },
-                    word_mask: if long { fold_word_mask(&dotted, 0) } else { 0 },
-                    dotted: dotted.into(),
-                });
-            }
-            _ => {
-                filter.many_min_len = usize::MAX;
-                for ext in exts {
-                    let ext = ext.to_ascii_lowercase();
-                    filter.many_min_len = filter.many_min_len.min(ext.len() + 2);
-                    let last = ext.last().copied().unwrap_or(b'.');
-                    filter.many_last[usize::from(last >> 6)] |= 1 << (last & 63);
-                    filter.many.push(ext.into());
-                }
-            }
-        }
-        filter
-    }
-
-    #[inline(always)]
-    pub(crate) fn matches(&self, leaf: &[u8]) -> bool {
-        if let Some(single) = &self.single {
-            return single.matches(leaf);
-        }
-        self.many.is_empty() || self.matches_many(leaf)
-    }
-
-    fn matches_many(&self, leaf: &[u8]) -> bool {
-        if leaf.len() < self.many_min_len {
-            return false;
-        }
-        let last = leaf[leaf.len() - 1].to_ascii_lowercase();
-        if self.many_last[usize::from(last >> 6)] >> (last & 63) & 1 == 0 || leaf == b".." {
-            return false;
-        }
-        self.many.iter().any(|ext| {
-            let Some(dot) = leaf.len().checked_sub(ext.len() + 1).filter(|&dot| dot > 0) else {
-                return false;
-            };
-            leaf[dot] == b'.' && eq_folded_lower(&leaf[dot + 1..], ext)
-        })
-    }
-}
-
-impl Single {
-    #[inline(always)]
-    fn matches(&self, leaf: &[u8]) -> bool {
-        let len = self.dotted.len();
-        // The name must have a byte before the dot.
-        if leaf.len() <= len || leaf[leaf.len() - 1] | self.last_mask != self.last {
-            return false;
-        }
-        let tail = &leaf[leaf.len() - len..];
-        if len < 4 {
-            return tail[0] == b'.' && eq_folded_lower(tail, &self.dotted) && leaf != b"..";
-        }
-        load_u32(tail, 0) | self.word_mask == self.word
-            && (len == 4 || eq_folded_lower(&tail[4..len - 1], &self.dotted[4..len - 1]))
-    }
-}
-
-/// An `-E` glob that only looks at one end of a name, or at all of it.
-pub(crate) enum SimpleExcl {
-    Suffix(Edge),
-    Prefix(Edge),
-    Exact(Box<[u8]>),
-    Any,
-}
-
-/// The `-E` globs, compiled when all of them are simple.
-pub(crate) enum ExcludeFilter {
-    None,
-    Simple(Vec<(SimpleExcl, bool)>),
-    /// Matched as written.
-    General,
-}
-
-impl SimpleExcl {
-    /// `None` when `glob` needs the general matcher.
-    fn parse(glob: &Glob) -> Option<SimpleExcl> {
-        let pat = glob.pattern.as_slice();
-        if glob.negated
-            || glob.anchored
-            || glob.case_insensitive
-            || pat.iter().any(|b| b"?[]{}\\/".contains(b))
-        {
-            return None;
-        }
-        let mut lits = pat.split(|&b| b == b'*').filter(|lit| !lit.is_empty());
-        let Some(lit) = lits.next() else {
-            return Some(SimpleExcl::Any);
-        };
-        match (pat[0] == b'*', pat[pat.len() - 1] == b'*') {
-            _ if lits.next().is_some() => None,
-            (true, true) => None,
-            (true, false) => Some(SimpleExcl::Suffix(Edge::suffix(lit, false))),
-            (false, true) => Some(SimpleExcl::Prefix(Edge::prefix(lit, false))),
-            (false, false) => Some(SimpleExcl::Exact(lit.into())),
-        }
-    }
-}
-
-impl ExcludeFilter {
-    pub(crate) fn new(globs: &[Glob]) -> ExcludeFilter {
-        let globs = globs.iter().filter(|glob| !glob.pattern.is_empty());
-        let rules: Option<Vec<_>> = globs
-            .map(|glob| SimpleExcl::parse(glob).map(|rule| (rule, glob.dir_only)))
-            .collect();
-        match rules {
-            None => ExcludeFilter::General,
-            Some(rules) if rules.is_empty() => ExcludeFilter::None,
-            Some(rules) => ExcludeFilter::Simple(rules),
-        }
-    }
-
-    #[inline(always)]
-    pub(crate) fn is_active(&self) -> bool {
-        !matches!(self, ExcludeFilter::None)
-    }
-
-    #[inline(always)]
-    pub(crate) fn excludes(
-        &self,
-        globs: &[Glob],
-        parent_rel: &[u8],
-        leaf: &[u8],
-        is_dir: bool,
-        scratch: &mut EntryScratch,
-    ) -> bool {
-        match self {
-            ExcludeFilter::None => false,
-            ExcludeFilter::Simple(rules) => rules.iter().any(|(rule, dir_only)| {
-                (is_dir || !dir_only)
-                    && match rule {
-                        SimpleExcl::Suffix(edge) => edge.ends(leaf),
-                        SimpleExcl::Prefix(edge) => edge.starts(leaf),
-                        SimpleExcl::Exact(lit) => leaf == &lit[..],
-                        SimpleExcl::Any => true,
-                    }
-            }),
-            ExcludeFilter::General => {
-                let kind = if is_dir {
-                    EntryKind::Dir
-                } else {
-                    EntryKind::File
-                };
-                scratch.reset();
-                exclude_verdict_entry(globs, parent_rel, leaf, kind, scratch) == Some(true)
-            }
-        }
-    }
 }
 
 #[inline]
 pub(crate) fn depth_le(depth: u64, max_depth: Option<u64>) -> bool {
-    max_depth.is_none_or(|max| depth <= max)
+match max_depth {
+None => true,
+Some(md) => depth <= md,
+}
 }
 
 #[inline]
 pub(crate) fn depth_lt(depth: u64, max_depth: Option<u64>) -> bool {
-    max_depth.is_none_or(|max| depth < max)
+match max_depth {
+None => true,
+Some(md) => depth < md,
+}
 }
 
-/// Whether `--one-file-system` stops at the child `name` of `dir`: it is on another device. One
-/// that cannot be read is not stopped here, so that opening it reports the error.
-pub(crate) fn child_crosses_mount(
-    dir: &DirFd,
-    names: &[u8],
-    off: usize,
-    len: usize,
-    follow: bool,
-    parent_dev: u64,
-) -> bool {
-    cstr_in(names, off, len)
-        .and_then(|name| dir.fstatat(name, follow))
-        .is_ok_and(|st| st.dev() != parent_dev)
+#[inline]
+pub(crate) fn eq_ignore_ascii_case_bytes(a: &[u8], b: &[u8]) -> bool {
+if a.len() != b.len() {
+return false;
+}
+for i in 0..a.len() as u64 {
+if a[i as usize].to_ascii_lowercase() != b[i as usize].to_ascii_lowercase() {
+return false;
+}
+}
+true
 }
 
-/// A file or link named as a root, printed when the filters accept it.
-pub(crate) fn consider_file_root(
-    s: &Search<'_>,
-    raw_root: &[u8],
-    kind: FileKind,
-    diags: &mut Vec<Diag>,
-    mut emit: impl FnMut(&[u8], Span, bool),
-) {
-    // An explicit --min-depth above 0 leaves the roots out.
-    if s.opts.min_depth_given && s.opts.min_depth > 0 {
-        return;
-    }
-    let leaf = heme_walk::leaf_of_bytes(raw_root);
-    let gate = s.gate(kind, leaf);
-    if gate == EntryGate::Drop {
-        return;
-    }
-    let body = if s.opts.absolute {
-        paths::absolute(&s.cwd, raw_root)
-    } else if s.keep_cwd_prefix {
-        raw_root.to_vec()
-    } else {
-        paths::strip_dot_slash(raw_root).to_vec()
-    };
-    let span = if s.pat.on_path && !s.pat.is_empty() {
-        let subject = paths::absolute(&s.cwd, raw_root);
-        let span = s.pat.span(&subject);
-        span.map(|span| span_in_printed(span, subject.len(), &body))
-    } else {
-        s.pat.span_in(&body, leaf)
-    };
-    let Some(span) = span else {
-        return;
-    };
-    if let EntryGate::Probe(needs) = gate {
-        let target = Target::Path(raw_root);
-        let none = BulkMeta::none();
-        match probe_entry(target, needs, kind, true, none, s.opts, &mut Vec::new()) {
-            ProbeOutcome::Pass => {}
-            ProbeOutcome::Reject => return,
-            ProbeOutcome::ReadErr => {
-                diags.push(Diag::ReadErr(text(raw_root)));
-                return;
-            }
-        }
-    }
-    emit(&body, span, kind == FileKind::Dir);
+#[inline(always)]
+pub(crate) fn ext_dot_offset(leaf: &[u8], elen: u64) -> Option<u64> {
+if elen >= (leaf.len() as u64).wrapping_sub(1) {
+return None;
+}
+let dot: u64 = (leaf.len() as u64).wrapping_sub(elen).wrapping_sub(1);
+if leaf[dot as usize] == b'.' {
+Some(dot)
+} else {
+None
+}
 }
 
-/// What `--show-errors` reports, in the order it happened.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum Diag {
-    ReadErr(String),
-    DepthCap(String),
-    /// With `-L`, a link to a directory that it is in. It is neither printed nor entered.
-    Loop(String),
+#[inline]
+pub(crate) fn has_ext(leaf: &[u8], ext: &[u8]) -> bool {
+let Some(dot) = ext_dot_offset(leaf, ext.len() as u64) else {
+return false;
+};
+eq_ignore_ascii_case_bytes(&leaf[(dot + 1) as usize..leaf.len()], ext)
 }
 
-impl std::fmt::Display for Diag {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Diag::ReadErr(path) => write!(f, "{path} could not be read"),
-            Diag::DepthCap(path) => write!(
-                f,
-                "{path}: maximum search depth ({}) exceeded",
-                heme_walk::MAX_DEPTH
-            ),
-            Diag::Loop(path) => {
-                write!(f, "File system loop found: {path} points to an ancestor")
-            }
-        }
-    }
+/// Whether raw entry name `leaf` ends with `.ext` (ASCII case-insensitive, matching `fd`),
+/// requiring at least one byte before the separator dot and excluding `.` / `..`. Handles
+/// compound extensions (`tar.gz`), dotfiles (`.hidden.rs`), and non-UTF-8 names without allocating.
+#[inline]
+pub(crate) fn ext_ok_bytes(exts: &Vec<Str>, raw_exts: &Vec<Bytes>, leaf: &[u8]) -> bool {
+let n: u64 = exts.len() as u64;
+let rn: u64 = raw_exts.len() as u64;
+if n == 0 && rn == 0 {
+return true;
+}
+let len: u64 = leaf.len() as u64;
+if len <= 1 || (len == 2 && leaf[0] == b'.' && leaf[1] == b'.') {
+return false;
+}
+for k in 0..n {
+if has_ext(leaf, exts[k as usize].as_bytes()) {
+return true;
+}
+}
+for k in 0..rn {
+if has_ext(leaf, &raw_exts[k as usize]) {
+return true;
+}
+}
+false
 }
 
-pub(crate) fn text(path: &[u8]) -> String {
-    String::from_utf8_lossy(path).into_owned()
+/// Pre-lowercased extension matcher built once per walk, keeping the single-extension case inline
+/// without re-lowering extension bytes or touching `Options.exts` / `Options.raw_exts` per entry.
+#[derive(Debug)]
+pub(crate) struct ExtFilter {
+pub active: bool,
+pub single_only: bool,
+pub single_lo: Bytes,
+pub single_len: u64,
+pub single_last: u8,
+pub single_last_mask: u8,
+pub single_w0: u32,
+pub single_mw0: u32,
+pub many_min_len: u64,
+pub many_lo0: u64,
+pub many_lo1: u64,
+pub many_any_hi: bool,
+pub many_lo: Vec<Bytes>,
 }
 
-/// A directory to search, which checking it has already opened.
-pub(crate) struct SearchRoot {
-    pub(crate) path: Vec<u8>,
-    pub(crate) dir: Option<DirFd>,
+pub(crate) fn ext_filter_empty() -> ExtFilter {
+ExtFilter { active: false, single_only: false, single_lo: Bytes::new(), single_len: 0, single_last: 0, single_last_mask: 0, single_w0: 0, single_mw0: 0, many_min_len: 0, many_lo0: 0, many_lo1: 0, many_any_hi: false, many_lo: Vec::new() }
 }
 
-/// A finished search.
-#[derive(Default)]
-pub(crate) struct Outcome {
-    pub(crate) found: bool,
-    /// The number of records.
-    #[cfg_attr(not(test), expect(dead_code, reason = "checked by the tests"))]
-    pub(crate) count: u64,
-    /// The reader of standard output has gone away.
-    pub(crate) closed: bool,
-    pub(crate) captured: Vec<u8>,
-    pub(crate) diags: Vec<Diag>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "checked by the tests"))]
-    pub(crate) workers: usize,
-    /// Rules of directories that were never given back. 0 unless there is a leak.
-    #[cfg_attr(not(test), expect(dead_code, reason = "checked by the tests"))]
-    pub(crate) dig_live: usize,
+impl ExtFilter {
+pub fn new(exts: &Vec<Str>, raw_exts: &Vec<Bytes>) -> ExtFilter {
+let n: u64 = exts.len() as u64;
+let rn: u64 = raw_exts.len() as u64;
+let total: u64 = n + rn;
+if total == 0 {
+return ext_filter_empty();
+}
+if total == 1 {
+let lo: Bytes = if n == 1 {
+lower_bytes_of(exts[0].as_bytes())
+} else {
+lower_bytes_of(&raw_exts[0])
+};
+let lv = &lo[..];
+let slen: u64 = lv.len() as u64;
+let last: u8 = if slen > 0 {
+lv[(slen - 1) as usize]
+} else {
+0
+};
+let last_mask: u8 = if slen > 0 {
+alpha_mask(last)
+} else {
+0
+};
+let w0: u32 = if slen >= 4 {
+load_u32_le(lv, 0)
+} else if slen == 3 {
+46 | ((lv[0] as u32) << 8u32) | ((lv[1] as u32) << 16u32) | ((lv[2] as u32) << 24u32)
+} else if slen == 2 {
+lv[0] as u32
+} else {
+0
+};
+let mw0: u32 = if slen >= 4 {
+fold_word_mask(lv, 0)
+} else if slen == 3 {
+((alpha_mask(lv[0]) as u32) << 8u32) | ((alpha_mask(lv[1]) as u32) << 16u32) | ((alpha_mask(lv[2]) as u32) << 24u32)
+} else if slen == 2 {
+alpha_mask(lv[0]) as u32
+} else {
+0
+};
+return ExtFilter { active: true, single_only: true, single_lo: lo, single_len: slen, single_last: last, single_last_mask: last_mask, single_w0: w0, single_mw0: mw0, many_min_len: 0, many_lo0: 0, many_lo1: 0, many_any_hi: false, many_lo: Vec::new() };
+}
+let mut many_lo: Vec<Bytes> = Vec::with_capacity(total as usize);
+for k in 0u64..n {
+many_lo.push(lower_bytes_of(exts[k as usize].as_bytes()));
+}
+for k in 0u64..rn {
+many_lo.push(lower_bytes_of(&raw_exts[k as usize]));
+}
+let mut min_len: u64 = u64::MAX;
+let mut lo0: u64 = 0;
+let mut lo1: u64 = 0;
+let mut any_hi: bool = false;
+for k in 0u64..many_lo.len() as u64 {
+let ev = &many_lo[k as usize];
+let need: u64 = ev.len() as u64 + 2;
+if need < min_len {
+min_len = need;
+}
+let b: u8 = if ev.is_empty() {
+b'.'
+} else {
+ev[ev.len() - 1]
+};
+if b < 64 {
+lo0 |= 1u64 << b as u64;
+} else if b < 128 {
+lo1 |= 1u64 << (b - 64) as u64;
+} else {
+any_hi = true;
+}
+}
+ExtFilter { active: true, single_only: false, single_lo: Bytes::new(), single_len: 0, single_last: 0, single_last_mask: 0, single_w0: 0, single_mw0: 0, many_min_len: min_len, many_lo0: lo0, many_lo1: lo1, many_any_hi: any_hi, many_lo }
+}
+}
+
+#[inline(always)]
+pub(crate) fn match_ext_lower(leaf: &[u8], ext_lo: &[u8]) -> bool {
+let elen: u64 = ext_lo.len() as u64;
+let Some(dot) = ext_dot_offset(leaf, elen) else {
+return false;
+};
+if elen == 0 {
+return true;
+}
+eq_folded_lower(&leaf[dot.wrapping_add(1) as usize..leaf.len()], ext_lo)
+}
+
+impl ExtFilter {
+#[inline(always)]
+pub fn matches(&self, leaf: &[u8]) -> bool {
+if !self.active {
+return true;
+}
+let len: u64 = leaf.len() as u64;
+if self.single_only {
+let elen: u64 = self.single_len;
+if elen == 0 {
+return len >= 2 && leaf[len.wrapping_sub(1) as usize] == b'.' && !(len == 2 && leaf[0] == b'.');
+}
+if len < elen.wrapping_add(2) {
+return false;
+}
+if (leaf[len.wrapping_sub(1) as usize] | self.single_last_mask) != self.single_last {
+return false;
+}
+let dot: u64 = len.wrapping_sub(elen).wrapping_sub(1);
+if elen == 3 {
+return (load_u32_le(leaf, dot) | self.single_mw0) == self.single_w0;
+}
+if leaf[dot as usize] != b'.' {
+return false;
+}
+if elen == 1 {
+return true;
+}
+if elen == 2 {
+return (leaf[dot.wrapping_add(1) as usize] as u32 | self.single_mw0) == self.single_w0;
+}
+if (load_u32_le(leaf, dot.wrapping_add(1)) | self.single_mw0) != self.single_w0 {
+return false;
+}
+if elen <= 5 {
+return true;
+}
+let sv = &self.single_lo[..];
+return eq_folded_lower(&leaf[dot.wrapping_add(5) as usize..len.wrapping_sub(1) as usize], &sv[4..elen.wrapping_sub(1) as usize]);
+}
+if len < self.many_min_len {
+return false;
+}
+if !self.many_any_hi {
+let last: u8 = leaf[len.wrapping_sub(1) as usize].to_ascii_lowercase();
+if last >= 128 {
+return false;
+}
+let hit: bool = if last < 64 {
+(self.many_lo0.wrapping_shr(last as u64 as u32) & 1) != 0
+} else {
+(self.many_lo1.wrapping_shr(last.wrapping_sub(64) as u64 as u32) & 1) != 0
+};
+if !hit {
+return false;
+}
+}
+if len == 2 && leaf[0] == b'.' && leaf[1] == b'.' {
+return false;
+}
+for k in 0u64..self.many_lo.len() as u64 {
+if match_ext_lower(leaf, &self.many_lo[k as usize]) {
+return true;
+}
+}
+false
+}
+}
+
+/// Pre-compiled simple positive leaf `-E` rule (`tag`: 0=suffix, 1=prefix, 2=exact, 3=any).
+#[derive(Debug)]
+pub(crate) struct SimpleExcl {
+pub tag: u8,
+pub dir_only: bool,
+pub sentinel: u8,
+pub lit: Bytes,
+}
+
+/// Compiled `-E` exclude matcher (`mode`: 0=none, 1=single, 2=multi, 3=general fallback).
+#[derive(Debug)]
+pub(crate) struct ExcludeFilter {
+pub mode: u8,
+pub s_tag: u8,
+pub s_dir_only: bool,
+pub s_sentinel: u8,
+pub s_lit: Bytes,
+pub rules: Vec<SimpleExcl>,
+}
+
+pub(crate) fn excl_empty(mode: u8) -> ExcludeFilter {
+ExcludeFilter { mode, s_tag: 0, s_dir_only: false, s_sentinel: 0, s_lit: Bytes::new(), rules: Vec::new() }
+}
+
+pub(crate) fn parse_simple_excl(g: &heme_walk::Glob) -> Option<SimpleExcl> {
+if g.negated || g.anchored || g.case_insensitive || !g.brace_variants.is_empty() {
+return None;
+}
+let pat = g.pattern.as_bytes();
+let n: u64 = pat.len() as u64;
+let lead: bool = pat[0] == b'*';
+let trail: bool = pat[(n - 1) as usize] == b'*';
+let mut s0: u64 = 0;
+let mut e0: u64 = 0;
+let mut lits: u64 = 0;
+let mut i: u64 = 0;
+while i < n {
+while i < n && pat[i as usize] == b'*' {
+i += 1;
+}
+if i >= n {
+break;
+}
+let st: u64 = i;
+while i < n && pat[i as usize] != b'*' {
+let c: u8 = pat[i as usize];
+if c == b'?' || c == b'[' || c == b']' || c == b'{' || c == b'}' || c == b'\\' || c == b'/' {
+return None;
+}
+i += 1;
+}
+if lits != 0 {
+return None;
+}
+s0 = st;
+e0 = i;
+lits = 1;
+}
+if lits == 0 {
+return Some(SimpleExcl { tag: 3, dir_only: g.dir_only, sentinel: 0, lit: Bytes::new() });
+}
+if lead && trail {
+return None;
+}
+let sub = &pat[s0 as usize..e0 as usize];
+let tag: u8 = if lead {
+0
+} else if trail {
+1
+} else {
+2
+};
+Some(SimpleExcl { tag, dir_only: g.dir_only, sentinel: if tag == 1 {
+sub[0]
+} else {
+sub[sub.len() - 1]
+}, lit: bytes_from_slice(sub) })
+}
+
+pub(crate) fn excl_filter_new(globs: &Vec<heme_walk::Glob>) -> ExcludeFilter {
+if globs.is_empty() {
+return excl_empty(0);
+}
+let mut rules: Vec<SimpleExcl> = Vec::new();
+for k in 0u64..globs.len() as u64 {
+if globs[k as usize].pattern.is_empty() {
+continue;
+}
+match parse_simple_excl(&globs[k as usize]) {
+Some(r) => rules.push(r),
+None => return excl_empty(3),
+}
+}
+if rules.is_empty() {
+return excl_empty(0);
+}
+if rules.len() == 1 && let Ok(r) = rules.pop().ok_or(NotFound {}) {
+return ExcludeFilter { mode: 1, s_tag: r.tag, s_dir_only: r.dir_only, s_sentinel: r.sentinel, s_lit: r.lit, rules: Vec::new() };
+}
+ExcludeFilter { mode: 2, s_tag: 0, s_dir_only: false, s_sentinel: 0, s_lit: Bytes::new(), rules }
+}
+
+#[inline(always)]
+pub(crate) fn match_simple_excl(tag: u8, dir_only: bool, sentinel: u8, lit: &[u8], leaf: &[u8], is_dir: bool) -> bool {
+if dir_only && !is_dir {
+return false;
+}
+if tag == 0 {
+return match_glob_suffix(leaf, lit, sentinel, 0, false);
+}
+if tag == 1 {
+return match_glob_prefix(leaf, lit, sentinel, 0, false);
+}
+tag == 3 || (leaf.len() == lit.len() && leaf[leaf.len() - 1] == sentinel && rt::bytes::eq(leaf, lit))
+}
+
+#[inline(always)]
+pub(crate) fn excl_matches(f: &ExcludeFilter, leaf: &[u8], is_dir: bool) -> bool {
+if f.mode == 0 {
+return false;
+}
+if f.mode == 1 {
+return match_simple_excl(f.s_tag, f.s_dir_only, f.s_sentinel, &f.s_lit, leaf, is_dir);
+}
+for k in 0u64..f.rules.len() as u64 {
+let r = &f.rules[k as usize];
+if match_simple_excl(r.tag, r.dir_only, r.sentinel, &r.lit, leaf, is_dir) {
+return true;
+}
+}
+false
+}
+
+#[inline(always)]
+pub(crate) fn dent_excl_matches(excl: &ExcludeFilter, excludes: &[heme_walk::Glob], dir_rel: &[u8], leaf: &[u8], is_dir: bool, scratch: &mut heme_walk::EntryScratch) -> bool {
+if excl.mode <= 2 {
+return excl_matches(excl, leaf, is_dir);
+}
+scratch.reset();
+matches!(heme_walk::exclude_verdict_entry(excludes, dir_rel, leaf, if is_dir {
+heme_walk::EntryKind::Dir
+} else {
+heme_walk::EntryKind::File
+}, scratch), Some(true))
+}
+
+/// Validates and returns `d_reclen` at `dent[at..filled]`, or `0` if malformed.
+#[inline(always)]
+pub(crate) fn linux_reclen(dent: &[u8], at: u64, filled: u64) -> u64 {
+if filled.wrapping_sub(at) < 20 {
+return 0;
+}
+let r: u64 = dent[at.wrapping_add(16) as usize] as u64 | ((dent[at.wrapping_add(17) as usize] as u64) << 8u64);
+if r >= 20 && r <= filled.wrapping_sub(at) {
+r
+} else {
+0
+}
+}
+
+/// Byte index of the first NUL byte in `dent[start..end]` using 32/16-byte SIMD, or `end`.
+#[inline(always)]
+pub(crate) fn linux_cstr_end(dent: &[u8], start: u64, end: u64) -> u64 {
+let mut p: u64 = start;
+let n: u64 = dent.len() as u64;
+if p.wrapping_add(32) <= n {
+let z32: U8x32 = U8x32::splat(0);
+while p < end && p.wrapping_add(32) <= n {
+let m: u32 = U8x32::load(dent, p as usize).eq(z32).bitmask();
+if m != 0 {
+let hit: u64 = p.wrapping_add(m.trailing_zeros() as u32 as u64);
+return if hit < end {
+hit
+} else {
+end
+};
+}
+p = p.wrapping_add(32);
+}
+}
+if p < end && p.wrapping_add(16) <= n {
+let z16: U8x16 = U8x16::splat(0);
+let m: u32 = U8x16::load(dent, p as usize).eq(z16).bitmask();
+if m != 0 {
+let hit: u64 = p.wrapping_add(m.trailing_zeros() as u32 as u64);
+return if hit < end {
+hit
+} else {
+end
+};
+}
+p = p.wrapping_add(16);
+}
+while p < end && p < n {
+if dent[p as usize] == 0 {
+return p;
+}
+p = p.wrapping_add(1);
+}
+end
+}
+
+#[inline(always)]
+pub(crate) fn linux_is_dot(dent: &[u8], name_at: u64, rec_end: u64) -> bool {
+(name_at.wrapping_add(1) < rec_end && dent[name_at.wrapping_add(1) as usize] == 0) || (name_at.wrapping_add(2) < rec_end && dent[name_at.wrapping_add(1) as usize] == b'.' && dent[name_at.wrapping_add(2) as usize] == 0)
+}
+
+#[inline(always)]
+pub(crate) fn linux_dtype_kind(dir: &DirFd, dent_buf: &Bytes, name_at: u64, nlen: u64, dt: u8, st: &mut CStat) -> FileKind {
+if dt == 8 {
+FileKind::File
+} else if dt == 4 {
+FileKind::Dir
+} else if dt == 10 {
+FileKind::Symlink
+} else if dt != 0 {
+FileKind::Other
+} else {
+heme_walk::resolve_dirent_kind(dir, dent_buf, RawDirent { name_off: name_at, name_len: nlen, dtype: 0, hidden: false, ino: 0 }, st)
+}
+}
+
+#[inline(always)]
+pub(crate) fn record_linux_dot(dir: &DirFd, dent_buf: &Bytes, leaf: &[u8], name_at: u64, dt: u8, dm: &mut heme_walk::DirMeta, st: &mut CStat) {
+if leaf.len() == 4 && rt::bytes::eq(leaf, b".git") {
+let k: FileKind = linux_dtype_kind(dir, dent_buf, name_at, 4, dt, st);
+if !matches!(k, FileKind::Other) {
+dm.local_git = Some(k);
+}
+} else if leaf.len() == 10 && rt::bytes::eq(leaf, b".gitignore") {
+dm.has_gitignore = true;
+} else if leaf.len() == 7 && rt::bytes::eq(leaf, b".ignore") {
+dm.has_ignore = true;
+} else if leaf.len() == 9 && rt::bytes::eq(leaf, b".fdignore") {
+dm.has_fdignore = true;
+} else if leaf.len() == 9 && rt::bytes::eq(leaf, b".rgignore") {
+dm.has_rgignore = true;
+}
+}
+
+pub(crate) fn linux_chunk_to_slab(dir: &DirFd, dent_buf: &Bytes, filled: u64, scan_dots: bool, drop_files: bool, ext: &ExtFilter, can_pre_pat: bool, pat: &Pattern, dm: &mut heme_walk::DirMeta, st: &mut CStat, names: &mut Bytes, items: &mut Vec<heme_walk::RawDirItem>) -> bool {
+let dv = &dent_buf[..filled as usize];
+let mut at: u64 = 0;
+while at < filled {
+let rl: u64 = linux_reclen(dv, at, filled);
+if rl == 0 {
+return false;
+}
+let na: u64 = at.wrapping_add(19);
+let re: u64 = at.wrapping_add(rl);
+if dv[na as usize] == b'.' && linux_is_dot(dv, na, re) {
+at = re;
+continue;
+}
+let ne: u64 = linux_cstr_end(dv, na, re);
+if ne <= na || ne >= re {
+return false;
+}
+let nl: u64 = ne.wrapping_sub(na);
+let leaf = &dv[na as usize..ne as usize];
+let dt: u8 = dv[at.wrapping_add(18) as usize];
+if scan_dots && dv[na as usize] == b'.' {
+record_linux_dot(dir, dent_buf, leaf, na, dt, dm, st);
+}
+let kind: FileKind = linux_dtype_kind(dir, dent_buf, na, nl, dt, st);
+if matches!(kind, FileKind::File) && (drop_files || (ext.active && !ExtFilter::matches(ext, leaf)) || (can_pre_pat && !pat.matches_leaf(leaf))) {
+at = re;
+continue;
+}
+let off: u64 = names.len() as u64;
+if off > 0xffff_fffe || nl > 0xffff_fffe {
+return false;
+}
+rt::push_bytes(names, leaf);
+items.push(heme_walk::RawDirItem { off: off as u32, len: nl as u32, kind, hidden: false, ino: 0, meta: heme_walk::BulkMeta { present: false, size: 0, disk: 0, mtime_ns: 0, mode: 0 } });
+at = re;
+}
+true
+}
+
+/// Reads the first `linux_dirent64` chunk and probes EOF; returns `(ok, status, filled1)` where
+/// `status` is 0=empty, 1=single chunk (no subdir/unknown), 2=single chunk (has subdir/unknown),
+/// 3=multi-chunk drained into `names`/`items`.
+pub(crate) fn linux_read_dir_or_slab(dir: &DirFd, first_chunk: u64, scan_dots: bool, drop_files: bool, ext: &ExtFilter, can_pre_pat: bool, pat: &Pattern, dent: &mut Bytes, dent_eof: &mut Bytes, dm: &mut heme_walk::DirMeta, st: &mut CStat, names: &mut Bytes, items: &mut Vec<heme_walk::RawDirItem>) -> (bool, u8, u64) {
+let mut cur: DirCursor = rt::DirCursor::new();
+let has1: bool = match cur.read_chunk(dir, dent, first_chunk) { Ok(v) => v, Err(Errno { .. }) => return (false, 0, 0), };
+if !has1 {
+return (true, 0, 0);
+}
+let f1: u64 = cur.chunk_bytes();
+let dv = &dent[..f1 as usize];
+let mut at: u64 = 0;
+let mut saw_dir: bool = false;
+let mut saw_any: bool = false;
+while at < f1 {
+let rl: u64 = linux_reclen(dv, at, f1);
+if rl == 0 {
+return (false, 0, 0);
+}
+let na: u64 = at + 19;
+let re: u64 = at + rl;
+let dt: u8 = dv[(at + 18) as usize];
+if dv[na as usize] == b'.' && linux_is_dot(dv, na, re) {
+at = re;
+continue;
+}
+saw_any = true;
+if dt == 4 || dt == 0 {
+saw_dir = true;
+}
+if scan_dots && dv[na as usize] == b'.' {
+let ne: u64 = linux_cstr_end(dv, na, re);
+if ne <= na || ne >= re {
+return (false, 0, 0);
+}
+record_linux_dot(dir, dent, &dv[na as usize..ne as usize], na, dt, dm, st);
+}
+at = re;
+}
+let has2: bool = match cur.read_chunk(dir, dent_eof, 4096) { Ok(v) => v, Err(Errno { .. }) => return (false, 0, 0), };
+if !has2 {
+return (true, if !saw_any {
+0
+} else if saw_dir {
+2
+} else {
+1
+}, f1);
+}
+names.clear();
+items.clear();
+if !linux_chunk_to_slab(dir, dent, f1, false, drop_files, ext, can_pre_pat, pat, dm, st, names, items) {
+return (false, 0, 0);
+}
+if !linux_chunk_to_slab(dir, dent_eof, cur.chunk_bytes(), scan_dots, drop_files, ext, can_pre_pat, pat, dm, st, names, items) {
+return (false, 0, 0);
+}
+loop {
+let more: bool = match cur.read_chunk(dir, dent_eof, PAR_DENT_CHUNK) { Ok(v) => v, Err(Errno { .. }) => return (false, 0, 0), };
+if !more {
+break;
+}
+if !linux_chunk_to_slab(dir, dent_eof, cur.chunk_bytes(), scan_dots, drop_files, ext, can_pre_pat, pat, dm, st, names, items) {
+return (false, 0, 0);
+}
+}
+(true, 3, 0)
 }

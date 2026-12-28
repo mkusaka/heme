@@ -3269,11 +3269,14 @@ args = ["-nc", "[limit(3;while(true;1))]"]
 name = "path-too-deep"
 args = ["-n", "reduce range(70000) as $i (1;[.])|length"]
 
+# The limit is another on each system; tests/process.rs looks at both. These two are the same everywhere.
 [[case]]
-name = "deep-recursion-is-allowed"
-args = ["-n", "def f: if . < 3000 then .+1|f else . end; 0|f"]
-divergence = "hjq allows 4096 nested calls on every platform; bjq stops earlier because of its 8 MB stack on macOS"
-divergence_os = "macos"
+name = "recursion-up-to-the-limit-of-macos"
+args = ["-n", "def f: if . < 177 then .+1|f else . end; 0|f"]
+
+[[case]]
+name = "endless-recursion-stops"
+args = ["-n", "(try (def f: 1+f; f) catch .), (def f: f; f)"]
 
 # Filters: syntax, builtins, regular expressions, dates, numbers, and formats.
 

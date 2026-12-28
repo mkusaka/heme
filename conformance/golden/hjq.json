@@ -909,16 +909,6 @@
       "text": "[\"DEBUG:\",{\"a\":\"é\"}]\n{\"a\":\"é\"}[\"DEBUG:\",\"m\"]\n[\"DEBUG:\",\"{\\\"a\\\":\\\"é\\\"}!\"]\n[\"DEBUG:\",1]\n1[\"DEBUG:\",\"m\"]\n[\"DEBUG:\",\"1!\"]\n"
     }
   },
-  "deep-recursion-is-allowed": {
-    "exit": 5,
-    "signal": null,
-    "stdout": {
-      "text": ""
-    },
-    "stderr": {
-      "text": "jq: error (at <unknown>): recursion limit exceeded\n"
-    }
-  },
   "directory-then-file": {
     "exit": 2,
     "signal": null,
@@ -967,6 +957,16 @@
     },
     "stderr": {
       "text": ""
+    }
+  },
+  "endless-recursion-stops": {
+    "exit": 5,
+    "signal": null,
+    "stdout": {
+      "text": "\"recursion limit exceeded\"\n"
+    },
+    "stderr": {
+      "text": "jq: error (at <unknown>): recursion limit exceeded\n"
     }
   },
   "engine-0x7f-del-escapes-to-u007f-on-every-output-path-while": {
@@ -12840,6 +12840,16 @@
     "signal": null,
     "stdout": {
       "text": "[[]]\n"
+    },
+    "stderr": {
+      "text": ""
+    }
+  },
+  "recursion-up-to-the-limit-of-macos": {
+    "exit": 0,
+    "signal": null,
+    "stdout": {
+      "text": "177\n"
     },
     "stderr": {
       "text": ""

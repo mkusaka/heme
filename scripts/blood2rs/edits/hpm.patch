@@ -1,0 +1,9 @@
+--- a/tui.rs
++++ b/tui.rs
+@@ -1513,5 +1513,5 @@
+ let (k, wd0) = kv;
+ let wd_own__;
+-let wd: &str = if k == "K" && hidden > 0 {
++let wd: &str = if *k == "K" && hidden > 0 {
+ wd_own__ = rt::text(&[&"kernel (", &hidden, &" hidden)"]);
+ &*wd_own__

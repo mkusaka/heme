@@ -67,48 +67,88 @@ overflow-checks = true
 [profile.release.package.heme-csv]
 overflow-checks = true
 
+[profile.release.package.heme-walk]
+overflow-checks = true
+
+[profile.release.package.heme-git]
+overflow-checks = true
+
+[profile.release.package.heme-compress]
+overflow-checks = true
+
+[profile.release.package.heme-fd]
+overflow-checks = true
+
+[profile.release.package.heme-sd]
+overflow-checks = true
+
+[profile.release.package.heme-diff]
+overflow-checks = true
+
+[profile.release.package.heme-diff-lib]
+overflow-checks = true
+
+[profile.release.package.heme-fuzzy]
+overflow-checks = true
+
+[profile.release.package.heme-fzf]
+overflow-checks = true
+
+[profile.release.package.heme-hash]
+overflow-checks = true
+
+[profile.release.package.heme-loc]
+overflow-checks = true
+
+[profile.release.package.heme-toml]
+overflow-checks = true
+
+[profile.release.package.heme-toml-lib]
+overflow-checks = true
+
+[profile.release.package.heme-wc]
+overflow-checks = true
+
+[profile.release.package.heme-jq]
+overflow-checks = true
+
+[profile.release.package.heme-bench]
+overflow-checks = true
+
+[profile.release.package.heme-binfmt]
+overflow-checks = true
+
+[profile.release.package.heme-sqlite]
+overflow-checks = true
+
+[profile.release.package.heme-du]
+overflow-checks = true
+
+[profile.release.package.heme-pm]
+overflow-checks = true
+
+[profile.release.package.heme-terminal]
+overflow-checks = true
+
+[profile.release.package.heme-tui]
+overflow-checks = true
+
+[profile.release.package.heme-ui-doc]
+overflow-checks = true
+
+[profile.release.package.heme-ui-tokens]
+overflow-checks = true
+
 [profile.release.package.heme-rt]
 overflow-checks = true
 
 [profile.release.package.heme-sed]
 overflow-checks = true
 
-# These crates have tests that move tens of megabytes or have a time limit. Overflow checks and debug
-# assertions stay on.
-[profile.dev.package.heme-sqlite-engine]
-opt-level = 1
-
-[profile.dev.package.heme-grep]
-opt-level = 1
-
-[profile.dev.package.heme-regex]
-opt-level = 1
-
-[profile.dev.package.heme-regex-v1]
-opt-level = 1
-
-[profile.dev.package.heme-bat]
-opt-level = 1
-
-[profile.dev.package.heme-awk]
-opt-level = 1
-
-[profile.dev.package.heme-sort]
-opt-level = 1
-
-[profile.dev.package.heme-csv-lib]
-opt-level = 1
-
-[profile.dev.package.heme-csv]
-opt-level = 1
-
-[profile.dev.package.heme-rt]
-opt-level = 1
-
-[profile.dev.package.heme-toml]
-opt-level = 1
-
-[profile.dev.package.heme-wc]
+# Many tests have the limits of Blood's: instructions, time, or depth of the stack. The limits hold with this setting, and some do
+# not without it: a crate at level 1 also uses the generic functions that the crates below it have compiled, so all of them need
+# level 1. Overflow checks and debug assertions stay on.
+[profile.dev]
 opt-level = 1
 
 # For quick iteration. Always use release for published measurements.

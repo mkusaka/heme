@@ -1,0 +1,134 @@
+--- a/zstd/decode/seq_core.rs
++++ b/zstd/decode/seq_core.rs
+@@ -396,25 +396,36 @@
+ }
+ 
++/// Loads `N` bytes at `AT` and stores them. The blocks may overlap.
++#[inline(always)]
++fn move_block<const AT: usize, const N: usize>(
++    from: &[std::cell::Cell<u8>; 48],
++    to: &[std::cell::Cell<u8>; 48],
++) {
++    let v: [u8; N] = std::array::from_fn(|i| from[AT + i].get());
++    for i in 0..N {
++        to[AT + i].set(v[i]);
++    }
++}
++
+ /// No length extra bits: ML <= 34. Both positions have 48 bytes of slack.
+ #[inline]
+ pub(crate) fn copy_short_match(dst: &mut [u8], match_pos: u64, s0: u64, distance: u64, ml: u64) {
+-    assert!(
+-        dst.len() >= 48
+-            && match_pos <= (dst.len() as u64).wrapping_sub(48)
+-            && s0 <= (dst.len() as u64).wrapping_sub(48)
+-    );
++    let cells = std::cell::Cell::from_mut(&mut *dst).as_slice_of_cells();
++    let at = |p: u64| {
++        cells[p as usize..]
++            .first_chunk::<48>()
++            .expect("48 bytes of slack")
++    };
++    let (from, to) = (at(s0), at(match_pos));
+     if distance >= 32 {
+-        U8x32::load(dst, s0 as usize).store(dst, match_pos as usize);
++        move_block::<0, 32>(from, to);
+         if ml > 32 {
+-            U8x16::load(dst, s0.wrapping_add(32) as usize)
+-                .store(dst, match_pos.wrapping_add(32) as usize);
++            move_block::<32, 16>(from, to);
+         }
+     } else if distance >= 16 {
+-        U8x16::load(dst, s0 as usize).store(dst, match_pos as usize);
+-        U8x16::load(dst, s0.wrapping_add(16) as usize)
+-            .store(dst, match_pos.wrapping_add(16) as usize);
++        move_block::<0, 16>(from, to);
++        move_block::<16, 16>(from, to);
+         if ml > 32 {
+-            U8x16::load(dst, s0.wrapping_add(32) as usize)
+-                .store(dst, match_pos.wrapping_add(32) as usize);
++            move_block::<32, 16>(from, to);
+         }
+     } else {
+--- a/zstd/decode/seq_fast.rs
++++ b/zstd/decode/seq_fast.rs
+@@ -987,6 +987,15 @@
+             let mut rp: u64 = (st.r0 & 0xffff_ffff) | ((st.r1 & 0xffff_ffff) << 32u64);
+             let mut rr2: u64 = st.r2 & 0xffff_ffff;
+-            while i < fast_limit && ptr >= 24 && ptr <= slim && cursor <= llim && pos <= wlim64 {
+-                let bits: u64 = load_u64_le(stream, ptr);
++            while i < fast_limit
++                && ptr >= 24
++                && let Some(word) = stream
++                    .get(ptr as usize..)
++                    .and_then(|b| b.first_chunk::<8>())
++                && let Some(lit) = lits
++                    .get(cursor as usize..)
++                    .and_then(|b| b.first_chunk::<47>())
++                && pos <= wlim64
++            {
++                let bits: u64 = u64::from_le_bytes(*word);
+                 let le: u64 = tbl[(ls & 511) as usize];
+                 let me: u64 = tbl[SEQ_ML_OFF.wrapping_add((ms & 511)) as usize];
+@@ -1038,5 +1047,5 @@
+                     ptr = ptr.wrapping_sub((bc6 >> 3u64));
+                     bc = bc6 & 7;
+-                    U8x16::load(lits, cursor as usize).store(dst, pos as usize);
++                    U8x16::load(lit, 0).store(dst, pos as usize);
+                     copy_short_match(&mut dst[..dlen as usize], match_pos, s0, distance, ml);
+                     cursor = cursor.wrapping_add(ll);
+--- a/zstd/decode/stream.rs
++++ b/zstd/decode/stream.rs
+@@ -653,15 +653,6 @@
+         let dlen: u64 = (raw.len() as u64).wrapping_sub(d.dict.content_off);
+         if dlen > 0 && dlen <= DICT_PREFIX_MAX {
+-            let empty_u8 = &raw[..0];
+-            let dhuff = if d.dict.has_tables {
+-                &d.dict.huff_rows[..d.dict.huff_rows.len()]
+-            } else {
+-                &[]
+-            };
+-            let dseq = if d.dict.has_tables {
+-                &d.dict.seq_rows[..d.dict.seq_rows.len()]
+-            } else {
+-                &[]
+-            };
++            let empty_u8: &[u8] = &[];
++
+             let clen: u64 = chunk.len() as u64;
+             while at <= clen && clen.wrapping_sub(at) >= 10 {
+@@ -740,6 +731,6 @@
+                     if d.dict.huff_log == 0
+                         || d.dict.huff_log > 11
+-                        || dhuff.len() < 2048
+-                        || (dseq.len() as u64) < SEQ_TABLES_LEN
++                        || d.dict.huff_rows.len() < 2048
++                        || (d.dict.seq_rows.len() as u64) < SEQ_TABLES_LEN
+                     {
+                         break 'try_4 Err(Error::Corrupt);
+@@ -755,4 +746,14 @@
+                 let payload = &chunk[body_at as usize..body_end as usize];
+                 let mut out_len: u64 = pref;
++                let dhuff = if d.dict.has_tables {
++                    &d.dict.huff_rows[..d.dict.huff_rows.len()]
++                } else {
++                    &[]
++                };
++                let dseq = if d.dict.has_tables {
++                    &d.dict.seq_rows[..d.dict.seq_rows.len()]
++                } else {
++                    &[]
++                };
+                 let limit: u64 = pref.wrapping_add(room);
+                 match compressed_block(
+@@ -1070,6 +1071,8 @@
+     let next: u64 = decoder_take_body(d, chunk, at);
+     if d.have == d.need {
+-        let body = &d.body[..d.need as usize];
+-        decoder_complete_block_slice(d, body)?;
++        let body = std::mem::take(&mut d.body);
++        let r = decoder_complete_block_slice(d, &body[..d.need as usize]);
++        d.body = body;
++        r?;
+     }
+     Ok(next)

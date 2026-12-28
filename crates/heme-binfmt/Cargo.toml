@@ -1,0 +1,18 @@
+[package]
+name = "heme-binfmt"
+description = "Blood's pkg/binfmt, translated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/root.rs"
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[lints]
+workspace = true

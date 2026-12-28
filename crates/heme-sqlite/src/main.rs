@@ -1,322 +1,124 @@
-//! hsqlite: a Rust port of Blood's bsqlite command line. It runs one SQL script against a SQLite
-//! database, with the engine in `heme-sqlite-engine`.
-mod startup;
+//! `apps/bsqlite/main.blood`.
+use crate::*;
 
-use heme_sqlite_engine::{Error, Plan, error_text, execute_script_stdio, plan_text};
-use std::io::{ErrorKind, Read, Write};
-use std::os::unix::ffi::OsStringExt;
-use std::process::ExitCode;
+pub(crate) const VERSION: &str = concat!("hsqlite ", env!("CARGO_PKG_VERSION"));
 
-/// Queries build many large vectors, whose memory has to be used again, and make many small blocks for
-/// each row. See the crate.
-#[global_allocator]
-static HEAP: heme_alloc::SmallHeap = heme_alloc::SmallHeap;
-
-const VERSION: &str = concat!("hsqlite ", env!("CARGO_PKG_VERSION"), "\n");
-const USAGE: &str = "Usage: hsqlite [OPTIONS] <DB> [SQL]";
-const HELP: &str = "\
-Run a SQL script against a SQLite database or :memory:.
-
-Usage: hsqlite [OPTIONS] <DB> [SQL]
-
-Arguments:
-  <DB>   SQLite database file or :memory: for a private database
-  [SQL]  SQL script (default: standard input)
-
-Options:
-      --header   print column names as the first row
-      --plan     print the query plan on stderr
-  -h, --help     Print help
-  -V, --version  Print version
-";
-const FLAGS: [&str; 2] = ["header", "plan"];
-/// Largest script accepted on standard input.
-const MAX_STDIN: u64 = 128 << 20;
-
-struct Cli {
-    header: bool,
-    plan: bool,
-    db: String,
-    sql: Option<String>,
+/// Run a SQL script against a SQLite database or :memory:.
+#[derive(Debug)]
+pub(crate) struct Cli {
+// The two switches are counts, not bools: a count keeps the parser total, so a second
+// occurrence is refused here with the same `Duplicate` block a single-value option renders.
+pub(crate) header: u8,
+pub(crate) plan: u8,
+pub(crate) db: Str,
+pub(crate) sql: Option<Str>,
 }
 
-enum Stop {
-    /// Help, version or completions: print and exit 0.
-    Info(String),
-    Error(String),
+/// Writes an informational page (help, version, completions) to stdout. `cli.report` would
+/// swallow a failed write, and a page that never landed must not look like success: a broken
+/// pipe is the reader hanging up, a quiet success, and any other write failure is an I/O error.
+pub(crate) fn info(words: &Vec<Str>, u: heme_cli::Usage) -> u8 {
+// The shared parser short-circuits at -h or -V even inside a cluster.
+// Here an informational action is the entire command, never a prefix.
+let standalone: bool = match u.kind {
+heme_cli::UsageKind::Version => words.len() == 1 && (words[0] == "--version" || words[0] == "-V"),
+heme_cli::UsageKind::Help(_) => words.len() == 1 && (words[0] == "-h" || words[0] == "--help" || words[0] == "--help-all"),
+heme_cli::UsageKind::Completion(_) => (words.len() == 2 && words[0] == "--completions") || (words.len() == 1 && words[0].starts_with("--completions=")),
+heme_cli::UsageKind::Error(_) => false,
+};
+if !standalone {
+return heme_cli::report(heme_cli::refuse(Str::lit("error: use help, version or completions on its own")));
+}
+match 'try_1: {
+let _ = match rt::sys::stdio::write_out_or_broken_pipe(u.message.as_bytes()) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
+Ok(0)
+} { Ok(v) => v, Err(IoError { .. }) => 1, }
 }
 
-fn usage(head: &str) -> Stop {
-    Stop::Error(format!(
-        "error: {head}\n\n{USAGE}\n\nFor more information, try '--help'."
-    ))
+/// The refusal of a boolean flag named twice, rendered from the one `Spec` like every other
+/// command-line error, so this app writes no error prose of its own.
+pub(crate) fn repeated_flag(field: &str) -> heme_cli::Usage {
+let spec: heme_cli::Spec = heme_cli::describe::<Cli>("hsqlite");
+let Some(arg) = spec.find_arg(heme_cli::ROOT_CMD, field) else {
+return heme_cli::refuse(rt::text(&[&"the argument '--", &field, &"' cannot be used multiple times"]));
+};
+let err: heme_cli::ParseError = heme_cli::ParseError::Duplicate { cmd: heme_cli::ROOT_CMD, arg, flag: rt::text(&[&"--", &field]) };
+heme_cli::Usage { message: heme_cli::render_error(&spec, &err, &heme_cli::ErrorStyle::Clap), usage: heme_cli::usage(&spec, heme_cli::ROOT_CMD), code: 2, kind: heme_cli::UsageKind::Error(err) }
 }
 
-/// Edit distance with adjacent transpositions, for "did you mean" tips.
-fn distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut d = vec![vec![0; b.len() + 1]; a.len() + 1];
-    for i in 0..=a.len() {
-        for j in 0..=b.len() {
-            d[i][j] = if i == 0 || j == 0 {
-                i + j
-            } else {
-                let sub = d[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);
-                sub.min(d[i - 1][j] + 1).min(d[i][j - 1] + 1)
-            };
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
-            }
-        }
-    }
-    d[a.len()][b.len()]
+/// Reports a repeated flag and returns its exit code, so the two checks stay one line each.
+pub(crate) fn report_repeated(field: &str) -> u8 {
+let u: heme_cli::Usage = repeated_flag(field);
+heme_cli::report(u)
 }
 
-fn unknown(flag: &str) -> Stop {
-    let bare = flag.trim_start_matches('-');
-    let limit = match bare.len() {
-        0..=2 => 0,
-        3..=6 => 2,
-        7..=64 => 3,
-        _ => 0,
-    };
-    let near = FLAGS
-        .iter()
-        .map(|f| (distance(f, bare), f))
-        .filter(|(d, _)| *d <= limit && !bare.is_empty())
-        .min_by_key(|(d, _)| *d);
-    let tip = match near {
-        Some((_, f)) => format!("a similar argument exists: '--{f}'"),
-        None => format!("to pass '{flag}' as a value, use '-- {flag}'"),
-    };
-    usage(&format!(
-        "unexpected argument '{flag}' found\n\n  tip: {tip}"
-    ))
+/// The script to run: the SQL operand, or all of standard input. `.None` when it is not
+/// UTF-8 or carries a NUL byte, input the CLI refuses as usage before the engine sees it.
+pub(crate) fn script_text(operand: &Option<Str>) -> Result<Option<Str>, crate::engine::Error> {
+let sql: Str = if let Some(text) = operand {
+rt::owned(&text)
+} else {
+let bytes: Bytes = rt::sys::stdio::read_all_bytes(134_217_728).map_err(|_| crate::engine::Error::Io)?;
+let Some(text) = bytes_to_str(&bytes).ok() else {
+return Ok(None);
+};
+text
+};
+let b = sql.as_bytes();
+if rt::bytes::find_byte(b, 0, b.len() as u64, 0) != b.len() as u64 {
+return Ok(None);
+}
+Ok(Some(sql))
 }
 
-fn completions(shell: &str) -> Result<String, Stop> {
-    Ok(match shell {
-        "bash" => include_str!("completions/hsqlite.bash"),
-        "zsh" => include_str!("completions/hsqlite.zsh"),
-        "fish" => include_str!("completions/hsqlite.fish"),
-        _ => {
-            return Err(usage(&format!(
-                "invalid value '{shell}' for '--completions': expected bash, zsh or fish"
-            )));
-        }
-    }
-    .into())
+/// Runs the script and publishes its answer through `std.sys.Stdio`, so `Stdio.Capture` captures
+/// it and a hung-up reader is `BrokenPipe` (a quiet success). Only an answer past 64 KiB
+/// spills to the temp directory; a failed script writes nothing to stdout. Unusable input
+/// is exit 2 here, at the CLI boundary; every engine failure is exit 1.
+pub(crate) fn run(c: &Cli) -> Result<u8, crate::engine::Error> {
+let Some(sql) = script_text(&c.sql)? else {
+rt::sys::stdio::eprintln(&rt::text(&[&"hsqlite: ", &crate::engine::error_text(crate::engine::Error::Usage)]));
+return Ok(2);
+};
+let res: crate::engine::Outcome = crate::engine::execute_script_stdio(&c.db, &sql, c.header == 1, &rt::sys::temp_dir())?;
+if c.plan == 1 && (!matches!(res.plan, crate::engine::Plan::NoTable) || res.ran) {
+// `eprintln` writes the newline: the text must not carry a second one
+rt::sys::stdio::eprintln(&rt::text(&[&"plan: ", &crate::engine::plan_text(res.plan)]));
+}
+Ok(0)
 }
 
-fn parse(words: &[String]) -> Result<Cli, Stop> {
-    let unexpected_value = |v: &str, f: &str| {
-        usage(&format!(
-            "unexpected value '{v}' for '{f}' found; no more were expected"
-        ))
-    };
-    let mut count = [0; 2];
-    let mut operands: Vec<&String> = vec![];
-    let mut info: Option<String> = None;
-    let mut options = true;
-    let mut it = words.iter();
-    while let Some(w) = it.next() {
-        if !options || w == "-" || !w.starts_with('-') {
-            if operands.len() == 2 && info.is_none() {
-                return Err(usage(&format!("unexpected argument '{w}' found")));
-            }
-            operands.push(w);
-            continue;
-        }
-        if w == "--" {
-            options = false;
-            continue;
-        }
-        let Some(body) = w.strip_prefix("--") else {
-            // No short option takes a value, so every letter must be -h or -V.
-            for c in w[1..].chars() {
-                match c {
-                    'h' | 'V' => {
-                        let bad = w[1..].chars().find(|c| !matches!(c, 'h' | 'V'));
-                        if let Some(b) = bad.filter(|_| info.is_none()) {
-                            return Err(unknown(&format!("-{b}")));
-                        }
-                        let text = if c == 'h' { HELP } else { VERSION };
-                        info.get_or_insert(text.into());
-                    }
-                    _ if info.is_none() => return Err(unknown(&format!("-{c}"))),
-                    _ => break,
-                }
-            }
-            continue;
-        };
-        let (name, value) = match body.split_once('=') {
-            Some((n, v)) => (n, Some(v)),
-            None => (body, None),
-        };
-        let shown = format!("--{name}");
-        if let Some(i) = FLAGS.iter().position(|f| *f == name) {
-            match value {
-                None => count[i] += 1,
-                Some(v) if info.is_none() => return Err(unexpected_value(v, &shown)),
-                Some(_) => {}
-            }
-            continue;
-        }
-        match (name, value) {
-            ("completions", _) => {
-                let shell = match value.or_else(|| it.next().map(String::as_str)) {
-                    Some(s) => s,
-                    None if info.is_some() => break,
-                    None => {
-                        return Err(usage(
-                            "a value is required for '--completions' but none was supplied",
-                        ));
-                    }
-                };
-                if info.is_none() {
-                    info = Some(completions(shell)?);
-                }
-            }
-            ("help" | "help-all", None) => {
-                info.get_or_insert(HELP.into());
-            }
-            ("version", None) => {
-                info.get_or_insert(VERSION.into());
-            }
-            _ if info.is_some() => {}
-            ("help" | "help-all" | "version", Some(v)) => return Err(unexpected_value(v, &shown)),
-            _ => return Err(unknown(&shown)),
-        }
-    }
-    if let Some(text) = info {
-        // An informational action is the whole command line, never a part of one.
-        let alone = match words {
-            [w] => {
-                matches!(
-                    w.as_str(),
-                    "-h" | "--help" | "--help-all" | "-V" | "--version"
-                ) || w.starts_with("--completions=")
-            }
-            [w, _] => w == "--completions",
-            _ => false,
-        };
-        return Err(if alone {
-            Stop::Info(text)
-        } else {
-            Stop::Error("error: use help, version or completions on its own".into())
-        });
-    }
-    let mut operands = operands.into_iter().cloned();
-    let Some(db) = operands.next() else {
-        return Err(usage(
-            "the following required arguments were not provided:\n  <DB>",
-        ));
-    };
-    for (f, n) in FLAGS.iter().zip(count) {
-        if n > 1 {
-            return Err(usage(&format!(
-                "the argument '--{f}' cannot be used multiple times"
-            )));
-        }
-    }
-    Ok(Cli {
-        header: count[0] == 1,
-        plan: count[1] == 1,
-        db,
-        sql: operands.next(),
-    })
+pub fn exec_words(words: &Vec<Str>) -> u8 {
+let c: Cli = match heme_cli::parse_versioned::<Cli>("hsqlite", VERSION, words) { Ok(v) => v, Err(u) => return match u.kind {
+heme_cli::UsageKind::Version | heme_cli::UsageKind::Help(..) | heme_cli::UsageKind::Completion(..) => info(words, u),
+heme_cli::UsageKind::Error(..) => heme_cli::report(u),
+}, };
+if c.header > 1 {
+return report_repeated("header");
+}
+if c.plan > 1 {
+return report_repeated("plan");
+}
+match run(&c) { Ok(v) => v, Err(crate::engine::Error::BrokenPipe) => 0, Err(e) => report_failure(e), }
 }
 
-/// Arguments as UTF-8, or a message naming the first bad byte.
-fn words() -> Result<Vec<String>, String> {
-    let mut out = vec![];
-    for (i, a) in std::env::args_os().skip(1).enumerate() {
-        out.push(String::from_utf8(a.into_vec()).map_err(|e| {
-            let (start, b) = (e.utf8_error().valid_up_to(), e.as_bytes());
-            // The offending byte is the one that breaks the sequence, not its lead byte.
-            let at = start
-                + match e.utf8_error().error_len() {
-                    Some(1) if !matches!(b[start], 0xc2..=0xf4) => 0,
-                    Some(n) => n,
-                    None => b.len() - start,
-                };
-            let bad = b.get(at).copied().unwrap_or(0);
-            format!(
-                "error: argument {} is not valid UTF-8 (byte {at}: 0x{bad:02x})",
-                i + 1
-            )
-        })?);
-    }
-    Ok(out)
+/// Says on stderr why the script failed. Every engine failure is exit 1, `Usage` included:
+/// the engine raises it for SQL semantics (an unbound `?`, an `INSERT ... SELECT` arity
+/// mismatch), never for how the CLI was called.
+pub(crate) fn report_failure(e: crate::engine::Error) -> u8 {
+rt::sys::stdio::eprintln(&rt::text(&[&"hsqlite: ", &crate::engine::error_text(e)]));
+1
 }
 
-/// The script, or `None` when it is not UTF-8 or holds a NUL byte.
-fn script(operand: Option<String>) -> Result<Option<String>, Error> {
-    let sql = match operand {
-        Some(s) => s,
-        None => {
-            startup::check(0).map_err(|_| Error::Io)?;
-            let mut b = vec![];
-            std::io::stdin()
-                .lock()
-                .take(MAX_STDIN + 1)
-                .read_to_end(&mut b)
-                .map_err(|_| Error::Io)?;
-            if b.len() as u64 > MAX_STDIN {
-                return Err(Error::Io);
-            }
-            match String::from_utf8(b) {
-                Ok(s) => s,
-                Err(_) => return Ok(None),
-            }
-        }
-    };
-    Ok(Some(sql).filter(|s| !s.contains('\0')))
+pub fn exec_raw_words(raw_args: &[Bytes]) -> u8 {
+let words: Vec<Str> = match heme_cli::decode_words(raw_args) { Ok(v) => v, Err(err) => return heme_cli::report(heme_cli::refuse(rt::text(&[&"error: ", &err.message()]))), };
+exec_words(&words)
 }
 
-/// Where answers over 64 KiB wait: `TMPDIR`, or `/tmp` without it.
-fn temp_dir() -> String {
-    let dir = std::env::var("TMPDIR").unwrap_or_default();
-    match dir.trim_end_matches('/') {
-        "" if dir.is_empty() => "/tmp".into(),
-        "" => "/".into(),
-        d => d.into(),
-    }
+pub fn main() -> u8 {
+{
+rt::sys::process::ignore_sigpipe();
+let raw_args: Vec<Bytes> = rt::os::args_bytes();
+exec_raw_words(&raw_args)
 }
-
-fn run(c: Cli) -> Result<u8, Error> {
-    let Some(sql) = script(c.sql)? else {
-        eprintln!("hsqlite: {}", error_text(Error::Usage));
-        return Ok(2);
-    };
-    let res = execute_script_stdio(&c.db, &sql, c.header, &temp_dir())?;
-    // A script without statements never ran and has no plan.
-    if c.plan && (res.ran || !matches!(res.plan, Plan::NoTable)) {
-        eprintln!("plan: {}", plan_text(res.plan));
-    }
-    Ok(0)
-}
-
-fn main() -> ExitCode {
-    startup::refuse_closed_stdout();
-    let parsed = words().map_err(Stop::Error).and_then(|w| parse(&w));
-    let code = match parsed {
-        Err(Stop::Error(m)) => {
-            eprintln!("{m}");
-            2
-        }
-        Err(Stop::Info(t)) => match startup::stdout().and_then(|mut o| o.write_all(t.as_bytes())) {
-            Err(e) if e.kind() != ErrorKind::BrokenPipe => 1,
-            _ => 0,
-        },
-        Ok(c) => match run(c) {
-            Ok(code) => code,
-            Err(Error::BrokenPipe) => 0,
-            Err(e) => {
-                eprintln!("hsqlite: {}", error_text(e));
-                1
-            }
-        },
-    };
-    ExitCode::from(code)
 }

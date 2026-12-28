@@ -1,0 +1,22 @@
+[package]
+name = "heme-tui"
+description = "Views for terminals: Blood's pkg/tui, translated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-fuzzy = { path = "../heme-fuzzy", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+heme-terminal = { path = "../heme-terminal", version = "0.1.0" }
+heme-ui-doc = { path = "../heme-ui-doc", version = "0.1.0" }
+heme-ui-tokens = { path = "../heme-ui-tokens", version = "0.1.0" }
+libc = "0.2"
+
+[lints]
+workspace = true

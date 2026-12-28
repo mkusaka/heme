@@ -1,0 +1,491 @@
+--- a/main.rs
++++ b/main.rs
+@@ -8,5 +8,5 @@
+ pub(crate) const VERSION: &str = concat!("hfd ", env!("CARGO_PKG_VERSION"));
+ 
+-pub(crate) const USAGE: &str = concat!("hfd ", env!("CARGO_PKG_VERSION"), " — a file finder in Blood\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n");
++pub(crate) const USAGE: &str = concat!("hfd ", env!("CARGO_PKG_VERSION"), " — a file finder in Rust\n\nusage: hfd [OPTIONS] [PATTERN] [PATH...]\n\n  -e, --extension EXT     only files with this extension (repeatable)\n  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n  -d, --max-depth N       do not descend deeper than N\n      --min-depth N       only entries at least N deep\n      --exact-depth N     only entries exactly N deep\n  -H, --hidden            include hidden entries (--no-hidden overrides it)\n  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n      --ignore-vcs        undo --no-ignore-vcs\n      --no-ignore-parent  skip .gitignore/.ignore/.fdignore above each search root\n      --ignore-parent     undo --no-ignore-parent\n      --no-require-git    apply git ignore files outside a repository too\n      --require-git       undo --no-require-git (the default)\n      --ignore-file FILE  also read FILE as a .gitignore-format rule file (repeatable, lowest tier)\n      --ignore-contain NAME   skip a directory holding an entry named NAME (e.g. CACHEDIR.TAG)\n  -u, --unrestricted      -H -I\n  -L, --follow            follow symbolic links\n      --no-follow         do not follow symbolic links (default)\n  -E, --exclude GLOB      skip entries matching GLOB (repeatable; a malformed glob is refused)\n  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n      --search-path DIR   an alternative root set to a positional PATH (repeatable)\n      --tracked           list Git's tracked files under each PATH (reads .git/index, no tree walk)\n      --and PATTERN       also require PATTERN (repeatable; a regex unless -g/-F/--exact)\n  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n      --changed-within WHEN   only entries modified in the last WHEN (10min, 2h, 3d, 1w, 1mo, 1y, 2 hours) or after a date (2020-01-01, 2020-01-01T12:00:00Z)\n      --change-newer-than WHEN, --newer WHEN, --changed-after WHEN   aliases of --changed-within\n      --changed-before WHEN   only entries modified before that same kind of WHEN\n      --change-older-than WHEN, --older WHEN   aliases of --changed-before\n  -o, --owner USER:GROUP  only entries owned by USER and/or GROUP (a numeric id, a name from\n                          /etc/passwd or /etc/group, or on macOS a Directory Services account;\n                          a leading ! excludes; POSIX only, refused on Windows)\n  -x, --exec CMD...       run CMD once per result instead of printing it\n  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n      --batch-size N      the most results one -X child takes (0 = hfd's own cap)\n  -j, --threads N         worker threads for parallel search (0 = auto: up to 32, or 8 on\n                          macOS; 1 = serial)\n  -1                      stop after the first result\n  -l, --list-details      list results like 'ls -l -h' (one row per entry, as fd's batch ls)\n      --max-results N     stop after N results\n      --prune             do not descend into directories that match\n      --one-file-system   do not cross filesystem boundaries\n  -F, --fixed-strings     PATTERN is a plain substring (alias: --literal)\n  -g, --glob              PATTERN is a shell glob\n      --exact             PATTERN must equal the whole name (or path with -p), literally\n      --regex             PATTERN is a regular expression (the default; undoes -g)\n  -p, --full-path         match the full absolute path, as fd does\n  -i, --ignore-case       fold ASCII case (default: smart case)\n  -s, --case-sensitive    never fold case\n  -0, --print0            end each path with NUL\n  -a, --absolute-path     print absolute paths (--relative-path overrides it)\n      --relative-path     undo -a/--absolute-path\n      --path-separator SEP    print SEP between path components instead of the native separator\n      --format TEMPLATE   print TEMPLATE per result: {}, {/}, {//}, {.}, {/.}; {{ and }} are literal\n      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto; keeps ./ for -0, -x/-X, or explicit PATH)\n  -c, --color WHEN        never, always or auto\n      --hyperlink[=auto|always|never]  wrap each path in an OSC 8 file:// link (bare = auto)\n  -q, --quiet             no output; stop at the first match\n      --has-results       alias for --quiet: exit 1 when nothing matched\n      --show-errors       report entries the walk could not read (fd is quiet by default)\n  -h, --help              this text\n  -V, --version           the version\n\n.fdignore rules outrank .ignore, .gitignore and the global gitignore, as in fd.\n--tracked reads the file set from Git's index: exactly the paths 'git ls-files' names under each\nPATH, so untracked and ignored files never appear and a deleted path still does. It reads\n<git_dir>/index and lists nothing else, stat'ing a worktree file only for -t e, -t x, -S and\n--changed-*. Dot-entries stay hidden unless -H is passed, -t d matches only submodule entries, and -I/-u/-L/\n--prune/--one-file-system have nothing to act on. Outside a repository it exits 1.\nExits 0 after a search that ran (1 only for -q/--has-results with no match, when no\nroot could be searched, or when --tracked found no repository), 2 on a bad command line.\n");
+ 
+ #[derive(Debug)]
+--- a/par_walk.rs
++++ b/par_walk.rs
+@@ -874,4 +874,5 @@
+ ws.items.len() as u64
+ };
++let names = std::mem::take(&mut ws.names);
+ for i in 0..n_kept {
+ if stop.load(rt::sync::Ordering::Relaxed) != 0 {
+@@ -885,10 +886,10 @@
+ let off: u64 = it.off as u64;
+ let len: u64 = it.len as u64;
+-if drop_hidden && (it.hidden || (len > 0 && ws.names[off as usize] == b'.')) {
++if drop_hidden && (it.hidden || (len > 0 && names[off as usize] == b'.')) {
+ continue;
+ }
+ let is_dir: bool = matches!(it.kind, FileKind::Dir);
+ if is_dir && !opts.ignore_contain.is_empty() {
+-let leaf_c = &ws.names[off as usize..(off + len) as usize];
++let leaf_c = &names[off as usize..(off + len) as usize];
+ if child_contains(dir, leaf_c, &opts.ignore_contain) {
+ continue;
+@@ -897,9 +898,9 @@
+ let mut child_anc_id: u32 = job.ticket;
+ if opts.follow && is_dir {
+-if let Some(cid) = child_target_dev_ino(dir, &ws.names, off, len, &mut ws.st) {
++if let Some(cid) = child_target_dev_ino(dir, &names, off, len, &mut ws.st) {
+ let want_child_anc: bool = descend_depth_ok && entry_depth < heme_walk::MAX_DEPTH;
+ let (is_cyc, next_anc) = check_and_extend_anc(anc_mx, &rmeta.root_anc, job.ticket, cid, want_child_anc);
+ if is_cyc {
+-wb.diags.push(ParDiag::Loop(format_raw_child_path(&rmeta.base_dir_sep, dir_rel, &ws.names[off as usize..(off + len) as usize])));
++wb.diags.push(ParDiag::Loop(format_raw_child_path(&rmeta.base_dir_sep, dir_rel, &names[off as usize..(off + len) as usize])));
+ continue;
+ }
+@@ -909,5 +910,5 @@
+ let mut will_descend: bool = false;
+ if is_dir && descend_depth_ok {
+-let leaf_d = &ws.names[off as usize..(off + len) as usize];
++let leaf_d = &names[off as usize..(off + len) as usize];
+ if entry_depth < heme_walk::MAX_DEPTH {
+ will_descend = true;
+@@ -918,18 +919,19 @@
+ let mut emitted: bool = false;
+ if emit_depth_ok {
+-let leaf_e = &ws.names[off as usize..(off + len) as usize];
++let leaf_e = &names[off as usize..(off + len) as usize];
+ emitted = consider_dir_entry(opts, pat, want_mask, dir, &rmeta.base_dir_sep, &rmeta.abs_prefix, dir_rel, leaf_e, it.kind, will_descend, it.meta, ws, wb, out_mx, stop);
+ }
+ if will_descend && !(opts.prune && emitted) {
+ let crosses: bool = match parent_dev {
+-Some(pd) => child_crosses_mount(dir, &ws.names, off, len, opts.follow, pd),
++Some(pd) => child_crosses_mount(dir, &names, off, len, opts.follow, pd),
+ None => false,
+ };
+ if !crosses {
+-let leaf_j = &ws.names[off as usize..(off + len) as usize];
++let leaf_j = &names[off as usize..(off + len) as usize];
+ ws.child_jobs.push(heme_walk::DirJob::child(job, child_anc_id, 0, leaf_j, job.known_dev, child_dig_id, false));
+ }
+ }
+ }
++ws.names = names;
+ }
+ 
+@@ -999,4 +1001,5 @@
+ let show_hidden: bool = opts.hidden;
+ let mut cur: DirCursor = rt::DirCursor::new();
++let mut dent = if lcfg_opt.is_none() { std::mem::take(&mut ws.dent_buf) } else { Bytes::new() };
+ let list_ok: bool = match 'try_24: {
+ if let Some((cfg, scfg)) = &lcfg_opt {
+@@ -1016,9 +1019,9 @@
+ } else if fast_leaf {
+ let disp_v = &ws.dir_disp[..];
+-while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
++while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+ if stop.load(rt::sync::Ordering::Relaxed) != 0 {
+ break;
+ }
+-let dent_v = &ws.dent_buf[..];
++let dent_v = &dent[..];
+ let mut pend: (bool, u64, u64, u16) = (false, 0, 0, 0);
+ let mut need_big: u64 = 0;
+@@ -1029,5 +1032,5 @@
+ break;
+ }
+-let (d, nb, ok) = write_cursor_dent_batch(dir, &mut cur, &ws.dent_buf, dent_v, disp_v, show_hidden, emit_depth_ok, descend_depth_ok, want_mask, ext, pat, &mut ws.st, &mut wb.sink, &mut ws.dir_spans, &mut pend, need_big);
++let (d, nb, ok) = write_cursor_dent_batch(dir, &mut cur, &dent, dent_v, disp_v, show_hidden, emit_depth_ok, descend_depth_ok, want_mask, ext, pat, &mut ws.st, &mut wb.sink, &mut ws.dir_spans, &mut pend, need_big);
+ done = d;
+ need_big = nb;
+@@ -1050,7 +1053,7 @@
+ } else {
+ let shared_stop: bool = wb.sink.shared;
+-while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+-let dent_v = &ws.dent_buf[..];
+-while let Some(ent) = match cur.next_in_chunk(&ws.dent_buf) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
++while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
++let dent_v = &dent[..];
++while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+ if shared_stop && stop.load(rt::sync::Ordering::Relaxed) != 0 {
+ break;
+@@ -1059,8 +1062,8 @@
+ continue;
+ }
+-let mut kind: FileKind = heme_walk::resolve_dirent_kind(dir, &ws.dent_buf, ent, &mut ws.st);
++let mut kind: FileKind = heme_walk::resolve_dirent_kind(dir, &dent, ent, &mut ws.st);
+ if opts.follow && matches!(kind, FileKind::Symlink) {
+ let ok_f: bool = match 'try_31: {
+-match dir.fstatat_in(&ws.dent_buf, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
++match dir.fstatat_in(&dent, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
+ Ok(true)
+ } { Ok(v) => v, Err(Errno { .. }) => false, };
+@@ -1088,5 +1091,5 @@
+ let mut child_anc_id: u32 = job.ticket;
+ if opts.follow && is_dir {
+-if let Some(cid) = child_target_dev_ino(dir, &ws.dent_buf, ent.name_off, ent.name_len, &mut ws.st) {
++if let Some(cid) = child_target_dev_ino(dir, &dent, ent.name_off, ent.name_len, &mut ws.st) {
+ let want_child_anc: bool = descend_depth_ok && entry_depth < heme_walk::MAX_DEPTH;
+ let (is_cyc, next_anc) = check_and_extend_anc(anc_mx, &rmeta.root_anc, job.ticket, cid, want_child_anc);
+@@ -1112,5 +1115,5 @@
+ if will_descend && !(opts.prune && emitted) {
+ let crosses: bool = match parent_dev {
+-Some(pd) => child_crosses_mount(dir, &ws.dent_buf, ent.name_off, ent.name_len, opts.follow, pd),
++Some(pd) => child_crosses_mount(dir, &dent, ent.name_off, ent.name_len, opts.follow, pd),
+ None => false,
+ };
+@@ -1127,4 +1130,7 @@
+ Ok(true)
+ } { Ok(v) => v, Err(Errno { .. }) => false, };
++if lcfg_opt.is_none() {
++ws.dent_buf = dent;
++}
+ if !list_ok {
+ ws.child_jobs.clear();
+@@ -1272,11 +1278,10 @@
+ ok = drain_linux_par_chunk(dir, single_filled, job, dir_rel, l_cfg, &l_scfg, ext, excl, excl_v, pat, &rmeta.root_ig, &heme_walk::DirIgnore::root(!opts.no_ignore && rmeta.root_ig.in_repo), ws, wb, out_mx, stop);
+ } else {
+-let cur_dig: heme_walk::DirIgnore = if ensure_cached_dig(dig_mx, dig_id, ws) {
+-ws.cached_dig1.clone()
+-} else {
+-ws.cached_dig0.clone()
+-};
++let second = ensure_cached_dig(dig_mx, dig_id, ws);
++let slot = if second { &mut ws.cached_dig1 } else { &mut ws.cached_dig0 };
++let cur_dig: heme_walk::DirIgnore = std::mem::replace(slot, heme_walk::DirIgnore::root(false));
+ l_cfg.has_ig = root_has || cur_dig.has_rules();
+ ok = drain_linux_par_chunk(dir, single_filled, job, dir_rel, l_cfg, &l_scfg, ext, excl, excl_v, pat, &rmeta.root_ig, &cur_dig, ws, wb, out_mx, stop);
++*(if second { &mut ws.cached_dig1 } else { &mut ws.cached_dig0 }) = cur_dig;
+ }
+ }
+--- a/serial.rs
++++ b/serial.rs
+@@ -119,11 +119,13 @@
+ let mut keep: bool = true;
+ if !self.sink.buf.is_empty() {
+-let bv = &self.sink.buf[..];
+-keep = self.write_chunk(bv);
++let bv = std::mem::take(&mut self.sink.buf);
++keep = self.write_chunk(&bv);
++self.sink.buf = bv;
+ self.sink.buf.clear();
+ }
+ if keep && self.sink.stage_len > 0 {
+-let sv = &self.sink.stage[..self.sink.stage_len as usize];
+-keep = self.write_chunk(sv);
++let stage = std::mem::take(&mut self.sink.stage);
++keep = self.write_chunk(&stage[..self.sink.stage_len as usize]);
++self.sink.stage = stage;
+ }
+ self.sink.stage_len = 0;
+@@ -290,8 +292,9 @@
+ 
+ impl SerialWalk {
+-pub(crate) fn drain_linux_chunk(&mut self, dir: &DirFd, top: u64, filled: u64, disp_len: u64, cfg: DentBatchCfg, scfg: &DentStatCfg) -> bool {
++pub(crate) fn drain_linux_chunk(&mut self, dir: &DirFd, top: u64, filled: u64, disp: &[u8], cfg: DentBatchCfg, scfg: &DentStatCfg) -> bool {
+ let mut at: u64 = 0;
+ let mut need_big: u64 = 0;
+ let mut ok: bool = true;
++let dent = std::mem::take(&mut self.dent);
+ self.dir_spans.clear();
+ while at < filled {
+@@ -302,8 +305,7 @@
+ break;
+ }
+-let dent_v = &self.dent[..filled as usize];
+-let disp = &self.disp[..disp_len as usize];
++let dent_v = &dent[..filled as usize];
+ let dir_rel = SerialWalk::dir_rel(disp, self.sp_len);
+-let (next_at, next_need, batch_ok) = write_linux_dent_batch(dir, &self.dent, dent_v, at, filled, disp, dir_rel, cfg, scfg, &self.ext, &self.excl, &self.opts.excludes, &self.pat, &self.root_ig, &self.dig, &mut self.abs_buf, &mut self.ig_scratch, &mut self.st, &mut self.sink, &mut self.dir_spans, need_big);
++let (next_at, next_need, batch_ok) = write_linux_dent_batch(dir, &dent, dent_v, at, filled, disp, dir_rel, cfg, scfg, &self.ext, &self.excl, &self.opts.excludes, &self.pat, &self.root_ig, &self.dig, &mut self.abs_buf, &mut self.ig_scratch, &mut self.st, &mut self.sink, &mut self.dir_spans, need_big);
+ at = next_at;
+ need_big = next_need;
+@@ -314,5 +316,5 @@
+ }
+ if ok && !self.stopped && !self.sink.stop {
+-let dent_v = &self.dent[..];
++let dent_v = &dent[..];
+ for i in 0u64..self.dir_spans.len() as u64 {
+ let sp: u64 = self.dir_spans[i as usize];
+@@ -325,4 +327,5 @@
+ }
+ }
++self.dent = dent;
+ ok
+ }
+@@ -332,8 +335,8 @@
+ /// Scans the open directory `dir` whose frame is `top`, streaming straight from the kernel's dirent
+ /// chunks because `-I`/`-u` leave nothing to read before the entries may print.
+-pub fn stream_dir(&mut self, dir: &DirFd, top: u64) {
++pub fn stream_dir(&mut self, dir: &DirFd, top: u64, disp_buf: &[u8]) {
+ let depth: u64 = self.frames[top as usize].depth;
+ let disp_len: u64 = self.frames[top as usize].disp_len;
+-let disp = &self.disp[..disp_len as usize];
++let disp = &disp_buf[..disp_len as usize];
+ let dir_rel = SerialWalk::dir_rel(disp, self.sp_len);
+ let entry_depth: u64 = depth + 1;
+@@ -349,4 +352,5 @@
+ None
+ };
++let mut dent = if lcfg_opt.is_none() { std::mem::take(&mut self.dent) } else { Bytes::new() };
+ let list_ok: bool = match 'try_6: {
+ let mut cur: DirCursor = rt::DirCursor::new();
+@@ -358,5 +362,5 @@
+ };
+ while match cur.read_chunk(dir, &mut self.dent, chunk_sz) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
+-if !self.drain_linux_chunk(dir, top, cur.chunk_bytes(), disp_len, *cfg, scfg) {
++if !self.drain_linux_chunk(dir, top, cur.chunk_bytes(), disp, *cfg, scfg) {
+ break 'try_6 Err(Errno { code: libc::EINVAL });
+ }
+@@ -366,6 +370,6 @@
+ }
+ } else if fast_leaf {
+-while match cur.read_chunk(dir, &mut self.dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
+-let dent_v = &self.dent[..];
++while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
++let dent_v = &dent[..];
+ let mut pend: (bool, u64, u64, u16) = (false, 0, 0, 0);
+ let mut need_big: u64 = 0;
+@@ -376,5 +380,5 @@
+ break;
+ }
+-let (d, nb, ok) = { let kinds = self.want_mask; write_cursor_dent_batch(dir, &mut cur, &self.dent, dent_v, disp, show_hidden, emit_ok, descend_ok, kinds, &self.ext, &self.pat, &mut self.st, &mut self.sink, &mut self.dir_spans, &mut pend, need_big) };
++let (d, nb, ok) = { let kinds = self.want_mask; write_cursor_dent_batch(dir, &mut cur, &dent, dent_v, disp, show_hidden, emit_ok, descend_ok, kinds, &self.ext, &self.pat, &mut self.st, &mut self.sink, &mut self.dir_spans, &mut pend, need_big) };
+ done = d;
+ need_big = nb;
+@@ -396,7 +400,7 @@
+ }
+ } else {
+-while match cur.read_chunk(dir, &mut self.dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
+-let dent_v = &self.dent[..];
+-while let Some(ent) = match cur.next_in_chunk(&self.dent) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
++while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
++let dent_v = &dent[..];
++while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
+ if self.stopped || self.sink.stop {
+ break;
+@@ -408,5 +412,5 @@
+ continue;
+ }
+-let kind: FileKind = heme_walk::resolve_dirent_kind(dir, &self.dent, ent, &mut self.st);
++let kind: FileKind = heme_walk::resolve_dirent_kind(dir, &dent, ent, &mut self.st);
+ let is_dir: bool = matches!(kind, FileKind::Dir);
+ let leaf = &dent_v[ent.name_off as usize..(ent.name_off + ent.name_len) as usize];
+@@ -441,5 +445,5 @@
+ if will_descend && !(self.opts.prune && emitted) {
+ let crosses: bool = match parent_dev {
+-Some(pd) => child_crosses_mount(dir, &self.dent, ent.name_off, ent.name_len, false, pd),
++Some(pd) => child_crosses_mount(dir, &dent, ent.name_off, ent.name_len, false, pd),
+ None => false,
+ };
+@@ -456,4 +460,7 @@
+ Ok(true)
+ } { Ok(v) => v, Err(Errno { .. }) => false, };
++if lcfg_opt.is_none() {
++self.dent = dent;
++}
+ if !list_ok {
+ self.all_kids.truncate(self.frames[top as usize].kid_start as usize);
+@@ -503,5 +510,5 @@
+ /// is read once into a reused slab, its own ignore files extend the inherited stack, and only then
+ /// are entries filtered and printed.
+-pub fn slab_dir(&mut self, dir: &DirFd, top: u64) {
++pub fn slab_dir(&mut self, dir: &DirFd, top: u64, disp_buf: &[u8]) {
+ let depth: u64 = self.frames[top as usize].depth;
+ let disp_len: u64 = self.frames[top as usize].disp_len;
+@@ -516,5 +523,5 @@
+ let mut dm: heme_walk::DirMeta = heme_walk::DirMeta { local_git: None, has_gitignore: false, has_ignore: false, has_rgignore: false, has_fdignore: false };
+ let mut loaded_slab: bool = false;
+-let dr0 = SerialWalk::dir_rel(&self.disp[..disp_len as usize], self.sp_len);
++let dr0 = SerialWalk::dir_rel(&disp_buf[..disp_len as usize], self.sp_len);
+ if let Some((cfg, scfg)) = { let want_mask = self.want_mask; let allow_hoist = matches!(self.opts.base, None); try_linux_cfg(&self.opts, want_mask, &self.pat, &self.sink, entry_depth, emit_ok, descend_ok, allow_hoist, &self.abs_prefix, dr0, &mut self.abs_buf) } {
+ let first_sz: u64 = if depth == 0 {
+@@ -545,5 +552,5 @@
+ }
+ cfg_ig.has_ig = self.root_ig.has_any_rules() || self.dig.has_rules();
+-if !self.drain_linux_chunk(dir, top, filled1, disp_len, cfg_ig, &scfg) {
++if !self.drain_linux_chunk(dir, top, filled1, &disp_buf[..disp_len as usize], cfg_ig, &scfg) {
+ self.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&self.full[..full_len as usize])));
+ }
+@@ -569,5 +576,5 @@
+ let use_kept: bool = !self.opts.excludes.is_empty() || self.root_ig.has_any_rules() || self.dig.has_rules();
+ if use_kept {
+-let disp = &self.disp[..disp_len as usize];
++let disp = &disp_buf[..disp_len as usize];
+ let dir_rel = SerialWalk::dir_rel(disp, self.sp_len);
+ { let show_hidden = self.opts.hidden; filter_ignored_items(&self.items, &self.names, dir_rel, &self.opts.excludes, &self.excl, &self.root_ig, &self.dig, show_hidden, &mut self.ig_scratch, &mut self.kept) };
+@@ -576,5 +583,6 @@
+ let fast_leaf: bool = self.opts.ignore_contain.is_empty() && !self.opts.one_file_system && !self.opts.prune && !wants_bulk_meta(self.want_mask, &self.opts) && !matches!(self.pat.reach, Reach::Path) && entry_depth < heme_walk::MAX_DEPTH && (self.sink.plain || self.sink.color_only);
+ if fast_leaf {
+-let names_v = &self.names[..];
++let names = std::mem::take(&mut self.names);
++let names_v = &names;
+ let n_items: u64 = if use_kept {
+ self.kept.len() as u64
+@@ -599,7 +607,8 @@
+ self.push_kid(top, &names_v[off as usize..(off + len) as usize]);
+ }
++self.names = names;
+ return;
+ }
+-let disp_v = &self.disp[..disp_len as usize];
++let disp_v = &disp_buf[..disp_len as usize];
+ let mut idx: u64 = 0;
+ let mut need_big: u64 = 0;
+@@ -642,4 +651,5 @@
+ let _ = self.flush();
+ }
++self.names = names;
+ return;
+ }
+@@ -654,4 +664,5 @@
+ self.items.len() as u64
+ };
++let names = std::mem::take(&mut self.names);
+ for i in 0..n_kept {
+ if self.stopped || self.sink.stop {
+@@ -668,10 +679,10 @@
+ let off: u64 = it.off as u64;
+ let len: u64 = it.len as u64;
+-if drop_hidden && (it.hidden || (len > 0 && self.names[off as usize] == b'.')) {
++if drop_hidden && (it.hidden || (len > 0 && names[off as usize] == b'.')) {
+ continue;
+ }
+ let is_dir: bool = matches!(it.kind, FileKind::Dir);
+ if is_dir && !self.opts.ignore_contain.is_empty() {
+-let leaf_c = &self.names[off as usize..(off + len) as usize];
++let leaf_c = &names[off as usize..(off + len) as usize];
+ if child_contains(dir, leaf_c, &self.opts.ignore_contain) {
+ continue;
+@@ -683,5 +694,5 @@
+ will_descend = true;
+ } else {
+-let leaf_d = &self.names[off as usize..(off + len) as usize];
++let leaf_d = &names[off as usize..(off + len) as usize];
+ let p: Str = join_child_display(&self.full[..full_len as usize], leaf_d);
+ self.diags.push(ParDiag::DepthCap(p));
+@@ -690,19 +701,20 @@
+ let mut emitted: bool = false;
+ if emit_ok {
+-let disp = &self.disp[..disp_len as usize];
+-let leaf_e = &self.names[off as usize..(off + len) as usize];
++let disp = &disp_buf[..disp_len as usize];
++let leaf_e = &names[off as usize..(off + len) as usize];
+ emitted = self.consider(dir, disp, leaf_e, it.kind, will_descend, it.meta);
+ }
+ if will_descend && !(self.opts.prune && emitted) {
+ let crosses: bool = match parent_dev {
+-Some(pd) => child_crosses_mount(dir, &self.names, off, len, false, pd),
++Some(pd) => child_crosses_mount(dir, &names, off, len, false, pd),
+ None => false,
+ };
+ if !crosses {
+-let leaf_j = &self.names[off as usize..(off + len) as usize];
++let leaf_j = &names[off as usize..(off + len) as usize];
+ self.push_kid(top, leaf_j);
+ }
+ }
+ }
++self.names = names;
+ }
+ }
+@@ -753,9 +765,11 @@
+ let dir: DirFd = rt::DirFd::from_raw(raw);
+ {
++let disp = std::mem::take(&mut self.disp);
+ if self.opts.no_ignore && self.opts.custom_ignores.is_empty() {
+-self.stream_dir(&dir, top);
+-} else {
+-self.slab_dir(&dir, top);
+-}
++self.stream_dir(&dir, top, &disp);
++} else {
++self.slab_dir(&dir, top, &disp);
++}
++self.disp = disp;
+ }
+ let _ = rt::DirFd::into_raw(dir);
+--- a/tests/output.rs
++++ b/tests/output.rs
+@@ -967,5 +967,5 @@
+ // `apps/bfd` is a relative root whose own prefix the record prints: a match inside that prefix
+ // is visible in the record, so both engines must map the same span onto the same bytes.
+-let root: Str = Str::lit("apps/bfd");
++let root: Str = Str::lit("src/tests");
+ {
+ let _layer_100 = rt::sys::SystemFs::provide();
+@@ -980,5 +980,5 @@
+ assert!(!out1.is_empty());
+ assert_eq!(&*out1, &*out4);
+-assert!(out1.contains("walk.blood"));
++assert!(out1.contains("walk.rs"));
+ // The same records with colour: the match lies in the root prefix the record prints, so
+ // it must be coloured there, and both engines must colour it identically.
+@@ -989,5 +989,5 @@
+ assert!(cout1 != out1);
+ // A literal that spans the prefix and the leaf agrees byte for byte as well.
+-let leaf_pat: Str = Str::lit("apps/bfd/walk.blood");
++let leaf_pat: Str = Str::lit("src/tests/walk.rs");
+ let (grc1, gout1, _) = probe_run(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-d"), Str::lit("1"), Str::lit("-c"), Str::lit("always"), Str::lit("-p"), Str::lit("-F"), leaf_pat.clone(), root.clone()])?;
+ let (grc4, gout4, _) = probe_run(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-d"), Str::lit("1"), Str::lit("-c"), Str::lit("always"), Str::lit("-p"), Str::lit("-F"), leaf_pat.clone(), root.clone()])?;
+--- a/tests/tracked.rs
++++ b/tests/tracked.rs
+@@ -17,7 +17,22 @@
+ }
+ 
++/// The environment for `git`, without the settings of the user and the machine: a commit must not ask for the key of whoever runs the
++/// tests, or run their hooks.
++pub fn plain_git_env() -> Vec<Str> {
++let mut env: Vec<Str> = std::env::vars_os()
++.filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
++.filter(|(k, _)| !k.starts_with("GIT_"))
++.map(|(k, v)| rt::text(&[&k.as_str(), &"=", &v.as_str()]))
++.collect();
++for one in ["GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0"] {
++env.push(Str::lit(one));
++}
++env
++}
++
+ /// Runs git in `dir`, answering its output whether it succeeded or not.
+ pub fn trk_git(dir: &str, words: &Vec<Str>) -> Result<Output, IoError> {
+ let mut cmd: Command = rt::sys::command(&trk_git_program());
++cmd.env = Some(plain_git_env());
+ rt::sys::arg(&mut cmd, "-C");
+ rt::sys::arg(&mut cmd, dir);
+--- a/tests/walk.rs
++++ b/tests/walk.rs
+@@ -205,12 +205,7 @@
+ pub fn probe_lock_dir(path: &str) -> bool {
+ let d: DirFd = match rt::DirFd::open_dir(path) { Ok(v) => v, Err(Errno { .. }) => return false, };
+-match 'try_12: {
+-match rt::os::fchmod(d.borrow().raw_fd(), 0) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
++let done = rt::os::fchmod(d.borrow().raw_fd(), 0).is_ok();
+ rt::DirFd::close_quiet(d);
+-Ok(true)
+-} { Ok(v) => v, Err(Errno { .. }) => {
+-rt::DirFd::close_quiet(d);
+-false
+-}, }
++done
+ }
+ 
+@@ -3372,7 +3367,9 @@
+ let l4: Vec<Str> = trk_lines(&rt::text::from_utf8_lossy(&o4));
+ assert!(same(&l1, &l4) && !trk_has(&l1, "big_dir/skip_me_late_entry.rs"));
+-let (rp1, op1, _) = cli_test_capture(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("big_dir/entry_padding_name_for_chunk_overflow_99"), root.clone()]);
+-let (rp4, op4, _) = cli_test_capture(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("big_dir/entry_padding_name_for_chunk_overflow_99"), root.clone()]);
+-assert!(rp1 == 0 && rp4 == 0);
++let (rp1, op1, ep1) = cli_test_capture(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("big_dir/entry_padding_name_for_chunk_overflow_99"), root.clone()]);
++let no1 = std::io::Error::last_os_error();
++let (rp4, op4, ep4) = cli_test_capture(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("big_dir/entry_padding_name_for_chunk_overflow_99"), root.clone()]);
++let no4 = std::io::Error::last_os_error();
++assert!(rp1 == 0 && rp4 == 0, "-j1: {rp1} {:?} {no1}, -j4: {rp4} {:?} {no4}", rt::text::from_utf8_lossy(&ep1), rt::text::from_utf8_lossy(&ep4));
+ assert!(same(&trk_lines(&rt::text::from_utf8_lossy(&op1)), &trk_lines(&rt::text::from_utf8_lossy(&op4))));
+ let (rc1, oc1, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-j"), Str::lit("1"), Str::lit("-c"), Str::lit("never"), Str::lit("-E"), Str::lit("*.txt"), Str::lit("--changed-within"), Str::lit("1h")]);
+--- a/tracked.rs
++++ b/tracked.rs
+@@ -172,5 +172,5 @@
+ }
+ tracked_join(scratch, &base, rel, flavor);
+-let joined = &*scratch;
++let joined: &[u8] = scratch;
+ // The record's bytes and the span the pattern found, both decided before any worktree
+ // probe. `-a` is what prints an absolute path; `-p` only matches one, so its record keeps

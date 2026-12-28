@@ -1,0 +1,17 @@
+[package]
+name = "heme-compress"
+description = "Blood's std.compress, translated: DEFLATE, gzip and Zstandard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[lints]
+workspace = true

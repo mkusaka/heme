@@ -12,16 +12,17 @@ name = "hgrep"
 path = "src/main.rs"
 
 [dependencies]
-flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 heme-alloc = { path = "../heme-alloc", version = "0.1.0" }
+heme-compress = { path = "../heme-compress", version = "0.1.0" }
 heme-regex = { package = "heme-regex-v1", path = "../heme-regex-v1", version = "0.1.0" }
 heme-walk = { package = "heme-walk-v1", path = "../heme-walk-v1", version = "0.1.0" }
 libc = "0.2"
 memchr = "2"
-ruzstd = "0.8"
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
 
 [dev-dependencies]
+ruzstd = "0.8"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 serde_json = "1"
 tempfile = "3"
 

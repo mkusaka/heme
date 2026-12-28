@@ -203,7 +203,7 @@ return 0;
 }
 if wake_st < 0 {
 watch_signal_failed(err_wr);
-let _ = pager_sig_sym::kill_thread(main_tid, rt::os::SIGCHLD);
+let _ = crate::raw::pager_sig_sym::kill_thread(main_tid, rt::os::SIGCHLD);
 return 0;
 }
 if !signaled_err && !exited {
@@ -217,7 +217,7 @@ watch_signal_failed(err_wr);
 }
 }
 if signaled_err || exited {
-let _ = pager_sig_sym::kill_thread(main_tid, rt::os::SIGCHLD);
+let _ = crate::raw::pager_sig_sym::kill_thread(main_tid, rt::os::SIGCHLD);
 }
 if signaled_err {
 watch_sleep_ms(PAGER_POKE_MS);
@@ -236,7 +236,7 @@ Err(Errno { code }) if (code == libc::EAGAIN || code == libc::ENOMEM) => watch_s
 Err(_) => {
 signaled_err = true;
 watch_signal_failed(err_wr);
-let _ = pager_sig_sym::kill_thread(main_tid, rt::os::SIGCHLD);
+let _ = crate::raw::pager_sig_sym::kill_thread(main_tid, rt::os::SIGCHLD);
 watch_sleep_ms(PAGER_POKE_MS);
 },
 _ => {},
@@ -286,7 +286,7 @@ let bit: u64 = 1u64 << (rt::os::SIGCHLD - 1) as u64;
 let mut set: SigSet = SigSet { words: [0u64; 16] };
 set.words[0] = bit;
 let mut old: SigSet = SigSet { words: [0u64; 16] };
-if pager_sig_sym::sigmask(rt::os::SIG_UNBLOCK, &set, &mut old) != 0 {
+if crate::raw::pager_sig_sym::sigmask(rt::os::SIG_UNBLOCK, &set, &mut old) != 0 {
 return None;
 }
 Some((old.words[0] & bit) != 0)
@@ -299,7 +299,7 @@ return;
 let mut set: SigSet = SigSet { words: [0u64; 16] };
 set.words[0] = 1u64 << (rt::os::SIGCHLD - 1) as u64;
 let mut ignored: SigSet = SigSet { words: [0u64; 16] };
-let _ = pager_sig_sym::sigmask(rt::sys::SIG_BLOCK, &set, &mut ignored);
+let _ = crate::raw::pager_sig_sym::sigmask(rt::sys::SIG_BLOCK, &set, &mut ignored);
 }
 
 /// On Linux and macOS, when `SIGCHLD` is inherited as `SIG_IGN` or `SA_NOCLDWAIT`, temporarily
@@ -341,7 +341,7 @@ Some(SigchldGuard::None)
 
 pub(crate) fn sigchld_install() -> SigchldGuard {
 if cfg!(target_os = "macos") {
-let addr: u64 = pager_sig_sym::on_sigchld();
+let addr: u64 = crate::raw::pager_sig_sym::on_sigchld();
 let act: DarwinSigaction = DarwinSigaction { handler: addr, mask: 0, flags: 0 };
 let mut saved: DarwinSigaction = DarwinSigaction { handler: 0, mask: 0, flags: 0 };
 if !darwin_sigaction_retry(rt::os::SIGCHLD, Some(act), &mut saved) {
@@ -354,7 +354,7 @@ return SigchldGuard::None;
 };
 return SigchldGuard::Darwin { saved, was_blocked };
 } else if cfg!(target_os = "linux") {
-let addr: u64 = pager_sig_sym::on_sigchld();
+let addr: u64 = crate::raw::pager_sig_sym::on_sigchld();
 let act: LinuxSigaction = LinuxSigaction { handler: addr, mask: [0u64; 16], flags: 0, pad: 0, restorer: 0 };
 let mut saved: LinuxSigaction = LinuxSigaction { handler: 0, mask: [0u64; 16], flags: 0, pad: 0, restorer: 0 };
 if !linux_sigaction_retry(rt::os::SIGCHLD, Some(act), &mut saved) {
@@ -516,7 +516,7 @@ pub(crate) fn pager_watch_start(pid: i32) -> Option<PagerWatchGuard> {
 if pid <= 0 {
 return None;
 }
-let main_tid: u64 = pager_sig_sym::self_id();
+let main_tid: u64 = crate::raw::pager_sig_sym::self_id();
 if main_tid == 0 {
 return None;
 }
@@ -555,7 +555,7 @@ return None;
 }
 let packed: u64 = ((wake.read as u64) << 32u64) | pid as u64;
 let mut tid: u64 = 0;
-if pager_sig_sym::create(&mut tid, packed) != 0 {
+if crate::raw::pager_sig_sym::create(&mut tid, packed) != 0 {
 close_raw_fd(errp.write);
 close_raw_fd(errp.read);
 close_raw_fd(wake.write);
@@ -573,7 +573,7 @@ let PagerWatchGuard { sigchld, pid: _, tid, wake_rd, wake_wr, err_rd, err_wr } =
 let stop_byte: [u8; 1] = [1];
 let _ = write_all_pipe(wake_wr, &stop_byte);
 close_raw_fd(wake_wr);
-let _ = pager_sig_sym::join(tid);
+let _ = crate::raw::pager_sig_sym::join(tid);
 close_raw_fd(wake_rd);
 close_raw_fd(err_wr);
 close_raw_fd(err_rd);

@@ -34,8 +34,9 @@ Every `~` and `-` is explained here:
 
 How the code came from Blood:
 
-- Translated by [`blood2rs`](../scripts/blood2rs/README.md), without changes by hand: hsed, hawk, hbat, hcsv, hmd, hsort, the regex engine `heme-regex`, and the crates that only they use. They run on `heme-rt`, which holds the parts of Blood's standard library that they use, most of it translated as well.
-- Converted mechanically from Blood's source and then corrected by hand: hgrep except for decompression, the SQL engine of hsqlite, and `heme-regex-v1`, the first port of the regex engine. Crates that end in `-v1` serve the other tools until those are translated, too.
-- Written by hand after Blood's design: everything else. These tools are being translated as well. The tag `before-conversion` keeps the last hand-written versions, some of which are faster than Blood in places.
+- Translated by [`blood2rs`](../scripts/blood2rs/README.md): every tool except hgrep, and the crates that only they use. They run on `heme-rt`, which holds the parts of Blood's standard library that they use, most of it translated as well. In most tools and libraries a few lines are changed after the translation. Each page lists them under "Hand edits", with the reasons.
+- Converted mechanically from Blood's source and then corrected by hand: hgrep except for decompression, the SQL engine of hsqlite, and `heme-regex-v1`, the first port of the regex engine.
+- Written by hand after Blood's design: `heme-walk-v1`, `heme-alloc`, `heme-simd`, `heme-math` and `heme-blake3`. The crates that end in `-v1` go away with the translation of hgrep.
+- The tag `before-conversion` keeps the last hand-written versions, some of which are faster than Blood in places.
 
 Conformance means that every case matches Blood on macOS ARM64, Linux x86-64, and Linux ARM64, apart from the known divergences in `conformance/cases/`. Each tool's page has a port map and a test map, which list what was ported, replaced, or left out and why.

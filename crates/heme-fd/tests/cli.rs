@@ -450,6 +450,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
         .current_dir(dir)
         .env_remove("GIT_DIR")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .output()
         .ok()?;
     o.status.success().then_some(o.stdout)

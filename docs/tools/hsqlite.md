@@ -2,7 +2,7 @@
 
 Port of Blood's `bsqlite`: runs a SQL script on a SQLite 3 database file or in memory.
 
-- Command line: `crates/heme-sqlite`, from `apps/bsqlite`.
+- Command line: `crates/heme-sqlite`, translated from `apps/bsqlite` by `blood2rs`.
 - Engine: `crates/heme-sqlite-engine`, a port of `pkg/bsqlite`. See [the engine](hsqlite-engine.md) for its layers, port map and tests.
 
 There is no C code in the program, and building it needs no C compiler. Only the tests build C SQLite, to act as another process.
@@ -109,7 +109,7 @@ Items that compare as equal cannot be told apart in a result where the sort is n
 
 ## Differences from Blood
 
-- When standard output is closed at startup and standard input is not (`bsqlite DB 'SELECT ...' >&-`), Blood writes its answer over the start of the database file and reports success. `hsqlite` leaves the database intact and reports `i/o error`. In 70 runs with every combination of closed streams, Blood damaged 16 throwaway databases and `hsqlite` none. A closed standard error alone does no harm in either.
+- When standard output is closed at startup and standard input is not (`bsqlite DB 'SELECT ...' >&-`), Blood writes its answer over the start of the database file and reports success. `hsqlite` leaves the database intact and reports `i/o error`. See "Closed standard streams" in [heme-rt](heme-rt.md). In 70 runs with every combination of closed streams, Blood damaged 16 throwaway databases and `hsqlite` none. A closed standard error alone does no harm in either.
 - Messages and `--version` name `hsqlite`.
 
 ## Differences from SQLite inherited from Blood
@@ -136,26 +136,57 @@ sqlite3 n.db "PRAGMA integrity_check"   # ok
 
 `REINDEX` clears it. No value is lost.
 
-## Port map
+## File map
 
-| Blood | Heme | State | Notes |
-|---|---|---|---|
-| `apps/bsqlite/main.blood` | `main.rs`, `startup.rs`, `completions/` | same | `startup.rs` records descriptors that were closed at startup, because the Rust runtime reopens them |
-| `pkg/bsqlite` | `crates/heme-sqlite-engine` | same | See its own port map |
+| Blood | Heme |
+|---|---|
+| `apps/bsqlite/main.blood` | `src/main.rs` |
+| what Blood's deriver writes for its command line | `src/expanded/main.rs` |
+| `pkg/bsqlite` | `crates/heme-sqlite-engine`, see its own port map |
+
+## Hand edits
+
+- `src/engine.rs` passes the engine on, and turns the texts of its errors and plans into those of `heme-rt`.
+- 21 translated tests have `#[ignore]`, see the test map.
 
 ## Test map
 
-| Blood | Tests | Heme | Ported | Not ported |
-|---|---:|---|---:|---|
-| `apps/bsqlite/main_tests.blood` | 28 | `tests/main_tests.rs` | 25 | 3, see below |
+`apps/bsqlite/main_tests.blood` has 28 tests. The engine still has a runtime of its own, so it does not see the files, clock and streams that a translated test puts in place of the real ones. Until it shares `heme-rt`:
 
-The tests run the binary on real files instead of Blood's in-memory services. They use the same database image, `tests/fixtures/basic.db`. Where there is no `/dev/full`, a descriptor that is not open for writing stands for a full standard output.
+- "translated": the test runs as `blood2rs` writes it, in `src/tests/main.rs`. These tests end before the engine is reached.
+- "binary": the same inputs and assertions in `tests/main_tests.rs`, run with the real program and real files. The translated form is there too, with `#[ignore]`.
+- "not ported": needs a service that a separate process cannot be given. The translated form waits with `#[ignore]`.
 
-Not ported, because the test needs a service of Blood's that a separate process cannot be given:
-
-- "SQL dates use the time each run starts" sets the clock and counts how often it is read.
-- "the public typed and descriptor APIs agree on binary binds and descriptor ownership" tests the library interface of `pkg/bsqlite`.
-- "a full disk prints database or disk is full" needs a simulated disk.
+| Test | State |
+|---|---|
+| help and version print and exit 0, and a broken stdout is a quiet success | translated |
+| help prints the user-facing description without the internal switch comment | translated |
+| a failed help or version write is an i/o failure | translated |
+| duplicate, malformed and unknown flags and missing or extra operands are usage | translated |
+| empty stdin and empty SQL are silent and do not create a database | binary |
+| each :memory: script gets a fresh private database | binary |
+| SQL dates use the time each run starts | not ported: needs a clock that the test sets |
+| two positionals run one query, and -- keeps them positional | binary |
+| a query error and an unreadable database exit 1 | binary |
+| plan writes exactly one plan line to stderr and nothing to stdout | binary |
+| plan stays silent on empty, comment-only and semicolon-only scripts without opening the database | binary |
+| a multi-row answer reaches stdout through Stdio byte for byte, and its stage leaves nothing behind | binary |
+| a normal answer goes from memory to stdout and never touches the temp directory | binary |
+| an answer past 64 KiB spills under the temp directory and replays byte for byte | binary |
+| --header puts the column names first | binary |
+| with no SQL operand the script is read from stdin | binary |
+| SQL that is not UTF-8 or carries a NUL is usage and exits 2 | translated |
+| a SQL or runtime failure exits 1, says why on stderr, and prints no partial answer | binary |
+| a broken stdout ends a query quietly, and a full one is an i/o failure | binary |
+| an answer of up to 64 KiB ending in a number never needs the temp directory | binary |
+| engine Usage from SQL semantics exits 1, not the CLI's usage 2 | binary |
+| a spilled answer to a broken stdout is a quiet success that leaves nothing behind | binary |
+| a repeated flag is refused once, with the standard duplicate block | translated |
+| the public typed and descriptor APIs agree on binary binds and descriptor ownership | not ported: tests the library interface of `pkg/bsqlite` with the services of `std` |
+| bsqlite entry fails closed on non-UTF-8 argv via Env.Test before creating or touching U+FFFD sibling DB | translated |
+| an exact 65536-byte SELECT followed by a 0-byte DML statement needs no temp dir | binary |
+| read-only CLI batches allow BEGIN and SAVEPOINT without taking a writer lease | binary |
+| a full disk prints database or disk is full on stderr and exits 1 | not ported: needs a simulated disk |
 
 ## Verification
 

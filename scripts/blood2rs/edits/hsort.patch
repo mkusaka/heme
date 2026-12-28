@@ -1,0 +1,30 @@
+--- a/main.rs
++++ b/main.rs
+@@ -66,8 +66,23 @@
+ 
+ pub mod darwin_mem_sys {
+-use super::*;
+-pub fn sysctl_mem(mib: &mut [i32], out: &mut DarwinMemBuf, len: &mut u64, newp: u64, newlen: u64) -> Result<i32, Errno> {
+-crate::csys::sysctl_mem(mib, out, len, newp, newlen)
+-}
++    use super::*;
++    /// `sysctl(3)`. Only macOS has these names, and the caller asks for the system first.
++    pub fn sysctl_mem(mib: &mut [i32], out: &mut DarwinMemBuf, len: &mut u64, _newp: u64, _newlen: u64) -> Result<i32, Errno> {
++        #[cfg(target_os = "macos")]
++        {
++            let mut room = (*len as usize).min(out.b.len());
++            // SAFETY: `mib` and `out` are valid for the lengths that are passed, and nothing is set.
++            let got = unsafe {
++                libc::sysctl(mib.as_mut_ptr(), mib.len() as u32, out.b.as_mut_ptr().cast(), &mut room, std::ptr::null_mut(), 0)
++            };
++            *len = room as u64;
++            if got == 0 { Ok(got) } else { Err(Errno { code: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) }) }
++        }
++        #[cfg(not(target_os = "macos"))]
++        {
++            let _ = (mib, out, len);
++            Err(Errno { code: libc::ENOSYS })
++        }
++    }
+ }
+ 

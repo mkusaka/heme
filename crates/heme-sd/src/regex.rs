@@ -1,473 +1,595 @@
-//! Replacement for general patterns: a flat DFA finds the matches, and the Pike VM settles the
-//! order of alternatives and the groups.
-use crate::buf::Buf;
-use crate::needle::FAST_SPARE_LIMIT;
-use crate::replace::{CapPart, Found, StreamMeta};
-use crate::simd::{Padded, copy_wild};
-use heme_regex::{
-    Captures, Matcher, Pike, PikeWork, Scratch, Span, captures_bytes, find_first_bytes, utf8_step,
-};
-use std::cell::RefCell;
+//! `apps/blood-sd/regex.blood`.
+use crate::*;
 
-pub struct Regex {
-    pub matcher: Matcher,
-    /// Set when alternatives may make a match shorter than the DFA says.
-    pub choice_pike: Option<Pike>,
-    /// Only names the whole match.
-    pub template: Vec<CapPart>,
-    pub meta: StreamMeta,
-}
-
-pub struct RegexCap {
-    pub matcher: Matcher,
-    pub pike: Pike,
-    pub work: RefCell<PikeWork>,
-    pub parts: Vec<CapPart>,
-    pub tpl_len: usize,
-    /// A literal every match starts with, for patterns without a DFA.
-    pub lead: Vec<u8>,
-    pub meta: StreamMeta,
-    /// `LIT(...)LIT` with one group: the lengths of the literals. The group is the match without
-    /// them, so only the match itself has to be found.
-    pub cap1_wrap: Option<(usize, usize)>,
-}
-
-/// Reused from one input to the next.
-pub struct ReplaceScratch {
-    spans: Vec<Span>,
-    raw: Vec<Span>,
-    regex: Scratch,
-}
-
-impl Default for ReplaceScratch {
-    fn default() -> Self {
-        Self {
-            spans: vec![],
-            raw: vec![],
-            regex: Scratch::new(),
-        }
-    }
-}
-
-/// The place after an empty match: one character further, or past the end.
-fn step_empty(d: &[u8], pos: usize) -> usize {
-    if pos >= d.len() {
-        return d.len() + 1;
-    }
-    pos + utf8_step(d, pos).unwrap_or(1)
-}
-
-/// Skips an empty match right after `last_end`; otherwise the match counts. Either way `at`
-/// moves on.
 #[inline]
-fn accept_match(d: &[u8], sp: Span, last_end: &mut Option<usize>, at: &mut usize) -> bool {
-    let empty = sp.lo == sp.hi;
-    *at = if empty { step_empty(d, sp.lo) } else { sp.hi };
-    if empty && *last_end == Some(sp.hi) {
-        return false;
-    }
-    *last_end = Some(sp.hi);
-    true
+pub(crate) fn push_cap_parts(out: &mut Bytes, parts: &Vec<CapPart>, hay: &[u8], cap: &heme_regex::Captures) {
+for p in parts.iter() {
+match p {
+CapPart::Literal(text) => rt::push_bytes(out, text.as_bytes()),
+CapPart::Group(idx) => if let Some(gs) = cap.get(*idx) {
+if gs.hi <= hay.len() as u64 {
+rt::push_bytes(out, &hay[gs.lo as usize..gs.hi as usize]);
+}
+},
+}
+}
 }
 
-/// Goes through the spans the DFA found, and leaves them when the ordered engine disagrees.
-#[derive(Clone, Copy, Default)]
-pub struct DfaResync {
-    idx: usize,
-    at: usize,
-    last_end: Option<usize>,
-    resync: bool,
+#[inline]
+pub(crate) fn push_cap1_wrap(out: &mut Bytes, parts: &Vec<CapPart>, hay: &[u8], sp: heme_regex::Span, pre: u64, suf: u64) {
+for p in parts.iter() {
+match p {
+CapPart::Literal(text) => rt::push_bytes(out, text.as_bytes()),
+CapPart::Group(idx) => if *idx == 0 {
+rt::push_bytes(out, &hay[sp.lo as usize..sp.hi as usize]);
+} else if *idx == 1 {
+rt::push_bytes(out, &hay[(sp.lo + pre) as usize..(sp.hi - suf) as usize]);
+},
+}
+}
 }
 
-enum DfaStep {
-    Done,
-    /// Search from here with the Pike VM.
-    Direct(usize),
-    Candidate(Span),
+pub(crate) fn cap1_non_expanding(parts: &Vec<CapPart>, wrap: u64) -> bool {
+if wrap == 0 {
+return false;
+}
+let mut body_cnt: u64 = 0;
+let mut lit_len: u64 = 0;
+for p in parts.iter() {
+match p {
+CapPart::Literal(text) => {
+if text.len() as u64 > wrap - lit_len {
+return false;
+}
+lit_len = lit_len + text.len() as u64;
+},
+CapPart::Group(idx) => {
+if *idx == 1 {
+body_cnt = body_cnt + 1;
+} else {
+return false;
+}
+},
+}
+}
+body_cnt <= 1 && lit_len <= wrap
 }
 
-impl DfaResync {
-    /// The next place to look at. After a disagreement, patterns that do not look around are
-    /// searched again with the DFA until its answer is one of `spans`; others go to the Pike VM.
-    #[inline]
-    fn next(&mut self, m: &Matcher, spans: &[Span], span_local: bool, d: &[u8]) -> DfaStep {
-        if self.at > d.len() {
-            return DfaStep::Done;
-        }
-        while self.idx < spans.len() && spans[self.idx].lo < self.at {
-            self.idx += 1;
-        }
-        if !self.resync {
-            let Some(s) = spans.get(self.idx) else {
-                return DfaStep::Done;
-            };
-            self.idx += 1;
-            return DfaStep::Candidate(*s);
-        }
-        if !span_local {
-            return DfaStep::Direct(self.at);
-        }
-        let Some(s) = m.find_bytes_at(d, self.at) else {
-            return DfaStep::Done;
-        };
-        while self.idx < spans.len() && spans[self.idx].lo < s.lo {
-            self.idx += 1;
-        }
-        if spans.get(self.idx) == Some(&s) {
-            self.idx += 1;
-            self.resync = false;
-        }
-        DfaStep::Candidate(s)
-    }
-
-    /// Whether `sp` counts. `candidate` is the end the DFA gave.
-    #[inline]
-    fn accept(&mut self, d: &[u8], sp: Span, candidate: Option<usize>) -> bool {
-        let ok = accept_match(d, sp, &mut self.last_end, &mut self.at);
-        self.resync |= candidate.is_some_and(|hi| !ok || sp.hi < hi);
-        ok
-    }
-
-    #[inline]
-    pub fn next_capture(
-        &mut self,
-        m: &Matcher,
-        spans: &[Span],
-        span_local: bool,
-        pike: &Pike,
-        work: &mut PikeWork,
-        d: &[u8],
-    ) -> Option<(Span, Captures)> {
-        loop {
-            let (from, candidate) = match self.next(m, spans, span_local, d) {
-                DfaStep::Done => return None,
-                DfaStep::Direct(at) => (at, None),
-                DfaStep::Candidate(s) => (s.lo, Some(s.hi)),
-            };
-            let cap = captures_bytes(pike, work, d, from)?;
-            let sp = cap.get(0).unwrap_or(Span { lo: from, hi: from });
-            if self.accept(d, sp, candidate) {
-                return Some((sp, cap));
-            }
-        }
-    }
-}
-
-pub fn find_dfa_spans_into(m: &Matcher, d: &[u8], max: u64, sc: &mut Scratch, out: &mut Vec<Span>) {
-    out.clear();
-    if max == 1 {
-        out.extend(m.find_bytes_at_scratch(d, 0, sc));
-    } else {
-        m.find_all_bytes_into_scratch(d, sc, out);
-    }
-}
-
-/// The matches in priority order, while the DFA still finds the places to look at.
-fn collect_choice_spans_into(r: &Regex, pike: &Pike, d: &[u8], max: u64, sc: &mut ReplaceScratch) {
-    let ReplaceScratch { spans, raw, regex } = sc;
-    spans.clear();
-    find_dfa_spans_into(&r.matcher, d, max, regex, raw);
-    if raw.is_empty() {
-        return;
-    }
-    let mut work = pike.work();
-    let mut st = DfaResync::default();
-    let span_local = r.meta.span_local;
-    while max == 0 || (spans.len() as u64) < max {
-        let (found, candidate) = match st.next(&r.matcher, raw, span_local, d) {
-            DfaStep::Done => break,
-            DfaStep::Direct(at) => (find_first_bytes(pike, &mut work, d, at), None),
-            DfaStep::Candidate(c) if span_local => {
-                let sub = find_first_bytes(pike, &mut work, &d[c.lo..c.hi], 0);
-                let moved = sub.map(|s| Span {
-                    lo: c.lo + s.lo,
-                    hi: c.lo + s.hi,
-                });
-                (moved, Some(c.hi))
-            }
-            DfaStep::Candidate(c) => (find_first_bytes(pike, &mut work, d, c.lo), Some(c.hi)),
-        };
-        let Some(sp) = found else { break };
-        if st.accept(d, sp, candidate) {
-            spans.push(sp);
-        }
-    }
-}
-
-/// Collects rewritten text. The buffer is only touched once there is a match.
-struct Writer<'a> {
-    d: &'a [u8],
-    out: &'a mut Buf,
-    /// Extra room to reserve at the first match.
-    extra: usize,
-    done: usize,
-    count: u64,
-}
-
-impl<'a> Writer<'a> {
-    fn new(d: &'a [u8], out: &'a mut Buf, extra: usize) -> Self {
-        Self {
-            d,
-            out,
-            extra,
-            done: 0,
-            count: 0,
-        }
-    }
-
-    /// Copies the text before a match.
-    #[inline(always)]
-    fn hit(&mut self, sp: Span) {
-        if self.count == 0 {
-            self.out.clear();
-            self.out.reserve(self.d.len() + self.extra);
-        }
-        self.count += 1;
-        self.out.push(&self.d[self.done..sp.lo]);
-        self.done = sp.hi;
-    }
-
-    fn finish(self) -> u64 {
-        if self.count > 0 {
-            self.out.push(&self.d[self.done..]);
-        }
-        self.count
-    }
-}
-
-/// The whole match and literals.
 #[inline(always)]
-fn push_template(template: &[CapPart], d: &[u8], sp: Span, mut push: impl FnMut(&[u8])) {
-    for p in template {
-        push(match p {
-            CapPart::Literal(t) => t,
-            CapPart::Group(_) => &d[sp.lo..sp.hi],
-        });
-    }
+pub(crate) fn push_cap1_wrap_spare(w: &mut SpareWriter, parts: &Vec<CapPart>, hay: &[u8], sp: heme_regex::Span, pre: u64, suf: u64) {
+for p in parts.iter() {
+match p {
+CapPart::Literal(text) => if !text.is_empty() {
+w.push_bytes(text.as_bytes());
+},
+CapPart::Group(idx) => if *idx == 1 {
+w.push_bytes(&hay[(sp.lo + pre) as usize..(sp.hi - suf) as usize]);
+},
+}
+}
+}
+
+pub(crate) fn exact_regex_len(input_len: u64, spans: &Vec<heme_regex::Span>, n: u64, template: &Vec<ReplPart>) -> u64 {
+let mut lit_len: u64 = 0;
+let mut full_refs: u64 = 0;
+for p in template.iter() {
+match p {
+ReplPart::Literal(text) => {
+lit_len = lit_len + text.len() as u64;
+},
+ReplPart::FullMatch => {
+full_refs = full_refs + 1;
+},
+}
+}
+let mut matched_len: u64 = 0;
+for i in 0..n {
+let sp: heme_regex::Span = spans[i as usize];
+matched_len = matched_len + (sp.hi - sp.lo);
+}
+input_len - matched_len + n * lit_len + full_refs * matched_len
 }
 
 #[inline]
-fn push_cap_parts(parts: &[CapPart], d: &[u8], cap: &Captures, mut push: impl FnMut(&[u8])) {
-    for p in parts {
-        match p {
-            CapPart::Literal(t) => push(t),
-            CapPart::Group(g) => {
-                if let Some(s) = cap.get(*g) {
-                    push(&d[s.lo..s.hi]);
-                }
-            }
-        }
-    }
+pub(crate) fn step_empty(input: &[u8], pos: u64) -> u64 {
+if pos >= input.len() as u64 {
+return input.len() as u64 + 1;
+}
+let step: u64 = match rt::bytes::utf8_step(input, pos) { Ok(v) => v, Err(Malformed { .. }) => 1, };
+pos + (if step == 0 {
+1
+} else {
+step
+})
 }
 
-impl Regex {
-    fn collect_spans(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch) {
-        if let Some(pike) = &self.choice_pike {
-            return collect_choice_spans_into(self, pike, d, max, sc);
-        }
-        find_dfa_spans_into(&self.matcher, d, max, &mut sc.regex, &mut sc.spans);
-        if max > 0 {
-            sc.spans
-                .truncate(usize::try_from(max).unwrap_or(usize::MAX));
-        }
-    }
-
-    /// Without a match `out` keeps what it had.
-    pub fn replace_into(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch, out: &mut Buf) -> u64 {
-        let m = &self.matcher;
-        if self.choice_pike.is_none()
-            && self.meta.span_local
-            && m.has_flat_dfa()
-            && !m.teddy_is_full()
-        {
-            let mut w = Writer::new(d, out, 0);
-            let (mut at, mut last_end) = (0, None);
-            while at <= d.len()
-                && (max == 0 || w.count < max)
-                && let Some(sp) = m.find_bytes_at(d, at)
-            {
-                if accept_match(d, sp, &mut last_end, &mut at) {
-                    w.hit(sp);
-                    push_template(&self.template, d, sp, |t| w.out.push(t));
-                }
-            }
-            return w.finish();
-        }
-        self.collect_spans(d, max, sc);
-        let spans = &sc.spans[..];
-        if spans.is_empty() {
-            return 0;
-        }
-        let (mut literal, mut whole) = (0, 0);
-        for p in &self.template {
-            match p {
-                CapPart::Literal(t) => literal += t.len(),
-                CapPart::Group(_) => whole += 1,
-            }
-        }
-        let matched: usize = spans.iter().map(|s| s.hi - s.lo).sum();
-        let exact = d.len() - matched + spans.len() * literal + whole * matched;
-        let single = match &self.template[..] {
-            [] => Some(&b""[..]),
-            [CapPart::Literal(t)] => Some(&t[..]),
-            _ => None,
-        };
-        if exact <= FAST_SPARE_LIMIT
-            && let Some(text) = single.filter(|t| t.len() <= 32)
-        {
-            let (dst, text) = (out.room(exact), Padded::new(text));
-            let (mut at, mut op) = (0, 0);
-            for sp in spans {
-                op = copy_wild(dst, op, d, at, sp.lo - at);
-                op = text.emit(dst, op);
-                at = sp.hi;
-            }
-            op = copy_wild(dst, op, d, at, d.len() - at);
-            out.filled(op);
-            return spans.len() as u64;
-        }
-        let mut w = Writer::new(d, out, exact.saturating_sub(d.len()));
-        for sp in spans {
-            w.hit(*sp);
-            push_template(&self.template, d, *sp, |t| w.out.push(t));
-        }
-        w.finish()
-    }
-
-    /// Leaves the matches in `out`, whose memory goes to `sc` for the next input.
-    pub fn spans(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch, out: &mut Vec<Span>) {
-        self.collect_spans(d, max, sc);
-        std::mem::swap(&mut sc.spans, out);
-    }
-
-    pub fn push_repl(&self, d: &[u8], sp: Span, out: &mut Vec<u8>) {
-        push_template(&self.template, d, sp, |t| out.extend_from_slice(t));
-    }
+#[inline]
+pub(crate) fn step_after_span(input: &[u8], sp: heme_regex::Span) -> u64 {
+if sp.hi > sp.lo {
+sp.hi
+} else {
+step_empty(input, sp.lo)
+}
 }
 
-impl RegexCap {
-    /// Calls `f` with every match of a pattern without a DFA.
-    fn each_ordered(&self, d: &[u8], max: u64, mut f: impl FnMut(Span, Captures)) {
-        let mut work = self.work.borrow_mut();
-        let (mut at, mut last_end, mut count) = (0, None, 0);
-        while at <= d.len() && (max == 0 || count < max) {
-            let from = if self.lead.is_empty() {
-                at
-            } else {
-                match memchr::memmem::find(&d[at..], &self.lead) {
-                    Some(p) => at + p,
-                    None => return,
-                }
-            };
-            let Some(cap) = captures_bytes(&self.pike, &mut work, d, from) else {
-                return;
-            };
-            let sp = cap.get(0).unwrap_or(Span { lo: from, hi: from });
-            if accept_match(d, sp, &mut last_end, &mut at) {
-                count += 1;
-                f(sp, cap);
-            }
-        }
-    }
+/// Suppresses an empty match immediately following `last_end` (advancing one UTF-8 scalar or past
+/// EOF via `step_empty`), otherwise records `last_end` and advances `at` past `sp`.
+#[inline]
+pub(crate) fn accept_match(input: &[u8], sp: heme_regex::Span, last_end: &mut u64, at: &mut u64) -> bool {
+if sp.lo == sp.hi && sp.hi == *last_end {
+*at = step_empty(input, sp.lo);
+false
+} else {
+*last_end = sp.hi;
+*at = step_after_span(input, sp);
+true
+}
+}
 
-    /// Calls `f` with every match along the spans the DFA finds.
-    fn each_resync(
-        &self,
-        d: &[u8],
-        max: u64,
-        span_local: bool,
-        sc: &mut ReplaceScratch,
-        mut f: impl FnMut(Span, Captures),
-    ) {
-        find_dfa_spans_into(&self.matcher, d, max, &mut sc.regex, &mut sc.spans);
-        if sc.spans.is_empty() {
-            return;
-        }
-        let mut work = self.work.borrow_mut();
-        let (mut st, mut count) = (DfaResync::default(), 0);
-        while (max == 0 || count < max)
-            && let Some((sp, cap)) = st.next_capture(
-                &self.matcher,
-                &sc.spans,
-                span_local,
-                &self.pike,
-                &mut work,
-                d,
-            )
-        {
-            count += 1;
-            f(sp, cap);
-        }
-    }
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DfaResync {
+pub(crate) idx: u64,
+pub(crate) at: u64,
+pub(crate) last_end: u64,
+pub(crate) resync: bool,
+}
 
-    /// Without a match `out` keeps what it had. With a DFA the Pike VM only sees the match,
-    /// unless the pattern looks around it.
-    pub fn replace_into(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch, out: &mut Buf) -> u64 {
-        let mut w = Writer::new(d, out, self.tpl_len * 4);
-        if !self.matcher.has_flat_dfa() {
-            self.each_ordered(d, max, |sp, cap| {
-                w.hit(sp);
-                push_cap_parts(&self.parts, d, &cap, |t| w.out.push(t));
-            });
-            return w.finish();
-        }
-        if !self.meta.span_local {
-            self.each_resync(d, max, false, sc, |sp, cap| {
-                w.hit(sp);
-                push_cap_parts(&self.parts, d, &cap, |t| w.out.push(t));
-            });
-            return w.finish();
-        }
-        let mut work = self.work.borrow_mut();
-        let (mut at, mut last_end) = (0, None);
-        while at <= d.len()
-            && (max == 0 || w.count < max)
-            && let Some(cur) = self.matcher.find_bytes_at(d, at)
-        {
-            let wrap = self.cap1_wrap.filter(|(a, b)| cur.hi - cur.lo >= a + b);
-            if let Some((pre, suf)) = wrap {
-                if accept_match(d, cur, &mut last_end, &mut at) {
-                    w.hit(cur);
-                    for p in &self.parts {
-                        w.out.push(match p {
-                            CapPart::Literal(t) => t,
-                            CapPart::Group(0) => &d[cur.lo..cur.hi],
-                            CapPart::Group(_) => &d[cur.lo + pre..cur.hi - suf],
-                        });
-                    }
-                }
-                continue;
-            }
-            let sub = &d[cur.lo..cur.hi];
-            let Some(cap) = captures_bytes(&self.pike, &mut work, sub, 0) else {
-                break;
-            };
-            let s = cap.get(0).unwrap_or(Span { lo: 0, hi: 0 });
-            let sp = Span {
-                lo: cur.lo + s.lo,
-                hi: cur.lo + s.hi,
-            };
-            if accept_match(d, sp, &mut last_end, &mut at) {
-                w.hit(sp);
-                push_cap_parts(&self.parts, sub, &cap, |t| w.out.push(t));
-            }
-        }
-        w.finish()
-    }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum DfaStep {
+Done,
+Direct(u64),
+Candidate(heme_regex::Span),
+}
 
-    pub fn captures(&self, d: &[u8], max: u64, sc: &mut ReplaceScratch, found: &mut Found) {
-        let add = |sp, cap| {
-            found.spans.push(sp);
-            found.caps.push(cap);
-        };
-        if self.matcher.has_flat_dfa() {
-            self.each_resync(d, max, self.meta.span_local, sc, add);
-        } else {
-            self.each_ordered(d, max, add);
-        }
-    }
+/// Advances a flat-DFA-prefiltered scan cursor across `spans[0..sn]`. When `resync` is active,
+/// `span_local` patterns re-query `matcher.find_bytes_at` and rejoin `spans` once aligned;
+/// non-`span_local` patterns return `Direct` so the caller scans with Pike directly from `at`.
+#[inline]
+pub(crate) fn dfa_resync_next(st: &mut DfaResync, matcher: &heme_regex::Matcher, spans: &Vec<heme_regex::Span>, sn: u64, span_local: bool, input: &[u8]) -> DfaStep {
+if st.at > input.len() as u64 {
+return DfaStep::Done;
+}
+while st.idx < sn && spans[st.idx as usize].lo < st.at {
+st.idx = st.idx + 1;
+}
+if st.resync {
+if !span_local {
+return DfaStep::Direct(st.at);
+}
+match matcher.find_bytes_at(input, st.at) {
+Some(s) => {
+while st.idx < sn && spans[st.idx as usize].lo < s.lo {
+st.idx = st.idx + 1;
+}
+if st.idx < sn && spans[st.idx as usize].lo == s.lo && spans[st.idx as usize].hi == s.hi {
+st.idx = st.idx + 1;
+st.resync = false;
+}
+DfaStep::Candidate(s)
+},
+None => DfaStep::Done,
+}
+} else {
+if st.idx >= sn {
+return DfaStep::Done;
+}
+let s: heme_regex::Span = spans[st.idx as usize];
+st.idx = st.idx + 1;
+DfaStep::Candidate(s)
+}
+}
 
-    pub fn push_repl(&self, d: &[u8], cap: &Captures, out: &mut Vec<u8>) {
-        push_cap_parts(&self.parts, d, cap, |t| out.extend_from_slice(t));
-    }
+/// Applies `accept_match` to `st` and triggers `resync` whenever a DFA `Candidate` span (`cand_hi`)
+/// produced a suppressed empty match or a shorter leftmost-first win (`sp.hi < hi`).
+#[inline]
+pub(crate) fn dfa_resync_accept(st: &mut DfaResync, input: &[u8], sp: heme_regex::Span, cand_hi: Option<u64>) -> bool {
+let mut last_end: u64 = st.last_end;
+let mut at: u64 = st.at;
+let ok: bool = accept_match(input, sp, &mut last_end, &mut at);
+st.last_end = last_end;
+st.at = at;
+if let Some(hi) = cand_hi && (!ok || sp.hi < hi) {
+st.resync = true;
+}
+ok
+}
+
+/// Returns the next accepted capture along a flat-DFA-prefiltered `DfaResync` cursor.
+#[inline]
+pub(crate) fn dfa_resync_next_capture(st: &mut DfaResync, matcher: &heme_regex::Matcher, spans: &Vec<heme_regex::Span>, sn: u64, span_local: bool, pike: &heme_regex::Pike, w: &mut heme_regex::PikeWork, input: &[u8]) -> Option<(heme_regex::Span, heme_regex::Captures)> {
+loop {
+let (from, cand_hi) = match dfa_resync_next(st, matcher, spans, sn, span_local, input) {
+DfaStep::Done => return None,
+DfaStep::Direct(at) => (at, None),
+DfaStep::Candidate(cur) => (cur.lo, Some(cur.hi)),
+};
+let cap: heme_regex::Captures = heme_regex::captures_bytes(pike, w, input, from)?;
+let sp: heme_regex::Span = cap.get(0).unwrap_or_else(|| heme_regex::Span { lo: from, hi: from });
+if dfa_resync_accept(st, input, sp, cand_hi) {
+return Some((sp, cap));
+}
+}
+}
+
+pub(crate) fn find_dfa_spans_into(matcher: &heme_regex::Matcher, input: &[u8], max_repl: u64, re_sc: &mut heme_regex::Scratch, out: &mut Vec<heme_regex::Span>) {
+out.clear();
+if max_repl == 1 {
+if let Some(value) = matcher.find_bytes_at_scratch(input, 0, re_sc) {
+out.push(value);
+}
+} else {
+matcher.find_all_bytes_into_scratch(input, re_sc, out);
+}
+}
+
+/// Resolves leftmost-first non-overlapping spans for `has_choice` regexes while keeping flat-DFA
+/// SIMD prefiltering; when a shorter alternative wins (`sp.hi < dfa_sp.hi`), resyncs via the DFA
+/// (`span_local`) or Pike so trailing empty matches (e.g. `(|a)`) and cross-span matches are never lost.
+pub(crate) fn collect_choice_spans_into(matcher: &heme_regex::Matcher, pike: &heme_regex::Pike, span_local: bool, input: &[u8], max_repl: u64, spans: &mut Vec<heme_regex::Span>, re_sc: &mut heme_regex::Scratch, out: &mut Vec<heme_regex::Span>) {
+out.clear();
+find_dfa_spans_into(matcher, input, max_repl, re_sc, spans);
+let sn: u64 = spans.len() as u64;
+if sn == 0 {
+return;
+}
+let mut w: heme_regex::PikeWork = pike.work();
+let mut st: DfaResync = DfaResync { idx: 0, at: 0, last_end: NO_END, resync: false };
+while max_repl == 0 || (out.len() as u64) < max_repl {
+let (sp_opt, cand_hi) = match dfa_resync_next(&mut st, matcher, spans, sn, span_local, input) {
+DfaStep::Done => break,
+DfaStep::Direct(at) => (heme_regex::find_first_bytes(pike, &mut w, input, at), None),
+DfaStep::Candidate(cur) => {
+let r: Option<heme_regex::Span> = if span_local {
+match heme_regex::find_first_bytes(pike, &mut w, &input[cur.lo as usize..cur.hi as usize], 0) {
+Some(sub) => Some(heme_regex::Span { lo: cur.lo + sub.lo, hi: cur.lo + sub.hi }),
+None => None,
+}
+} else {
+heme_regex::find_first_bytes(pike, &mut w, input, cur.lo)
+};
+(r, Some(cur.hi))
+},
+};
+let sp: heme_regex::Span = match sp_opt {
+Some(v) => v,
+None => break,
+};
+if dfa_resync_accept(&mut st, input, sp, cand_hi) {
+out.push(sp);
+}
+}
+}
+
+pub(crate) fn collect_regex_spans_into(matcher: &heme_regex::Matcher, choice_pike: &Option<heme_regex::Pike>, span_local: bool, input: &[u8], max_repl: u64, raw_spans: &mut Vec<heme_regex::Span>, re_sc: &mut heme_regex::Scratch, out: &mut Vec<heme_regex::Span>) {
+if let Some(pike) = choice_pike {
+collect_choice_spans_into(matcher, pike, span_local, input, max_repl, raw_spans, re_sc, out);
+return;
+}
+find_dfa_spans_into(matcher, input, max_repl, re_sc, out);
+if max_repl > 0 && out.len() as u64 > max_repl {
+out.truncate(max_repl as usize);
+}
+}
+
+pub(crate) fn collect_captures_fast(matcher: &heme_regex::Matcher, pike: &heme_regex::Pike, lead: &str, span_local: bool, input: &[u8], max_repl: u64, sc: &mut ReplaceScratch) -> Vec<heme_regex::Captures> {
+let mut out: Vec<heme_regex::Captures> = Vec::new();
+let mut w: heme_regex::PikeWork = pike.work();
+if matcher.has_flat_dfa() {
+find_dfa_spans_into(matcher, input, max_repl, &mut sc.regex, &mut sc.spans);
+let sn: u64 = sc.spans.len() as u64;
+if sn == 0 {
+return out;
+}
+let mut st: DfaResync = DfaResync { idx: 0, at: 0, last_end: NO_END, resync: false };
+while max_repl == 0 || (out.len() as u64) < max_repl {
+let (_sp, cap) = match dfa_resync_next_capture(&mut st, matcher, &sc.spans, sn, span_local, pike, &mut w, input) {
+Some(value) => value,
+None => break,
+};
+out.push(cap);
+}
+return out;
+}
+let mut last_end: u64 = NO_END;
+let mut at: u64 = 0;
+while at <= input.len() as u64 && (max_repl == 0 || (out.len() as u64) < max_repl) {
+let from: u64 = if !lead.is_empty() {
+let h: u64 = rt::bytes::find(input, at, input.len() as u64, lead.as_bytes());
+if h >= input.len() as u64 {
+break;
+}
+h
+} else {
+at
+};
+match heme_regex::captures_bytes(pike, &mut w, input, from) {
+Some(cap) => {
+let sp: heme_regex::Span = cap.get(0).unwrap_or_else(|| heme_regex::Span { lo: from, hi: from });
+if accept_match(input, sp, &mut last_end, &mut at) {
+out.push(cap);
+}
+},
+None => break,
+}
+}
+out
+}
+
+/// Streams regex capture replacements directly into `out` (zero `Vec<Captures>` allocation).
+/// When `matcher.has_flat_dfa()`, locates every match with the SIMD flat DFA and runs one reused
+/// `PikeWork` only on the bounded match slice `input[cur.lo..cur.hi]` whenever `span_local` holds,
+/// avoiding full-buffer prefilter setup and megabyte tail scans on shorter alternation wins.
+pub fn replace_captures_into(matcher: &heme_regex::Matcher, pike: &heme_regex::Pike, parts: &Vec<CapPart>, tpl_len: u64, lead: &str, span_local: bool, cap1_wrap: Option<(u64, u64)>, input: &[u8], max_repl: u64, w: &mut heme_regex::PikeWork, sc: &mut ReplaceScratch, out: &mut Bytes) -> u64 {
+let mut count: u64 = 0;
+let mut emit_at: u64 = 0;
+let mut last_end: u64 = NO_END;
+if matcher.has_flat_dfa() && span_local {
+if let Some((pre, suf)) = cap1_wrap && max_repl == 0 && cap1_non_expanding(parts, pre + suf) && (input.len() as u64) <= heme_regex::FAST_SPARE_LIMIT {
+let wrap: u64 = pre + suf;
+let first: heme_regex::Span = match matcher.find_bytes_at(input, 0) {
+Some(s) => s,
+None => return 0,
+};
+if first.hi >= first.lo && first.hi - first.lo >= wrap {
+out.clear();
+let _ = write_spare(out, input.len() as u64, |sw: &mut SpareWriter| {
+if first.lo > 0 {
+sw.push_bytes(&input[..first.lo as usize]);
+}
+push_cap1_wrap_spare(sw, parts, input, first, pre, suf);
+emit_at = first.hi;
+count = 1;
+let mut at: u64 = first.hi;
+while at <= input.len() as u64 {
+let cur: heme_regex::Span = match matcher.find_bytes_at(input, at) {
+Some(s) => s,
+None => break,
+};
+if cur.lo > emit_at {
+sw.push_bytes(&input[emit_at as usize..cur.lo as usize]);
+}
+push_cap1_wrap_spare(sw, parts, input, cur, pre, suf);
+emit_at = cur.hi;
+count = count + 1;
+at = cur.hi;
+}
+if input.len() as u64 > emit_at {
+sw.push_bytes(&input[emit_at as usize..input.len()]);
+}
+});
+return count;
+}
+}
+let mut at: u64 = 0;
+while at <= input.len() as u64 && (max_repl == 0 || count < max_repl) {
+let cur: heme_regex::Span = match matcher.find_bytes_at(input, at) {
+Some(s) => s,
+None => break,
+};
+let mut used_wrap: bool = false;
+if let Some((pre, suf)) = cap1_wrap {
+let wrap: u64 = pre + suf;
+if cur.hi >= cur.lo && cur.hi - cur.lo >= wrap {
+used_wrap = true;
+if accept_match(input, cur, &mut last_end, &mut at) {
+if count == 0 {
+out.clear();
+bytes_reserve(out, input.len() as u64 + tpl_len * 4);
+}
+rt::push_bytes(out, &input[emit_at as usize..cur.lo as usize]);
+push_cap1_wrap(out, parts, input, cur, pre, suf);
+emit_at = cur.hi;
+count = count + 1;
+}
+}
+}
+if !used_wrap {
+let sub = &input[cur.lo as usize..cur.hi as usize];
+match heme_regex::captures_bytes(pike, w, sub, 0) {
+Some(cap) => {
+let rs: heme_regex::Span = cap.get(0).unwrap_or_else(|| heme_regex::Span { lo: 0, hi: 0 });
+let sp: heme_regex::Span = heme_regex::Span { lo: cur.lo + rs.lo, hi: cur.lo + rs.hi };
+if accept_match(input, sp, &mut last_end, &mut at) {
+if count == 0 {
+out.clear();
+bytes_reserve(out, input.len() as u64 + tpl_len * 4);
+}
+rt::push_bytes(out, &input[emit_at as usize..sp.lo as usize]);
+push_cap_parts(out, parts, sub, &cap);
+emit_at = sp.hi;
+count = count + 1;
+}
+},
+None => break,
+}
+}
+}
+if count > 0 {
+rt::push_bytes(out, &input[emit_at as usize..input.len()]);
+}
+return count;
+}
+if matcher.has_flat_dfa() {
+find_dfa_spans_into(matcher, input, max_repl, &mut sc.regex, &mut sc.spans);
+let sn: u64 = sc.spans.len() as u64;
+if sn == 0 {
+return 0;
+}
+out.clear();
+bytes_reserve(out, input.len() as u64 + sn * tpl_len);
+let mut st: DfaResync = DfaResync { idx: 0, at: 0, last_end: NO_END, resync: false };
+while max_repl == 0 || count < max_repl {
+let (sp, cap) = match dfa_resync_next_capture(&mut st, matcher, &sc.spans, sn, false, pike, w, input) {
+Some(value) => value,
+None => break,
+};
+rt::push_bytes(out, &input[emit_at as usize..sp.lo as usize]);
+push_cap_parts(out, parts, input, &cap);
+emit_at = sp.hi;
+count = count + 1;
+}
+if count > 0 {
+rt::push_bytes(out, &input[emit_at as usize..input.len()]);
+}
+return count;
+}
+let mut at: u64 = 0;
+while at <= input.len() as u64 && (max_repl == 0 || count < max_repl) {
+let from: u64 = if !lead.is_empty() {
+let h: u64 = rt::bytes::find(input, at, input.len() as u64, lead.as_bytes());
+if h >= input.len() as u64 {
+break;
+}
+h
+} else {
+at
+};
+match heme_regex::captures_bytes(pike, w, input, from) {
+Some(cap) => {
+let sp: heme_regex::Span = cap.get(0).unwrap_or_else(|| heme_regex::Span { lo: from, hi: from });
+if accept_match(input, sp, &mut last_end, &mut at) {
+if count == 0 {
+out.clear();
+bytes_reserve(out, input.len() as u64 + tpl_len * 4);
+}
+rt::push_bytes(out, &input[emit_at as usize..sp.lo as usize]);
+push_cap_parts(out, parts, input, &cap);
+emit_at = sp.hi;
+count = count + 1;
+}
+},
+None => break,
+}
+}
+if count > 0 {
+rt::push_bytes(out, &input[emit_at as usize..input.len()]);
+}
+count
+}
+
+/// Replaces non-capture regex matches into `out` (untouched when `count == 0`), reusing `sc`.
+pub fn replace_regex_into(matcher: &heme_regex::Matcher, choice_pike: &Option<heme_regex::Pike>, span_local: bool, template: &Vec<ReplPart>, input: &[u8], max_repl: u64, sc: &mut ReplaceScratch, out: &mut Bytes) -> u64 {
+if matches!(choice_pike, None) && span_local && matcher.has_flat_dfa() && !matcher.teddy_is_full() {
+let mut count: u64 = 0;
+let mut emit_at: u64 = 0;
+let mut last_end: u64 = NO_END;
+let mut at: u64 = 0;
+let tlen: u64 = template.len() as u64;
+while at <= input.len() as u64 && (max_repl == 0 || count < max_repl) {
+let sp: heme_regex::Span = match matcher.find_bytes_at(input, at) {
+Some(s) => s,
+None => break,
+};
+if !accept_match(input, sp, &mut last_end, &mut at) {
+continue;
+}
+if count == 0 {
+out.clear();
+bytes_reserve(out, input.len() as u64);
+}
+rt::push_bytes(out, &input[emit_at as usize..sp.lo as usize]);
+if tlen == 1 && let ReplPart::Literal(lit) = &template[0] {
+rt::push_bytes(out, lit.as_bytes());
+} else if tlen > 0 {
+for p in template.iter() {
+match p {
+ReplPart::Literal(text) => rt::push_bytes(out, text.as_bytes()),
+ReplPart::FullMatch => rt::push_bytes(out, &input[sp.lo as usize..sp.hi as usize]),
+}
+}
+}
+emit_at = sp.hi;
+count = count + 1;
+}
+if count > 0 {
+rt::push_bytes(out, &input[emit_at as usize..input.len()]);
+}
+return count;
+}
+collect_regex_spans_into(matcher, choice_pike, span_local, input, max_repl, &mut sc.raw, &mut sc.regex, &mut sc.spans);
+let n: u64 = sc.spans.len() as u64;
+if n == 0 {
+return 0;
+}
+let exact: u64 = exact_regex_len(input.len() as u64, &sc.spans, n, template);
+if exact <= heme_regex::FAST_SPARE_LIMIT && (template.is_empty() || (template.len() == 1 && matches!(&template[0], ReplPart::Literal(text) if text.len() <= 32))) {
+let rlen: u64 = if template.len() == 1 && let ReplPart::Literal(text) = &template[0] {
+text.len() as u64
+} else {
+0
+};
+let rv: U8x32 = if template.len() == 1 && let ReplPart::Literal(text) = &template[0] {
+U8x32::load_tail(text.as_bytes(), 0, 0)
+} else {
+U8x32::splat(0)
+};
+ensure_out_buf(out, exact);
+let dst = &mut out[..];
+let mut at: u64 = 0;
+let mut wp: u64 = 0;
+for i in 0..n {
+let sp: heme_regex::Span = sc.spans[i as usize];
+wp = write_gap_and_repl32(dst, wp, input, at, sp.lo - at, rv, rlen);
+at = sp.hi;
+}
+let _ = write_slice32(dst, wp, input, at, input.len() as u64 - at);
+out.truncate(exact as usize);
+return n;
+}
+out.clear();
+let _ = write_spare(out, exact, |w: &mut SpareWriter| {
+let mut at: u64 = 0;
+if template.is_empty() {
+for i in 0..n {
+let sp: heme_regex::Span = sc.spans[i as usize];
+if sp.lo > at {
+w.push_bytes(&input[at as usize..sp.lo as usize]);
+}
+at = sp.hi;
+}
+} else if template.len() == 1 && let ReplPart::Literal(lit) = &template[0] {
+let rlen: u64 = lit.len() as u64;
+for i in 0..n {
+let sp: heme_regex::Span = sc.spans[i as usize];
+if sp.lo > at {
+w.push_bytes(&input[at as usize..sp.lo as usize]);
+}
+if rlen > 0 {
+w.push_bytes(lit.as_bytes());
+}
+at = sp.hi;
+}
+} else {
+for i in 0..n {
+let sp: heme_regex::Span = sc.spans[i as usize];
+if sp.lo > at {
+w.push_bytes(&input[at as usize..sp.lo as usize]);
+}
+for p in template.iter() {
+match p {
+ReplPart::Literal(text) => w.push_bytes(text.as_bytes()),
+ReplPart::FullMatch => w.push_bytes(&input[sp.lo as usize..sp.hi as usize]),
+}
+}
+at = sp.hi;
+}
+}
+if input.len() as u64 > at {
+w.push_bytes(&input[at as usize..input.len()]);
+}
+});
+n
+}
+
+pub(crate) fn preview_captures(matcher: &heme_regex::Matcher, pike: &heme_regex::Pike, lead: &str, span_local: bool, input: &[u8], max_repl: u64, sc: &mut ReplaceScratch) -> ReplaceOut {
+let caps: Vec<heme_regex::Captures> = collect_captures_fast(matcher, pike, lead, span_local, input, max_repl, sc);
+let n: u64 = caps.len() as u64;
+if n == 0 {
+return empty_out();
+}
+let mut spans: Vec<heme_regex::Span> = Vec::new();
+for i in 0..n {
+spans.push(caps[i as usize].get(0).unwrap_or_else(|| heme_regex::Span { lo: 0, hi: 0 }));
+}
+ReplaceOut { bytes: Bytes::new(), spans, caps, count: n }
 }

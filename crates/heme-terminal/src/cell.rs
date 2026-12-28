@@ -1,0 +1,483 @@
+//! `pkg/terminal/cell.blood`.
+use crate::*;
+
+pub(crate) const CELL_BYTES: u64 = 16;
+
+/// Lane `a`'s fields are `ui`'s (`pkg/ui/cell_frame.blood`): term names them, never restates them.
+pub(crate) const GLYPH_MASK: u64 = heme_ui_tokens::CELL_GLYPH_MASK;
+
+pub(crate) const GLYPH_POOL_BIT: u32 = heme_ui_tokens::CELL_POOLED;
+
+pub(crate) const GLYPH_POOL_INDEX_MASK: u32 = heme_ui_tokens::CELL_GLYPH_MASK as u32 & !heme_ui_tokens::CELL_POOLED;
+
+pub(crate) const ATTR_SHIFT: u64 = heme_ui_tokens::CELL_ATTR_SHIFT;
+
+pub(crate) const WIDTH_SHIFT: u64 = heme_ui_tokens::CELL_WIDTH_SHIFT;
+
+pub(crate) const WIDTH_MASK: u64 = heme_ui_tokens::CELL_WIDTH_MASK;
+
+pub(crate) const FLAGS_SHIFT: u64 = heme_ui_tokens::CELL_FLAGS_SHIFT;
+
+/// Packed `a` word of a default blank cell (`' '`, no attrs, width 1, flags 0).
+pub const BLANK_A: u64 = heme_ui_tokens::CELL_BLANK;
+
+/// Packed `b` word of a default blank cell (`Color.Default` fg and bg).
+pub const BLANK_B: u64 = 0;
+
+/// Sentinel `a` word (`width == 3`, never valid in `next`) placed in `front_a` by `invalidate`
+/// and `resize` so the next diff rewrites every cell.
+pub(crate) const INVALID_CELL_A: u64 = 0xffff_ffff_ffff_ffff;
+
+pub(crate) const COLOR_TAG_ANSI: u32 = heme_ui_tokens::COLOR_TAG_ANSI;
+
+pub(crate) const COLOR_TAG_PALETTE: u32 = heme_ui_tokens::COLOR_TAG_PALETTE;
+
+pub(crate) const COLOR_TAG_RGB: u32 = heme_ui_tokens::COLOR_TAG_RGB;
+
+pub const ANSI_BLACK: u8 = 0;
+
+pub const ANSI_RED: u8 = 1;
+
+pub const ANSI_GREEN: u8 = 2;
+
+pub const ANSI_YELLOW: u8 = 3;
+
+pub const ANSI_BLUE: u8 = 4;
+
+pub const ANSI_MAGENTA: u8 = 5;
+
+pub const ANSI_CYAN: u8 = 6;
+
+pub const ANSI_WHITE: u8 = 7;
+
+pub const ANSI_BRIGHT_BLACK: u8 = 8;
+
+pub const ANSI_BRIGHT_RED: u8 = 9;
+
+pub const ANSI_BRIGHT_GREEN: u8 = 10;
+
+pub const ANSI_BRIGHT_YELLOW: u8 = 11;
+
+pub const ANSI_BRIGHT_BLUE: u8 = 12;
+
+pub const ANSI_BRIGHT_MAGENTA: u8 = 13;
+
+pub const ANSI_BRIGHT_CYAN: u8 = 14;
+
+pub const ANSI_BRIGHT_WHITE: u8 = 15;
+
+/// Terminal cell color: default, 16-color ANSI, 256-color palette, or 24-bit truecolor RGB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Color {
+Default,
+Ansi(u8),
+Palette(u8),
+Rgb { r: u8, g: u8, b: u8 },
+}
+rt::shown_piece!(Color);
+impl std::fmt::Display for Color {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+Color::Default => f.write_str("Color.Default"),
+Color::Ansi(v0) => write!(f, "Color.Ansi {{ idx: {} }}", v0),
+Color::Palette(v0) => write!(f, "Color.Palette {{ idx: {} }}", v0),
+Color::Rgb { r: v0, g: v1, b: v2 } => write!(f, "Color.Rgb {{ r: {}, g: {}, b: {} }}", v0, v1, v2),
+}
+}
+}
+impl rt::Hash for Color {
+fn hash(&self) -> u64 {
+match self {
+Color::Default => (0xcbf2_9ce4_8422_2325u64 ^ 0).wrapping_mul(0x0000_0100_0000_01b3),
+Color::Ansi(v0) => ((0xcbf2_9ce4_8422_2325u64 ^ 1).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(v0)).wrapping_mul(0x0000_0100_0000_01b3),
+Color::Palette(v0) => ((0xcbf2_9ce4_8422_2325u64 ^ 2).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(v0)).wrapping_mul(0x0000_0100_0000_01b3),
+Color::Rgb { r: v0, g: v1, b: v2 } => ((((0xcbf2_9ce4_8422_2325u64 ^ 3).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(v0)).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(v1)).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(v2)).wrapping_mul(0x0000_0100_0000_01b3),
+}
+}
+}
+
+/// SGR text attribute bitflags stored in bits `32..48` of cell lane `a`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Attr {
+pub bits: u16,
+}
+rt::shown_piece!(Attr);
+impl std::fmt::Display for Attr {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+write!(f, "Attr {{ bits: {} }}", self.bits)
+}
+}
+impl rt::Hash for Attr {
+fn hash(&self) -> u64 {
+(0xcbf2_9ce4_8422_2325u64 ^ rt::Hash::hash(&self.bits)).wrapping_mul(0x0000_0100_0000_01b3)
+}
+}
+
+pub const ATTR_NONE: Attr = Attr { bits: 0 };
+
+pub const ATTR_BOLD: Attr = Attr { bits: heme_ui_tokens::ATTR_BOLD };
+
+pub const ATTR_DIM: Attr = Attr { bits: heme_ui_tokens::ATTR_DIM };
+
+pub const ATTR_ITALIC: Attr = Attr { bits: heme_ui_tokens::ATTR_ITALIC };
+
+pub const ATTR_UNDERLINE: Attr = Attr { bits: heme_ui_tokens::ATTR_UNDERLINE };
+
+pub const ATTR_REVERSE: Attr = Attr { bits: heme_ui_tokens::ATTR_REVERSE };
+
+pub const ATTR_STRIKE: Attr = Attr { bits: heme_ui_tokens::ATTR_STRIKE };
+
+/// A curly underline (SGR `4:3`), for diagnostics.
+pub const ATTR_UNDERCURL: Attr = Attr { bits: heme_ui_tokens::ATTR_UNDERCURL };
+
+/// The attribute bits the encoder writes as SGR (union of `ui.tokens.ATTR_*`).
+pub(crate) const ATTR_SGR: u64 = (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_DIM | heme_ui_tokens::ATTR_ITALIC | heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL) as u64;
+
+/// Attribute bits visible on a space (underline, reverse, strike, undercurl).
+pub(crate) const BLANK_ATTR_MASK: u64 = (heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL) as u64;
+
+/// A cell's flags hold the slot of its link in `Grid.links`, one-based; a cell with no link
+/// holds 0, as a blank one does.
+pub(crate) const LINK_MASK: u64 = (1u64 << (64 - heme_ui_tokens::CELL_FLAGS_SHIFT)) - 1;
+
+/// Foreground, background, and attribute bundle passed to drawing operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Style {
+pub fg: Color,
+pub bg: Color,
+pub attr: Attr,
+}
+rt::shown_piece!(Style);
+impl std::fmt::Display for Style {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+write!(f, "Style {{ fg: {}, bg: {}, attr: {} }}", self.fg, self.bg, self.attr)
+}
+}
+impl rt::Hash for Style {
+fn hash(&self) -> u64 {
+(((0xcbf2_9ce4_8422_2325u64 ^ rt::Hash::hash(&self.fg)).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(&self.bg)).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(&self.attr)).wrapping_mul(0x0000_0100_0000_01b3)
+}
+}
+
+/// Unpacked two-lane 16-byte cell value (`a = glyph|attr|width|flags`, `b = fg|bg`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Cell {
+pub a: u64,
+pub b: u64,
+}
+rt::shown_piece!(Cell);
+impl std::fmt::Display for Cell {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+write!(f, "Cell {{ a: {}, b: {} }}", self.a, self.b)
+}
+}
+impl rt::Hash for Cell {
+fn hash(&self) -> u64 {
+((0xcbf2_9ce4_8422_2325u64 ^ rt::Hash::hash(&self.a)).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(&self.b)).wrapping_mul(0x0000_0100_0000_01b3)
+}
+}
+
+/// Box-drawing line weight and corner style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Border {
+Single,
+Rounded,
+Double,
+Thick,
+}
+rt::shown_piece!(Border);
+impl std::fmt::Display for Border {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+Border::Single => f.write_str("Border.Single"),
+Border::Rounded => f.write_str("Border.Rounded"),
+Border::Double => f.write_str("Border.Double"),
+Border::Thick => f.write_str("Border.Thick"),
+}
+}
+}
+impl rt::Hash for Border {
+fn hash(&self) -> u64 {
+match self {
+Border::Single => (0xcbf2_9ce4_8422_2325u64 ^ 0).wrapping_mul(0x0000_0100_0000_01b3),
+Border::Rounded => (0xcbf2_9ce4_8422_2325u64 ^ 1).wrapping_mul(0x0000_0100_0000_01b3),
+Border::Double => (0xcbf2_9ce4_8422_2325u64 ^ 2).wrapping_mul(0x0000_0100_0000_01b3),
+Border::Thick => (0xcbf2_9ce4_8422_2325u64 ^ 3).wrapping_mul(0x0000_0100_0000_01b3),
+}
+}
+}
+
+/// Unicode box-drawing scalars (`U+2500..U+2570`) for a `Border` variant, including tees and cross.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BorderGlyphs {
+pub top_left: u32,
+pub top_right: u32,
+pub bottom_left: u32,
+pub bottom_right: u32,
+pub horizontal: u32,
+pub vertical: u32,
+pub tee_left: u32,
+pub tee_right: u32,
+pub tee_top: u32,
+pub tee_bottom: u32,
+pub cross: u32,
+}
+rt::shown_piece!(BorderGlyphs);
+impl std::fmt::Display for BorderGlyphs {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+write!(f, "BorderGlyphs {{ top_left: {}, top_right: {}, bottom_left: {}, bottom_right: {}, horizontal: {}, vertical: {}, tee_left: {}, tee_right: {}, tee_top: {}, tee_bottom: {}, cross: {} }}", self.top_left, self.top_right, self.bottom_left, self.bottom_right, self.horizontal, self.vertical, self.tee_left, self.tee_right, self.tee_top, self.tee_bottom, self.cross)
+}
+}
+
+/// Per-grid intern pool for multi-scalar extended grapheme clusters (`spans[i] = off<<32 | len`,
+/// `slots` open-addressed power-of-two table storing `entry_index + 1` and `0` for empty).
+#[derive(Clone, Debug)]
+pub struct GraphemePool {
+pub bytes: Vec<u8>,
+pub spans: Vec<u64>,
+pub hashes: Vec<u64>,
+pub slots: Vec<u32>,
+pub compact_spans: u64,
+pub compact_bytes: u64,
+}
+
+/// Double-buffered terminal cell grid with SoA `u64` lanes, retained `next` buffer, per-row
+/// damage bitset, pre-allocated scissor clip stack, and shared multi-scalar `GraphemePool`.
+#[derive(Clone, Debug)]
+pub struct Grid {
+pub cols: u64,
+pub rows: u64,
+pub front_a: Vec<u64>,
+pub front_b: Vec<u64>,
+pub next_a: Vec<u64>,
+pub next_b: Vec<u64>,
+/// Tracked lower bound on the retained backing capacity shared by all four cell lanes.
+pub(crate) cell_cap: u64,
+pub row_damage: Vec<u64>,
+pub generation: u64,
+pub painted: Vec<u64>,
+pub(crate) anchors: ScrollScratch,
+pub front_hashes: Vec<u64>,
+pub clip: heme_ui_tokens::Area,
+pub clips: Vec<heme_ui_tokens::Area>,
+pub clip_depth: u64,
+pub pool: GraphemePool,
+pub cursor_col: u64,
+pub cursor_row: u64,
+pub cursor_visible: bool,
+/// What sub-cell glyphs `put_octant` and its kin may draw (the runner's environment).
+pub glyphs: Glyphs,
+/// Active grapheme-cluster width model (derived from terminal identity and DEC mode 2027).
+pub width_method: heme_ui_tokens::WidthMethod,
+/// The URLs cells link to (OSC 8), by slot. A URL keeps its slot from frame to frame, so
+/// two equal cells always link to the same place.
+pub links: Vec<Str>,
+pub(crate) link_idx: Map<Str, u64>,
+pub(crate) link_idx_len: u64,
+}
+
+/// Read-only zero-copy region slice view of `b[start..end]` for vectorized row comparison.
+pub(crate) fn slice_u64(b: &Vec<u64>, start: u64, end: u64) -> &[u64] {
+&b[start as usize..end as usize]
+}
+
+pub fn rgb(r: u8, g: u8, b: u8) -> Color {
+Color::Rgb { r, g, b }
+}
+
+pub fn ansi(idx: u8) -> Color {
+Color::Ansi(idx)
+}
+
+pub fn palette(idx: u8) -> Color {
+Color::Palette(idx)
+}
+
+pub fn hex_color(rgb24: u32) -> Color {
+Color::Rgb { r: ((rgb24 >> 16) & 0xff) as u8, g: ((rgb24 >> 8) & 0xff) as u8, b: (rgb24 & 0xff) as u8 }
+}
+
+/// Packs `Color` into 32 bits (`tag:8 << 24 | payload:24`); `Color.Default` packs to `0`.
+pub fn pack_color(c: Color) -> u32 {
+match c {
+Color::Default => 0,
+Color::Ansi(idx) => (COLOR_TAG_ANSI << 24) | idx as u32,
+Color::Palette(idx) => (COLOR_TAG_PALETTE << 24) | idx as u32,
+Color::Rgb { r, g, b } => {
+(COLOR_TAG_RGB << 24) | ((r as u32) << 16) | ((g as u32) << 8) | b as u32
+},
+}
+}
+
+/// Unpacks a 32-bit color word produced by `pack_color`.
+pub fn unpack_color(raw: u32) -> Color {
+let tag: u32 = raw >> 24;
+if tag == COLOR_TAG_ANSI {
+Color::Ansi((raw & 0xff) as u8)
+} else if tag == COLOR_TAG_PALETTE {
+Color::Palette((raw & 0xff) as u8)
+} else if tag == COLOR_TAG_RGB {
+Color::Rgb { r: ((raw >> 16) & 0xff) as u8, g: ((raw >> 8) & 0xff) as u8, b: (raw & 0xff) as u8 }
+} else {
+Color::Default
+}
+}
+
+pub fn attr_with(a: Attr, flag: Attr) -> Attr {
+Attr { bits: a.bits | flag.bits }
+}
+
+pub fn attr_without(a: Attr, flag: Attr) -> Attr {
+Attr { bits: a.bits & !flag.bits }
+}
+
+pub fn attr_has(a: Attr, flag: Attr) -> bool {
+(a.bits & flag.bits) == flag.bits
+}
+
+pub fn default_style() -> Style {
+Style { fg: Color::Default, bg: Color::Default, attr: ATTR_NONE }
+}
+
+pub fn style_fg(fg: Color) -> Style {
+Style { fg, bg: Color::Default, attr: ATTR_NONE }
+}
+
+pub fn style_fg_bg(fg: Color, bg: Color) -> Style {
+Style { fg, bg, attr: ATTR_NONE }
+}
+
+pub fn style_full(fg: Color, bg: Color, attr: Attr) -> Style {
+Style { fg, bg, attr }
+}
+
+/// Packs cell lane `a` (`glyph:u32 | attr:u16 | width:2 | flags:14`) with `flags = 0`.
+/// Clamps `width` to `0..=2` so reserved sentinel width `3` cannot be encoded and widths `>= 4`
+/// do not wrap to `0` (continuation).
+pub fn pack_cell_a(glyph: u32, attr: Attr, width: u8) -> u64 {
+let w: u64 = if width > 2 {
+2
+} else {
+width as u64
+};
+heme_ui_tokens::cell_a(glyph as u64, (attr.bits as u64) << ATTR_SHIFT, w)
+}
+
+/// Packs cell lane `a` including explicit 14-bit `flags`.
+pub fn pack_cell_a_flags(glyph: u32, attr: Attr, width: u8, flags: u16) -> u64 {
+pack_cell_a(glyph, attr, width) | ((flags as u64 & LINK_MASK) << FLAGS_SHIFT)
+}
+
+/// Packs cell lane `b` (`fg:u32` in low 32 bits, `bg:u32` in high 32 bits).
+pub fn pack_cell_b(fg: Color, bg: Color) -> u64 {
+pack_color(fg) as u64 | ((pack_color(bg) as u64) << 32)
+}
+
+pub fn unpack_glyph(a: u64) -> u32 {
+(a & GLYPH_MASK) as u32
+}
+
+pub fn is_pooled_glyph(glyph: u32) -> bool {
+(glyph & GLYPH_POOL_BIT) != 0
+}
+
+pub fn pooled_glyph_index(glyph: u32) -> u32 {
+glyph & GLYPH_POOL_INDEX_MASK
+}
+
+pub fn unpack_attr(a: u64) -> Attr {
+Attr { bits: ((a >> ATTR_SHIFT) & 0xffff) as u16 }
+}
+
+pub fn unpack_width(a: u64) -> u8 {
+((a >> WIDTH_SHIFT) & WIDTH_MASK) as u8
+}
+
+pub fn unpack_flags(a: u64) -> u16 {
+(a >> FLAGS_SHIFT) as u16
+}
+
+pub fn unpack_fg_raw(b: u64) -> u32 {
+(b & 0xffff_ffff) as u32
+}
+
+pub fn unpack_bg_raw(b: u64) -> u32 {
+(b >> 32) as u32
+}
+
+pub fn unpack_fg(b: u64) -> Color {
+unpack_color(unpack_fg_raw(b))
+}
+
+pub fn unpack_bg(b: u64) -> Color {
+unpack_color(unpack_bg_raw(b))
+}
+
+pub fn unpack_style(a: u64, b: u64) -> Style {
+Style { fg: unpack_fg(b), bg: unpack_bg(b), attr: unpack_attr(a) }
+}
+
+pub fn blank_cell() -> Cell {
+Cell { a: BLANK_A, b: BLANK_B }
+}
+
+/// A rectangle of cells (`ui.scene.Area`, `x..x + w` and `y..y + h`); `rect` is its
+/// constructor from `u64`s, clamped to the `u16` field range as `ui` clamps its own.
+pub fn rect(x: u64, y: u64, w: u64, h: u64) -> heme_ui_tokens::Area {
+heme_ui_tokens::Area { x: x.min(65535) as u16, y: y.min(65535) as u16, w: w.min(65535) as u16, h: h.min(65535) as u16 }
+}
+
+pub fn rect_empty(r: heme_ui_tokens::Area) -> bool {
+r.w == 0 || r.h == 0
+}
+
+pub fn rect_contains(r: heme_ui_tokens::Area, col: u64, row: u64) -> bool {
+col >= r.x as u64 && row >= r.y as u64 && (col - r.x as u64) < r.w as u64 && (row - r.y as u64) < r.h as u64
+}
+
+/// Intersection of two rectangles in cell space; empty rectangles clamp `w` and `h` to `0`.
+pub fn rect_intersect(a: heme_ui_tokens::Area, b: heme_ui_tokens::Area) -> heme_ui_tokens::Area {
+let ax: u64 = a.x as u64;
+let ay: u64 = a.y as u64;
+let bx: u64 = b.x as u64;
+let by: u64 = b.y as u64;
+let x0: u64 = if ax > bx {
+ax
+} else {
+bx
+};
+let y0: u64 = if ay > by {
+ay
+} else {
+by
+};
+let ax1: u64 = ax + a.w as u64;
+let bx1: u64 = bx + b.w as u64;
+let x1: u64 = if ax1 < bx1 {
+ax1
+} else {
+bx1
+};
+let ay1: u64 = ay + a.h as u64;
+let by1: u64 = by + b.h as u64;
+let y1: u64 = if ay1 < by1 {
+ay1
+} else {
+by1
+};
+if x1 <= x0 || y1 <= y0 {
+rect(x0, y0, 0, 0)
+} else {
+rect(x0, y0, x1 - x0, y1 - y0)
+}
+}
+
+/// Unicode box-drawing code points for `Single`, `Rounded`, `Double`, and `Thick` borders.
+pub fn border_glyphs(b: Border) -> BorderGlyphs {
+match b {
+Border::Single => BorderGlyphs { top_left: 0x250c, top_right: 0x2510, bottom_left: 0x2514, bottom_right: 0x2518, horizontal: 0x2500, vertical: 0x2502, tee_left: 0x251c, tee_right: 0x2524, tee_top: 0x252c, tee_bottom: 0x2534, cross: 0x253c },
+Border::Rounded => BorderGlyphs { top_left: 0x256d, top_right: 0x256e, bottom_left: 0x2570, bottom_right: 0x256f, horizontal: 0x2500, vertical: 0x2502, tee_left: 0x251c, tee_right: 0x2524, tee_top: 0x252c, tee_bottom: 0x2534, cross: 0x253c },
+Border::Double => BorderGlyphs { top_left: 0x2554, top_right: 0x2557, bottom_left: 0x255a, bottom_right: 0x255d, horizontal: 0x2550, vertical: 0x2551, tee_left: 0x2560, tee_right: 0x2563, tee_top: 0x2566, tee_bottom: 0x2569, cross: 0x256c },
+Border::Thick => BorderGlyphs { top_left: 0x250f, top_right: 0x2513, bottom_left: 0x2517, bottom_right: 0x251b, horizontal: 0x2501, vertical: 0x2503, tee_left: 0x2523, tee_right: 0x252b, tee_top: 0x2533, tee_bottom: 0x253b, cross: 0x254b },
+}
+}

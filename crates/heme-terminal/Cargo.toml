@@ -1,0 +1,20 @@
+[package]
+name = "heme-terminal"
+description = "Grid, encoder, input and host of a terminal: Blood's pkg/terminal, translated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-ansi = { path = "../heme-ansi", version = "0.1.0" }
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+heme-ui-tokens = { path = "../heme-ui-tokens", version = "0.1.0" }
+libc = "0.2"
+
+[lints]
+workspace = true

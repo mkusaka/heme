@@ -3,8 +3,8 @@
 The regular expression engine of Blood's tools: `pkg/regex` at the pinned commit, translated by `blood2rs`. Only
 `Cargo.toml` and the head of `src/lib.rs` are written by hand. Never edit the rest: change the translator and run it again.
 
-Tools that are not translated yet use the first port, `heme-regex-v1`. It is a temporary crate and goes away with the
-last of them.
+`hgrep`, which is not translated yet, uses the first port, `heme-regex-v1`. It is a temporary crate and goes away with the
+translation of `hgrep`.
 
 ## Use
 

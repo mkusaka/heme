@@ -1,220 +1,368 @@
-//! `hloc`: files, lines, code, comments and blanks per language.
-#![cfg_attr(not(test), no_main)]
+//! `apps/blood-loc/main.blood`.
+use crate::*;
 
-mod lang;
-mod report;
-mod scan;
-mod simd;
-mod sys;
-mod walk;
+/// The release triple: the one place this build's `X.Y.Z` is stated. `--help` and `--version`
+/// derive from it.
+pub const VERSION_TRIPLE: &str = env!("CARGO_PKG_VERSION");
 
-#[cfg(test)]
-mod tests;
+/// `--version`'s line and the name `cli.parse_versioned` is told, derived so the number above is
+/// the only copy.
+pub const VERSION: &str = concat!("hloc ", env!("CARGO_PKG_VERSION"));
 
-use heme_cli::{Attrs, Kind, ROOT, Spec};
-use heme_walk::{Glob, compute_fd_plan, resolve_global_ignore_env};
-use lang::LANGS;
-use report::{Report, Sort};
-use std::ffi::{OsString, c_char, c_int};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::PathBuf;
-use walk::{Results, Settings, count_root_file, count_tree, shown};
+/// The one-line help header, kept beside the `Cli` spec that renders every option row.
+pub const ABOUT: &str = concat!(
+    "hloc ",
+    env!("CARGO_PKG_VERSION"),
+    " — fast code line counter"
+);
 
-const MAX_THREADS: u64 = 32;
-
-struct Options {
-    settings: Settings,
-    roots: Vec<PathBuf>,
-    threads: usize,
-    sort: Sort,
-    json: bool,
-    compact: bool,
+#[derive(Debug)]
+pub enum Fault {
+    Help,
+    Version,
+    Completion(Str),
+    Usage(Str),
 }
 
-enum Fault {
-    /// Text for standard output.
-    Info(String),
-    Usage(String),
+#[derive(Debug)]
+pub struct Options {
+    pub roots: Vec<OsPath>,
+    pub excludes: Vec<heme_walk::Glob>,
+    pub type_mask: u64,
+    pub threads: u64,
+    pub sort: SortKey,
+    pub style: TableStyle,
+    pub hidden: bool,
+    pub no_ignore: bool,
+    pub files: bool,
+    pub json: bool,
 }
 
-#[cfg_attr(not(test), unsafe(no_mangle))]
-extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
-    // SAFETY: these are the arguments the C runtime passed to `main`.
-    let args = unsafe { sys::init(argc, argv) };
-    exec(&args)
+#[derive(Debug)]
+pub(crate) struct Cli {
+    pub threads: u64,
+    pub hidden: bool,
+    pub no_ignore: bool,
+    pub exclude: Vec<Str>,
+    pub types: Vec<Str>,
+    pub sort: Option<Str>,
+    pub files: bool,
+    pub json: bool,
+    pub compact: bool,
+    pub paths: Vec<heme_cli::RawOperand>,
 }
 
-/// Runs with these arguments and returns the exit code.
-fn exec(args: &[Vec<u8>]) -> c_int {
-    let (text, code) = match parse_args(args) {
-        Ok(o) => run(o),
-        Err(Fault::Info(s)) => (s, 0),
-        Err(Fault::Usage(s)) => {
-            sys::warn(format!("{s}\n").as_bytes());
-            return 2;
-        }
-    };
-    match print(&text) {
-        0 => code,
-        failed => failed,
+/// The complete CLI spec, with its header and `--version` line.
+pub fn command_spec() -> heme_cli::Spec {
+    let mut spec: heme_cli::Spec = heme_cli::root(Str::lit("hloc"), Str::from(ABOUT));
+    <Cli as heme_cli::Command>::spec(&mut spec, heme_cli::ROOT_CMD);
+    heme_cli::with_version(spec, VERSION)
+}
+
+/// The single `--help` page, derived from `Cli` and `ABOUT`.
+pub fn usage_text() -> Str {
+    heme_cli::help(
+        &command_spec(),
+        heme_cli::ROOT_CMD,
+        heme_cli::HelpLevel::Long,
+    )
+}
+
+pub(crate) fn parse_sort(s: &str) -> Result<SortKey, Fault> {
+    if s == "code" {
+        Ok(SortKey::Code)
+    } else if s == "files" {
+        Ok(SortKey::Files)
+    } else if s == "lines" {
+        Ok(SortKey::Lines)
+    } else if s == "comments" {
+        Ok(SortKey::Comments)
+    } else if s == "blanks" {
+        Ok(SortKey::Blanks)
+    } else if s == "bytes" {
+        Ok(SortKey::Bytes)
+    } else if s == "name" {
+        Ok(SortKey::Name)
+    } else {
+        Err(Fault::Usage(rt::text(&[
+            &"hloc: invalid --sort value '",
+            &s,
+            &"'; expected files, lines, code, comments, blanks, bytes, or name",
+        ])))
     }
 }
 
-/// Writes to standard output. A reader that went away is not an error.
-fn print(text: &str) -> c_int {
-    match sys::write_all(sys::STDOUT, text.as_bytes()) {
-        Ok(()) | Err(libc::EPIPE) => 0,
-        Err(e) => {
-            sys::warn(format!("hloc: stdout: {}\n", sys::message(e)).as_bytes());
+/// Parses raw OS-byte argv (without argv[0]) into validated `Options`, keeping non-UTF-8 paths exact.
+pub fn parse_args_bytes(raw_args: &[Bytes]) -> Result<Options, Fault> {
+    let c: Cli = match 'try_1: {
+        let m: heme_cli::Matches = match heme_cli::matches_bytes(command_spec(), raw_args) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(
+            match <Cli as heme_cli::Command>::decode(&m, heme_cli::ROOT_CMD) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            },
+        )
+    } {
+        Ok(v) => v,
+        Err(heme_cli::Usage { kind, message, .. }) => {
+            return Err(match kind {
+                heme_cli::UsageKind::Version => Fault::Version,
+                heme_cli::UsageKind::Help(..) => Fault::Help,
+                heme_cli::UsageKind::Completion(..) => Fault::Completion(message),
+                heme_cli::UsageKind::Error(..) => Fault::Usage(message),
+            });
+        }
+    };
+    let Cli {
+        threads,
+        hidden,
+        no_ignore,
+        exclude,
+        types,
+        sort: sort_opt,
+        files,
+        json,
+        compact,
+        paths,
+    } = c;
+    let sort: SortKey = match &sort_opt {
+        Some(value) => parse_sort(value)?,
+        None => SortKey::Code,
+    };
+    let type_mask: u64 = build_type_mask(&types)?;
+    let mut excludes: Vec<heme_walk::Glob> = Vec::new();
+    for i in 0..exclude.len() as u64 {
+        excludes.push(heme_walk::Glob::parse(&exclude[i as usize]));
+    }
+    let mut roots: Vec<OsPath> = Vec::with_capacity(paths.len());
+    for op in paths {
+        roots.push(op.path);
+    }
+    if roots.is_empty() {
+        roots.push(rt::OsPath::from_str("."));
+    }
+    let style: TableStyle = if compact {
+        TableStyle::Compact
+    } else {
+        TableStyle::Full
+    };
+    Ok(Options {
+        threads,
+        roots,
+        excludes,
+        type_mask,
+        sort,
+        style,
+        hidden,
+        no_ignore,
+        files,
+        json,
+    })
+}
+
+pub(crate) fn build_type_mask(types: &Vec<Str>) -> Result<u64, Fault> {
+    assert!(LANG_COUNT < 64);
+    if types.is_empty() {
+        return Ok((1u64 << LANG_COUNT) - 1);
+    }
+    let mut mask: u64 = 0;
+    for t in 0..types.len() as u64 {
+        let s = &types[t as usize];
+        let mut start: u64 = 0;
+        for i in 0..(s.len() as u64 + 1) {
+            if i == s.len() as u64 || s.as_bytes()[i as usize] == 44 {
+                let mut lo: u64 = start;
+                let mut hi: u64 = i;
+                while lo < hi
+                    && (s.as_bytes()[lo as usize] == b' ' || s.as_bytes()[lo as usize] == b'\t')
+                {
+                    lo = lo + 1;
+                }
+                while hi > lo
+                    && (s.as_bytes()[(hi - 1) as usize] == b' '
+                        || s.as_bytes()[(hi - 1) as usize] == b'\t')
+                {
+                    hi = hi - 1;
+                }
+                if lo >= hi {
+                    return Err(Fault::Usage(Str::lit(
+                        "hloc: empty language type in -t/--type",
+                    )));
+                }
+                let mut matched: bool = false;
+                for l in 0..LANG_COUNT {
+                    if lang_matches_type(&LANGS[l as usize], s, lo, hi) {
+                        mask = mask | (1u64 << l);
+                        matched = true;
+                    }
+                }
+                if !matched {
+                    let tok = &s[lo as usize..hi as usize];
+                    return Err(Fault::Usage(rt::text(&[
+                        &"hloc: unknown language type '",
+                        &tok,
+                        &"'; try `hloc --help`",
+                    ])));
+                }
+                start = i + 1;
+            }
+        }
+    }
+    Ok(mask)
+}
+
+/// Runs a complete count and appends rendered output to `out`; returns exit code (`0` or `2`).
+pub fn execute(opts: &Options, out: &mut Bytes) -> u8 {
+    let mut valid_roots: Vec<(u64, FileKind)> = Vec::new();
+    let mut had_error: bool = false;
+    for ri in 0..opts.roots.len() as u64 {
+        let root = &opts.roots[ri as usize];
+        let k_opt: Option<FileKind> = match 'try_10: {
+            Ok(Some(
+                (match rt::sys::fs::stat_follow_os(root) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_10 Err(e),
+                })
+                .kind,
+            ))
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, .. }) => {
+                rt::sys::stdio::eprintln(&rt::text(&[
+                    &"hloc: ",
+                    &display_path_bytes(root.view_of()),
+                    &": ",
+                    &kind,
+                ]));
+                None
+            }
+        };
+        if let Some(fk) = k_opt {
+            valid_roots.push((ri, fk));
+        } else {
+            had_error = true;
+        }
+    }
+    if valid_roots.is_empty() && !opts.json {
+        return 2;
+    }
+    let sel = Selection {
+        mask: opts.type_mask,
+        hidden: opts.hidden,
+        files: opts.files,
+        relative: opts.files && opts.roots.len() == 1,
+    };
+    let workers = heme_walk::compute_fd_plan(opts.threads).workers;
+    let global_ig: Option<Str> = if opts.no_ignore {
+        None
+    } else {
+        heme_walk::resolve_global_ignore_env()
+    };
+    let mut result: Results = Results::empty();
+    let mut fbuf: Bytes = Bytes::new();
+    for &entry in valid_roots.iter() {
+        let (ri, fk) = entry;
+        let root = &opts.roots[ri as usize];
+        if matches!(fk, FileKind::Dir) {
+            walk_root(
+                root,
+                0,
+                sel,
+                opts.no_ignore,
+                &opts.excludes,
+                &global_ig,
+                workers,
+                &mut result,
+            );
+        } else if matches!(fk, FileKind::File) {
+            let name = if let Some(n) = root.file_name() {
+                n
+            } else {
+                root.view_of()
+            };
+            if let Some(id) = sel.pick_bytes(name) {
+                count_root_file(root, id, sel.files, &mut fbuf, &mut result);
+            }
+        }
+    }
+    sort_diagnostics(&mut result.diagnostics);
+    let Results {
+        totals,
+        rows: mut file_rows,
+        diagnostics,
+    } = result;
+    for d in diagnostics.iter() {
+        rt::sys::stdio::eprintln(&rt::text(&[&"hloc: ", &d.message]));
+        had_error = true;
+    }
+    let mut rows: Vec<LangRow> = Vec::new();
+    let mut grand: Counts = Counts::zero();
+    for l in 0..LANG_COUNT {
+        if totals[l as usize].files > 0 {
+            grand.add(totals[l as usize]);
+            rows.push(LangRow {
+                lang: LANGS[l as usize].id,
+                counts: totals[l as usize],
+            });
+        }
+    }
+    sort_langs(&mut rows, opts.sort);
+    if opts.files {
+        sort_files(&mut file_rows, opts.sort);
+    }
+    if opts.json {
+        render_json(&rows, file_rows, grand, opts.files, out);
+    } else {
+        render_table(&rows, &file_rows, grand, opts.files, opts.style, out);
+    }
+    if had_error { 2 } else { 0 }
+}
+
+pub(crate) fn write_quiet_epipe(bytes: &[u8]) -> u8 {
+    match 'try_14: {
+        let _ = match rt::sys::stdio::write_out_or_broken_pipe(bytes) {
+            Ok(v) => v,
+            Err(e) => break 'try_14 Err(e),
+        };
+        Ok(0)
+    } {
+        Ok(v) => v,
+        Err(IoError { kind, .. }) => {
+            rt::sys::stdio::eprintln(&rt::text(&[&"hloc: stdout: ", &kind]));
             2
         }
     }
 }
 
-fn spec() -> Spec {
-    let version = env!("CARGO_PKG_VERSION");
-    let mut s = Spec::new("hloc", &format!("hloc {version} — fast code line counter"))
-        .version(&format!("hloc {version}"));
-    let value = |name: &str, help: &str| Attrs::option().value_name(name).help(help);
-    let threads = value("N", "workers (0 = auto, 1 = serial, max 32)");
-    let threads = threads.short("j").last_wins(true).default("0");
-    s.arg(ROOT, "threads", Kind::One, threads);
-    s.flag(ROOT, "hidden", "H", "include hidden files and directories");
-    let no_ignore = "do not read .gitignore, .ignore, .rgignore or global ignore";
-    s.flag(ROOT, "no_ignore", "", no_ignore);
-    let exclude = value("GLOB", "skip entries matching GLOB (repeatable)");
-    s.arg(ROOT, "exclude", Kind::Many, exclude.short("e"));
-    let types = value(
-        "LANG",
-        "count only matching languages or extensions (repeatable, comma-separated)",
-    );
-    s.arg(ROOT, "types", Kind::Many, types.short("t").long("type"));
-    let sort = value(
-        "KEY",
-        "files|lines|code|comments|blanks|bytes|name (default: code)",
-    );
-    s.arg(ROOT, "sort", Kind::Maybe, sort.last_wins(true));
-    let files = "show per-file breakdown under each language";
-    s.flag(ROOT, "files", "", files);
-    s.flag(ROOT, "json", "", "emit compact deterministic JSON");
-    s.flag(ROOT, "compact", "", "tight table without divider rules");
-    let paths = Attrs::positional().value_name("PATH").raw_bytes(true);
-    let paths = paths.help("paths to count (default: .)");
-    s.arg(ROOT, "paths", Kind::Many, paths);
-    s
-}
-
-/// The languages named by `-t`, or all of them.
-fn languages(types: &[String]) -> Result<[bool; LANGS.len()], String> {
-    let mut on = [types.is_empty(); LANGS.len()];
-    for token in types.iter().flat_map(|t| t.split(',')) {
-        let token = token.trim_matches([' ', '\t']);
-        if token.is_empty() {
-            return Err("hloc: empty language type in -t/--type".into());
-        }
-        let mut known = false;
-        for (on, l) in on.iter_mut().zip(&LANGS) {
-            if lang::matches_type(l, token) {
-                *on = true;
-                known = true;
-            }
-        }
-        if !known {
-            return Err(format!(
-                "hloc: unknown language type '{token}'; try `hloc --help`"
-            ));
-        }
-    }
-    Ok(on)
-}
-
-fn parse_args(args: &[Vec<u8>]) -> Result<Options, Fault> {
-    let spec = spec();
-    let m = spec.matches_bytes(args).map_err(|u| {
-        if u.code == 0 {
-            Fault::Info(u.message)
-        } else {
-            Fault::Usage(u.message.trim_end().into())
-        }
-    })?;
-    let threads: u64 = m
-        .read(ROOT, "threads")
-        .map_err(|u| Fault::Usage(u.message.trim_end().into()))?;
-    let sort = match m.text(ROOT, "sort") {
-        None => Sort::Code,
-        Some(s) => Sort::parse(&s).ok_or_else(|| {
-            Fault::Usage(format!(
-                "hloc: invalid --sort value '{s}'; expected files, lines, code, comments, blanks, bytes, or name"
-            ))
-        })?,
-    };
-    let langs = languages(&m.texts(ROOT, "types")).map_err(Fault::Usage)?;
-    let paths = m.raw_operands(ROOT, "paths").into_iter();
-    let mut roots: Vec<PathBuf> = paths.map(|o| OsString::from_vec(o.path).into()).collect();
-    if roots.is_empty() {
-        roots.push(".".into());
-    }
-    let no_ignore = m.has(ROOT, "no_ignore");
-    let excludes = m.texts(ROOT, "exclude");
-    Ok(Options {
-        settings: Settings {
-            langs,
-            hidden: m.has(ROOT, "hidden"),
-            no_ignore,
-            files: m.has(ROOT, "files"),
-            relative: roots.len() == 1,
-            excludes: excludes.iter().map(|g| Glob::parse(g.as_str())).collect(),
-            global: if no_ignore {
-                None
+pub fn main() -> u8 {
+    {
+        rt::sys::process::ignore_sigpipe();
+        let raw_args: Vec<Bytes> = rt::os::args_bytes();
+        match 'try_15: {
+            let opts: Options = match parse_args_bytes(&raw_args) {
+                Ok(v) => v,
+                Err(e) => break 'try_15 Err(e),
+            };
+            let mut out: Bytes = Bytes::with_capacity(4096);
+            let code: u8 = execute(&opts, &mut out);
+            let wcode: u8 = if !out.is_empty() {
+                write_quiet_epipe(&out)
             } else {
-                resolve_global_ignore_env()
-            },
-        },
-        roots,
-        threads: threads.min(MAX_THREADS) as usize,
-        sort,
-        json: m.has(ROOT, "json"),
-        compact: m.has(ROOT, "compact"),
-    })
-}
-
-/// The report and the exit code.
-fn run(o: Options) -> (String, c_int) {
-    let warn = |text: &str| sys::warn(format!("hloc: {text}\n").as_bytes());
-    let mut code = 0;
-    let mut roots = Vec::new();
-    for r in &o.roots {
-        let raw = r.as_os_str().as_bytes();
-        match sys::stat(raw) {
-            Ok(st) => roots.push((r, st.st_mode & libc::S_IFMT)),
-            Err(e) => {
-                warn(&format!("{}: {}", shown(raw), sys::message(e)));
-                code = 2;
+                0
+            };
+            Ok(if wcode != 0 { wcode } else { code })
+        } {
+            Ok(v) => v,
+            Err(Fault::Help) => write_quiet_epipe(usage_text().as_bytes()),
+            Err(Fault::Version) => write_quiet_epipe(rt::text(&[&VERSION, &"\n"]).as_bytes()),
+            Err(Fault::Completion(script)) => write_quiet_epipe(script.as_bytes()),
+            Err(Fault::Usage(message)) => {
+                rt::sys::stdio::eprintln(&rt::text::trim_end(&message));
+                2
             }
         }
     }
-    if roots.is_empty() && !o.json {
-        return (String::new(), 2);
-    }
-    let workers = compute_fd_plan(o.threads).workers;
-    let mut found = Results::new();
-    for (r, kind) in &roots {
-        match *kind {
-            libc::S_IFDIR => count_tree(r, 0, &o.settings, workers, &mut found),
-            libc::S_IFREG => count_root_file(r, &o.settings, &mut found),
-            _ => {}
-        }
-    }
-    found.errors.sort();
-    for e in &found.errors {
-        warn(e);
-        code = 2;
-    }
-    let report = Report::new(&found.totals, found.rows, o.sort);
-    let text = if o.json {
-        report.json()
-    } else {
-        report.table(o.compact)
-    };
-    (text, code)
 }

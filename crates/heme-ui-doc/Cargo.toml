@@ -1,0 +1,17 @@
+[package]
+name = "heme-ui-doc"
+description = "Text of an editor with undo and panes: Blood's pkg/ui/doc, translated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+heme-rt = { path = "../heme-rt", version = "0.1.0" }
+
+[lints]
+workspace = true

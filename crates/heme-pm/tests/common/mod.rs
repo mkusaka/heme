@@ -115,6 +115,7 @@ impl Pty {
             cmd.pre_exec(move || {
                 libc::setsid();
                 libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+                plain_actions();
                 if as_job {
                     become_job()?;
                 }
@@ -275,6 +276,25 @@ impl Drop for Pty {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Makes each default action a plain one, as it is under a shell. nextest handles some signals with `SA_SIGINFO`, and macOS keeps that
+/// flag when the action becomes the default one again at `exec`. Blood takes a signal with the flag for one that somebody else looks
+/// after, and leaves the terminal as it is when it comes; so do the programs here.
+fn plain_actions() {
+    for signal in 1..32 {
+        // SAFETY: both calls get a valid `sigaction`, zeroes are one, and the default action needs no function.
+        unsafe {
+            let mut now: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(signal, std::ptr::null(), &mut now) == 0
+                && now.sa_sigaction == libc::SIG_DFL
+                && now.sa_flags != 0
+            {
+                now.sa_flags = 0;
+                libc::sigaction(signal, &now, std::ptr::null_mut());
+            }
+        }
     }
 }
 

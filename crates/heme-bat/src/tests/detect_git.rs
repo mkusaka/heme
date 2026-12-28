@@ -14,14 +14,14 @@ pub fn test_setenv(name: &str, value: &str) -> bool {
 match 'try_1: {
 let cn: CStr = match rt::CStr::from_str(name) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
 let cv: CStr = match rt::CStr::from_str(value) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
-Ok(git_env_test_sys::setenv(cn, cv, 1) == 0)
+Ok(crate::raw::git_env_test_sys::setenv(cn, cv, 1) == 0)
 } { Ok(v) => v, Err(Malformed { .. }) => false, }
 }
 
 pub fn test_unsetenv(name: &str) -> bool {
 match 'try_2: {
 let cn: CStr = match rt::CStr::from_str(name) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
-Ok(git_env_test_sys::unsetenv(cn) == 0)
+Ok(crate::raw::git_env_test_sys::unsetenv(cn) == 0)
 } { Ok(v) => v, Err(Malformed { .. }) => false, }
 }
 

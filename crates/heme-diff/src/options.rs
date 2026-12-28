@@ -1,12 +1,15 @@
-//! The command line: GNU's spellings on top of heme-cli.
-use crate::compare::{Rules, Space};
-use crate::rows::Presentation;
-use crate::sys;
-use heme_cli::{Attrs, HelpLevel, Kind, ParseError, ROOT, Spec, UsageKind};
+//! `apps/bdiff/options.blood`.
+use crate::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Debug)]
+pub enum Fault {
+    Usage,
+    Bad(Str),
+    TooManyLabels,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
-    #[default]
     Normal,
     Unified,
     Context,
@@ -16,16 +19,18 @@ pub enum Style {
     Rcs,
 }
 
-#[derive(Default)]
+#[derive(Debug)]
 pub struct Options {
     pub style: Style,
-    pub context: usize,
-    pub width: usize,
+    pub context: u64,
+    pub width: u64,
     pub left_column: bool,
     pub suppress_common: bool,
-    pub rules: Rules,
-    pub look: Presentation,
-    pub labels: Vec<Vec<u8>>,
+    pub comparison: heme_diff_lib::Options,
+    pub presentation: heme_diff_lib::Presentation,
+    pub color: ColorMode,
+    pub label_a: Option<OsPath>,
+    pub label_b: Option<OsPath>,
     pub brief: bool,
     pub report_identical: bool,
     pub recursive: bool,
@@ -36,19 +41,21 @@ pub struct Options {
     pub stat: bool,
     pub apply: bool,
     pub check: bool,
-    pub out: Option<Vec<u8>>,
-    pub operands: Vec<Vec<u8>>,
-    /// The options as given, for the `diff ...` line above each file of a directory.
-    pub switches: Vec<u8>,
+    pub out: Option<OsPath>,
+    pub help: bool,
+    pub version: bool,
+    pub operands: Vec<OsPath>,
+    pub switches: Bytes,
 }
 
 impl Options {
-    /// Whether unequal bytes can count as equal.
     pub fn ignores(&self) -> bool {
-        self.rules.normalizes() || self.rules.ignore_blank || self.strip_cr
+        self.comparison.normalizes() || self.comparison.ignore_blank || self.strip_cr
     }
-    /// Lines of context the output shows.
-    pub fn margin(&self) -> usize {
+}
+
+impl Options {
+    pub fn margin(&self) -> u64 {
         if !self.stat && matches!(self.style, Style::Unified | Style::Context) {
             self.context
         } else {
@@ -57,436 +64,514 @@ impl Options {
     }
 }
 
-pub enum Fault {
-    Help,
-    /// The line to print.
-    Version(String),
-    /// The help page as an error.
-    Usage,
-    TooManyLabels,
-    Bad(String),
+#[derive(Debug)]
+pub(crate) struct Cli {
+    pub(crate) normal: bool,
+    pub(crate) unified_flag: bool,
+    pub(crate) unified: Vec<Str>,
+    pub(crate) context_flag: bool,
+    pub(crate) context: Vec<Str>,
+    pub(crate) ed: bool,
+    pub(crate) forward_ed: bool,
+    pub(crate) rcs: bool,
+    pub(crate) side_by_side: bool,
+    pub(crate) width: Vec<Str>,
+    pub(crate) left_column: bool,
+    pub(crate) suppress_common_lines: bool,
+    pub(crate) label: Vec<Str>,
+    pub(crate) brief: bool,
+    pub(crate) report_identical_files: bool,
+    pub(crate) recursive: bool,
+    pub(crate) new_file: bool,
+    pub(crate) no_dereference: bool,
+    pub(crate) text: bool,
+    pub(crate) minimal: bool,
+    pub(crate) ignore_case: bool,
+    pub(crate) ignore_all_space: bool,
+    pub(crate) ignore_space_change: bool,
+    pub(crate) ignore_trailing_space: bool,
+    pub(crate) ignore_blank_lines: bool,
+    pub(crate) strip_trailing_cr: bool,
+    pub(crate) expand_tabs: bool,
+    pub(crate) initial_tab: bool,
+    pub(crate) suppress_blank_empty: bool,
+    pub(crate) color: Vec<ColorMode>,
+    pub(crate) stat: bool,
+    pub(crate) apply: bool,
+    pub(crate) check: bool,
+    pub(crate) output: Vec<Str>,
+    pub(crate) files: Vec<Str>,
 }
 
-/// Declares the options in the order of the help page.
-fn spec() -> Spec {
-    let mut s = Spec::new("hdiff", "").version(concat!("hdiff ", env!("CARGO_PKG_VERSION")));
-    s.flag(ROOT, "normal", "", "Normal output (default).");
-    let hidden = Attrs::flag().short("u").hidden(true);
-    s.arg(ROOT, "unified_flag", Kind::Flag, hidden);
-    let unified = Attrs::option().short("U").value_name("N");
-    let unified = unified.help("-u or --unified[=N]: unified patch (default 3 lines of context).");
-    s.arg(ROOT, "unified", Kind::Many, unified);
-    let hidden = Attrs::flag().short("c").hidden(true);
-    s.arg(ROOT, "context_flag", Kind::Flag, hidden);
-    let context = Attrs::option().short("C").value_name("N");
-    let context = context.help("-c or --context[=N]: context diff (default 3 lines).");
-    s.arg(ROOT, "context", Kind::Many, context);
-    s.flag(ROOT, "ed", "e", "Write an ed script.");
-    s.flag(ROOT, "forward_ed", "f", "Write a forward ed script.");
-    s.flag(ROOT, "rcs", "n", "Write an RCS diff.");
-    s.flag(ROOT, "side_by_side", "y", "Show both files in columns.");
-    let width = Attrs::option().short("W").value_name("N");
-    let width = width.help("Use N columns (default 130).");
-    s.arg(ROOT, "width", Kind::Many, width);
-    s.flag(
-        ROOT,
-        "left_column",
-        "",
-        "Show only the left side for common lines.",
-    );
-    s.flag(
-        ROOT,
-        "suppress_common_lines",
-        "",
-        "Hide common lines in side-by-side output.",
-    );
-    let label = Attrs::option().short("L").value_name("TEXT");
-    let label = label.help("Replace one filename and timestamp. Repeat for both sides.");
-    s.arg(ROOT, "label", Kind::Many, label);
-    s.flag(ROOT, "brief", "q", "Report only whether files differ.");
-    s.flag(
-        ROOT,
-        "report_identical_files",
-        "s",
-        "Report identical files.",
-    );
-    s.flag(ROOT, "recursive", "r", "Recurse into subdirectories.");
-    s.flag(ROOT, "new_file", "N", "Compare missing files as empty.");
-    s.flag(
-        ROOT,
-        "no_dereference",
-        "",
-        "Compare symbolic links themselves.",
-    );
-    s.flag(ROOT, "text", "a", "Treat binary files as text.");
-    s.flag(
-        ROOT,
-        "minimal",
-        "d",
-        "Find a smallest set of changes, even on difficult inputs.",
-    );
-    s.flag(ROOT, "ignore_case", "i", "Ignore ASCII case.");
-    s.flag(ROOT, "ignore_all_space", "w", "Ignore all white space.");
-    s.flag(
-        ROOT,
-        "ignore_space_change",
-        "b",
-        "Ignore changes in the amount of white space.",
-    );
-    s.flag(
-        ROOT,
-        "ignore_trailing_space",
-        "Z",
-        "Ignore trailing white space.",
-    );
-    s.flag(
-        ROOT,
-        "ignore_blank_lines",
-        "B",
-        "Ignore changes containing only blank lines.",
-    );
-    s.flag(
-        ROOT,
-        "strip_trailing_cr",
-        "",
-        "Remove a carriage return immediately before a newline.",
-    );
-    s.flag(ROOT, "expand_tabs", "t", "Expand tabs in output.");
-    s.flag(
-        ROOT,
-        "initial_tab",
-        "T",
-        "Make tabs line up by prepending a tab.",
-    );
-    s.flag(
-        ROOT,
-        "suppress_blank_empty",
-        "",
-        "Omit the prefix space on blank context lines.",
-    );
-    let color = Attrs::option()
-        .default_missing("auto")
-        .choices(&["never", "always", "auto"]);
-    let color = color.help("Use --color[=WHEN]; bare --color detects a terminal.");
-    s.arg(ROOT, "color", Kind::Many, color);
-    s.flag(
-        ROOT,
-        "stat",
-        "",
-        "Count visible additions, deletions and unchanged lines.",
-    );
-    s.flag(ROOT, "apply", "", "Apply a unified PATCH to BASE.");
-    s.flag(
-        ROOT,
-        "check",
-        "",
-        "With --apply, only check whether the patch fits; exit 0, 1, or 2.",
-    );
-    let output = Attrs::option().short("o").value_name("FILE");
-    let output = output.help("Write the patched file here instead of stdout.");
-    s.arg(ROOT, "output", Kind::Many, output);
-    let files = Attrs::positional().value_name("FILE");
-    let files = files.help("Two files or directories. Use - for stdin.");
-    s.arg(ROOT, "files", Kind::Many, files);
-    s
+pub fn usage() -> Str {
+    match 'try_1: {
+        let _ = match heme_cli::parse_versioned::<Cli>("hdiff", VERSION, &vec![Str::lit("--help")])
+        {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(Str::new())
+    } {
+        Ok(v) => v,
+        Err(u) => u.message,
+    }
 }
 
-pub fn help() -> String {
-    spec().help(ROOT, HelpLevel::Long)
+pub(crate) fn arg_text(raw: &[u8]) -> Result<Str, Fault> {
+    Ok(bytes_to_str(raw).map_err(|_| Fault::Usage)?)
 }
 
-/// Adds one argument to the remembered switches, quoted for a shell when it has to be.
-fn remember(out: &mut Vec<u8>, token: &[u8]) {
-    out.push(b' ');
-    let special = |(i, b): (usize, &u8)| match b {
-        b'\t' | b'\n' | b'\r' | b'!' | b'"' | b'$' | b'&' | b'(' | b')' | b'*' | b';' | b'<'
-        | b'=' | b'>' | b'?' | b'[' | b'\\' | b'^' | b'`' | b'|' => true,
-        b'#' | b'~' => i == 0,
-        b'{' | b'}' => token.len() == 1,
-        _ => false,
-    };
-    let each = || token.iter().enumerate();
-    let apostrophe = token.contains(&b'\'');
-    let quotes = token.is_empty() || token.contains(&b' ') || each().any(special);
-    let double_ok = !each().any(|(i, b)| {
-        *b != b'\''
-            && *b != b' '
-            && (special((i, b)) || !(b' '..127).contains(b) || b"{}~#".contains(b))
-    });
-    if !quotes && !apostrophe {
-        out.extend_from_slice(token);
-    } else if apostrophe && double_ok {
-        out.push(b'"');
-        out.extend_from_slice(token);
-        out.push(b'"');
-    } else {
-        out.push(b'\'');
-        for b in token {
-            match b {
-                b'\'' => out.extend_from_slice(b"'\\''"),
-                b => out.push(*b),
+pub(crate) fn argument_error(err: &heme_cli::ParseError, args: &[Str]) -> Fault {
+    match err {
+        heme_cli::ParseError::UnknownFlag { flag, .. } => {
+            if flag.len() == 2 && flag.as_bytes()[1] != b'-' {
+                return Fault::Bad(rt::text(&[
+                    &"invalid option -- '",
+                    &rt::text::from_scalar(flag.as_bytes()[1] as u32),
+                    &"'",
+                ]));
+            }
+            for arg in args.iter() {
+                if arg.len() > flag.len()
+                    && arg.as_bytes()[flag.len()] == b'='
+                    && arg.starts_with(&**flag)
+                {
+                    return Fault::Bad(rt::text(&[&"unrecognized option '", &arg, &"'"]));
+                }
+            }
+            Fault::Bad(rt::text(&[&"unrecognized option '", &flag, &"'"]))
+        }
+        heme_cli::ParseError::MissingValue { flag, .. } => {
+            if flag.len() == 2 {
+                return Fault::Bad(rt::text(&[
+                    &"option requires an argument -- '",
+                    &rt::text::from_scalar(flag.as_bytes()[1] as u32),
+                    &"'",
+                ]));
+            }
+            Fault::Bad(rt::text(&[&"option '", &flag, &"' requires an argument"]))
+        }
+        heme_cli::ParseError::UnexpectedValue { flag, .. } => Fault::Bad(rt::text(&[
+            &"option '",
+            &flag,
+            &"' doesn't allow an argument",
+        ])),
+        heme_cli::ParseError::InvalidValue { flag, raw, .. } => {
+            if flag == "--color" {
+                Fault::Bad(rt::text(&[&"invalid color '", &raw, &"'"]))
+            } else {
+                Fault::Usage
             }
         }
-        out.push(b'\'');
+        _ => Fault::Usage,
     }
 }
 
-/// A count as GNU reads it: white space and a sign are allowed, and it stops at the largest value.
-fn number(s: &str, name: &str) -> Result<usize, Fault> {
-    let bad = || Fault::Bad(format!("invalid {name} '{s}'"));
-    let t = s.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
-    let (negative, digits) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    if digits.is_empty() && !s.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(bad());
+/// GNU uses the largest explicitly requested context; bare -u/-c request
+/// three. Clamp arbitrarily many decimal digits instead of overflowing.
+pub(crate) fn number(s: &str, name: &str) -> Result<u64, Fault> {
+    let mut at: u64 = 0;
+    while at < s.len() as u64
+        && (s.as_bytes()[at as usize] == b' '
+            || (s.as_bytes()[at as usize] >= 9 && s.as_bytes()[at as usize] <= 13))
+    {
+        at += 1;
     }
-    let n = digits.bytes().fold(0usize, |n, b| {
-        n.saturating_mul(10).saturating_add(usize::from(b - b'0'))
-    });
+    let negative = at < s.len() as u64 && s.as_bytes()[at as usize] == b'-';
+    if at < s.len() as u64 && (negative || s.as_bytes()[at as usize] == b'+') {
+        at += 1;
+    }
+    if at > 0 && at == s.len() as u64 {
+        return Err(Fault::Bad(rt::text(&[&"invalid ", &name, &" '", &s, &"'"])));
+    }
+    let mut n: u64 = 0;
+    while at < s.len() as u64 {
+        let c = s.as_bytes()[at as usize];
+        if c < b'0' || c > b'9' {
+            return Err(Fault::Bad(rt::text(&[&"invalid ", &name, &" '", &s, &"'"])));
+        }
+        let digit = (c - b'0') as u64;
+        n = if n > (u64::MAX - digit) / 10 {
+            u64::MAX
+        } else {
+            n * 10 + digit
+        };
+        at += 1;
+    }
     if negative && n != 0 {
-        Err(bad())
-    } else {
-        Ok(n)
+        return Err(Fault::Bad(rt::text(&[&"invalid ", &name, &" '", &s, &"'"])));
     }
+    Ok(n)
 }
 
-/// What the raw scan takes out before the matcher runs.
-struct Scan<'a> {
-    words: &'a [Vec<u8>],
-    o: Options,
-    args: Vec<String>,
-    /// The old `-NUM` spelling.
-    old_context: Option<usize>,
-}
-
-impl Scan<'_> {
-    /// Labels and output names may be any bytes; numbers go to the matcher.
-    fn value(&mut self, short: u8, v: &[u8]) -> Result<(), Fault> {
-        match short {
-            b'L' if self.o.labels.len() == 2 => return Err(Fault::TooManyLabels),
-            b'L' => self.o.labels.push(v.to_vec()),
-            b'o' => self.o.out = Some(v.to_vec()),
-            b'W' if v.is_empty() => return Err(Fault::Bad("invalid width ''".into())),
-            _ if v.is_empty() => self.args.push(format!("-{}0", char::from(short))),
-            _ => {
-                let v = std::str::from_utf8(v).map_err(|_| Fault::Usage)?;
-                self.args.push(format!("-{}{v}", char::from(short)));
-            }
+pub(crate) fn style(c: &Cli, o: &mut Options, old_context: Option<u64>) -> Result<(), Fault> {
+    let mut count: u64 = 0;
+    if c.normal {
+        count += 1;
+    }
+    if c.unified_flag || !c.unified.is_empty() {
+        o.style = Style::Unified;
+        count += 1;
+    }
+    if c.context_flag || !c.context.is_empty() {
+        o.style = Style::Context;
+        count += 1;
+    }
+    if c.ed {
+        o.style = Style::Ed;
+        count += 1;
+    }
+    if c.forward_ed {
+        o.style = Style::ForwardEd;
+        count += 1;
+    }
+    if c.rcs {
+        o.style = Style::Rcs;
+        count += 1;
+    }
+    if c.side_by_side {
+        o.style = Style::Columns;
+        count += 1;
+    }
+    if count > 1 {
+        return Err(Fault::Bad(Str::lit("conflicting output style options")));
+    }
+    let mut n: u64 = if c.unified_flag || c.context_flag {
+        3
+    } else {
+        0
+    };
+    for s in c.unified.iter() {
+        n = n.max(number(s, "context length")?);
+    }
+    for s in c.context.iter() {
+        n = n.max(number(s, "context length")?);
+    }
+    if matches!(o.style, Style::Unified | Style::Context) {
+        o.context = n;
+    }
+    if let Some(value) = old_context {
+        o.context = if c.unified.len() + c.context.len() > 0 {
+            n.max(value)
+        } else {
+            value
+        };
+    }
+    for s in c.width.iter() {
+        o.width = number(s, "width")?;
+        if o.width == 0 || (matches!(o.style, Style::Columns) && o.width > 2147483647) {
+            return Err(Fault::Bad(rt::text(&[&"invalid width '", &s, &"'"])));
         }
+    }
+    o.left_column = c.left_column;
+    o.suppress_common = c.suppress_common_lines;
+    Ok(())
+}
+
+pub(crate) fn set_options(c: &Cli, o: &mut Options, old_context: Option<u64>) -> Result<(), Fault> {
+    style(c, o, old_context)?;
+    o.comparison = heme_diff_lib::Options {
+        space: if c.ignore_all_space {
+            heme_diff_lib::Space::All
+        } else if c.ignore_space_change {
+            heme_diff_lib::Space::Change
+        } else if c.ignore_trailing_space {
+            heme_diff_lib::Space::Trailing
+        } else {
+            heme_diff_lib::Space::Exact
+        },
+        algorithm: if c.minimal {
+            heme_diff_lib::Algorithm::Minimal
+        } else {
+            heme_diff_lib::Algorithm::Standard
+        },
+        ignore_case: c.ignore_case,
+        ignore_blank: c.ignore_blank_lines,
+    };
+    o.presentation = heme_diff_lib::Presentation {
+        expand_tabs: c.expand_tabs,
+        initial_tab: c.initial_tab,
+        suppress_blank_empty: c.suppress_blank_empty,
+        color: false,
+    };
+    if !c.color.is_empty() {
+        o.color = c.color[c.color.len() - 1];
+    }
+    o.recursive = c.recursive;
+    o.new_file = c.new_file;
+    o.no_dereference = c.no_dereference;
+    o.brief = c.brief;
+    o.report_identical = c.report_identical_files;
+    o.text = c.text;
+    o.strip_cr = c.strip_trailing_cr;
+    o.stat = c.stat;
+    o.apply = c.apply;
+    o.check = c.check;
+    Ok(())
+}
+
+/// Remember original spellings for the `diff ...` line before each directory
+/// patch. Switch arguments use shell quoting; patch filenames use C quoting.
+pub(crate) fn remember(out: &mut Bytes, token: &[u8]) {
+    rt::push_byte(out, b' ');
+    let mut apostrophe = false;
+    let mut quotes = token.is_empty();
+    let mut double_ok = true;
+    for i in 0..token.len() as u64 {
+        let c = token[i as usize];
+        if c == 39 {
+            apostrophe = true;
+            continue;
+        }
+        if c == b' ' {
+            quotes = true;
+            continue;
+        }
+        let special = match c {
+            b'\t' | b'\n' | b'\r' | b'!' | b'"' | b'$' | b'&' | b'(' | b')' | b'*' | b';'
+            | b'<' | b'=' | b'>' | b'?' | b'[' | b'\\' | b'^' | b'`' | b'|' => true,
+            b'#' | b'~' => i == 0,
+            b'{' | b'}' => token.len() == 1,
+            _ => false,
+        };
+        if special {
+            quotes = true;
+        }
+        if special || c < b' ' || c >= 127 || c == b'{' || c == b'}' || c == b'~' || c == b'#' {
+            double_ok = false;
+        }
+    }
+    if !quotes && !apostrophe {
+        rt::push_bytes(out, token);
+        return;
+    }
+    if apostrophe && double_ok {
+        rt::push_byte(out, b'"');
+        rt::push_bytes(out, token);
+        rt::push_byte(out, b'"');
+        return;
+    }
+    rt::push_byte(out, 39);
+    for &c in token.iter() {
+        if c == 39 {
+            rt::push_bytes(out, "'\\''".as_bytes());
+        } else {
+            rt::push_byte(out, c);
+        }
+    }
+    rt::push_byte(out, 39);
+}
+
+/// hand: cli.matches_bytes keeps raw bytes only in slots that opt in (OsPath and
+/// cli.RawOperand fields, or cli.ArgOptions.raw_bytes / raw_pair_value on a hand-built spec),
+/// and cli has no -NUM context flags or switch capture for `remember`. Keep raw operands, -L
+/// and -o here; feed option syntax and scalar values to the derived CLI.
+pub(crate) fn take_value<'a>(
+    words: &'a Vec<Bytes>,
+    i: &mut u64,
+    token: &'a [u8],
+    pos: u64,
+) -> &'a [u8] {
+    if pos <= token.len() as u64 {
+        return &token[pos as usize..token.len()];
+    }
+    *i += 1;
+    &words[*i as usize]
+}
+
+pub(crate) fn record_value(
+    o: &mut Options,
+    short: u8,
+    value: &[u8],
+    args: &mut Vec<Str>,
+) -> Result<(), Fault> {
+    if short == b'L' {
+        let path = rt::OsPath::from_bytes(value);
+        if matches!(o.label_a, None) {
+            o.label_a = Some(path);
+            Ok(())
+        } else if matches!(o.label_b, None) {
+            o.label_b = Some(path);
+            Ok(())
+        } else {
+            Err(Fault::TooManyLabels)
+        }
+    } else if short == b'o' {
+        o.out = Some(rt::OsPath::from_bytes(value));
+        Ok(())
+    } else if value.is_empty() {
+        if short == b'W' {
+            return Err(Fault::Bad(Str::lit("invalid width ''")));
+        }
+        args.push(if short == b'U' {
+            Str::lit("-U0")
+        } else {
+            Str::lit("-C0")
+        });
+        Ok(())
+    } else {
+        args.push(rt::text(&[
+            &"-",
+            &rt::text::from_scalar(short as u32),
+            &arg_text(value)?,
+        ]));
         Ok(())
     }
+}
 
-    /// Reads the option at `i` and returns the index of the last word it used.
-    fn option(&mut self, mut i: usize) -> Result<usize, Fault> {
-        let words = self.words;
-        let raw = &words[i][..];
-        remember(&mut self.o.switches, raw);
-        if raw.starts_with(b"--") {
-            let eq = memchr::memchr(b'=', &raw[2..]).map_or(raw.len(), |e| e + 2);
-            let short = match &raw[..eq] {
-                b"--label" => b'L',
-                b"--output" => b'o',
-                b"--width" => b'W',
-                _ => 0,
-            };
-            match raw {
-                b"--unified" => self.args.push("-u".into()),
-                b"--context" => self.args.push("-c".into()),
-                b"--unified-flag" | b"--context-flag" => return Err(Fault::Usage),
-                _ if short != 0 && eq < raw.len() => self.value(short, &raw[eq + 1..])?,
-                _ if short != 0 && i + 1 < words.len() => {
-                    i += 1;
-                    remember(&mut self.o.switches, &words[i]);
-                    self.value(short, &words[i])?;
-                }
-                _ => {
-                    let raw = std::str::from_utf8(raw).map_err(|_| Fault::Usage)?;
-                    self.args.push(raw.into());
-                }
-            }
-            return Ok(i);
+pub(crate) fn long_value(name: &[u8]) -> Option<u8> {
+    if rt::bytes::eq(name, b"--label") {
+        return Some(b'L');
+    }
+    if rt::bytes::eq(name, b"--output") {
+        return Some(b'o');
+    }
+    if rt::bytes::eq(name, b"--width") {
+        return Some(b'W');
+    }
+    None
+}
+
+pub(crate) fn scan_options(
+    words: &Vec<Bytes>,
+    o: &mut Options,
+    args: &mut Vec<Str>,
+) -> Result<Option<u64>, Fault> {
+    let mut literal = false;
+    let mut old_context: Option<u64> = None;
+    let mut i: u64 = 0;
+    while i < words.len() as u64 {
+        let raw = &words[i as usize];
+        let n = raw.len() as u64;
+        if literal || n < 2 || raw[0] != b'-' {
+            o.operands.push(rt::OsPath::from_bytes(raw));
+            i += 1;
+            continue;
         }
-        let mut j = 1;
-        while j < raw.len() {
-            let k = raw[j];
-            j += 1;
-            match k {
-                b'L' | b'o' | b'U' | b'C' | b'W' => {
-                    if j < raw.len() {
-                        self.value(k, &raw[j..])?;
-                    } else if i + 1 < words.len() {
-                        i += 1;
-                        remember(&mut self.o.switches, &words[i]);
-                        self.value(k, &words[i])?;
-                    } else {
-                        self.args.push(format!("-{}", char::from(k)));
-                    }
-                    break;
+        remember(&mut o.switches, raw);
+        if rt::bytes::eq(raw, b"--") {
+            literal = true;
+        } else if rt::bytes::eq(raw, b"--unified") {
+            args.push(Str::lit("-u"));
+        } else if rt::bytes::eq(raw, b"--context") {
+            args.push(Str::lit("-c"));
+        } else if rt::bytes::eq(raw, b"--unified-flag") || rt::bytes::eq(raw, b"--context-flag") {
+            return Err(Fault::Usage);
+        } else if raw[1] == b'-' {
+            let eq = rt::bytes::find_byte(raw, 2, n, b'=');
+            if let Some(k) = long_value(&raw[..eq as usize])
+                && (eq < n || i + 1 < words.len() as u64)
+            {
+                let value = take_value(words, &mut i, raw, eq + 1);
+                if eq == n {
+                    remember(&mut o.switches, value);
                 }
-                b'0'..=b'9' => {
-                    let first = j - 1;
-                    while raw.get(j).is_some_and(u8::is_ascii_digit) {
+                record_value(o, k, value, args)?;
+            } else {
+                args.push(arg_text(raw)?);
+            }
+        } else {
+            let mut j: u64 = 1;
+            while j < n {
+                let k = raw[j as usize];
+                if k == b'L' || k == b'o' || k == b'U' || k == b'C' || k == b'W' {
+                    if j + 1 == n && i + 1 == words.len() as u64 {
+                        break;
+                    }
+                    let pos = if j + 1 < n { j + 1 } else { n + 1 };
+                    let value = take_value(words, &mut i, raw, pos);
+                    if pos > n {
+                        remember(&mut o.switches, value);
+                    }
+                    record_value(o, k, value, args)?;
+                    j = n;
+                } else if k >= b'0' && k <= b'9' {
+                    let first = j;
+                    while j < n && raw[j as usize] >= b'0' && raw[j as usize] <= b'9' {
                         j += 1;
                     }
-                    let digits = std::str::from_utf8(&raw[first..j]).map_err(|_| Fault::Usage)?;
-                    self.old_context = Some(number(digits, "context length")?);
+                    old_context = Some(number(
+                        &arg_text(&raw[first as usize..j as usize])?,
+                        "context length",
+                    )?);
+                } else {
+                    if k >= 128 {
+                        return Err(Fault::Usage);
+                    }
+                    args.push(if k == b'v' {
+                        Str::lit("-V")
+                    } else {
+                        rt::text(&[&"-", &rt::text::from_scalar(k as u32)])
+                    });
+                    j += 1;
                 }
-                128.. => return Err(Fault::Usage),
-                b'v' => self.args.push("-V".into()),
-                k => self.args.push(format!("-{}", char::from(k))),
             }
-        }
-        Ok(i)
-    }
-}
-
-/// GNU's wording for a mistake.
-fn describe(e: ParseError, args: &[String]) -> Fault {
-    let short = |flag: &str| match flag.as_bytes() {
-        [b'-', c] if *c != b'-' => Some(char::from(*c)),
-        _ => None,
-    };
-    Fault::Bad(match e {
-        ParseError::UnknownFlag { flag, .. } => match short(&flag) {
-            Some(c) => format!("invalid option -- '{c}'"),
-            None => {
-                // Show the word with its value.
-                let given = args.iter().find(|a| {
-                    let rest = a.strip_prefix(&flag[..]);
-                    rest.is_some_and(|r| r.starts_with('='))
-                });
-                format!("unrecognized option '{}'", given.unwrap_or(&flag))
+            if j < n {
+                args.push(rt::text(&[
+                    &"-",
+                    &rt::text::from_scalar(raw[j as usize] as u32),
+                ]));
             }
-        },
-        ParseError::MissingValue { flag, .. } => match short(&flag) {
-            Some(c) => format!("option requires an argument -- '{c}'"),
-            None => format!("option '{flag}' requires an argument"),
-        },
-        ParseError::UnexpectedValue { flag, .. } => {
-            format!("option '{flag}' doesn't allow an argument")
-        }
-        _ => return Fault::Usage,
-    })
-}
-
-fn wants_color(when: &str) -> Result<bool, Fault> {
-    let set = |name: &str| std::env::var_os(name).unwrap_or_default();
-    let forced = |name: &str| !set(name).is_empty() && set(name) != "0";
-    match when {
-        "never" => Ok(false),
-        "always" => Ok(true),
-        "auto" if !set("NO_COLOR").is_empty() => Ok(false),
-        "auto" if forced("FORCE_COLOR") || forced("CLICOLOR_FORCE") => Ok(true),
-        "auto" => Ok(set("CLICOLOR") != "0" && set("TERM") != "dumb" && sys::is_tty(sys::STDOUT)),
-        _ => Err(Fault::Bad(format!("invalid color '{when}'"))),
-    }
-}
-
-pub fn parse(words: &[Vec<u8>]) -> Result<Options, Fault> {
-    let mut s = Scan {
-        words,
-        o: Options::default(),
-        args: Vec::new(),
-        old_context: None,
-    };
-    let mut literal = false;
-    let mut i = 0;
-    while i < words.len() {
-        let w = &words[i];
-        if literal || w.len() < 2 || w[0] != b'-' {
-            s.o.operands.push(w.clone());
-        } else if w == b"--" {
-            remember(&mut s.o.switches, w);
-            literal = true;
-        } else {
-            i = s.option(i)?;
         }
         i += 1;
     }
-    let Scan {
-        mut o,
-        args,
-        old_context,
-        ..
-    } = s;
-    let spec = spec();
-    let m = spec.matches(&args).map_err(|u| match u.kind {
-        UsageKind::Version => Fault::Version(u.message),
-        UsageKind::Help(_) | UsageKind::Completion(_) => Fault::Help,
-        UsageKind::Error(e) => describe(e, &args),
-    })?;
-    for when in m.texts(ROOT, "color") {
-        o.look.color = wants_color(&when)?;
-    }
-    let (unified, context) = (m.texts(ROOT, "unified"), m.texts(ROOT, "context"));
-    let styles = [
-        (Style::Normal, m.has(ROOT, "normal")),
-        (
-            Style::Unified,
-            m.has(ROOT, "unified_flag") || !unified.is_empty(),
-        ),
-        (
-            Style::Context,
-            m.has(ROOT, "context_flag") || !context.is_empty(),
-        ),
-        (Style::Ed, m.has(ROOT, "ed")),
-        (Style::ForwardEd, m.has(ROOT, "forward_ed")),
-        (Style::Rcs, m.has(ROOT, "rcs")),
-        (Style::Columns, m.has(ROOT, "side_by_side")),
-    ];
-    let mut chosen = styles.iter().filter(|s| s.1);
-    o.style = chosen.next().map_or(Style::Normal, |s| s.0);
-    if chosen.next().is_some() {
-        return Err(Fault::Bad("conflicting output style options".into()));
-    }
-    // The largest context asked for counts; `-u` and `-c` ask for three.
-    let bare = m.has(ROOT, "unified_flag") || m.has(ROOT, "context_flag");
-    o.context = if bare { 3 } else { 0 };
-    for n in unified.iter().chain(&context) {
-        o.context = o.context.max(number(n, "context length")?);
-    }
-    if let Some(old) = old_context {
-        let explicit = unified.len() + context.len() > 0;
-        o.context = if explicit { o.context.max(old) } else { old };
-    }
-    o.width = 130;
-    for w in m.texts(ROOT, "width") {
-        o.width = number(&w, "width")?;
-        if o.width == 0 || o.style == Style::Columns && o.width > i32::MAX as usize {
-            return Err(Fault::Bad(format!("invalid width '{w}'")));
-        }
-    }
-    o.left_column = m.has(ROOT, "left_column");
-    o.suppress_common = m.has(ROOT, "suppress_common_lines");
-    o.rules = Rules {
-        space: if m.has(ROOT, "ignore_all_space") {
-            Space::All
-        } else if m.has(ROOT, "ignore_space_change") {
-            Space::Change
-        } else if m.has(ROOT, "ignore_trailing_space") {
-            Space::Trailing
-        } else {
-            Space::Exact
+    Ok(old_context)
+}
+
+pub fn parse_raw_words(words: &Vec<Bytes>) -> Result<Options, Fault> {
+    let mut o = Options {
+        switches: Bytes::new(),
+        style: Style::Normal,
+        context: 3,
+        width: 130,
+        left_column: false,
+        suppress_common: false,
+        comparison: heme_diff_lib::Options {
+            space: heme_diff_lib::Space::Exact,
+            ignore_case: false,
+            ignore_blank: false,
+            algorithm: heme_diff_lib::Algorithm::Standard,
         },
-        ignore_case: m.has(ROOT, "ignore_case"),
-        ignore_blank: m.has(ROOT, "ignore_blank_lines"),
-        minimal: m.has(ROOT, "minimal"),
+        presentation: heme_diff_lib::Presentation {
+            color: false,
+            expand_tabs: false,
+            initial_tab: false,
+            suppress_blank_empty: false,
+        },
+        color: ColorMode::Never,
+        label_a: None,
+        label_b: None,
+        brief: false,
+        report_identical: false,
+        recursive: false,
+        new_file: false,
+        no_dereference: false,
+        text: false,
+        strip_cr: false,
+        stat: false,
+        apply: false,
+        check: false,
+        out: None,
+        help: false,
+        version: false,
+        operands: Vec::new(),
     };
-    o.look.expand_tabs = m.has(ROOT, "expand_tabs");
-    o.look.initial_tab = m.has(ROOT, "initial_tab");
-    o.look.suppress_blank_empty = m.has(ROOT, "suppress_blank_empty");
-    o.recursive = m.has(ROOT, "recursive");
-    o.new_file = m.has(ROOT, "new_file");
-    o.no_dereference = m.has(ROOT, "no_dereference");
-    o.brief = m.has(ROOT, "brief");
-    o.report_identical = m.has(ROOT, "report_identical_files");
-    o.text = m.has(ROOT, "text");
-    o.strip_cr = m.has(ROOT, "strip_trailing_cr");
-    o.stat = m.has(ROOT, "stat");
-    o.apply = m.has(ROOT, "apply");
-    o.check = m.has(ROOT, "check");
+    let mut norm: Vec<Str> = Vec::new();
+    let old_context = scan_options(words, &mut o, &mut norm)?;
+    let c = match heme_cli::parse_versioned::<Cli>("hdiff", VERSION, &norm) {
+        Ok(v) => v,
+        Err(u) => match &u.kind {
+            heme_cli::UsageKind::Version => {
+                o.version = true;
+                return Ok(o);
+            }
+            heme_cli::UsageKind::Help(..) | heme_cli::UsageKind::Completion(..) => {
+                o.help = true;
+                return Ok(o);
+            }
+            heme_cli::UsageKind::Error(err) => return Err(argument_error(err, &norm)),
+        },
+    };
+    set_options(&c, &mut o, old_context)?;
     Ok(o)
 }
