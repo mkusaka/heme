@@ -1102,7 +1102,8 @@ pub fn wrap_sub_i64(a: i64, b: i64) -> i64 {
     (a as u64).wrapping_sub(b as u64) as i64
 }
 
-#[inline]
+// Always inlined: as a call of its own, `replace` on long text takes 1.20 times the time of Blood on x86-64 instead of 0.98.
+#[inline(always)]
 pub fn push_bounded(out: &mut Bytes, chunk: &[u8]) -> Result<(), Error> {
     check_tmp_fit(out.len() as u64, chunk.len() as u64)?;
     out.push_bytes(chunk);
