@@ -480,27 +480,27 @@ result and leave nothing behind for every length from 200 to 255 bytes, in ASCII
 `src/threads/handwritten` is the one large part of `std` that is written by hand. Blood's own runtime of threads (`rt/sync.blood`, `rt/blocking.blood`, `tasks.blood` and what is below them) was translated as well. It is in
 `src/threads/translated`, with its tests and models, behind the feature `made-pool`. `src/threads/README.md` describes both versions and has the commands.
 
-`hsort`, `hfd` and `hdu` as blood2rs writes them, `hgrep` by hand with its workers on this pool. Mean over the works of `benchmarks/workloads` and one small work for each tool, Blood = 1, hand-written / translated. Least of 20 rounds in
+`hsort`, `hfd` and `hdu` as blood2rs writes them, `hgrep` by hand with its workers on this pool. Mean over the works of `benchmarks/workloads` and one small work for each tool, Blood v0.0.25 = 1, hand-written / translated. Least of 20 rounds in
 turns for times, median for memory, median of three runs under `strace` for system calls. On x86-64 built with `target-cpu=x86-64-v3`. The output was the same.
 
 | System | Tool | Wall | CPU | Peak memory | System calls | Threads |
 | --- | --- | --- | --- | --- | --- | --- |
-| Linux x86-64, EPYC 9V45 | `hsort` | 0.93 / 0.94 | 0.95 / 0.95 | 0.93 / 0.96 | 0.80 / 0.89 | 0.87 / 1.00 |
-| | `hfd` | 0.91 / 0.91 | 0.91 / 0.92 | 0.84 / 0.89 | 0.98 / 0.98 | 0.84 / 1.00 |
-| | `hdu` | 0.89 / 0.92 | 0.90 / 0.92 | 0.85 / 0.92 | 0.96 / 0.97 | 0.80 / 1.00 |
-| | `hgrep` | 0.82 / 0.83 | 0.84 / 0.86 | 0.83 / 0.88 | 0.89 / 0.94 | 0.81 / 1.00 |
-| Linux ARM64, Neoverse-N2 | `hsort` | 0.92 / 0.93 | 0.93 / 0.93 | 0.94 / 0.97 | 0.83 / 0.89 | 0.87 / 1.00 |
-| | `hfd` | 0.91 / 0.92 | 0.92 / 0.93 | 0.80 / 0.85 | 0.98 / 0.99 | 0.84 / 1.00 |
-| | `hdu` | 0.92 / 0.94 | 0.93 / 0.96 | 0.85 / 0.91 | 0.96 / 0.97 | 0.80 / 1.00 |
-| | `hgrep` | 0.78 / 0.79 | 0.78 / 0.79 | 0.76 / 0.80 | 0.90 / 0.94 | 0.81 / 1.00 |
-| macOS ARM64, Apple M1 | `hsort` | 0.98 / 0.99 | 0.92 / 0.94 | 0.93 / 0.95 | - | - |
-| | `hfd` | 1.05 / 1.00 | 1.01 / 0.98 | 0.76 / 0.80 | - | - |
-| | `hdu` | 0.93 / 0.97 | 0.94 / 0.97 | 0.80 / 0.84 | - | - |
-| | `hgrep` | 0.88 / 0.94 | 0.85 / 0.91 | 0.75 / 0.79 | - | - |
+| Linux x86-64, Xeon 6975P-C | `hsort` | 0.98 / 0.99 | 1.00 / 1.00 | 0.93 / 0.95 | 0.78 / 0.88 | 0.87 / 1.00 |
+| | `hfd` | 0.92 / 0.93 | 0.98 / 0.98 | 0.85 / 0.90 | 0.98 / 0.98 | 0.84 / 1.00 |
+| | `hdu` | 0.93 / 0.95 | 0.93 / 0.96 | 0.89 / 0.95 | 0.96 / 0.96 | 0.80 / 1.00 |
+| | `hgrep` | 0.92 / 0.93 | 0.94 / 0.95 | 0.85 / 0.90 | 0.88 / 0.92 | 0.81 / 1.00 |
+| Linux ARM64, Neoverse-N2 | `hsort` | 0.94 / 0.96 | 0.94 / 0.95 | 0.94 / 0.96 | 0.83 / 0.87 | 0.87 / 1.00 |
+| | `hfd` | 0.94 / 0.95 | 0.95 / 0.95 | 0.81 / 0.87 | 0.98 / 0.98 | 0.84 / 1.00 |
+| | `hdu` | 0.94 / 0.96 | 0.94 / 0.96 | 0.84 / 0.92 | 0.96 / 0.97 | 0.80 / 1.00 |
+| | `hgrep` | 0.86 / 0.88 | 0.85 / 0.87 | 0.80 / 0.84 | 0.90 / 0.94 | 0.81 / 1.00 |
+| macOS ARM64, Apple M1 | `hsort` | 0.99 / 0.96 | 0.99 / 0.97 | 0.94 / 0.95 | - | - |
+| | `hfd` | 0.98 / 0.97 | 0.97 / 1.01 | 0.79 / 0.83 | - | - |
+| | `hdu` | 0.99 / 0.99 | 1.01 / 1.01 | 0.81 / 0.85 | - | - |
+| | `hgrep` | 0.96 / 0.93 | 0.95 / 0.92 | 0.79 / 0.83 | - | - |
 
-- On Linux the translated pool takes 0 to 3 % more wall time in the mean of a tool. The macOS machine is a virtual one with 3 CPUs and a load of 24, where the same work varied by 20 %, so that no difference can be told.
+- On Linux the translated pool takes 0 to 3 % more wall time in the mean of a tool. The macOS machine is a virtual one with 3 CPUs, where the same work varied by 20 %, so that no difference can be told.
 - It takes one thread more and about 0.3 MiB.
-- Works of 1 to 3 ms on Linux, by the median: `hsort` and `hfd` take 1 % less to 3 % more with the translated pool, `hgrep` 5 % more, `hdu` 8 to 10 % more, which is 0.12 ms.
+- Works of 1 to 3 ms on Linux, by the median: in two runs on each system `hsort` and `hfd` take 1 % less to 4 % more with the translated pool, `hgrep` 5 to 7 % more, `hdu` 3 to 10 % more, which is 0.12 ms at most.
 - Works that are only forks and joins turn out otherwise. With tiny jobs, or scopes inside of jobs, the translated pool needs 32 to 57 % of the time of the hand-written one. None of these tools does that.
 
 ### Why the translation was slower at first
@@ -526,13 +526,13 @@ of, only this thread can see it and let another one run the jobs that wait. The 
 
 ### What it would take to use the translation
 
-- The recovery after a trap: 66 functions, 1,581 lines of Blood, and 88 upstream tests that need it. The translation stops there with a message.
+- The recovery after a trap: 66 functions, 1,581 lines of Blood v0.0.23, what v0.0.25 has added to them, and 92 upstream tests that need it. The translation stops there with a message.
 - A lifetime for `CancelToken`. In the translation it is an address that must not outlive its scope, and only Blood's compiler checks that.
 - 398 blocks of `unsafe` where there are 15 now.
 
 ### Checks of the translation
 
-436 ported tests on Linux x86-64, Linux ARM64 and macOS; 4 more are ignored, three because they need the recovery. 54 models with loom, which find all of 24 versions with one mistake. ThreadSanitizer had no report before the changes by
+439 ported tests on Linux x86-64, Linux ARM64 and macOS; 4 more are ignored, three because they need the recovery. 54 models with loom, which find all of 24 versions with one mistake. ThreadSanitizer had no report before the changes by
 hand that save time. Miri ran all tests before the changes by hand, and the 68 about scopes, places and the rescue thread after them. Of all, 54 cannot run there and 12 are too slow or depend on time. One still stops at the place in a scope
 that is waited for as the lower half of a 64-bit atomic: Heme now reads all 64 bits, but the `futex` call looks at 32, and Miri counts that as an access of another size. The rest pass. The other tests of heme-rt pass on the translation as
 well, but one that counts open files fails now and then on Linux, probably because of one that the pool's own thread has open for a moment.

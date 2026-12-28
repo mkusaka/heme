@@ -575,7 +575,10 @@ pub fn telemetry_read_small(path: impl std::ops::Deref<Target = str>) -> Str {
         })
         .open(&*path);
     if let Ok(f) = file {
-        let _ = f.take(TELEMETRY_READ_MAX).read_to_end(&mut text);
+        // What was read before a read failed does not count.
+        if f.take(TELEMETRY_READ_MAX).read_to_end(&mut text).is_err() {
+            text.clear();
+        }
     }
     Str::from(String::from_utf8_lossy(&text).into_owned())
 }

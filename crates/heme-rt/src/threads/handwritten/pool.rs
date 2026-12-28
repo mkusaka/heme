@@ -487,11 +487,19 @@ fn slots(cpus: u64) -> u64 {
     };
     #[cfg(target_os = "linux")]
     let pids = (cgroup_files("pids.max").iter())
-        .filter_map(|l| l.trim().parse().ok())
+        .filter_map(|l| pids_max(l))
         .min();
     #[cfg(not(target_os = "linux"))]
     let pids = None;
     budget_slots(cpus, processes, pids)
+}
+
+/// `pids_max_parse`: digits, then blanks and nothing else. `max` and `0` are no limit.
+#[cfg(any(target_os = "linux", test))]
+fn pids_max(text: &str) -> Option<u64> {
+    let digits = text.trim_end_matches([' ', '\t', '\n', '\r']);
+    let all = digits.bytes().all(|b| b.is_ascii_digit());
+    all.then(|| digits.parse().ok())?.filter(|n| *n != 0)
 }
 
 /// The arithmetic of [`slots`]: a quarter of a finite limit at most, and two threads left over.
@@ -925,6 +933,36 @@ mod tests {
         assert_eq!(budget_slots(10, Some(400), Some(40)), 8);
         assert_eq!(budget_slots(10, Some(20), None), 5);
         assert_eq!(budget_slots(10, None, Some(1)), 1);
+    }
+
+    #[test]
+    fn pids_max_parse_rejects_trailing_junk_overflow_signs_and_embedded_nul() {
+        for (text, want) in [
+            ("1024", Some(1024)),
+            ("1024  \t\r\n", Some(1024)),
+            ("18446744073709551615\n", Some(u64::MAX)),
+        ] {
+            assert_eq!(pids_max(text), want, "{text:?}");
+        }
+        for text in [
+            "18446744073709551616\n",
+            "max\n",
+            "max1",
+            "",
+            "   \n",
+            "0\n",
+            "-1\n",
+            "+12\n",
+            " 12\n",
+            "123abc\n",
+            "123 456\n",
+            "123\njunk",
+            "123\0\n",
+            "123\x0b",
+            "123\x0c",
+        ] {
+            assert_eq!(pids_max(text), None, "{text:?}");
+        }
     }
 
     /// Runs the test `name` again in a process with `tokens` tokens, where nothing else uses the

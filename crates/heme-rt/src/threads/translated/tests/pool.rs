@@ -1381,6 +1381,7 @@ pub(crate) fn under_spawn_fresh_pool() -> u64 {
             .store(0, rt::sync::Ordering::Relaxed);
         pool_st(pool_at(POOL_RESPAWN_PENDING_W_OFF), 0);
         pool_st(pool_at(POOL_SLOT0_ACTIVE_OFF), 0);
+        pool_st(pool_at(POOL_EXT_ACTIVE_OFF), 0);
         pool_at(POOL_SPAWN_LOCK_OFF)
             .r32()
             .store(0, rt::sync::Ordering::Relaxed);
@@ -8306,7 +8307,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8347,7 +8347,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8388,7 +8387,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8427,7 +8425,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8466,7 +8463,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8504,7 +8500,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8548,7 +8543,6 @@ fn pool_run_on_exec_freezes_raw_inline_and_spilled_job_cell_words_before_filteri
                                 e2: 0,
                                 e3: 0,
                                 e4: 0,
-                                migrated: false,
                             },
                             1,
                             0,
@@ -8691,13 +8685,13 @@ fn pool_inj_take_batch_on_enforces_scope_meta_tombstone_slot0_claim_guards_and_t
                                             && pool_ld(d1.word(DQ_BOTTOM)) == 2
                                     );
                                     // SAFETY: the number is a slot of a ring. the word holds only a ring that `pool_ring_alloc` mapped, or 0, and a ring that was published is never given back.
-                                    assert!(
-                                        pool_read(unsafe { Slot::at(d1_ring) }).migrated
-                                            && pool_read(Slot::within(
-                                                unsafe { Ring::at(d1_ring) }.part(64, Slot::BYTES)
-                                            ))
-                                            .migrated
-                                    );
+                                    let one = pool_read(unsafe { Slot::at(d1_ring) });
+                                    let two = pool_read(Slot::within(
+                                        // SAFETY: as above.
+                                        unsafe { Ring::at(d1_ring) }.part(64, Slot::BYTES),
+                                    ));
+                                    assert_eq!((one.code, one.live), (101, live_a));
+                                    assert_eq!((two.code, two.live), (102, live_a));
                                     assert_eq!(pool_inj_take_on(page, 0, 0, 0).code, 200);
                                     // 2. Empty tombstone stops batch migration without skipping past it.
                                     d1.w64(DQ_BOTTOM).set(0);
@@ -8895,7 +8889,6 @@ fn pool_inj_take_batch_on_enforces_scope_meta_tombstone_slot0_claim_guards_and_t
                                                     live: live_run,
                                                     pay: jpay,
                                                     tag: 0,
-                                                    migrated: true,
                                                     e0,
                                                     e1,
                                                     e2,
@@ -12867,4 +12860,160 @@ fn par_map_and_all_under_a_held_mutex_or_semaphore_never_run_unrelated_jobs_when
         held_lock_run_child(HeldLockKind::Semaphore_, HeldRunMode::Stress),
         0
     );
+}
+
+/// "pids_max_parse rejects trailing junk, overflow, signs, and embedded NUL"
+#[test]
+fn pids_max_parse_rejects_trailing_junk_overflow_signs_and_embedded_nul() {
+    let cases: [(&[u8], u64); 26] = [
+        (b"1024", 1024),
+        (b"1024\n", 1024),
+        (b"1024\r\n", 1024),
+        (b"1024  \t\r\n", 1024),
+        (b"18446744073709551615\n", u64::MAX),
+        (b"18446744073709551616\n", 0),
+        (b"99999999999999999999999\n", 0),
+        (b"max", 0),
+        (b"max\n", 0),
+        (b"max1", 0),
+        (b"maximum\n", 0),
+        (b"", 0),
+        (b"\n", 0),
+        (b"   \n", 0),
+        (b"0", 0),
+        (b"0\n", 0),
+        (b"-1\n", 0),
+        (b"+12\n", 0),
+        (b" 12\n", 0),
+        (b"123abc", 0),
+        (b"123abc\n", 0),
+        (b"123 456\n", 0),
+        (b"123\njunk", 0),
+        (b"123\0", 0),
+        (b"123\0\n", 0),
+        (b"123\n\0", 0),
+    ];
+    for (text, want) in cases {
+        assert_eq!(
+            pids_max_parse(text),
+            want,
+            "{:?}",
+            text.escape_ascii().to_string()
+        );
+    }
+    assert_eq!(pids_max_parse(b"123\x0b"), 0);
+    assert_eq!(pids_max_parse(b"123\x0c"), 0);
+
+    // A malformed leaf pids.max with trailing junk must not mask a valid ancestor limit.
+    let (pids, quota, _, _, _, _, _, opens, closes) = cgroup_probe_with_fixture(
+        vec![
+            cgroup_ok_entry("/proc/self/cgroup", "0::/team/leaf\n"),
+            cgroup_ok_entry(
+                "/proc/self/mountinfo",
+                "31 25 0:26 / /cg/m rw - cgroup2 cgroup2 rw\n",
+            ),
+            cgroup_ok_entry("/cg/m/team/leaf/pids.max", "12abc\n"),
+            cgroup_ok_entry("/cg/m/team/pids.max", "64\n"),
+        ],
+        CgroupProbe::PidsOnly,
+    );
+    assert_eq!((pids, quota, opens), (64, 0, closes));
+}
+
+/// "POOL_EXT_ACTIVE_OFF tracks off-pool helpers and worker local pops record exec_live". Without what it asks of the recovery (`unwind_*`), and
+/// without `job_forked_inline`, which belongs to the numbers of jobs. Neither is translated.
+#[test]
+fn pool_ext_active_off_tracks_off_pool_helpers_and_worker_local_pops_record_exec_live() {
+    assert_eq!(POOL_EXT_ACTIVE_OFF, 47232);
+    assert_eq!(POOL_EXT_ACTIVE_OFF & 127, 0);
+    const { assert!(POOL_EXT_ACTIVE_OFF >= POOL_HOOK_OFF + 128) };
+    const { assert!(POOL_EXT_ACTIVE_OFF + 128 <= POOL_PAGE_BYTES) };
+    assert_eq!(POOL_INLINE_SLOT, POOL_MAX_SLOTS + 1);
+    assert_ne!(POOL_INLINE_SLOT, BLOCKING_ENTRY_ARG);
+    let status = rt::test::run_child(|| {
+        let at = unwind_zero_buf(POOL_PAGE_BYTES);
+        // SAFETY: the buffer is as large as a page of the pool, has only zeroes, and is never given back.
+        let page = unsafe { Page::at(at) };
+        // SAFETY: the words that the test makes are never given back.
+        let word = |at: u64| unsafe { Word::at(at) };
+        let read = |at: u64| word(at).r64().load(rt::sync::Ordering::Acquire);
+        let ext = || {
+            page.w64(POOL_EXT_ACTIVE_OFF)
+                .load(rt::sync::Ordering::Acquire)
+        };
+        let epoch = || {
+            page.w64(POOL_WAKE_EPOCH_OFF)
+                .load(rt::sync::Ordering::Acquire)
+        };
+        page.w32(POOL_STATE_OFF)
+            .store(POOL_RUNNING, rt::sync::Ordering::Release);
+        page.w64(POOL_WIDTH_OFF)
+            .store(2, rt::sync::Ordering::Release);
+        page.w64(POOL_SPAWNED_OFF)
+            .store(2, rt::sync::Ordering::Release);
+        page.w64(POOL_UNWINDING_OFF)
+            .store(1, rt::sync::Ordering::SeqCst);
+        os::tls_set(TLS_POOL_RUN_HEAD, 0);
+
+        // 1. Off-pool enter/leave brackets POOL_EXT_ACTIVE_OFF and bumps wake epoch.
+        let ep0 = epoch();
+        assert_eq!(pool_enter_claim_on(page, POOL_MAX_SLOTS, false), 0);
+        assert_eq!((ext(), epoch()), (1, ep0 + 1));
+        let _ = pool_enter_claim_on(page, POOL_MAX_SLOTS, false);
+        pool_leave_exec_on(page, POOL_MAX_SLOTS, 0);
+        assert_eq!(ext(), 1);
+        pool_leave_exec_on(page, POOL_MAX_SLOTS, 0);
+        assert_eq!(ext(), 0);
+        // Saturates at zero.
+        pool_leave_exec_on(page, POOL_MAX_SLOTS, 0);
+        assert_eq!(ext(), 0);
+
+        // 3. pool_run_inline records POOL_INLINE_SLOT without modifying POOL_EXT_ACTIVE_OFF.
+        os::root(ROOT_POOL_PAGE).store(at, rt::sync::Ordering::Release);
+        let seen_slot = unwind_zero_buf(8);
+        let live_inl = unwind_zero_buf(8);
+        word(live_inl).r64().store(1, rt::sync::Ordering::Release);
+        let (code, env, pay) = os::parts(Box::leak(Box::new(move || {
+            let f = os::tls_get(TLS_POOL_RUN_HEAD);
+            word(seen_slot)
+                .r64()
+                .store(read(f + RUN_FRAME_SLOT), rt::sync::Ordering::Release);
+        })));
+        pool_run_inline(live_inl, code, env, pay);
+        assert_eq!(read(seen_slot), POOL_INLINE_SLOT);
+        assert_eq!(ext(), 0);
+        assert_eq!(read(live_inl) & LIVE_COUNT, 0);
+
+        // 4. Non-migrated local pop on me = 1 records exec_live and bumps DQ_HELP.
+        let d1 = page_deque_at(page, 1);
+        let d1_ring = unwind_zero_buf(RING_SLOTS << 6);
+        d1.w64(DQ_RING).set(d1_ring);
+        let _ = pool_mark_bit(page.word(POOL_P_MASK_OFF), 1, true);
+        let seen = unwind_zero_buf(16);
+        let live_run = unwind_zero_buf(8);
+        word(live_run).r64().store(1, rt::sync::Ordering::Release);
+        // SAFETY: the first slot of the ring that the test made.
+        p3_put_job(unsafe { Slot::at(d1_ring) }, live_run, move || {
+            let live = page_exec_live_at(page, 1, 0)
+                .r64()
+                .load(rt::sync::Ordering::Acquire);
+            word(seen).r64().store(live, rt::sync::Ordering::Release);
+            word(seen + 8)
+                .r64()
+                .store(pool_ld(d1.word(DQ_HELP)), rt::sync::Ordering::Release);
+        });
+        d1.w64(DQ_BOTTOM).store(1, rt::sync::Ordering::Release);
+        assert!(pool_pop_run_on(page, 1, d1, false, true));
+        assert_eq!((read(seen), read(seen + 8)), (live_run, 1));
+        assert_eq!(
+            page_exec_live_at(page, 1, 0)
+                .r64()
+                .load(rt::sync::Ordering::Acquire),
+            0
+        );
+        assert_eq!(pool_ld(d1.word(DQ_HELP)), 0);
+        assert_eq!(read(live_run) & LIVE_COUNT, 0);
+        r5_child_exit(0);
+    });
+    assert_eq!(status.ok(), Some(0));
 }

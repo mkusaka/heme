@@ -39,7 +39,13 @@ RUSTFLAGS='--cfg loom' LOOM_MAX_PREEMPTIONS=3 cargo nextest run -p heme-rt --fea
 
 ### What it cannot do
 
-- **Go on after a trap in a job.** Blood can clean up after one when its runtime is a guest in another program. That part, 66 functions, is not translated, and 88 upstream tests wait for it. A path that leads there ends the process with
+- **Go on after a trap in a job.** Blood can clean up after one when its runtime is a guest in another program. That part, 66 functions, is not translated, and 92 upstream tests wait for it. A path that leads there ends the process with
   `heme-rt: ... is not translated`. A panic of a task goes on in the owner of the scope, as with the other version.
+- **What v0.0.25 of Blood has added to that part.** The rest of this directory is on v0.0.25.
+  - Marks on the queue for all threads and on the table of scopes while they change (`INJ_DIRTY_OFF`, `SCOPE_META_DIRTY_OFF`). Only the recovery reads them: it ends the process when a trap came in the middle.
+  - `unwind_pool_quiesced_meta_ok` asks for `POOL_EXT_ACTIVE_OFF`, which is counted here, and frames of runs above the target depth are taken down first.
+  - `unwind_cleanup_pop` and `unwind_cleanups` end the process at a circle in their list and after 4,096 steps.
+  - Words of a thread that are cleared (`tls_clear_dispatch_words`), and a second trap while the start of a blocking thread is taken back, which ends the process (`blocking_spawn_guarded`).
+  - Locks that are taken and entered for the recovery in one step (`mutex_lock_linked` and others). Here nothing is entered.
 - **Check the life of a `CancelToken`.** Here it is the address of a scope, as in Blood, and using it after the scope has closed is undefined. Blood's compiler finds that, Rust's does not. The token of `handwritten` can be kept.
 - `term_wake_open_and_term_wake_close_serialize_..`, a test of `heme-rt`, fails now and then on Linux with this version. It counts the open files of the process, and the rescue thread opens one for a moment.

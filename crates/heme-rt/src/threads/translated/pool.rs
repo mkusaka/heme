@@ -205,12 +205,20 @@ pub(crate) const POOL_UNWINDING_OFF: u64 = 46976;
 pub(crate) const POOL_WAKE_EPOCH_OFF: u64 = 46984;
 
 /// Function pointer for `@c_fn("blood_rt_pool_hook")` on its own cold 128-byte line past
-/// `POOL_UNWINDING_OFF + 128 = 47104` (`47104..49152`, inside `POOL_PAGE_BYTES = 49152`).
+/// `POOL_UNWINDING_OFF + 128 = 47104` (`47104..47232`, inside `POOL_PAGE_BYTES = 49152`).
 /// Written strictly once in [[pool_page]] before the `AcqRel` CAS publishing `ROOT_POOL_PAGE`
 /// and never overwritten by [[pool_start_init_body]]. Lets [[enter_blocking]] and [[exit_blocking]]
 /// dispatch into the pool runtime indirectly without pulling the pool/clotmon/pthread closure into
 /// single-threaded binaries that never call [[pool_page]].
 pub(crate) const POOL_HOOK_OFF: u64 = 47104;
+
+/// Nesting count of active claim/execution scopes on off-pool helpers (`me >= POOL_MAX_SLOTS`),
+/// isolated on its own 128-byte cache line (`47232..47360`, inside `POOL_PAGE_BYTES = 49152`).
+pub(crate) const POOL_EXT_ACTIVE_OFF: u64 = 47232;
+
+/// Sentinel `PoolRunFrame.slot` for [[pool_run_inline]], which does not enter
+/// [[pool_enter_claim_on]] and therefore must not decrement [[POOL_EXT_ACTIVE_OFF]] on unwind.
+pub(crate) const POOL_INLINE_SLOT: u64 = POOL_MAX_SLOTS + 1;
 
 /// Advances `POOL_WAKE_EPOCH_OFF` (`SeqCst`) whenever an unwind quiescence scan is active.
 /// Every in-pool waiter calls this on return from park (after clearing its parked bit, before
@@ -299,7 +307,7 @@ pub(crate) const POOL_AWAKE_CPU_NS: u64 = 2_000_000;
 pub(crate) const POOL_INJ_POLL_TICK: u64 = 61;
 
 /// Maximum extra same-scope jobs [[pool_inj_take_batch_on]] moves into an idle detached worker's
-/// empty stamped deque under one `INJ_LOCK_OFF` hold (marked with [[JOB_PAY_MIGRATED_BIT]]).
+/// empty stamped deque under one `INJ_LOCK_OFF` hold.
 pub(crate) const INJ_BATCH_MAX: u64 = 64;
 
 pub(crate) const SPILL_BATCH_MAX: u64 = 128;
@@ -542,12 +550,6 @@ pub const JOB_ENV: u64 = 24;
 pub const JOB_INLINE: u64 = 40;
 
 pub const JOB_PAY_BYTES_MASK: u64 = 0x7FFF_FFFF;
-
-/// Bit 31 of `JOB_PAY`: set on jobs migrated into a detached worker's deque by
-/// [[pool_inj_take_batch_on]] so [[pool_pop_run_on]] tracks their `live` in `page_exec_live_at`
-/// (or `DQ_DEEP_EXEC`) via [[pool_exec_claimed_with_wake_on]] instead of skipping it at
-/// `HELP_DEPTH_MAX`.
-pub(crate) const JOB_PAY_MIGRATED_BIT: u64 = 0x8000_0000;
 
 pub const JOB_ROOT_SLOT0_TAG: u32 = 1;
 
@@ -1369,7 +1371,6 @@ pub(crate) struct PoolJob {
     pub live: u64,
     pub pay: u64,
     pub tag: u32,
-    pub migrated: bool,
     pub e0: u64,
     pub e1: u64,
     pub e2: u64,
@@ -1545,15 +1546,8 @@ pub(crate) fn worker_ctx_claim(
 }
 
 #[inline]
-pub(crate) fn job_pack_pay_migrated(pay: u64, tag: u32, migrated: bool) -> u64 {
-    (pay & JOB_PAY_BYTES_MASK)
-        | (if migrated { JOB_PAY_MIGRATED_BIT } else { 0 })
-        | ((tag as u64) << 32u64)
-}
-
-#[inline]
 pub(crate) fn job_pack_pay(pay: u64, tag: u32) -> u64 {
-    job_pack_pay_migrated(pay, tag, false)
+    (pay & JOB_PAY_BYTES_MASK) | ((tag as u64) << 32)
 }
 
 #[inline]
@@ -1609,7 +1603,6 @@ pub(crate) fn pool_read(s: Slot) -> PoolJob {
         live: pool_ld(s.word(JOB_LIVE)),
         pay,
         tag: job_pay_tag(raw_pay),
-        migrated: (raw_pay & JOB_PAY_MIGRATED_BIT) != 0,
         e0: if pay > 0 {
             s.w64(JOB_ENV).load(rt::sync::Ordering::Relaxed)
         } else {
@@ -2344,14 +2337,19 @@ pub(crate) fn cgroup_member_limit(mk: u8, mi: &[u8], line: &[u8]) -> u64 {
     { cgroup_pids_for(mi, kind, &line[ps as usize..pe as usize]) }
 }
 
-/// `pids.max`'s value: a decimal count, or `0` for `max` and anything unparsable.
+/// `pids.max`'s value: a decimal count with optional trailing ASCII blanks (`' '`, `'\t'`,
+/// `'\n'`, `'\r'`), or `0` for `max` and anything unparsable (including trailing junk).
 pub fn pids_max_parse(text: &[u8]) -> u64 {
     let mut at: u64 = 0;
-    match rt::bytes::parse_u64(text, 10, &mut at) {
+    let value: u64 = match rt::bytes::parse_u64(text, 10, &mut at) {
         Ok(v) => v,
-        Err(rt::OneOf2::A(Malformed { .. })) => 0,
-        Err(rt::OneOf2::B(Overflow {})) => 0,
+        Err(rt::OneOf2::A(Malformed { .. })) => return 0,
+        Err(rt::OneOf2::B(Overflow {})) => return 0,
+    };
+    while at < text.len() as u64 && matches!(text[at as usize], b' ' | b'\t' | b'\n' | b'\r') {
+        at += 1;
     }
+    if at == text.len() as u64 { value } else { 0 }
 }
 
 /// `cpu.max`'s finite `(quota_us, period_us)` pair (defaulting missing period to `100_000 us`),
@@ -6825,6 +6823,7 @@ pub(crate) fn pool_start_init_body(
     };
     let want: u64 = pool_initial_want(cpus, limit, quota_cpus, eff_budget, cap);
     pool_st(page.word(POOL_SLOT0_ACTIVE_OFF), 0);
+    pool_st(page.word(POOL_EXT_ACTIVE_OFF), 0);
     pool_st(page.word(POOL_IOSLOT_BIND_OFF), 0);
     pool_st(page.word(POOL_IOSLOT_READY_OFF), 0);
     pool_st(page.word(POOL_IOSLOT_PARKED_OFF), 0);
@@ -7768,7 +7767,6 @@ pub(crate) fn pool_steal_take_on(v: Dq) -> PoolJob {
         e2: 0,
         e3: 0,
         e4: 0,
-        migrated: false,
     };
     // SAFETY: the word holds only a ring that `pool_ring_alloc` mapped, or 0, and a ring that was published is never given back.
     let ring: Ring = unsafe { Ring::at(v.w64(DQ_RING).get()) };
@@ -9385,6 +9383,10 @@ pub(crate) fn pool_enter_claim_on(page: Page, me: u64, top: bool) -> u64 {
         }
         return prev_busy;
     }
+    let _ = page
+        .w64(POOL_EXT_ACTIVE_OFF)
+        .fetch_add(1, rt::sync::Ordering::SeqCst);
+    pool_unwind_note_wake(page);
     0
 }
 
@@ -9406,6 +9408,8 @@ pub(crate) fn pool_leave_exec_on(page: Page, me: u64, prev_busy: u64) {
         page_deque_at(page, me)
             .w64(DQ_BUSY)
             .store(prev_busy, rt::sync::Ordering::SeqCst);
+    } else {
+        atomic_dec_sat_seqcst(page.word(POOL_EXT_ACTIVE_OFF));
     }
 }
 
@@ -9664,26 +9668,6 @@ pub(crate) fn pool_wait_local(page: Page, d: Dq, live: u64, cell: u64, help: Wai
             || !pool_carriers_full(page))
 }
 
-/// Runs a locally popped job carrying [[JOB_PAY_MIGRATED_BIT]] while recording `job.live` in
-/// `page_exec_live_at` / `DQ_DEEP_EXEC` (and bracketing `DQ_HELP` so nested waits occupy higher
-/// slots), then restores `DQ_BUSY` to `prev_busy`.
-#[cold]
-pub(crate) fn pool_pop_run_migrated_on(
-    page: Page,
-    me: u64,
-    d: Dq,
-    job: PoolJob,
-    prev_help: u64,
-    top: bool,
-    wake_extra: bool,
-    prev_busy: u64,
-) {
-    pool_st(d.word(DQ_HELP), prev_help + 1);
-    pool_exec_claimed_with_wake_on(page, me, job, prev_help, top, wake_extra, false);
-    pool_st(d.word(DQ_HELP), prev_help);
-    pool_leave_exec_on(page, me, prev_busy);
-}
-
 /// The owner's pop, from the bottom. The last job left is raced for against the thieves on `top`.
 /// Once the index is the owner's, a stamped job is taken only by claiming its stamp
 /// ([[dq_claim_stamp]]); a job a joiner already claimed from the interior is a tombstone, dropped
@@ -9744,11 +9728,13 @@ pub(crate) fn pool_pop_run_on(page: Page, me: u64, d: Dq, top: bool, forked_inli
         return true;
     }
     let prev_help: u64 = d.w64(DQ_HELP).get();
-    if me > 0 && job.migrated {
-        pool_pop_run_migrated_on(page, me, d, job, prev_help, top, t < b, prev_busy);
+    if me > 0 {
+        pool_st(d.word(DQ_HELP), prev_help + 1);
+        pool_exec_claimed_with_wake_on(page, me, job, prev_help, top, t < b, forked_inline);
+        pool_st(d.word(DQ_HELP), prev_help);
+        pool_leave_exec_on(page, me, prev_busy);
         return true;
     }
-    pool_commit_exec_on(page, me);
     if top {
         // SAFETY: the thread-local word holds the record of this thread, which is in the frame of its first function, or 0.
         let ctx: Ctx = unsafe { Ctx::at(os::tls_get(TLS_WORKER_CTX)) };
@@ -9763,11 +9749,6 @@ pub(crate) fn pool_pop_run_on(page: Page, me: u64, d: Dq, top: bool, forked_inli
             );
         }
     }
-    let was_last: bool = if top && me > 0 {
-        pool_search_dec_on(page, me).1
-    } else {
-        false
-    };
     pool_run_on(
         page,
         job,
@@ -9775,7 +9756,7 @@ pub(crate) fn pool_pop_run_on(page: Page, me: u64, d: Dq, top: bool, forked_inli
         HELP_DEPTH_MAX,
         prev_help,
         top,
-        t < b || was_last,
+        t < b,
         forked_inline,
     );
     pool_leave_exec_on(page, me, prev_busy);
@@ -9929,10 +9910,7 @@ pub(crate) fn pool_write_job_raw(dst: Slot, job: PoolJob, mirror_cell: u64) {
     }
     pool_st(dst.word(JOB_CODE), job.code);
     pool_st(dst.word(JOB_LIVE), job.live);
-    pool_st(
-        dst.word(JOB_PAY),
-        job_pack_pay_migrated(job.pay, job.tag, job.migrated),
-    );
+    pool_st(dst.word(JOB_PAY), job_pack_pay(job.pay, job.tag));
 }
 
 /// A thief's take from the top of deque `v` on `page`: an empty victim returns before the `SeqCst` fence,
@@ -10103,7 +10081,7 @@ pub(crate) fn pool_exec_claimed_with_wake_on(
         exec_a.r64().store(0, rt::sync::Ordering::Release);
     }
     if !deep_a.is_none() {
-        dq_deep_exec_leave(deep_a);
+        atomic_dec_sat_seqcst(deep_a);
     }
 }
 
@@ -10121,9 +10099,10 @@ pub(crate) fn pool_exec_depth(me: u64, depth: u64) -> u64 {
     }
 }
 
-/// Takes one claimed deep job off the [[DQ_DEEP_EXEC]] count at `a` (never below `0`, so a count
-/// reset by worker recovery is never driven negative).
-pub(crate) fn dq_deep_exec_leave(a: Word) {
+/// Decrements the `u64` counter at `a` with `SeqCst` ordering, saturating at `0` so a counter
+/// already reset by worker recovery never wraps negative (used for pool execution-activity
+/// counters such as [[DQ_DEEP_EXEC]] and [[POOL_SLOT0_ACTIVE_OFF]]).
+pub(crate) fn atomic_dec_sat_seqcst(a: Word) {
     loop {
         let n: u64 = a.r64().load(rt::sync::Ordering::SeqCst);
         if n == 0 {
@@ -10565,7 +10544,7 @@ pub fn pool_run_inline(live: u64, code: u64, env: u64, pay: u64) {
         prev_frame,
         os::rt_state_get(STATE_ACTIVE_SCOPE),
         page.addr(),
-        POOL_MAX_SLOTS,
+        POOL_INLINE_SLOT,
         HELP_DEPTH_MAX,
         0,
         prev_tag,
@@ -12220,7 +12199,6 @@ pub(crate) fn pool_inj_take_locked_on(
         e2: 0,
         e3: 0,
         e4: 0,
-        migrated: false,
     };
     let job: PoolJob = if ring.is_none() {
         none
@@ -12293,7 +12271,6 @@ pub(crate) fn pool_inj_take_exact_locked_on(
         e2: 0,
         e3: 0,
         e4: 0,
-        migrated: false,
     };
     // SAFETY: the word holds only a ring that `pool_ring_alloc` mapped for the injector, or 0, and one that was published is never given back.
     let ring: Inj = unsafe { Inj::at(pool_ld(page.word(INJ_RING_OFF))) };
@@ -12530,8 +12507,8 @@ pub(crate) fn pool_spill_and_inject_on(
 }
 
 /// Appends one injector-migrated `PoolJob` into `me`'s stamped deque at `pos` (caller publishes
-/// `DQ_BOTTOM` with `Release`), setting [[JOB_PAY_MIGRATED_BIT]] so [[pool_pop_run_on]] tracks
-/// `job.live` in `page_exec_live_at` / `DQ_DEEP_EXEC`.
+/// `DQ_BOTTOM` with `Release`); [[pool_pop_run_on]] tracks every `me > 0` local pop in
+/// `page_exec_live_at` / `DQ_DEEP_EXEC`.
 #[inline]
 pub(crate) fn pool_append_local_migrated(
     d: Dq,
@@ -12545,7 +12522,6 @@ pub(crate) fn pool_append_local_migrated(
         live: job.live,
         pay: job.pay,
         tag: job.tag,
-        migrated: true,
         e0: job.e0,
         e1: job.e1,
         e2: job.e2,

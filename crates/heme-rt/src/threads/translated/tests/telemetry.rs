@@ -881,3 +881,49 @@ fn telemetry_parsers_and_entitlement_math_do_not_allocate_on_the_heap() {
         Ok(())
     });
 }
+
+/// "telemetry_read_small discards partial bytes when a later read fails"
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn telemetry_read_small_discards_partial_bytes_when_a_later_read_fails() {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    let small = |name: &str| os::telemetry_read_small(path(name));
+    let open = |write: bool| {
+        std::fs::OpenOptions::new()
+            .read(!write)
+            .write(write)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path("pids.max"))
+            .unwrap()
+    };
+    let name = std::ffi::CString::new(path("pids.max")).unwrap();
+    // SAFETY: a name that ends in a zero byte.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    // Keep one nonblocking reader open so the FIFO retains buffered bytes across opens.
+    let _reader = open(false);
+    // First read consumes "12"; with the writer still open, the second read fails EAGAIN.
+    let mut writer = open(true);
+    writer.write_all(b"12").unwrap();
+    assert_eq!(&*small("pids.max"), "");
+    drop(writer);
+    // Once the writer closes, reading drains the buffered bytes and stops cleanly at EOF.
+    open(true).write_all(b"128\n").unwrap();
+    assert_eq!(&*small("pids.max"), "128\n");
+    // Regular files read whole, missing paths and directories return "", and files above
+    // 4096 bytes keep their 4096-byte prefix (needed for /proc/stat on large hosts).
+    std::fs::write(path("small"), "256\n").unwrap();
+    assert_eq!(&*small("small"), "256\n");
+    assert_eq!(&*small("missing"), "");
+    assert_eq!(&*small("."), "");
+    std::fs::write(
+        path("large"),
+        format!("{:x<4112}", "cpu  1 2 3 4 5 6 7 8\n"),
+    )
+    .unwrap();
+    let prefix = small("large");
+    assert_eq!(prefix.len(), 4096);
+    assert_eq!(parse_proc_stat_cpu_totals(&prefix), (36, 8));
+}
