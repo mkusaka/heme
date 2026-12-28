@@ -115,7 +115,7 @@ pub mod rt {
                     escape_non_ascii: false,
                 },
             )
-            .map_err(|e| e.format())
+            .map_err(|e| crate::Str::from(e.to_string()))
         }
     }
     #[allow(clippy::module_inception)]

@@ -16,6 +16,8 @@
 use crate::service::{Inherited, Provided, Service, inherit};
 use crate::threads::translated::over::{self as pool, Parker, Waiters};
 use crate::threads::translated::*;
+// By name: `made` has types of these names too, with the layout that the translated library sees.
+use crate::threads::translated::{ScopeExit, ScopeFrame};
 use std::any::Any;
 use std::cell::UnsafeCell;
 use std::marker::PhantomData;

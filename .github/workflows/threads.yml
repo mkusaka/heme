@@ -11,6 +11,7 @@ on:
       - crates/heme-rt/Cargo.toml
       - crates/heme-rt/src/ffi.rs
       - crates/heme-rt/src/lib.rs
+      - crates/heme-rt/src/made/types.rs
       - crates/heme-rt/src/service.rs
       - crates/heme-rt/src/sync.rs
       - crates/heme-rt/src/threads/**
