@@ -45,7 +45,7 @@ Blood is the Rust file of the same name.
 | `bsort_tests.blood` | `src/tests/bsort.rs` | 44 |
 | `cli_path_fidelity_tests.blood` | `src/tests/cli_path_fidelity.rs` | 2 |
 
-46 upstream tests, 1 without a Rust test ("small files, empty inputs, and short stdin defer Tasks.width until the parallel threshold": it puts a layer in place of `Tasks`, which has no place for one here), 0 Rust tests without an upstream test.
+46 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test.
 
 ## Checks
 

@@ -92,6 +92,8 @@ Four tests of the parallel walk use Blood's model checker `pkg/verify`, which is
 the part that they need under the same names, by hand: search of the whole state space, liveness under weak fairness, refinement against the real
 `WalkState`, seeded runs, and the state diagram. It does not make a run that fails shorter, has no limits for a search, and does not keep the way to a
 broken state. The three tests that use `verify.property` run on that of `heme-rt`, which draws the same values and does not shrink either.
+`blood2rs` therefore gives 12 messages about names of `verify` for this package; `tests/verify.rs` defines all of them. A 13th says that the name of
+the error `cli.Usage` is gone from `format_type_list_for_argv_bytes`: that function makes `None` of every error of this call, and `Usage` is the only one.
 
 Added tests: `src/own_tests.rs` has one about spaces in the configuration file. `tests/cli.rs` has 19 on the built program for what the others cannot
 see: terminals, signals, closed descriptors, file times, and equal output for every thread count. With `HEME_BLOOD_BIN` set it also compares 150 random

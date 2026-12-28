@@ -4069,6 +4069,153 @@ Ok(())
 rt::testing::check(|| (0..8).try_for_each(run));
 }
 
+pub trait WidthCounter: Send + Sync {
+fn reset(&self) {
+rt::service::undefined("WidthCounter.reset")
+}
+fn bump(&self) {
+rt::service::undefined("WidthCounter.bump")
+}
+fn count(&self) -> u64 {
+rt::service::undefined("WidthCounter.count")
+}
+}
+pub static WIDTH_COUNTER: rt::service::Service<dyn WidthCounter> = rt::service::Service::new();
+pub mod width_counter {
+use super::*;
+pub fn reset() {
+match WIDTH_COUNTER.active() {
+Some(layer) => layer.reset(),
+None => WIDTH_COUNTER.required("WidthCounter").reset(),
+}
+}
+pub fn bump() {
+match WIDTH_COUNTER.active() {
+Some(layer) => layer.bump(),
+None => WIDTH_COUNTER.required("WidthCounter").bump(),
+}
+}
+pub fn count() -> u64 {
+match WIDTH_COUNTER.active() {
+Some(layer) => layer.count(),
+None => WIDTH_COUNTER.required("WidthCounter").count(),
+}
+}
+}
+
+pub(crate) fn release_width_counter(calls: Atomic<u64>) {
+let _ = rt::Atomic::into_inner(calls);
+}
+
+pub struct WidthCounterMemory {
+calls: Atomic<u64>,
+}
+impl WidthCounterMemory {
+pub fn provide() -> rt::service::Provided {
+let calls = rt::Atomic::<u64>::new(0);
+let layer = std::sync::Arc::new(Self { calls });
+WIDTH_COUNTER.provide(layer)
+}
+}
+impl WidthCounter for WidthCounterMemory {
+fn reset(&self) {
+self.calls.store(0, rt::sync::Ordering::Release);
+}
+fn bump(&self) {
+let _ = self.calls.fetch_add(1, rt::sync::Ordering::AcqRel);
+}
+fn count(&self) -> u64 {
+self.calls.load(rt::sync::Ordering::Acquire)
+}
+}
+
+/// Counts how often the layer around it is asked for its width, which `Tasks.Deterministic` answers with 1.
+pub struct CountWidthTasks;
+impl CountWidthTasks {
+    pub fn provide() -> rt::service::Provided {
+        rt::tasks::provide(std::sync::Arc::new(Self))
+    }
+}
+impl rt::tasks::Tasks for CountWidthTasks {
+    fn width(&self) -> u64 {
+        width_counter::bump();
+        1
+    }
+}
+
+pub(crate) fn run_counting_width(words: &Vec<Str>, input: &str) -> (Str, u64) {
+width_counter::reset();
+let (code, out, err) = capture_in_tasks(words, input);
+assert_ok_status(code, &err);
+(out, width_counter::count())
+}
+
+#[test]
+fn small_files_empty_inputs_and_short_stdin_defer_tasks_width_until_the_parallel_threshold() {
+rt::testing::check(|| {
+{
+let _layer_321 = rt::tasks::deterministic();
+let _layer_322 = rt::sys::SystemFs::provide();
+let _layer_323 = rt::sys::SystemEnv::provide();
+let _layer_324 = rt::sys::SystemProcess::provide();
+let _layer_325 = WidthCounterMemory::provide();
+
+{
+let _layer_320 = CountWidthTasks::provide();
+
+let td = rt::TempDir::with_prefix("bsort-lazy-pool")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let empty_p = td.join("empty.txt")?;
+let small_p = td.join("small.txt")?;
+let below_p = td.join("below.txt")?;
+let edge_p = td.join("edge.txt")?;
+let limit = RDX_PAR_LANE_BYTES * 2;
+let mut below = rt::text::repeat("a", limit - 2);
+below.push_str("\n");
+let edge = rt::text::repeat("a", limit - 1);
+rt::sys::write_text(&empty_p, "")?;
+rt::sys::write_text(&small_p, "b\na\n")?;
+rt::sys::write_text(&below_p, &below)?;
+rt::sys::write_text(&edge_p, &edge)?;
+let (o0, w0) = run_counting_width(&vec![empty_p], "");
+assert_eq!(&*o0, "");
+assert_eq!(w0, 0);
+let (o1, w1) = run_counting_width(&vec![small_p.clone()], "");
+assert_eq!(&*o1, "a\nb\n");
+assert_eq!(w1, 0);
+let (o2, w2) = run_counting_width(&Vec::new(), "");
+assert_eq!(&*o2, "");
+assert_eq!(w2, 0);
+let (o3, w3) = run_counting_width(&Vec::new(), "b\na\n");
+assert_eq!(&*o3, "a\nb\n");
+assert_eq!(w3, 0);
+// 262,143 B terminated stays under 256 KiB; unterminated normalizes to 256 KiB.
+let (o4, w4) = run_counting_width(&vec![below_p], "");
+assert_eq!(o4.len() as u64, limit - 1);
+assert_eq!(w4, 0);
+let (o5, w5) = run_counting_width(&vec![edge_p], "");
+assert_eq!(o5.len() as u64, limit);
+assert!(w5 >= 1);
+let (o6, w6) = run_counting_width(&Vec::new(), &below);
+assert_eq!(o6.len() as u64, limit - 1);
+assert_eq!(w6, 0);
+let (o7, w7) = run_counting_width(&Vec::new(), &edge);
+assert_eq!(o7.len() as u64, limit);
+assert!(w7 >= 1);
+// Explicit -S still queries width for per_line unless --parallel is set.
+let (o8, w8) = run_counting_width(&vec![Str::lit("-S"), Str::lit("64K"), small_p.clone()], "");
+assert_eq!(&*o8, "a\nb\n");
+assert!(w8 >= 1);
+let (o9, w9) = run_counting_width(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("--parallel=1"), small_p], "");
+assert_eq!(&*o9, "a\nb\n");
+assert_eq!(w9, 0);
+Ok(())
+}
+}
+});
+}
+
 pub struct OverrideFileIdFs {
 target_a: Str,
 lo_a: u64,
