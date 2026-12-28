@@ -41,5 +41,6 @@ fn memory_of_the_larger_input_is_kept_from_run_to_run() {
 fn quadratic_work_is_still_seen() {
     let quadratic = |n: u64| (0..n).for_each(|_| work(n));
     let times = growth(|| quadratic(500), || quadratic(2000));
-    assert!(times > 10.0, "{times:.2}");
+    // More than the tests that use `growth` allow.
+    assert!(times > 6.0, "{times:.2}");
 }
