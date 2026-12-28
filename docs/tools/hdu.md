@@ -141,6 +141,18 @@ So the ratios can be compared, and the numbers of two series cannot. Times are n
 | `-f` | 91 / 91 | 9.5 / 7.2 |
 | `--time -j1` | 1872 / 1822 | 14.0 / 14.1 |
 
+Peak memory of `-0 tree` with all workers on Linux x86-64 (4 processors, medians of 9 runs, MiB):
+
+| Files | Blood | Heme | Heme / Blood |
+| --- | --- | --- | --- |
+| 40,000 | 10.2 | 9.6 | 0.94 |
+| 80,000 | 15.3 | 14.6 | 0.95 |
+| 160,000 | 26.1 | 25.5 | 0.98 |
+| 320,000 | 47.3 | 46.7 | 0.99 |
+| 640,000 | 89.8 | 89.2 | 0.99 |
+
+With one worker (`-j1`) the share grows slowly with the tree: 0.92 at 40,000 files and 1.08 at 640,000. The reason is not known.
+
 ## Not verified
 
 - Bind mounts, `/proc` and `/sys` exclusion, firmlinks with `-x`, and dataless iCloud files.

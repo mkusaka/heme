@@ -39,9 +39,10 @@ retries = 2
 
 # A wait of 0.15 ms must take less than 0.9 ms, a wake must arrive within 5 ms, a child that sleeps
 # 10 ms must be done within 35 ms, and a program that runs out of time must be reaped within 50 ms.
+# Two children that sleep 200 ms at the same time must be done within 380 ms.
 # Longer limits would prove nothing, so on a busy shared machine run these alone and try again.
 [[profile.ci.overrides]]
-filter = "package(heme-rt) and (test(=made::tests_sys_poll::system_poll_supports_sub_millisecond_timeouts_without_spinning_and_preserves_waitms_fallback) or test(=made::tests_sys_poll::system_poll_cross_thread_waker_wake_unblocks_5s_poll_wait_in_under_5ms) or test(=made::tests_sys_process::process_run_with_timeout_ns_wakes_promptly_on_fast_exit_zero_timeout_and_expiry) or test(=made::tests_sys_process::a_batch_child_that_closes_both_streams_is_waited_out_asleep_not_spinning_at_100_cpu))"
+filter = "package(heme-rt) and (test(=made::tests_sys_poll::system_poll_supports_sub_millisecond_timeouts_without_spinning_and_preserves_waitms_fallback) or test(=made::tests_sys_poll::system_poll_cross_thread_waker_wake_unblocks_5s_poll_wait_in_under_5ms) or test(=made::tests_sys_process::process_run_with_timeout_ns_wakes_promptly_on_fast_exit_zero_timeout_and_expiry) or test(=made::tests_sys_process::a_batch_child_that_closes_both_streams_is_waited_out_asleep_not_spinning_at_100_cpu) or test(=made::tests_sys_process::systemprocess_run_status_and_spawn_stdin_are_worker_shareable_and_run_concurrently_across_fork))"
 threads-required = "num-cpus"
 retries = 2
 
