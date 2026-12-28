@@ -214,33 +214,6 @@ fn memfs_and_env_test_answer_tempdir_like_the_machine_layers_root_unique_names_c
 // std/test/temp_dir_tests.blood
 #[test]
 #[cfg(test)]
-fn tempdir_new_in_fails_exists_after_sixty_four_names_are_taken() {
-    rt::testing::check(|| {
-        let _layer_3 = rt::sys::MemFs::provide();
-
-        rt::sys::fs::make_dir_all("/tmp")?;
-        for n in 0u64..64 {
-            rt::sys::fs::create_dir(&rt::os::temp_name("/tmp", "full", 0, n))?;
-        }
-        let kind: IoKind = match 'try_2: {
-            let d: TempDir = match rt::TempDir::new_in("/tmp", "full") {
-                Ok(v) => v,
-                Err(e) => break 'try_2 Err(e),
-            };
-            rt::TempDir::close_quiet(d);
-            Ok(IoKind::Invalid)
-        } {
-            Ok(v) => v,
-            Err(IoError { kind, .. }) => kind,
-        };
-        assert!(kind == IoKind::Exists);
-        Ok(())
-    });
-}
-
-// std/test/temp_dir_tests.blood
-#[test]
-#[cfg(test)]
 fn tempdir_new_in_refuses_an_empty_base_and_a_base_that_is_not_a_directory() {
     rt::testing::check(|| {
         let _layer_3 = rt::sys::MemFs::provide();
@@ -1262,6 +1235,63 @@ fn with_temp_dir_in_under_fs_empty_stays_pure_and_vm_runnable() {
             Err(IoError { .. }) => false,
         };
         assert!(denied);
+        Ok(())
+    });
+}
+
+// std/test/temp_dir_tests.blood
+#[test]
+#[cfg(test)]
+fn tempdir_leaf_encodes_pid_and_nonce_in_compact_lowercase_base36_and_respects_name_max() {
+    rt::testing::check(|| {
+        assert_eq!(&*rt::test::tempdir_leaf("tmp", 0, 0), ".tmp.heme-tmp-0-0");
+        assert_eq!(&*rt::test::tempdir_leaf("tmp", 0, 35), ".tmp.heme-tmp-0-z");
+        assert_eq!(&*rt::test::tempdir_leaf("tmp", 0, 36), ".tmp.heme-tmp-0-10");
+        assert_eq!(
+            &*rt::test::tempdir_leaf("tmp", -1, 10),
+            ".tmp.heme-tmp--1-a"
+        );
+        let wide = rt::test::tempdir_leaf("argos-k", 4194304, u64::MAX);
+        assert_eq!(&*wide, ".argos-k.heme-tmp-2hwcg-3w5e11264sgsf");
+        assert_eq!(wide.len() as u64, 37);
+        let mut long_prefix = Str::new();
+        for _i in 0u64..150 {
+            long_prefix.push_str("\u{e9}");
+        }
+        let trimmed = rt::test::tempdir_leaf(&long_prefix, 4194304, u64::MAX);
+        assert!(trimmed.len() <= 255);
+        assert!(trimmed.ends_with(".heme-tmp-2hwcg-3w5e11264sgsf"));
+        assert!(rt::bytes::is_valid_utf8(&trimmed.as_bytes().to_vec()));
+        Ok(())
+    });
+}
+
+// std/test/temp_dir_tests.blood
+#[test]
+#[cfg(test)]
+fn tempdir_new_in_fails_exists_after_sixty_four_names_are_taken() {
+    rt::testing::check(|| {
+        let _layer_3 = rt::sys::MemFs::provide();
+
+        rt::sys::fs::make_dir_all("/tmp")?;
+        for n in 0u64..64 {
+            rt::sys::fs::create_dir(&rt::text(&[
+                &"/tmp/",
+                &rt::test::tempdir_leaf("full", 0, n),
+            ]))?;
+        }
+        let kind = match 'try_2: {
+            let d = match rt::TempDir::new_in("/tmp", "full") {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            rt::TempDir::close_quiet(d);
+            Ok(IoKind::Invalid)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, .. }) => kind,
+        };
+        assert!(kind == IoKind::Exists);
         Ok(())
     });
 }

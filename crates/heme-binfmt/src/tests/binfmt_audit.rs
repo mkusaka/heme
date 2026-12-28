@@ -12,6 +12,8 @@ use crate::tests_patch_miss::*;
 use crate::tests_patch::*;
 #[allow(unused_imports)]
 use crate::tests_pe_rva::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AuditError {
@@ -437,7 +439,8 @@ let name_len: u64 = 4095;
 let max_fit: u64 = 1024;
 let over_fit: u64 = 1025;
 let desc_bytes: u64 = (over_fit + 1) * 20;
-let mut img_fit: Vec<u8> = audit_pe_shell(desc_bytes + name_len + 16, ((max_fit + 1) * 20) as u32);
+let delay_rel = desc_bytes + name_len + 16;
+let mut img_fit: Vec<u8> = audit_pe_shell(delay_rel + 64, ((max_fit + 1) * 20) as u32);
 let long_rva: u32 = (0x1000 + desc_bytes) as u32;
 for k in 0u64..name_len {
 set_at(&mut img_fit, 0x200 + desc_bytes + k, b'd').unwrap_or_else(|_| ());
@@ -456,11 +459,12 @@ let f_over: PeFile = match parse_pe(&img_over) { Some(v) => v, None => (return E
 assert!(matches!(try_imported_dlls(&img_over, &f_over), None));
 assert_eq!(imported_dlls(&img_over, &f_over).len() as u64, max_fit);
 assert_eq!(parse_imports(&img_over, &f_over).len() as u64, max_fit);
-// 2. Descriptor count: 4096 non-zero descriptors fit (both with terminator and exact size);
+// 2. Descriptor count: 4096 non-zero descriptors + 1 zero terminator fit (import_size 0 or 4097 * 20);
 //    a non-zero 4097th descriptor fails closed for both import_size > 4096 * 20 and 0.
 let over_descs: u64 = PE_MAX_IMPORT_DESCRIPTORS + 1;
 let dir_bytes: u64 = (over_descs + 1) * 20;
-let mut img_cap: Vec<u8> = audit_pe_shell(dir_bytes + 16, 0);
+let cap_delay_rel = dir_bytes + 16;
+let mut img_cap: Vec<u8> = audit_pe_shell(cap_delay_rel + 64, 0);
 let short_rva: u32 = (0x1000 + dir_bytes) as u32;
 set_at(&mut img_cap, 0x200 + dir_bytes, b'a').unwrap_or_else(|_| ());
 for i in 0u64..PE_MAX_IMPORT_DESCRIPTORS {
@@ -469,18 +473,38 @@ audit_set_u32_le(&mut img_cap, 0x200 + i * 20 + 12, short_rva);
 let f_exact_zero: PeFile = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
 let got_exact_zero: Vec<Str> = match try_imported_dlls(&img_cap, &f_exact_zero) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
 assert_eq!(got_exact_zero.len() as u64, PE_MAX_IMPORT_DESCRIPTORS);
+// 4096 non-zero descriptors + 1 zero terminator fits when import_size = 4097 * 20.
+audit_set_u32_le(&mut img_cap, import_size_off, (over_descs * 20) as u32);
+let f_exact_sized: PeFile = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+let got_exact_sized: Vec<Str> = match try_imported_dlls(&img_cap, &f_exact_sized) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!(got_exact_sized.len() as u64, PE_MAX_IMPORT_DESCRIPTORS);
 // Non-zero 4097th descriptor at index 4096: rejected when import_size is 0 or 4097 * 20,
-// ignored when import_size is exactly 4096 * 20 (bytes at index 4096 lie outside the table).
+// and import_size = 4096 * 20 without a 20-byte zero terminator also fails closed.
 audit_set_u32_le(&mut img_cap, 0x200 + PE_MAX_IMPORT_DESCRIPTORS * 20 + 12, short_rva);
+audit_set_u32_le(&mut img_cap, import_size_off, 0);
 let f_over_zero: PeFile = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
 assert!(matches!(try_imported_dlls(&img_cap, &f_over_zero), None));
 audit_set_u32_le(&mut img_cap, import_size_off, (over_descs * 20) as u32);
 let f_over_sized: PeFile = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
 assert!(matches!(try_imported_dlls(&img_cap, &f_over_sized), None));
 audit_set_u32_le(&mut img_cap, import_size_off, (PE_MAX_IMPORT_DESCRIPTORS * 20) as u32);
-let f_exact_sized: PeFile = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
-let got_exact_sized: Vec<Str> = match try_imported_dlls(&img_cap, &f_exact_sized) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
-assert_eq!(got_exact_sized.len() as u64, PE_MAX_IMPORT_DESCRIPTORS);
+let f_unterm_sized: PeFile = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&img_cap, &f_unterm_sized), None));
+// Restore 4096 non-zero descriptors + 1 zero terminator (import_size = 4097 * 20) for step 3.
+audit_set_u32_le(&mut img_cap, 0x200 + PE_MAX_IMPORT_DESCRIPTORS * 20 + 12, 0);
+audit_set_u32_le(&mut img_cap, import_size_off, (over_descs * 20) as u32);
+// 3. Delay-load shares the 4 MiB DLL-name budget and 4096-descriptor cap with eager imports.
+let delay_dir_off: u64 = 0x44 + 20 + 112 + 13 * 8;
+audit_set_u32_pair(&mut img_fit, delay_dir_off, (0x1000 + delay_rel) as u32, 64);
+audit_set_u32_pair(&mut img_fit, 0x200 + delay_rel, 1, long_rva);
+let f_delay_over = match parse_pe(&img_fit) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&img_fit, &f_delay_over), None));
+assert_eq!(imported_dlls(&img_fit, &f_delay_over).len() as u64, max_fit);
+audit_set_u32_pair(&mut img_cap, delay_dir_off, (0x1000 + cap_delay_rel) as u32, 64);
+let f_cap_term = match parse_pe(&img_cap) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!((match try_imported_dlls(&img_cap, &f_cap_term) { Some(v) => v, None => (return Err(AuditError::Bad.into())) }).len() as u64, PE_MAX_IMPORT_DESCRIPTORS);
+audit_set_u32_pair(&mut img_cap, 0x200 + cap_delay_rel, 1, short_rva);
+assert!(matches!(try_imported_dlls(&img_cap, &f_cap_term), None));
 Ok(())
 });
 }
@@ -1116,9 +1140,11 @@ s_b.size_of_raw_data = 0x1000;
 let mut f_sorted: PeFile = f.clone();
 f_sorted.sections = vec![s_a, s_b];
 assert_eq!(parse_imports(&img, &f_sorted).len() as u64, 0);
+assert!(matches!(try_imported_dlls(&img, &f_sorted), None));
 let mut f_rev: PeFile = f;
 f_rev.sections = vec![s_b, s_a];
 assert_eq!(parse_imports(&img, &f_rev).len() as u64, 0);
+assert!(matches!(try_imported_dlls(&img, &f_rev), None));
 Ok(())
 });
 }
@@ -1136,6 +1162,194 @@ s_empty.virtual_size = 0;
 s_empty.size_of_raw_data = 0;
 f.sections = vec![s_empty, s_real];
 assert_eq!(parse_imports(&img, &f).len() as u64, 1);
+Ok(())
+});
+}
+
+pub(crate) fn audit_set_u32_pair(v: &mut Vec<u8>, at: u64, lo: u32, hi: u32) {
+audit_set_u32_le(v, at, lo);
+audit_set_u32_le(v, at + 4, hi);
+}
+
+#[test]
+fn pe_delay_load_dlls_are_reported_on_pe32_and_pe32_and_malformed_tables_fail_closed() {
+rt::testing::check(|| {
+let dirs: u64 = 0x44 + 20 + 112;
+let mut img = audit_pe_shell(0x200, 0);
+audit_set_u32_le(&mut img, dirs + 8, 0); // no eager imports; delay-load only at RVA 0x1000
+audit_write_bytes(&mut img, 0x300, b"zlib1.dll");
+audit_write_bytes(&mut img, 0x320, b"KERNEL32.dll");
+for k in 0x1F0u64..0x200 {
+set_at(&mut img, 0x200 + k, b'A').unwrap_or_else(|_| ());
+}
+img.push(0); // trailing NUL past section raw data must not terminate 0x11F0
+audit_set_u32_pair(&mut img, 0x200, 1, 0x1100);
+audit_set_u32_pair(&mut img, 0x220, 1, 0x1120);
+// exact, zero-padded, and sentinel-bounded
+for &sz in [96u32, 128, 0].iter() {
+audit_set_u32_pair(&mut img, dirs + 13 * 8, 0x1000, sz);
+let f = match parse_pe(&img) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+let dlls = match try_imported_dlls(&img, &f) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!(dlls.len() as u64, 2);
+assert_eq!(&*dlls[0], "zlib1.dll");
+assert_eq!(&*dlls[1], "KERNEL32.dll");
+let bad = forbidden_dll_imports(&img, &f);
+assert_eq!(bad.len() as u64, 1);
+assert_eq!(&*bad[0], "zlib1.dll");
+}
+audit_set_u32_le(&mut img, dirs - 4, 13); // slot 13 ignored when NumberOfRvaAndSizes <= 13
+let f13 = match parse_pe(&img) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!((match try_imported_dlls(&img, &f13) { Some(v) => v, None => (return Err(AuditError::Bad.into())) }).len() as u64, 0);
+audit_set_u32_le(&mut img, dirs - 4, 14);
+let f14 = match parse_pe(&img) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!((match try_imported_dlls(&img, &f14) { Some(v) => v, None => (return Err(AuditError::Bad.into())) }).len() as u64, 2);
+let bad_rows: [(u32, u32, u32, u32); 17] = [(0, 64, 1, 0x1100), (0x1000, 31, 1, 0x1100), (0x1000, 32, 1, 0x1100), (0x1000, 80, 1, 0x1100), (0x1000, 97, 1, 0x1100), (0x1000, 0x400, 1, 0x1100), (0x1000, 96, 0, 0), (0x9999_0000, 96, 1, 0x1100), (0xFFFF_FFF0, 96, 1, 0x1100), (0x11F0, 0, 1, 0x1100), (0x1000, 96, 0, 0x1100), (0x1000, 96, 3, 0x1100), (0x1000, 96, 1, 0), (0x1000, 96, 1, 0x1140), (0x1000, 96, 1, 0x9999_0000), (0x1000, 96, 1, 0x11F0), (0x1000, 4098 * 32, 1, 0x1100)];
+for &row in bad_rows.iter() {
+let mut case_img = rt::clone_vec(&img);
+audit_set_u32_pair(&mut case_img, dirs + 13 * 8, row.0, row.1);
+audit_set_u32_pair(&mut case_img, 0x200, row.2, row.3);
+let fc = match parse_pe(&case_img) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&case_img, &fc), None));
+}
+assert!(matches!(try_imported_dlls(&(&img)[..(dirs + 13 * 8 + 4) as usize], &f14), None));
+let mut f_ovf = f14.clone();
+f_ovf.header.dirs_offset = u64::MAX - 4;
+assert!(matches!(try_imported_dlls(&img, &f_ovf), None));
+// PE32 eager + RVA delay-load, then grAttrs == 0 (mapped RVA & VC6 VA) and (rva=0, size=64).
+let mut pe32 = pe32_fixture("KERNEL32.dll");
+let d32: u64 = 0x44 + 20 + 96 + 13 * 8;
+audit_write_bytes(&mut pe32, 0x580, b"zlib1.dll");
+audit_set_u32_pair(&mut pe32, 0x500, 1, 0x2180);
+audit_set_u32_pair(&mut pe32, d32, 0x2100, 64);
+let f32 = match parse_pe(&pe32) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+let dlls32 = match try_imported_dlls(&pe32, &f32) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!(dlls32.len() as u64, 2);
+assert_eq!(&*dlls32[0], "KERNEL32.dll");
+assert_eq!(&*dlls32[1], "zlib1.dll");
+assert_eq!(forbidden_dll_imports(&pe32, &f32).len() as u64, 1);
+for &raw_name in [0x2180u32, 0x0040_2180].iter() {
+audit_set_u32_pair(&mut pe32, 0x500, 0, raw_name);
+assert!(matches!(try_imported_dlls(&pe32, &f32), None));
+}
+audit_set_u32_pair(&mut pe32, d32, 0, 64);
+assert!(matches!(try_imported_dlls(&pe32, &f32), None));
+for &name in ["vcruntime140\\zlib1.dll", "vcruntime140/zlib1.dll", "api-ms-win-crt-:x"].iter() {
+assert!(matches!(classify_dll(name), DllKind::Unlisted));
+}
+Ok(())
+});
+}
+
+#[test]
+fn pe_delay_load_enforces_the_descriptor_cap_and_section_edge_on_zero_filled_tables() {
+rt::testing::check(|| {
+let dirs: u64 = 0x44 + 20 + 112;
+let mut big = audit_pe_shell(4098 * 32, 0);
+audit_set_u32_le(&mut big, dirs + 8, 0);
+audit_set_u32_pair(&mut big, dirs + 13 * 8, 0x1000, 4097 * 32);
+let f_big = match parse_pe(&big) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&big, &f_big), Some(big_dlls) if big_dlls.is_empty()));
+audit_set_u32_pair(&mut big, dirs + 13 * 8, 0x1000, 4098 * 32);
+let f_over = match parse_pe(&big) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&big, &f_over), None));
+let mut small = audit_pe_shell(64, 0);
+audit_set_u32_le(&mut small, dirs + 8, 0);
+audit_set_u32_pair(&mut small, dirs + 13 * 8, 0x1000, 64);
+let f_small = match parse_pe(&small) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&small, &f_small), Some(small_dlls) if small_dlls.is_empty()));
+audit_set_u32_pair(&mut small, dirs + 13 * 8, 0x1000, 96);
+let f_past = match parse_pe(&small) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(matches!(try_imported_dlls(&small, &f_past), None));
+Ok(())
+});
+}
+
+#[test]
+fn macho64_records_lc_lazy_load_dylib_and_pe_classify_dll_requires_dll_suffix() {
+rt::testing::check(|| {
+// LC_LAZY_LOAD_DYLIB (0x20) must be decoded into linked_dylibs and non_system_dylibs.
+let cmd_size: u32 = 56;
+let mut s: ByteSink = ByteSink::with_capacity(0x100);
+s.zeros(0x100);
+let _ = s.patch_u32_le(0, MH_MAGIC_64);
+let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
+let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_EXECUTE);
+let _ = s.patch_u32_le(MH_NCMDS_OFF, 2);
+let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, cmd_size * 2);
+put_dylib(&mut s, MACH_HEADER_LEN, LC_LOAD_DYLIB, cmd_size, "/usr/lib/libSystem.B.dylib");
+put_dylib(&mut s, MACH_HEADER_LEN + cmd_size as u64, 0x20, cmd_size, "/opt/homebrew/lib/libz.dylib");
+let raw: Vec<u8> = s.into_vec();
+let mf: Mach64File = match parse_macho64(&raw) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert_eq!(linked_dylibs(&mf).len() as u64, 2);
+let bad: Vec<Str> = non_system_dylibs(&mf);
+assert!(bad.len() == 1 && bad[0] == "/opt/homebrew/lib/libz.dylib");
+// vcruntime140* and api-ms-win-{crt,core}-* require a .dll suffix.
+for &ok in ["vcruntime140.dll", "VCRUNTIME140_1.DLL", "api-ms-win-crt-runtime-l1-1-0.dll", "api-ms-win-core-synch-l1-2-0.dll"].iter() {
+assert!(matches!(classify_dll(ok), DllKind::System));
+}
+for &bad_name in ["vcruntime140", "vcruntime140_1", "vcruntime140.exe", "vcruntime140.dll.bak", "api-ms-win-crt-heap", "api-ms-win-core-file.sys"].iter() {
+assert!(matches!(classify_dll(bad_name), DllKind::Unlisted));
+}
+Ok(())
+});
+}
+
+#[test]
+fn try_imported_dlls_fails_closed_on_truncated_unmapped_unterminated_or_bad_name_eager_descriptors() {
+rt::testing::check(|| {
+let mut img: Vec<u8> = audit_pe_shell(0x200, 0);
+// Write one valid descriptor at RVA 0x1000 (offset 0x200) naming "KERNEL32.dll" at RVA 0x1100 (offset 0x300),
+// followed by a 20-byte all-zero terminator at offset 0x214.
+audit_set_u32_le(&mut img, 0x200 + 12, 0x1100);
+let dll_name: Str = Str::lit("KERNEL32.dll");
+for bi in 0u64..dll_name.len() as u64 {
+set_at(&mut img, 0x300 + bi, dll_name.as_bytes()[bi as usize]).unwrap_or_else(|_| ());
+}
+let f_ok: PeFile = match parse_pe(&img) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+let ok_dlls: Vec<Str> = match try_imported_dlls(&img, &f_ok.clone()) { Some(v) => v, None => (return Err(AuditError::Bad.into())) };
+assert!(ok_dlls.len() == 1 && ok_dlls[0] == "KERNEL32.dll");
+// 1. Truncated descriptor (19 bytes at EOF).
+assert!(matches!(try_imported_dlls(&(&img)[..0x213], &f_ok.clone()), None));
+// 2. Unmapped import_rva.
+let mut f_unmapped: PeFile = f_ok.clone();
+f_unmapped.import_rva = 0x9999_0000;
+f_unmapped.import_size = 40;
+assert!(matches!(try_imported_dlls(&img, &f_unmapped), None));
+// 3. 0 < import_size < 20, and import_rva == 0 with non-zero import_size.
+let mut f_tiny: PeFile = f_ok.clone();
+f_tiny.import_rva = 0x1000;
+f_tiny.import_size = 19;
+assert!(matches!(try_imported_dlls(&img, &f_tiny), None));
+let mut f_zero_rva_sz: PeFile = f_ok.clone();
+f_zero_rva_sz.import_rva = 0;
+f_zero_rva_sz.import_size = 40;
+assert!(matches!(try_imported_dlls(&img, &f_zero_rva_sz), None));
+// 4. Zero, unmapped, empty, or non-NUL-terminated DLL name RVA.
+let mut img_zero_name = rt::clone_vec(&img);
+audit_set_u32_le(&mut img_zero_name, 0x200, 0x1080);
+audit_set_u32_le(&mut img_zero_name, 0x200 + 12, 0);
+assert!(matches!(try_imported_dlls(&img_zero_name, &f_ok.clone()), None));
+let mut img_bad_name = rt::clone_vec(&img);
+audit_set_u32_le(&mut img_bad_name, 0x200 + 12, 0x9999_0000);
+assert!(matches!(try_imported_dlls(&img_bad_name, &f_ok.clone()), None));
+let mut img_empty_name = rt::clone_vec(&img);
+set_at(&mut img_empty_name, 0x300, 0).unwrap_or_else(|_| ());
+assert!(matches!(try_imported_dlls(&img_empty_name, &f_ok.clone()), None));
+let mut img_nonul = rt::clone_vec(&img);
+audit_set_u32_le(&mut img_nonul, 0x200 + 12, 0x11F0);
+for k in 0x3F0u64..0x400 {
+set_at(&mut img_nonul, k, b'A').unwrap_or_else(|_| ());
+}
+assert!(matches!(try_imported_dlls(&img_nonul, &f_ok.clone()), None));
+// 5. Overlapping earlier-listed non-empty section starting 8 bytes into the eager descriptor.
+let s_main: PeSection = f_ok.sections[0];
+let mut s_over: PeSection = s_main;
+s_over.virtual_address = 0x1008;
+s_over.virtual_size = 0x40;
+s_over.size_of_raw_data = 0x40;
+let mut f_overlap: PeFile = f_ok;
+f_overlap.sections = vec![s_over, s_main];
+assert!(matches!(try_imported_dlls(&img, &f_overlap), None));
 Ok(())
 });
 }

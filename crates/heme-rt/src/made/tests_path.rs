@@ -1242,6 +1242,54 @@ fn windows_containment_refuses_both_spellings_of_the_current_drive_root() {
 // std/path_tests.blood
 #[test]
 #[cfg(test)]
+fn windows_containment_accepts_bare_drive_relative_bases_without_a_separator() {
+    rt::testing::check(|| {
+        let win = PathFlavor::Windows;
+        assert!(rt::path::is_under_in(win, "C:foo", "C:"));
+        assert!(rt::path::is_under_in(win, "C:foo\\bar", "C:"));
+        assert!(rt::path::is_under_in(win, "C:foo/bar", "C:"));
+        assert!(rt::path::is_under_in(win, "c:foo", "C:"));
+        assert!(rt::path::is_under_in(win, "C:foo", "c:"));
+        assert!(rt::path::is_under_in(win, "C:foo\\", "C:"));
+        assert!(rt::path::is_under_in(
+            win,
+            &rt::path::join_in(win, "C:", "foo"),
+            "C:"
+        ));
+        // Textual-only contract: does not resolve `.` or `..`, matching `C:a` bases.
+        // Textual-only contract: does not resolve `.` or `..`, matching `C:a` bases.
+        assert!(rt::path::is_under_in(win, "C:..", "C:"));
+        assert!(rt::path::is_under_in(win, "C:..\\foo", "C:"));
+        assert!(rt::path::is_under_in(win, "C:.", "C:"));
+        assert!(rt::path::is_under_in(win, "C:foo\\..\\bar", "C:"));
+        // Self, different prefix kind, different drive, and non-bare drive-relative boundaries.
+        // Self, different prefix kind, different drive, and non-bare drive-relative boundaries.
+        assert!(!rt::path::is_under_in(win, "C:", "C:"));
+        assert!(!rt::path::is_under_in(win, "c:", "C:"));
+        assert!(!rt::path::is_under_in(win, "C:\\foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "C:/foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "C:\\", "C:"));
+        assert!(!rt::path::is_under_in(win, "C:/", "C:"));
+        assert!(!rt::path::is_under_in(win, "C:foo", "C:\\"));
+        assert!(!rt::path::is_under_in(win, "C:foo", "C:/"));
+        assert!(!rt::path::is_under_in(win, "D:foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "\\foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "\\\\?\\C:\\foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "\\\\?\\C:foo", "C:"));
+        assert!(!rt::path::is_under_in(win, "C:foo", "C:f"));
+        assert!(!rt::path::is_under_in(win, "C:foo", "C:f\\"));
+        assert!(rt::path::is_under_in(win, "C:f\\x", "C:f"));
+        assert!(rt::path::is_under_in(win, "C:f\\x", "C:f\\"));
+        assert!(!rt::path::is_under_in(win, "C:f\\", "C:f"));
+        assert!(!rt::path::is_under_in(win, "1:foo", "1:"));
+        Ok(())
+    });
+}
+
+// std/path_tests.blood
+#[test]
+#[cfg(test)]
 fn posix_is_under_in_trims_trailing_separators_on_dir_while_preserving_root_and_rejecting_self() {
     rt::testing::check(|| {
         let px: PathFlavor = PathFlavor::Posix;
@@ -1768,6 +1816,61 @@ fn win_kind_is_verbatim_is_true_for_verbatim_and_device_winprefixkind_variants()
         assert!(rt::path::win_kind_is_verbatim(WinPrefixKind::VerbatimDrive));
         assert!(rt::path::win_kind_is_verbatim(WinPrefixKind::VerbatimUnc));
         assert!(rt::path::win_kind_is_verbatim(WinPrefixKind::Verbatim));
+        Ok(())
+    });
+}
+
+// std/path_tests.blood
+#[test]
+#[cfg(test)]
+fn is_normalized_matches_normalize_p_p_across_scalar_swar_and_simd_lengths() {
+    rt::testing::check(|| {
+        let cases: [Str; 31] = [
+            Str::new(),
+            Str::lit("."),
+            Str::lit(".."),
+            Str::lit("../.."),
+            Str::lit("../a"),
+            Str::lit("..//a"),
+            Str::lit("../."),
+            Str::lit("./a"),
+            Str::lit("..."),
+            Str::lit(".a"),
+            Str::lit("/"),
+            Str::lit("//"),
+            Str::lit("/."),
+            Str::lit("/.."),
+            Str::lit("/..."),
+            Str::lit("/a"),
+            Str::lit("/a/"),
+            Str::lit("/a//b"),
+            Str::lit("/a/.b"),
+            Str::lit("/a/."),
+            Str::lit("/a/.."),
+            Str::lit("/1234567"),
+            Str::lit("/12345//"),
+            Str::lit("/12345678901234"),
+            Str::lit("/123456789012/."),
+            Str::lit("/123456789012345"),
+            Str::lit("/1234567890123456"),
+            Str::lit("/12345678901234//6"),
+            Str::lit("/0123456789abcdef/0123456789abc"),
+            Str::lit("/0123456789abcdef/0123456789abcd"),
+            Str::lit("/0123456789abcdef/0123456789ab/.."),
+        ];
+        for p in cases.iter() {
+            assert!(
+                rt::path_tests::check_is_normalized_no_alloc(p) == (rt::path::normalize(p) == *p)
+            );
+        }
+        assert!(rt::path_tests::check_is_normalized_no_alloc("/"));
+        assert!(rt::path_tests::check_is_normalized_no_alloc(
+            "/usr/include/x86_64-linux-gnu/.cache/bits/types.h"
+        ));
+        assert!(!rt::path_tests::check_is_normalized_no_alloc(
+            "/usr/include/x86_64-linux-gnu//bits/types.h"
+        ));
+        assert!(!rt::path_tests::check_is_normalized_no_alloc(""));
         Ok(())
     });
 }

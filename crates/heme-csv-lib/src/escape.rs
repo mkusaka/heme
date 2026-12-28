@@ -568,8 +568,8 @@ let n = unescape_straddle(data, o.quote, start, end, sc);
 sink.on_field(&sc[..n as usize], o, FieldSpan { start, end, quoting: Quoting::Escaped });
 }
 
-pub(crate) fn emit_quoted<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, quoting: Quoting, scratch: &mut [u8], overflow: &mut Bytes) {
-if matches!(quoting, Quoting::Escaped) && sink.unescape() {
+pub(crate) fn emit_quoted<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, quoting: Quoting, unesc: Unescape, scratch: &mut [u8], overflow: &mut Bytes) {
+if matches!(quoting, Quoting::Escaped) && matches!(unesc, Unescape::Decode) {
 emit_escaped_fast(sink, data, o, start, end, scratch, overflow);
 } else {
 emit_raw(sink, data, o, start, end, quoting);

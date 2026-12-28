@@ -7,9 +7,13 @@ use crate::tests_caps_encoder::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -28,6 +32,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_input::*;
 #[allow(unused_imports)]
@@ -48,6 +54,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]
@@ -207,24 +215,24 @@ Ok(())
 fn opentui_caps_screen_256_cap_ssh_isolation_tmux_zellij_ghostty_vscode_quirks_and_decrpm_2027() {
 rt::testing::check(|| {
 // GNU screen ignores inherited COLORTERM=truecolor, WT_SESSION, and XTGETTCAP RGB unless forced
-let mut scr = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), colorterm: Str::lit("truecolor"), has_sty: true, has_wt_session: true, glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_zellij: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut scr = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), colorterm: Str::lit("truecolor"), has_sty: true, has_wt_session: true, glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_zellij: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(scr.color == ColorDepth::C256 && scr.in_screen && !scr.bce && scr.mux == Mux::Screen && scr.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 assert!(!scr.apply_event(Event::Truecolor));
 assert!(scr.color == ColorDepth::C256);
-let scr_f = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), has_sty: true, force_truecolor: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_width: None });
+let scr_f = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), has_sty: true, force_truecolor: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(scr_f.color == ColorDepth::Truecolor);
 // SSH/mosh remote isolates local TERM_PROGRAM / WT_SESSION / VTE_VERSION
-let rem = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("1.3.1")), has_wt_session: true, remote: true, colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let rem = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("1.3.1")), has_wt_session: true, remote: true, colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(rem.remote && rem.color == ColorDepth::C256 && rem.kind == Kind::Unknown && rem.width_method == heme_ui_tokens::WidthMethod::Unicode);
 // Ghostty >= 1.3 chooses UnicodeWide; XTVERSION kitty overrides env even when 2027 is unknown (0)
-let mut gh = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("1.3.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut gh = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("1.3.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(gh.width_method == heme_ui_tokens::WidthMethod::UnicodeWide);
 let _ = gh.apply_event(Event::Mode { mode: 2027, value: 0 });
 assert!(gh.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 let _ = gh.apply_event(Event::TermVersion { kind: Kind::Kitty, major: 0, minor: 48, patch: 2 });
 assert!(gh.width_method == heme_ui_tokens::WidthMethod::Unicode);
 // tmux < 3.6 vs >= 3.6 (including next-3.8) vs Zellij overriding inherited tmux
-let mut tm = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut tm = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(tm.mux == Mux::Tmux && tm.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 let _ = tm.apply_event(Event::TermVersion { kind: Kind::Tmux, major: 3, minor: 5, patch: 0 });
 assert!(tm.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
@@ -234,11 +242,11 @@ let (nmaj, nmin, _npat) = parse_version_triple("next-3.8");
 assert!(nmaj == 3 && nmin == 8);
 let (omaj, _omin, _opat) = parse_version_triple("openbsd-7.8");
 assert_eq!(omaj, 0);
-let mut zj = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), has_tmux: true, program: Some(Str::lit("ghostty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut zj = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), has_tmux: true, program: Some(Str::lit("ghostty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 let _ = zj.apply_event(Event::TermVersion { kind: Kind::Zellij, major: 0, minor: 44, patch: 1 });
 assert!(zj.mux == Mux::Zellij && zj.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 // VS Code disables Kitty keyboard protocol
-let vsc = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("vscode")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let vsc = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("vscode")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(!vsc.kitty_keyboard && vsc.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 // Modes enables DEC 2027 only when DECRPM reports 2 (reset, settable); leaves 1 (already set) alone
 let mut m1 = Modes { want: 0, on: 0, preexisting: 0, tried: 0, kitty: 31, mouse: true, pixels_ok: false };
@@ -2703,16 +2711,16 @@ Ok(())
 #[test]
 fn opentui_caps_screen_inherited_term_program_cleared_and_screen_sc_heard_applies_caps_updates() {
 rt::testing::check(|| {
-let s_gh = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), has_sty: true, program: Some(Str::lit("ghostty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let s_gh = caps_from_term_env(&Env { term_name: Str::lit("screen-256color"), has_sty: true, program: Some(Str::lit("ghostty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(s_gh.kind == Kind::Unknown && s_gh.glyphs == Glyphs::Block && !s_gh.osc8 && !s_gh.rep && s_gh.notify == NotifyProto::None);
-let t_gh = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("4.0.0")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
-assert!(t_gh.kind == Kind::Unknown && t_gh.glyphs == Glyphs::Block && !t_gh.osc8 && !t_gh.osc52 && !t_gh.rep && t_gh.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let a_ki = caps_from_term_env(&Env { term_name: Str::lit("alacritty"), program: Some(Str::lit("kitty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
-assert!(a_ki.kind == Kind::Unknown && a_ki.glyphs == Glyphs::Block && !a_ki.osc8 && a_ki.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let w_wz = caps_from_term_env(&Env { term_name: Str::lit("wezterm"), program: Some(Str::lit("wezterm")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let t_gh = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("4.0.0")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(t_gh.kind == Kind::Unknown && t_gh.glyphs == Glyphs::Block && !t_gh.osc8 && t_gh.osc52 && !t_gh.rep && t_gh.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+let a_ki = caps_from_term_env(&Env { term_name: Str::lit("alacritty"), program: Some(Str::lit("kitty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(a_ki.kind == Kind::Unknown && a_ki.glyphs == Glyphs::Block && a_ki.osc8 && a_ki.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
+let w_wz = caps_from_term_env(&Env { term_name: Str::lit("wezterm"), program: Some(Str::lit("wezterm")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(w_wz.kind == Kind::WezTerm && w_wz.glyphs == Glyphs::Octant && w_wz.osc8);
 // Screen.sc_heard handles DECRPM 2027, TermVersion (tmux 3.6, Ghostty 1.3, VSCode), and Screen truecolor downgrade/force
-let mut u = Screen::from_caps(t_gh, heme_ui_tokens::Theme::Dark, 16, 4);
+let mut u = Screen::from_caps(&t_gh, heme_ui_tokens::Theme::Dark, 16, 4);
 assert!(u.grid.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 sc_heard(&mut u, Event::TermVersion { kind: Kind::Tmux, major: 3, minor: 6, patch: 0 });
 assert!(u.look.width_method == heme_ui_tokens::WidthMethod::Unicode && u.grid.width_method == heme_ui_tokens::WidthMethod::Unicode);
@@ -2907,16 +2915,16 @@ Ok(())
 #[test]
 fn r4_caps_from_term_env_ignores_orphan_program_version_when_inferring_mux_identity() {
 rt::testing::check(|| {
-let orphan_tmux = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program_version: Some(Str::lit("3.6.0")), colorterm: Str::new(), glyph: None, program: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let orphan_tmux = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program_version: Some(Str::lit("3.6.0")), colorterm: Str::new(), glyph: None, program: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(orphan_tmux.kind == Kind::Tmux && orphan_tmux.ver_major == 0 && orphan_tmux.ver_minor == 0);
 assert!(orphan_tmux.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let unknown_prog = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program: Some(Str::lit("custom-term")), program_version: Some(Str::lit("3.6.0")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let unknown_prog = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program: Some(Str::lit("custom-term")), program_version: Some(Str::lit("3.6.0")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(unknown_prog.kind == Kind::Tmux && unknown_prog.ver_major == 0 && unknown_prog.ver_minor == 0);
 assert!(unknown_prog.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let real_tmux = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program: Some(Str::lit("tmux")), program_version: Some(Str::lit("3.6.0")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let real_tmux = caps_from_term_env(&Env { term_name: Str::lit("tmux-256color"), has_tmux: true, program: Some(Str::lit("tmux")), program_version: Some(Str::lit("3.6.0")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(real_tmux.kind == Kind::Tmux && real_tmux.ver_major == 3 && real_tmux.ver_minor == 6);
 assert!(real_tmux.width_method == heme_ui_tokens::WidthMethod::Unicode);
-let zj_override = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_zellij: true, program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("1.3.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let zj_override = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_zellij: true, program: Some(Str::lit("ghostty")), program_version: Some(Str::lit("1.3.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(zj_override.kind == Kind::Zellij && zj_override.ver_major == 0 && zj_override.ver_minor == 0);
 assert!(zj_override.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 Ok(())

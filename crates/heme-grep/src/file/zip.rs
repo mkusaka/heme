@@ -64,7 +64,7 @@ let mut decoded: u64 = 0;
 let mut suppress: bool = false;
 let mut drop_sink: Bytes = Bytes::new();
 let mut drop_ctx: Ctx = Ctx::new(opts.before, opts.after);
-while true {
+loop {
 if let Some(left) = st.remaining {
 let passthru_on: bool = opts.passthru && (matches!(opts.mode, Mode::Lines) || opts.json);
 if left == 0 && st.stop_line == 0 && (!passthru_on || budget_spent(opts.limit)) {
@@ -244,7 +244,7 @@ let mut raw: Vec<u8> = Vec::with_capacity(READ_BLOCK as usize);
 let mut chunk: Vec<u8> = Vec::<u8>::with_capacity(STREAM_CHUNK as usize);
 let mut decode_err: Option<i32> = None;
 let too_large_code: i32 = zip_err_code(DecompressError::OutputTooLarge);
-while true {
+loop {
 chunk.clear();
 let step: Option<u64> = zip_next_step(s, &mut chunk, &mut decode_err).map_err(rt::OneOf2::A)?;
 if !chunk.is_empty() {

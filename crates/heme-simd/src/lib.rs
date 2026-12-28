@@ -263,6 +263,7 @@ impl<R: Raw> U8<R> {
     /// Lanes `x` with `lo <= x <= hi`.
     #[inline(always)]
     pub fn in_range(self, lo: u8, hi: u8) -> M8<R> {
+        assert!(lo <= hi);
         (self - U8::splat(lo)).le(hi - lo)
     }
     /// Lanes that have any of `bits`.

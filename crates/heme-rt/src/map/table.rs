@@ -135,11 +135,13 @@ pub(super) fn shift_at<K: PartialEq + Hash, V>(m: &mut Map<K, V>, slot: u64, i: 
     v
 }
 
-/// Rebuilds the SwissTable index at 75% max load (16 slots at least, or empty when `m` is
-/// empty), clearing every tombstone and bucketing each entry from its cached `hash_lo` word, so
-/// no key is hashed again. It reserves `keys`, `values` and `hash_lo` to `max_load + 1`, so no
-/// `place_vacant` push grows a row before the next rebuild and `replace` keeps a scratch slot,
-/// [[reindex_index]].
+/// Rebuilds the SwissTable index at [[map_max_load]] for its capacity (16 slots at least, or
+/// empty when `m` is empty), clearing every tombstone and bucketing each entry from its cached
+/// `hash_lo` word, so no key is hashed again. A tombstone rebuild that stays at or below the
+/// current capacity grows to the next [[capacity_for]] step when fewer than `cap / 8` slots of
+/// headroom would remain, so churn near max load does not rebuild on every few inserts. It
+/// reserves `keys`, `values` and `hash_lo` to `max_load + 1`, so no `place_vacant` push grows a
+/// row before the next rebuild and `replace` keeps a scratch slot, [[reindex_index]].
 #[cold]
 pub(super) fn reindex<K: PartialEq + Hash, V>(m: &mut Map<K, V>) {
     let n: u64 = m.keys.len() as u64;
@@ -150,12 +152,26 @@ pub(super) fn reindex<K: PartialEq + Hash, V>(m: &mut Map<K, V>) {
         m.growth_left = 0;
         return;
     }
-    let cap: u64 = capacity_for(n);
+    let old_cap: u64 = (m.ctrl.len() as u64) << 3;
+    let mut cap: u64 = capacity_for(n);
+    let max_load: u64 = map_max_load(cap);
+    let tomb_rebuild: bool = cap > 16 && cap <= old_cap && (m.growth_left & TOMB_BIT) != 0;
+    if tomb_rebuild && max_load < MAP_MAX_LOAD && max_load.wrapping_sub(n) < (cap >> 3) {
+        cap = capacity_for(max_load);
+    }
     let target: u64 = map_max_load(cap).wrapping_add(1);
     buf_reserve(&mut m.keys, target.wrapping_sub(n));
     buf_reserve(&mut m.values, target.wrapping_sub(n));
     buf_reserve(&mut m.hash_lo, target.wrapping_sub(n));
-    reindex_index(&mut m.ctrl, &mut m.idx, &mut m.growth_left, &m.hash_lo, cap);
+    let max_load: u64 = map_max_load(cap);
+    reindex_index(
+        &mut m.ctrl,
+        &mut m.idx,
+        &mut m.growth_left,
+        &m.hash_lo,
+        cap,
+        max_load,
+    );
 }
 
 /// The slot capacity that holds `n` entries under [[map_max_load]] (75% below [[MAP_LARGE_SLOTS]],
@@ -176,11 +192,12 @@ pub(super) fn capacity_for(n: u64) -> u64 {
 }
 
 /// Rebuilds the `cap`-slot `ctrl` and `idx` rows in place from the `n = hash_lo.len()` cached
-/// hashes and sets `growth_left`; same-sized rows are reused without allocating (`idx` entries
-/// under empty or tombstone control bytes are never read, so they keep stale indices until
-/// overwritten); `reindex_index` never grows the entry rows, so callers reserve `keys`, `values`,
-/// and `hash_lo` separately (`reindex` before, `std.Map.reserve` after). It reads no key and no value,
-/// so every `Map<K, V>` shares this one body instead of a copy per instantiation.
+/// hashes and sets `growth_left = max_load - n` (requiring `n <= max_load < slots`); same-sized
+/// rows are reused without allocating (`idx` entries under empty or tombstone control bytes are
+/// never read, so they keep stale indices until overwritten); `reindex_index` never grows the
+/// entry rows, so callers reserve `keys`, `values`, and `hash_lo` separately (`reindex` before,
+/// `std.Map.reserve` after). It reads no key and no value, so every `Map<K, V>` and
+/// `std.OrderedMap<K, V>` shares this one body instead of a copy per instantiation.
 #[cold]
 pub(super) fn reindex_index(
     ctrl: &mut Vec<u64>,
@@ -188,6 +205,7 @@ pub(super) fn reindex_index(
     growth_left: &mut u64,
     hash_lo: &Vec<u32>,
     cap: u64,
+    max_load: u64,
 ) {
     let hs = hash_lo;
     let n: u64 = hs.len() as u64;
@@ -200,6 +218,7 @@ pub(super) fn reindex_index(
     }
     let nw: u64 = groups << 1;
     let slots: u64 = groups << 4;
+    assert!(n <= max_load && max_load < slots);
     let reused: bool = ctrl.len() as u64 == nw;
     if !reused {
         *ctrl = vec![SWAR_HI; nw as usize];
@@ -274,7 +293,7 @@ pub(super) fn reindex_index(
             }
         }
     }
-    *growth_left = map_max_load(slots).wrapping_sub(n);
+    *growth_left = max_load.wrapping_sub(n);
 }
 
 impl<K, V> Map<K, V> {

@@ -224,14 +224,14 @@ pub fn show(u: Usage) -> Str {
     u.message
 }
 
-/// A pre-scanned negation of `arg`: a reset of a value option, `"false"` for a flag, as
-/// [[push_negation]] records one.
+/// A pre-scanned negation of `arg`: a reset with `.None` text for a value option, a reset with
+/// `"false"` text for a count flag, or `"false"` for a boolean flag, matching [[push_negation]].
 pub(crate) fn prescan_negation(s: &Spec, arg: u64, shown: &str) -> Hit {
-    let reset: bool = takes_value(s.args[arg as usize].kind);
-    let text: Option<Str> = if reset { None } else { Some(Str::lit("false")) };
+    let a = &s.args[arg as usize];
+    let reset = arg_negates_as_reset(a);
     Hit {
         arg: at_arg(arg),
-        text,
+        text: negation_text(a),
         shown: rt::owned(&shown),
         reset,
         after_double_dash: false,

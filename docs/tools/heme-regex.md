@@ -27,13 +27,13 @@ crate needs `overflow-checks = true` for it in the release profile.
 | `fast_lit_tests.blood` | `tests/fast_lit.rs` | 8 |
 | `l2_regex_fast_tests.blood` | `tests/l2_regex_fast.rs` | 24 |
 | `parse_bounds_tests.blood` | `tests/parse_bounds.rs` | 5 |
-| `pike_perf_tests.blood` | `tests/pike_perf.rs` | 5 |
+| `pike_perf_tests.blood` | `tests/pike_perf.rs` | 7 |
 | `posix_dialect_tests.blood` | `tests/posix_dialect.rs` | 6 |
 | `regex_literal_tests.blood` | `tests/regex_literal.rs` | 2 |
 | `regex_offset_sink_tests.blood` | `tests/regex_offset_sink.rs` | 4 |
 | `regex_pcre_tests.blood` | `tests/regex_pcre.rs` | 116 |
-| `regex_pike_tests.blood` | `tests/regex_pike.rs` | 25 |
-| `regex_prefilter_tests.blood` | `tests/regex_prefilter.rs` | 3 |
+| `regex_pike_tests.blood` | `tests/regex_pike.rs` | 28 |
+| `regex_prefilter_tests.blood` | `tests/regex_prefilter.rs` | 5 |
 | `regex_run_tests.blood` | `tests/regex_run.rs` | 14 |
 | `regex_teddy_tests.blood` | `tests/regex_teddy.rs` | 17 |
 | `regex_tests.blood` | `tests/regex.rs` | 92 |
@@ -44,9 +44,13 @@ crate needs `overflow-checks = true` for it in the release profile.
 | `v016_bytes_tests.blood` | `tests/v016_bytes.rs` | 6 |
 | `v016_pcre_regex_tests.blood` | `tests/v016_pcre_regex.rs` | 7 |
 | `v017_issue250_tests.blood` | `tests/v017_issue250.rs` | 4 |
-| `v018_regex_fix_tests.blood` | `tests/v018_regex_fix.rs` | 14 |
+| `v018_regex_fix_tests.blood` | `tests/v018_regex_fix.rs` | 16 |
+| `word_boundary_tests.blood` | `tests/word_boundary.rs` | 3 |
+| `re2_vectors_tests.blood` | `tests/re2_vectors.rs` | 7 |
+| `pcre_prefilter_tests.blood` | `tests/pcre_prefilter.rs` | 5 |
+| `aho_word_list_tests.blood` | `tests/aho_word_list.rs` | 9 |
 
-410 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test
+443 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test
 
 The titles of the tests are the names of the Rust functions, in snake case.
 

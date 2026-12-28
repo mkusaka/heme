@@ -418,7 +418,7 @@ pub(crate) fn win_rename_at_code(raw_dir: i32, old_name: &str, new_name: &str) -
     let ob: Vec<u8> = old_name.as_bytes().to_vec();
     let nb: Vec<u8> = new_name.as_bytes().to_vec();
     match 'try_1: {
-        match rt::rt::win_rename_at_noreplace(raw_dir, &ob, &nb) {
+        match rt::win_rename_at_noreplace(raw_dir, &ob, &nb) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };

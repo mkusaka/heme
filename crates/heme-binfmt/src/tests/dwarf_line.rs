@@ -12,6 +12,8 @@ use crate::tests_patch_miss::*;
 use crate::tests_patch::*;
 #[allow(unused_imports)]
 use crate::tests_pe_rva::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 /// The header every fixture shares: version 4, 4-byte instructions, `line_base` -5,
 /// `line_range` 14, `opcode_base` 13, directory `src`, and the files `a.blood` (in `src`) and

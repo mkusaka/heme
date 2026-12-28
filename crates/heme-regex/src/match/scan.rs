@@ -8,6 +8,12 @@ let w: u64 = st >> 6;
 w < inv.len() as u64 && ((inv[w as usize] >> (st & 63)) & 1) != 0
 }
 
+/// Whether `m` accepts an empty match at an interior continuation byte of a `width`-byte scalar.
+#[inline(always)]
+pub(crate) fn accepts_interior_byte(m: &Matcher, width: u64) -> bool {
+m.prog.byte_empty_wb && width > 1 && inv_allows(&m.inv, 1)
+}
+
 /// Outcome of one unanchored flat-DFA transition step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UnStep {
@@ -171,17 +177,29 @@ return UnWideStep::Dead;
 }
 let shift: u32 = m.un.shift as u32 & 31;
 let we: u32 = trans[(s_idx.wrapping_shl(shift as u64 as u32).wrapping_add(ws.cls) & tmask) as usize];
+let interior = accepts_interior_byte(m, ws.width);
 if we == 0 {
-return UnWideStep::Dead;
+return if interior {
+UnWideStep::Matched(i.wrapping_add(1))
+} else {
+UnWideStep::Dead
+};
 }
 let nidx: u64 = (we & STATE_MASK).wrapping_shr(shift) as u64;
 let ns: u64 = nidx << 8u64;
-let ni: u64 = i.wrapping_add(ws.width);
 let idle_lim: u64 = if two_starts {
 512
 } else {
 256
 };
+if interior {
+return UnWideStep::Matched(if ns <= idle_lim {
+i.wrapping_add(1)
+} else {
+win_lo
+});
+}
+let ni: u64 = i.wrapping_add(ws.width);
 let nw: u64 = if ns <= idle_lim {
 ni
 } else {
@@ -221,10 +239,22 @@ return UnWideStep::Matched(ni);
 return UnWideStep::Cont { s: rst as u64, i: ni, win_lo: ni };
 }
 let e: u32 = trans[((s as u64).wrapping_add(ws.cls) & tmask) as usize];
+let interior = accepts_interior_byte(m, ws.width);
 if e == 0 {
-return UnWideStep::Dead;
+return if interior {
+UnWideStep::Matched(i.wrapping_add(1))
+} else {
+UnWideStep::Dead
+};
 }
 let ns: u32 = e & STATE_MASK;
+if interior {
+return UnWideStep::Matched(if !track_win || ns <= start_w {
+i.wrapping_add(1)
+} else {
+win_lo
+});
+}
 let ni: u64 = i.wrapping_add(ws.width);
 let nw: u64 = if track_win && ns <= start_w {
 ni
@@ -329,11 +359,10 @@ if let Some(td) = &m.teddy {
 return match_un_teddy(m, td, d, from, false);
 }
 if inner_ready(m.inner, d, from) {
-let hit: u64 = inner_find_hit(m.inner, d, from);
+let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, from);
 if hit >= d.len() as u64 {
 return FwdStep::NoMatch;
 }
-let floor: u64 = inner_start_floor(m.inner, d, from, hit);
 return if m.un.direct.len() >= 512 {
 match_un_inner_seeded_direct(m, d, floor, hit, false)
 } else {
@@ -418,7 +447,11 @@ FwdStep::NoMatch => {},
 if lo >= d.len() as u64 {
 break;
 }
-let w: u64 = match_utf8(d, lo);
+let w: u64 = if m.prog.byte_empty_wb {
+1
+} else {
+match_utf8(d, lo)
+};
 lo = lo + (if w == 0 {
 1
 } else {
@@ -463,7 +496,11 @@ FwdStep::NoMatch => {},
 if lo >= d.len() as u64 {
 break;
 }
-let w: u64 = match_utf8(d, lo);
+let w: u64 = if m.prog.byte_empty_wb {
+1
+} else {
+match_utf8(d, lo)
+};
 lo = lo + (if w == 0 {
 1
 } else {
@@ -488,13 +525,13 @@ return td.find_candidate_at(d, at);
 }
 if use_inner {
 if !*has_hit || at.wrapping_add(min_b) > *next_hit {
-let hit: u64 = inner_find_hit(m.prog.inner, d, at);
+let (floor, hit) = inner_next_window(m.prog.inner, &m.prog, &m.alphabet, d, at);
 if hit >= d.len() as u64 {
 return d.len() as u64;
 }
 *has_hit = true;
 *next_hit = hit;
-return inner_start_floor(m.prog.inner, d, at, hit);
+return floor;
 }
 return at;
 }
@@ -678,6 +715,11 @@ best = lo;
 }
 }
 }
+if accepts_interior_byte(m, width) && at.wrapping_add(1) < best {
+let mid = at.wrapping_add(1);
+hit = better(hit, Span { lo: mid, hi: mid });
+best = mid;
+}
 live_mask = next_mask;
 prev_w = has_wb && (m.word_mask.wrapping_shr(cls as u32) & 1) != 0;
 if low > best {
@@ -721,12 +763,7 @@ if from >= to {
 return to;
 }
 if let Some(ac) = &self.wide {
-let hit: u64 = ac.find_candidate_at(self, data, from);
-return if hit < to {
-hit
-} else {
-to
-};
+return ac_next_candidate(ac, self, data, from, to);
 }
 if let Some(td) = &self.teddy {
 let hit: u64 = td.find_candidate_at(data, from);

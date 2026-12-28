@@ -22,7 +22,7 @@ use crate::tests_vlist::*;
 use crate::tests_widgets::*;
 
 pub(crate) fn test_caps(color: heme_terminal::ColorDepth, glyphs: heme_terminal::Glyphs, forced: bool) -> heme_terminal::Caps {
-heme_terminal::Caps { color, glyphs, glyph_override: forced, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: heme_terminal::Mux::None, kind: heme_terminal::Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: 255, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: heme_terminal::NotifyProto::None, force_truecolor: false, force_hyperlink: None }
+heme_terminal::Caps { color, glyphs, glyph_override: forced, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: heme_terminal::Mux::None, kind: heme_terminal::Kind::Unknown, ver_major: 0, ver_minor: 0, ver_patch: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: 255, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: heme_terminal::NotifyProto::None, force_truecolor: false, force_hyperlink: None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: heme_terminal::Support::Unknown, image_protocol: heme_terminal::ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: heme_terminal::SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: heme_terminal::NotifyProto::None }
 }
 
 pub(crate) fn draw_basic(v: &mut View<u32>) {
@@ -75,7 +75,7 @@ fn tui_runtime_headless_render_capture() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 let cfg: RunConfig = RunConfig { title: Str::lit("Blood"), alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, init_cap: 256 };
-let mut rt: Runtime<u32> = Runtime::<u32>::new(36, 6, heme_ui_tokens::Theme::Dark, caps, &cfg);
+let mut rt: Runtime<u32> = Runtime::<u32>::new(36, 6, heme_ui_tokens::Theme::Dark, &caps, &cfg);
 let n: u64 = rt.render(1_000, |v| draw_basic(v));
 assert!(n > 0);
 assert!(!rt.is_dirty());
@@ -93,7 +93,7 @@ Ok(())
 fn tui_runtime_tab_focus_and_enter_dispatch() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 6, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 6, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| draw_two(v));
 let first: Id = rt.focus.current;
 assert!(!first.is_none());
@@ -120,7 +120,7 @@ None => { { assert!(false); }; Ok(()) },
 fn tui_runtime_mono_ignores_truecolor_and_glyph_override_blocks_octant() {
 rt::testing::check(|| {
 let mono: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Mono, heme_terminal::Glyphs::Ascii, true);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, mono, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &mono, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| draw_basic(v));
 let _ = rt.route_event(heme_terminal::Event::Truecolor);
 assert!(rt.caps.color == heme_terminal::ColorDepth::Mono);
@@ -136,7 +136,7 @@ Ok(())
 fn tui_runtime_resize_updates_size_and_emits_diff() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let n0: u64 = rt.render(0, |v| draw_basic(v));
 assert!(n0 > 0);
 rt.resize(32, 8);
@@ -152,7 +152,7 @@ Ok(())
 fn tui_runtime_set_title_emits_sanitized_osc2_once() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| draw_basic(v));
 rt.set_title("A\nB");
 assert!(rt.meta_dirty != 0 && rt.is_dirty());
@@ -186,7 +186,7 @@ Ok(())
 fn tui_runtime_render_with_canvas_runs_after_paint() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let n: u64 = rt::sure(rt.render_with_canvas(0, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text("BG", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })), |d: &Decl, _l: &Laid, g: &mut heme_terminal::Grid| -> Result<_, std::convert::Infallible> {
 assert!(d.len() >= 1);
 let _ = heme_terminal::put_str(g, 0, 0, "PLOT", heme_terminal::default_style());
@@ -202,7 +202,7 @@ Ok(())
 fn tui_runtime_step_bytes_decodes_key() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut evs: Vec<heme_terminal::Event> = Vec::with_capacity(8);
 rt.step_bytes(b"a", 1_000, &mut evs);
 assert_eq!(evs.len() as u64, 1);
@@ -221,13 +221,13 @@ fn tui_runtime_inline_clamps_rows() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 let cfg: RunConfig = RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 };
-let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 12, heme_ui_tokens::Theme::Dark, caps, &cfg);
+let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 12, heme_ui_tokens::Theme::Dark, &caps, &cfg);
 assert!(rt.rows == 4 && rt.cols == 24);
 assert_eq!(rt.inline_rows, 4);
 let n: u64 = rt.render(0, |v| draw_basic(v));
 assert!(n > 0);
 let cfg2: RunConfig = RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 };
-let rt2: Runtime<u32> = Runtime::<u32>::new(24, 2, heme_ui_tokens::Theme::Dark, caps, &cfg2);
+let rt2: Runtime<u32> = Runtime::<u32>::new(24, 2, heme_ui_tokens::Theme::Dark, &caps, &cfg2);
 assert_eq!(rt2.rows, 2);
 Ok(())
 });
@@ -252,7 +252,7 @@ v.on_hover(102);
 fn tui_runtime_hover_chain_on_hover_and_clearing() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 6, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 6, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| draw_hover_tree(v));
 let root_id: Id = Id::root().child("root");
 let a_id: Id = root_id.child("item_a");
@@ -322,7 +322,7 @@ Ok(())
 fn tui_runtime_backdrop_click_node_rect_and_set_palette() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(30, 12, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(30, 12, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.text("behind", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.overlay("dlg", Overlay { width: Sizing::fixed(10), height: Sizing::fixed(4), anchor: Anchor::TopCenter, offset_y: 2, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| {
@@ -441,14 +441,14 @@ fn tui_runtime_inline_default_collapsed_dialog_canvas_clip_and_app_dispatch() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, true);
 // 1. Default inline height does not latch to clamped initial rows (0x0 -> inline_rows 12).
-let mut rt_in: Runtime<u8> = Runtime::<u8>::new(0, 0, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_in: Runtime<u8> = Runtime::<u8>::new(0, 0, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt_in.rows == 1 && rt_in.inline_rows == 12);
 rt_in.resize(80, 24);
 assert_eq!(rt_in.rows, 12);
 rt_in.resize(80, 5);
 assert_eq!(rt_in.rows, 5);
 // 2. Collapsed 1x1 confirm_dialog cannot focus or activate invisible buttons.
-let mut rt_sm: Runtime<u8> = Runtime::<u8>::new(1, 1, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_sm: Runtime<u8> = Runtime::<u8>::new(1, 1, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt_sm.render(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| confirm_dialog(v, "c", "T", "P", 1, 2, &ConfirmOptions { ok_label: Str::lit("OK"), cancel_label: Str::lit("Cancel"), width: Sizing::Fixed(44), height: Sizing::Hug })));
 assert!(rt_sm.focus.current.is_none());
 let tab_ev: heme_terminal::Event = heme_terminal::Event::Key { code: heme_terminal::KEY_TAB, mods: 0, kind: heme_terminal::KEY_PRESS, key: 0, us_key: None };
@@ -461,7 +461,7 @@ let _ = rt_sm.render(2, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: 
 assert!(!rt_sm.focus.current.is_none());
 assert!(matches!(rt_sm.route_event(ent_ev), Some(_)));
 // 3. render_with_canvas brackets single-canvas drawing with its scrolled visible clip.
-let mut rt_cv: Runtime<u8> = Runtime::<u8>::new(10, 3, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_cv: Runtime<u8> = Runtime::<u8>::new(10, 3, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt::sure(rt_cv.render_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::fixed(1), focusable: true, offset_y: 1, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| {
 v.spacer(Sizing::Fill, Sizing::fixed(1));
@@ -472,7 +472,7 @@ v.text("SIB", TextOptions { foreground: Color { raw: 0 }, background: Color { ra
 assert_eq!(&*rt_cv.capture_row(0), "XXXXXXXXX█");
 assert_eq!(&*rt_cv.capture_row(1), "SIB");
 // 4. Raw input-only callbacks receive printable key, bracketed paste from borrowed rx, and exit on Ctrl-C.
-let mut rt_raw: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_raw: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut raw_app: RawApp = RawApp { seen_a: false, pasted: Str::new(), msg_count: 0 };
 let _ = rt_raw.render(1, |v| raw_draw(&mut raw_app, v));
 let mut evs: Vec<heme_terminal::Event> = Vec::with_capacity(16);
@@ -480,7 +480,7 @@ rt_raw.step_bytes(b"a\x1b[200~hello\x1b[201~\x03", 2, &mut evs);
 let did_quit: bool = dispatch_events(&mut rt_raw, &mut raw_app, &evs, 2, raw_draw, raw_on, raw_on_event);
 assert!(raw_app.seen_a && raw_app.pasted == "hello" && did_quit);
 // 5. Batched "\r\r" rebuilds dirty declaration so a self-disabling button fires only once.
-let mut rt_btn: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_btn: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut btn_app: OnceBtnApp = OnceBtnApp { disabled: false, presses: 0 };
 let _ = rt_btn.render(1, |v| once_btn_draw(&mut btn_app, v));
 evs.clear();
@@ -491,7 +491,7 @@ let btn_disabled: bool = btn_app.disabled;
 assert!(!q2 && btn_presses == 1 && btn_disabled && rt_btn.is_dirty());
 // 6. Overlay-owned canvas paints after its overlay background and under higher overlapping modals,
 //    and a base-layer canvas stays beneath the lower overlay in both render_with_canvas and paint_with_canvas.
-let mut rt_ov1: Runtime<u8> = Runtime::<u8>::new(8, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_ov1: Runtime<u8> = Runtime::<u8>::new(8, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt::sure(rt_ov1.render_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.canvas("base", CanvasOptions { width: Sizing::fixed(6), height: Sizing::fixed(1), tag: 1, background: Color { raw: 0 }, focusable: false });
 v.overlay("ov1", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.canvas("plot", CanvasOptions { tag: 2, background: Color { raw: 0 }, width: Sizing::Fill, height: Sizing::Fill, focusable: false }));
@@ -503,7 +503,7 @@ let _ = heme_terminal::put_str(g, 0, 0, "PLOT", heme_terminal::default_style());
 }); Ok(()) } }));
 assert_eq!(&*rt_ov1.capture_row(0), "PLHIBB");
 assert_eq!(rt_ov1.view.decl.canvases.len() as u64, 2);
-let mut rt_ov2: Runtime<u8> = Runtime::<u8>::new(6, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_ov2: Runtime<u8> = Runtime::<u8>::new(6, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt::sure(rt_ov2.paint_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.overlay("ov1", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.canvas("plot", CanvasOptions { tag: 2, background: Color { raw: 0 }, width: Sizing::Fill, height: Sizing::Fill, focusable: false }));
 v.overlay("ov2", Overlay { width: Sizing::fixed(2), height: Sizing::fixed(1), anchor: Anchor::Absolute, offset_x: 2, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
@@ -515,7 +515,7 @@ let _ = rt_ov2.commit();
 assert_eq!(&*rt_ov2.capture_row(0), "PLHI");
 // 7. Ctrl+Shift+C (CSI 99;6u) and Ctrl+Alt+C (CSI 99;7u) do not trigger default quit and leave
 //    subsequent printable keys intact; raw ETX and plain Ctrl+C (CSI 99;5u) still quit.
-let mut rt_cc: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_cc: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut cc_app: RawApp = RawApp { seen_a: false, pasted: Str::new(), msg_count: 0 };
 let _ = rt_cc.render(1, |v| raw_draw(&mut cc_app, v));
 evs.clear();
@@ -532,7 +532,7 @@ let mut cc_app3: RawApp = RawApp { seen_a: false, pasted: Str::new(), msg_count:
 assert!(dispatch_events(&mut rt_cc, &mut cc_app3, &evs, 4, raw_draw, raw_on, raw_on_event));
 // 8. Two visible canvases in one overlay preserve the full tui.engine.Decl.canvases table and slot
 //    slot indices inside after_paint for both render_with_canvas and paint_with_canvas.
-let mut rt_two: Runtime<u8> = Runtime::<u8>::new(6, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_two: Runtime<u8> = Runtime::<u8>::new(6, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt::sure(rt_two.render_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.row_keyed("rr", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.canvas("a", CanvasOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), tag: 11, background: Color { raw: 0 }, focusable: false });
 v.canvas("b", CanvasOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), tag: 12, background: Color { raw: 0 }, focusable: false });
@@ -551,7 +551,7 @@ let _ = heme_terminal::put_str(g, vis.x as u64, vis.y as u64, "BB", heme_termina
 Ok(())
 }));
 assert_eq!(&*rt_two.capture_row(0), "AABB");
-let mut rt_two_p: Runtime<u8> = Runtime::<u8>::new(6, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_two_p: Runtime<u8> = Runtime::<u8>::new(6, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt::sure(rt_two_p.paint_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.row_keyed("rr", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.canvas("a", CanvasOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), tag: 11, background: Color { raw: 0 }, focusable: false });
 v.canvas("b", CanvasOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), tag: 12, background: Color { raw: 0 }, focusable: false });
@@ -572,7 +572,7 @@ let _ = rt_two_p.commit();
 assert_eq!(&*rt_two_p.capture_row(0), "CCDD");
 // 9. Failing out of @inline render_with_canvas / paint_with_canvas via try/catch restores
 //    active_canvas_slot, keeps decl.canvases intact, and pops the pushed scissor clip.
-let mut rt_err: Runtime<u8> = Runtime::<u8>::new(8, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_err: Runtime<u8> = Runtime::<u8>::new(8, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let caught_r: bool = match 'try_6: {
 let _ = match rt_err.render_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.row_keyed("rr", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.canvas("a", CanvasOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), tag: 21, background: Color { raw: 0 }, focusable: false });
@@ -585,7 +585,7 @@ assert!(matches!(canvas_area_by_tag(&rt_err.view.decl, &rt_err.laid, 21), Some(_
 assert!(matches!(canvas_area_by_tag(&rt_err.view.decl, &rt_err.laid, 22), Some(_)));
 let _ = heme_terminal::put_str(&mut rt_err.grid, 6, 1, "OK", heme_terminal::default_style());
 assert_eq!(&*rt_err.capture_row(1), "      OK");
-let mut rt_err_p: Runtime<u8> = Runtime::<u8>::new(8, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_err_p: Runtime<u8> = Runtime::<u8>::new(8, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let caught_p: bool = match 'try_7: {
 match rt_err_p.paint_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.canvas("a", CanvasOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), tag: 23, background: Color { raw: 0 }, focusable: false })), |_d, _l, _g| -> Result<_, NotFound> { Err(NotFound {  }) }) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
 Ok(false)
@@ -603,7 +603,7 @@ rt::testing::check(|| {
 // Default Unicode: auto-width label with क्त gets 2 columns and actually renders (not dropped at width 1)
 let kta: Str = Str::lit("\u{0915}\u{094D}\u{0924}");
 let u_caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rtu: Runtime<u32> = Runtime::<u32>::new(16, 2, heme_ui_tokens::Theme::Dark, u_caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtu: Runtime<u32> = Runtime::<u32>::new(16, 2, heme_ui_tokens::Theme::Dark, &u_caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rtu.render(0, |v| v.row_keyed("r", Box { width: Sizing::Fill, height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.text(&kta, TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.text("!", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
@@ -612,9 +612,9 @@ assert_eq!(&*rtu.capture_row(0), "\u{0915}\u{094D}\u{0924}!");
 assert!(heme_terminal::cell_width(&rtu.grid, 0, 0) == 2 && heme_terminal::cell_text(&rtu.grid, 2, 0) == "!");
 // Wcwidth: ZWJ family emoji gets 6 columns in layout, paint, and focused input caret
 let fam: Str = Str::lit("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}");
-let wc_caps: heme_terminal::Caps = heme_terminal::caps_from_term_env(&heme_terminal::Env { term_name: Str::lit("alacritty"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let wc_caps: heme_terminal::Caps = heme_terminal::caps_from_term_env(&heme_terminal::Env { term_name: Str::lit("alacritty"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(wc_caps.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let mut rtw: Runtime<u32> = Runtime::<u32>::new(20, 3, heme_ui_tokens::Theme::Dark, wc_caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtw: Runtime<u32> = Runtime::<u32>::new(20, 3, heme_ui_tokens::Theme::Dark, &wc_caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut inp: TextInputState = TextInputState::single_line().with_text(fam.clone());
 let _ = rtw.render(0, |v| v.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.row_keyed("r", Box { width: Sizing::Fill, height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
@@ -635,7 +635,7 @@ Ok(())
 fn tui_audit_frame_accepts_multi_continuation_3col_cluster_and_rejects_orphan() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(10, 1, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(10, 1, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| v.row_keyed("r", Box { width: Sizing::Fill, height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text("\u{0915}\u{094D}\u{0924}\u{094D}\u{0924}X", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 let issues = audit_frame(&rt.view.decl, &rt.laid, &rt.grid);
 for i in 0u64..issues.len() as u64 {
@@ -659,7 +659,7 @@ Ok(())
 fn tui_runtime_disabled_explicit_on_click_and_split_input_bytes() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(30, 6, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(30, 6, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.button("dis", "Disabled", 1, ButtonOptions { disabled: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary });
 v.on_click(99);
@@ -829,7 +829,7 @@ c5.color = heme_terminal::ColorDepth::C256;
 c5.width_method = heme_ui_tokens::WidthMethod::Wcwidth;
 c5.explicit_cursor_pos = true;
 c5.bce = true;
-let mut rt5: Runtime<u8> = Runtime::<u8>::new(10, 2, heme_ui_tokens::Theme::Dark, c5, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt5: Runtime<u8> = Runtime::<u8>::new(10, 2, heme_ui_tokens::Theme::Dark, &c5, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt5.enc.bce = true;
 let _ = rt5.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::Screen, major: 4, minor: 9, patch: 0 });
 assert!(!rt5.enc.bce);
@@ -838,14 +838,14 @@ let mut c6: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor
 c6.color = heme_terminal::ColorDepth::Truecolor;
 c6.glyphs = heme_terminal::Glyphs::Ascii;
 c6.glyph_override = false;
-let mut rt6: Runtime<u8> = Runtime::<u8>::new(10, 2, heme_ui_tokens::Theme::Dark, c6, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt6: Runtime<u8> = Runtime::<u8>::new(10, 2, heme_ui_tokens::Theme::Dark, &c6, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut custom_pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
 custom_pal.base = Color::rgb(12, 34, 56);
 rt6.set_theme(&custom_pal);
 let _ = rt6.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::Kitty, major: 0, minor: 40, patch: 0 });
 assert!(rt6.theme.base == Color::rgb(12, 34, 56));
 // #7 & #8: initial auto-focus updates View.focused and redraws once; stationary hover removal clears state.
-let mut rt7: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt7: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let id_r: Id = Id::root().child("r");
 let id_a: Id = id_r.child("a");
 let id_b: Id = id_r.child("b");
@@ -880,7 +880,7 @@ assert!(matches!(hm2, Some(_)));
 assert_eq!(resolve_inline_rows(&RunConfig { alt_screen: true, inline_rows: 600, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }), 0);
 assert_eq!(resolve_inline_rows(&RunConfig { alt_screen: false, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }), 12);
 assert_eq!(resolve_inline_rows(&RunConfig { alt_screen: false, inline_rows: 600, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }), heme_terminal::MAX_TERM_ROWS as u16);
-let rt12: Runtime<u8> = Runtime::<u8>::new(80, 600, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: false, inline_rows: 600, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let rt12: Runtime<u8> = Runtime::<u8>::new(80, 600, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: false, inline_rows: 600, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert_eq!(rt12.inline_rows, heme_terminal::MAX_TERM_ROWS as u16);
 // #9 & #14: pipe-backed flush (DECSCUSR once + CSI 0 q teardown), poll_host (short scratch + deadline), run_with_host.
 {
@@ -902,7 +902,7 @@ Ok(true)
 let res: bool = if reg {
 let mut h: heme_terminal::Host = heme_terminal::Host::from_fds(inp.read, outp.write);
 let wch: heme_terminal::WakeChannel = heme_terminal::WakeChannel::open();
-let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rth.set_cursor_shape(heme_terminal::CursorShape::Bar);
 let _ = rth.render(1, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 let headless_has: bool = out_has(&rth, "\u{1b}[6 q");
@@ -938,7 +938,7 @@ assert!(rth.out_flushed && rth.pending_inline_rows == 0 && rth.out_inline_rows =
 let h_nt: heme_terminal::Host = heme_terminal::host_open_fds(-1, -1, heme_terminal::HostOptions { mouse: true, kitty: true, probes: true, inline: 0 });
 let nt_inactive: bool = !h_nt.is_tty();
 let nt_st: i32 = h_nt.status();
-let mut rth_nt: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rth_nt: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rth_nt.pending_inline_rows = 5;
 rth_nt.out_inline_rows = 4;
 rth_nt.out_written_from = 2;
@@ -953,7 +953,7 @@ assert!(rth_nt.out_flushed && rth_nt.pending_inline_rows == 0 && rth_nt.out_inli
 // Prequeued Action.Quit breaks before render/flush and still clears all flush state on exit.
 let _ = rx_ch.try_send(1);
 let h_q: heme_terminal::Host = heme_terminal::Host::from_fds(-1, -1);
-let mut rth_q: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rth_q: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rth_q.pending_inline_rows = 6;
 rth_q.out_inline_rows = 3;
 rth_q.out_written_from = 4;
@@ -1018,10 +1018,10 @@ Ok(())
 #[test]
 fn r3_testapp_draw_matches_runtime_render_first_frame_focus_trap_reorder_restores_saved_focus_tfoc_step_empty_returns_true() {
 rt::testing::check(|| {
-let caps_k: heme_terminal::Caps = heme_terminal::Caps { color: heme_terminal::ColorDepth::Truecolor, glyphs: heme_terminal::Glyphs::Octant, glyph_override: false, kitty_keyboard: true, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: heme_terminal::Mux::None, kind: heme_terminal::Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, explicit_cursor_pos: false, mode_2027: 255, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: heme_terminal::NotifyProto::None, force_truecolor: false, force_hyperlink: None };
-assert_eq!(Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps_k, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }).modes.kitty, 31);
-assert_eq!(Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps_k, &RunConfig { alt_screen: false, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }).modes.kitty, 7);
-assert_eq!(Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps_k, &RunConfig { alt_screen: false, kitty: false, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }).modes.kitty, 0);
+let caps_k: heme_terminal::Caps = heme_terminal::Caps { color: heme_terminal::ColorDepth::Truecolor, glyphs: heme_terminal::Glyphs::Octant, glyph_override: false, kitty_keyboard: true, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: heme_terminal::Mux::None, kind: heme_terminal::Kind::Unknown, ver_major: 0, ver_minor: 0, ver_patch: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, explicit_cursor_pos: false, mode_2027: 255, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: heme_terminal::NotifyProto::None, force_truecolor: false, force_hyperlink: None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: heme_terminal::Support::Unknown, image_protocol: heme_terminal::ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: heme_terminal::SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: heme_terminal::NotifyProto::None };
+assert_eq!(Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps_k, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }).modes.kitty, 31);
+assert_eq!(Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps_k, &RunConfig { alt_screen: false, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }).modes.kitty, 7);
+assert_eq!(Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps_k, &RunConfig { alt_screen: false, kitty: false, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 }).modes.kitty, 0);
 let id_a: Id = Id::root().child("r").child("a");
 let mut app: TestApp<u8> = TestApp::<u8>::new(20, 4);
 let _ = app.draw(|v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
@@ -1173,7 +1173,7 @@ let mut lw: Laid = Laid::new(8);
 layout(&vw.decl, 5, 1, &mut lw);
 assert!(lw.content_w[wsc as u64 as usize] == 10 && lw.content_h[wsc as u64 as usize] == 2);
 // 4. One Redraw followed by 100 ignored releases rebuilds layout only once while keeping rt.dirty true.
-let mut rt: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, heme_terminal::Caps { color: heme_terminal::ColorDepth::Mono, glyphs: heme_terminal::Glyphs::Ascii, glyph_override: false, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: heme_terminal::Mux::None, kind: heme_terminal::Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: 255, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: heme_terminal::NotifyProto::None, force_truecolor: false, force_hyperlink: None }, &RunConfig { alt_screen: true, mouse: false, probes: false, inline_rows: 0, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &heme_terminal::Caps { color: heme_terminal::ColorDepth::Mono, glyphs: heme_terminal::Glyphs::Ascii, glyph_override: false, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: heme_terminal::Mux::None, kind: heme_terminal::Kind::Unknown, ver_major: 0, ver_minor: 0, ver_patch: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: 255, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: heme_terminal::NotifyProto::None, force_truecolor: false, force_hyperlink: None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: heme_terminal::Support::Unknown, image_protocol: heme_terminal::ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: heme_terminal::SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: heme_terminal::NotifyProto::None }, &RunConfig { alt_screen: true, mouse: false, probes: false, inline_rows: 0, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut app: OnceBtnApp = OnceBtnApp { disabled: false, presses: 0 };
 let _ = rt.render(1, |v| once_btn_draw(&mut app, v));
 let gen0: u64 = rt.view.gen_;
@@ -1193,7 +1193,7 @@ Ok(())
 fn tui_runtime_r6_mouse_press_updates_pointer_and_hover_preserving_click() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 6, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(24, 6, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(0, |v| draw_hover_tree(v));
 let root_id: Id = Id::root().child("root");
 let a_id: Id = root_id.child("item_a");
@@ -1217,7 +1217,7 @@ assert!(rt.view.hovered() == a_id && rt.view.mouse_col() == 1 && rt.view.mouse_r
 assert!(matches!(rt.route_event(mouse_ev(heme_terminal::MOUSE_PRESS, 2, 0, 1)), None));
 assert!(rt.hovered_id() == b_id && rt.mouse_col == 0 && rt.mouse_row == 1);
 // Node with both on_hover and on_click preserves the click message and updates hover/coords.
-let mut rt2: Runtime<u32> = Runtime::<u32>::new(24, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt2: Runtime<u32> = Runtime::<u32>::new(24, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt2.render(0, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.row_keyed("item_c", Box { width: Sizing::fixed(10), height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.on_hover(103);
 v.on_click(203);
@@ -1304,7 +1304,7 @@ rt::push_bytes(&mut rt.rx, bytes);
 #[test]
 fn tui_runtime_rx_is_report_provenance_and_reset() {
 rt::testing::check(|| {
-let mut rt: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut evs: Vec<heme_terminal::Event> = Vec::with_capacity(8);
 let rep: &[u8] = b"\x1b[=48;30;100;0;0t";
 rt.step_bytes(b"\x1b]0;title", 0, &mut evs);
@@ -1328,7 +1328,7 @@ Ok(())
 fn tui_runtime_rx_chunks_preserve_boundaries_across_repeated_reads() {
 rt::testing::check(|| {
 // 1. Unread raw OSC followed by a synthetic resize before draining must still flush and emit Resize.
-let mut rt1: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt1: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut evs1: Vec<heme_terminal::Event> = Vec::with_capacity(8);
 test_append(&mut rt1, b"\x1b]0;title", false);
 test_append(&mut rt1, b"\x1b[=48;25;90;0;0t", true);
@@ -1341,7 +1341,7 @@ _ => false,
 assert_eq!(rt1.rx_chunks.len() as u64, 0);
 // 2. Observed raw OSC, then unread raw resize-shaped payload, then synthetic resize before draining:
 // the spoofed 100x30 stays inside the raw OSC; only the trusted 120x40 resize is emitted.
-let mut rt2: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt2: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut evs2: Vec<heme_terminal::Event> = Vec::with_capacity(8);
 rt2.step_bytes(b"\x1b]0;title", 0, &mut evs2);
 assert_eq!(evs2.len() as u64, 0);
@@ -1355,7 +1355,7 @@ _ => false,
 }));
 assert_eq!(rt2.rx_chunks.len() as u64, 0);
 // 3. Report followed by raw tail + compact_rx before drain keeps both boundaries intact.
-let mut rt3: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt3: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut evs3: Vec<heme_terminal::Event> = Vec::with_capacity(8);
 rt3.step_bytes(b"a", 0, &mut evs3);
 evs3.clear();
@@ -1375,7 +1375,7 @@ _ => false,
 // 4. Unterminated paste + spoofed raw resize followed by trusted synthetic resize (after Host
 //    expired the 5s paste timeout) and a trailing raw key, all buffered before draining:
 //    the fresh decoder paste deadline must not swallow the trusted report or the trailing key.
-let mut rt4: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt4: Runtime<u8> = Runtime::<u8>::new(40, 10, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut evs4: Vec<heme_terminal::Event> = Vec::with_capacity(8);
 test_append(&mut rt4, b"\x1b[200~hello", false);
 test_append(&mut rt4, b"\x1b[=48;30;100;0;0t", false);
@@ -1430,7 +1430,7 @@ false
 fn tui_runtime_resize_invalidates_and_forgets_without_redraw() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let n0: u64 = rt.render(0, |v| draw_basic(v));
 assert!(n0 > 0 && !rt.is_dirty() && !rt.layout_dirty && heme_terminal::damaged_row_count(&rt.grid) == 0);
 assert!(rt.enc.pen_known && rt.enc.cursor_known);
@@ -1469,7 +1469,7 @@ let n_shrink: u64 = rt.render(3, |v| draw_basic(v));
 assert!(n_shrink > 0 && !rt.is_dirty() && heme_terminal::damaged_row_count(&rt.grid) == 0);
 assert!(out_has(&rt, "Hello"));
 // Inline resize preserves inline_area reservation, invalidates every row, and forgets encoder state.
-let mut rti: Runtime<u32> = Runtime::<u32>::new(20, 10, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rti: Runtime<u32> = Runtime::<u32>::new(20, 10, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rti.render(0, |v| draw_basic(v)) > 0);
 rti.enc.pen_known = true;
 rti.enc.pos_known = true;
@@ -1495,7 +1495,7 @@ fn tui_runtime_background_event_updates_theme_ground_and_respects_custom_palette
 rt::testing::check(|| {
 let raised_slot: u64 = heme_ui_tokens::Tone::Raised.slot();
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let dark_pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
 let light_pal: Theme = Theme::from(heme_ui_tokens::Theme::Light, heme_terminal::ColorDepth::Truecolor);
 assert!(rt.render(0, |v| draw_basic(v)) > 0);
@@ -1573,13 +1573,13 @@ rt.set_ground_follow(true);
 assert!(rt.ground.follow && matches!(rt.mode, heme_ui_tokens::Theme::Dark) && opt_u32_is(rt.ground.rgb, 0x101010));
 assert!(rt.theme.base == COLOR_DEFAULT && rt.is_dirty() && rt.layout_dirty);
 // Enabling follow before any Background was ever seen leaves theme unchanged and rgb None.
-let mut rt_unseen: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_unseen: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt_unseen.render(0, |v| draw_basic(v));
 rt_unseen.set_ground_follow(true);
 assert!(rt_unseen.ground.follow && matches!(rt_unseen.mode, heme_ui_tokens::Theme::Dark));
 assert!(matches!(rt_unseen.ground.rgb, None) && rt_unseen.theme.base == COLOR_DEFAULT && rt_unseen.is_dirty());
 // An rgb-less Background while follow is false overwrites an earlier cached RGB.
-let mut rt_ovr: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_ovr: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt_ovr.render(0, |v| draw_basic(v));
 let _ = rt_ovr.route_event(heme_terminal::Event::Background { light: true, rgb: Some(0xffffff) });
 let _ = rt_ovr.route_event(heme_terminal::Event::Background { light: true, rgb: None });
@@ -1587,7 +1587,7 @@ assert!(!rt_ovr.is_dirty());
 rt_ovr.set_ground_follow(true);
 assert!(matches!(rt_ovr.mode, heme_ui_tokens::Theme::Light) && matches!(rt_ovr.ground.rgb, None) && rt_ovr.is_dirty());
 // Applying a cached Background on set_ground_follow(true) preserves a custom palette and theme.
-let mut rt_cp: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_cp: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let cp_bg: Color = Color::rgb(12, 34, 56);
 let cp_raised: Color = Color::rgb(78, 90, 12);
 let mut cp_pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
@@ -1603,7 +1603,7 @@ assert!(matches!(rt_cp.mode, heme_ui_tokens::Theme::Dark) && rt_cp.theme.base ==
 assert!(rt_cp.is_dirty() && rt_cp.layout_dirty);
 // Custom palette stays locked across Background, Truecolor, and depth-changing TermVersion (even with follow: true).
 let c_caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::C256, heme_terminal::Glyphs::Octant, false);
-let mut rt_c: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, c_caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_c: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &c_caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt_c.set_ground_follow(true);
 let custom_bg: Color = Color::rgb(12, 34, 56);
 let custom_raised: Color = Color::rgb(78, 90, 12);
@@ -1654,10 +1654,10 @@ fn tui_runtime_new_propagates_caps_rep() {
 rt::testing::check(|| {
 let mut caps_rep: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 caps_rep.rep = true;
-let rt_rep: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps_rep, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let rt_rep: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps_rep, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt_rep.enc.rep);
 let caps_no_rep: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let rt_no_rep: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps_no_rep, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let rt_no_rep: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps_no_rep, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(!rt_no_rep.enc.rep);
 Ok(())
 });
@@ -1731,7 +1731,7 @@ v.canvas("b2", CanvasOptions { width: Sizing::fixed(3), height: Sizing::fixed(1)
 fn r11_layered_canvas_iteration_visits_each_layer_in_declaration_order_with_exact_bounds() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let want_tags: [u32; 7] = [1, 2, 10, 11, 20, 30, 31];
 let want_areas: [heme_ui_tokens::Area; 7] = [heme_ui_tokens::Area::new(0, 0, 4, 1), heme_ui_tokens::Area::new(0, 1, 3, 1), heme_ui_tokens::Area::new(1, 0, 2, 1), heme_ui_tokens::Area::new(1, 1, 4, 1), heme_ui_tokens::Area::new(2, 1, 3, 1), heme_ui_tokens::Area::new(3, 2, 5, 1), heme_ui_tokens::Area::new(3, 3, 2, 1)];
 let mut seen_tags: Vec<u32> = Vec::with_capacity(8);
@@ -1816,7 +1816,7 @@ Ok(true)
 let res: bool = if reg {
 let mut h: heme_terminal::Host = heme_terminal::Host::from_fds(inp.read, outp.write);
 let wch: heme_terminal::WakeChannel = heme_terminal::WakeChannel::open();
-let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, &test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false), &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let pre_ok: bool = if mode == 1 || mode == 4 {
 rth.set_cursor_shape(heme_terminal::CursorShape::Bar);
 rth.set_progress(heme_terminal::ProgressState::Indeterminate);
@@ -1934,7 +1934,7 @@ fn layered_paint_each_canvas_and_canvas_lookups_honor_active_canvas_slot_directl
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 let n_canv: u64 = 64;
-let mut rt: Runtime<u8> = Runtime::<u8>::new(64, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(64, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let mut visits: u64 = 0;
 let mut tag_sum: u64 = 0;
 rt::sure(rt.paint_with_canvas(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(64), height: Sizing::fixed(1), anchor: Anchor::Absolute, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.row_keyed("rr", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
@@ -2001,11 +2001,11 @@ rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 // 1. draw can directly render a retained TextInputState via text_input(mut s.input).
 let mut ia: R14InputApp = R14InputApp { input: TextInputState::single_line() };
-let mut rti: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rti: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rti.render(1, |v| r14_input_draw(&mut ia, v));
 assert!(rti.capture_text().contains("type"));
 // 2. MOUSE_DRAG and MOUSE_RELEASE update pointer coordinates & hover; resize clears OOB pointer.
-let mut rtm: Runtime<u8> = Runtime::<u8>::new(20, 5, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtm: Runtime<u8> = Runtime::<u8>::new(20, 5, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rtm.render(1, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.button("a", "A", 1, ButtonOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false });
 v.button("b", "B", 2, ButtonOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false });
@@ -2031,7 +2031,7 @@ let _ = rtm.route_event(mouse_ev(heme_terminal::MOUSE_MOVE, 0, 2, 1));
 rtm.resize(8, 4);
 assert!(rtm.mouse_col == 2 && rtm.mouse_row == 1);
 // 3. Trapping overlay nested past tui.engine.MAX_TREE_DEPTH (128) does not capture focus or block root clicks.
-let mut rtd: Runtime<u8> = Runtime::<u8>::new(20, 5, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtd: Runtime<u8> = Runtime::<u8>::new(20, 5, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rtd.render(1, |v| v.col_keyed("r", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.button("ok", "OK", 7, ButtonOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false });
 nest_deep_overlay(v, 128);
@@ -2059,7 +2059,7 @@ let b2_id: Id = Id::root().child("r").child("b2");
 assert!(sf.current == b1_id && sf.next(&sv.decl) && sf.current == b2_id);
 assert!(sf.set(&sv.decl, b1_id) && sf.current == b1_id);
 // 4. Default-padded button squeezed to 1x1 (inner width 0) triggers zero_size_interactive in lint_layout and audit_frame.
-let mut rtc: Runtime<u8> = Runtime::<u8>::new(10, 1, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtc: Runtime<u8> = Runtime::<u8>::new(10, 1, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rtc.render(1, |v| v.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.button("tiny", "X", 1, ButtonOptions { width: Sizing::fixed(1), padding: Insets::x(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false })));
 let lissues: Vec<LayoutIssue> = lint_layout(&rtc.view.decl, &rtc.laid);
 let mut saw_lint: bool = false;
@@ -2087,7 +2087,7 @@ assert!(vr.first == 0 && vr.end == 0);
 let vro: VisibleRange = VList::visible_range(&vl, 10, 3);
 assert!(vro.first == 0 && vro.end == 3);
 // 6. Anchor.Right vertically centers (y == 8 in 40x20 for h == 4), distinct from Anchor.TopRight (y == 0).
-let mut rto: Runtime<u8> = Runtime::<u8>::new(40, 20, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rto: Runtime<u8> = Runtime::<u8>::new(40, 20, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rto.render(1, |v| {
 v.overlay("rr", Overlay { width: Sizing::fixed(12), height: Sizing::fixed(4), border: Border::Rounded, padding: Insets::x(1), anchor: Anchor::Right, background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |_| {});
 v.overlay("tr", Overlay { width: Sizing::fixed(12), height: Sizing::fixed(4), border: Border::Rounded, padding: Insets::x(1), anchor: Anchor::TopRight, background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |_| {});
@@ -2104,7 +2104,7 @@ Ok(())
 fn r15_runtime_route_event_termversion_enables_and_revokes_enc_rep_on_kitty_then_alacritty() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rtr: Runtime<u8> = Runtime::<u8>::new(40, 12, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtr: Runtime<u8> = Runtime::<u8>::new(40, 12, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(!rtr.caps.rep && !rtr.enc.rep);
 let _ = rtr.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::Kitty, major: 0, minor: 35, patch: 0 });
 assert!(rtr.caps.rep && rtr.enc.rep);
@@ -2125,9 +2125,9 @@ rt.is_dirty() && rt.layout_dirty && heme_terminal::damaged_row_count(&rt.grid) =
 #[test]
 fn r16_late_capability_events_trigger_terminal_redraw() {
 rt::testing::check(|| {
-let wc: heme_terminal::Caps = heme_terminal::caps_from_term_env(&heme_terminal::Env { term_name: Str::lit("alacritty"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let wc: heme_terminal::Caps = heme_terminal::caps_from_term_env(&heme_terminal::Env { term_name: Str::lit("alacritty"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(wc.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let mut rt_m: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, wc, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_m: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &wc, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt_m.render(1, |v| draw_basic(v)) > 0);
 rt_m.enc.pos_known = true;
 let _ = rt_m.route_event(heme_terminal::Event::Mode { mode: 2027, value: 1 });
@@ -2135,7 +2135,7 @@ assert!(rt_m.caps.width_method == heme_ui_tokens::WidthMethod::Unicode);
 assert!(r16_expect_redraw(&rt_m));
 assert!(rt_m.render(2, |v| draw_basic(v)) > 0);
 let c256: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::C256, heme_terminal::Glyphs::Octant, false);
-let mut rt_t: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, c256, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_t: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &c256, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt_t.render(1, |v| draw_basic(v)) > 0);
 rt_t.enc.pos_known = true;
 let _ = rt_t.route_event(heme_terminal::Event::Truecolor);
@@ -2144,7 +2144,7 @@ assert!(r16_expect_redraw(&rt_t));
 assert!(rt_t.render(2, |v| draw_basic(v)) > 0);
 // TermVersion redraws even when caps already match except encoder flag drift (bce/rep/explicit_cursor_pos).
 let sc: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::C256, heme_terminal::Glyphs::Block, false);
-let mut rt_v: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, sc, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_v: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &sc, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt_v.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::Screen, major: 4, minor: 9, patch: 0 });
 assert!(rt_v.render(1, |v| draw_basic(v)) > 0);
 rt_v.enc.bce = true;
@@ -2164,9 +2164,9 @@ Ok(())
 fn r16_runtime_out_cap_0x0_resize_inband_dedup_and_per_event_resumed_provenance() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let big: Runtime<u8> = Runtime::<u8>::new(1024, 512, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let big: Runtime<u8> = Runtime::<u8>::new(1024, 512, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(big.out.capacity() <= 262_144 && big.out.capacity() > 0);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 6, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 6, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(1, |v| draw_basic(v));
 assert!(!rt.is_dirty());
 // Non-resumed 0-dimension resizes are ignored without collapsing to 1x1.
@@ -2188,7 +2188,7 @@ assert!(!rt.is_dirty());
 let _ = rt.route_event(r16_resize(30, 10, true));
 assert!(!rt.is_dirty());
 // Inline terminal tracks terminal rows so host echo matches in-band resize even when clamped.
-let mut rti: Runtime<u32> = Runtime::<u32>::new(20, 10, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rti: Runtime<u32> = Runtime::<u32>::new(20, 10, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rti.render(1, |v| draw_basic(v));
 let _ = rti.route_event(r16_resize(20, 12, true));
 assert!(rti.rows == 4 && rti.enc.area == 4 && rti.is_dirty());
@@ -2226,7 +2226,7 @@ Ok(())
 fn r16_inline_resume_calls_encoder_note_resume_and_wait_resize_distinguishes_ordinary_resize_from_wait_resumed() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 10, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 3, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 10, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 3, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(1, |v| draw_basic(v));
 // Simulate cursor resting on row 2, col 5 of the inline area.
 rt.enc.row = 2;
@@ -2289,7 +2289,7 @@ Ok(())
 fn r16_anonymous_hover_owner_id_key_tab_modifier_guard_misplaced_on_backdrop_click_and_flush_idempotency() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(1, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.row_keyed("row_a", Box { width: Sizing::fixed(10), height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.text("Alpha", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.on_hover(11);
@@ -2309,7 +2309,7 @@ Some(ix) => { assert_eq!(rt.view.msgs[ix as u64 as usize], 22); },
 None => { assert!(false); },
 }
 // KEY_TAB cycles focus only for bare Tab and Shift+Tab (ignoring lock bits).
-let mut rtk: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtk: Runtime<u32> = Runtime::<u32>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rtk.render(1, |v| draw_two(v));
 let id_a: Id = Id::root().child("root").child("a");
 let id_b: Id = Id::root().child("root").child("b");
@@ -2331,7 +2331,7 @@ assert!(matches!(rtk.route_event(heme_terminal::Event::Key { code: 32, mods: 128
 assert!(matches!(rtk.route_event(heme_terminal::Event::Key { code: heme_terminal::KEY_ENTER, mods: 192, kind: heme_terminal::KEY_PRESS, key: 0, us_key: None }), Some(_)));
 assert!(matches!(rtk.route_event(heme_terminal::Event::Key { code: heme_terminal::KEY_ENTER, mods: heme_terminal::MOD_CTRL | 64, kind: heme_terminal::KEY_PRESS, key: 0, us_key: None }), None));
 // Misplaced on_backdrop_click after an unrelated sibling does not attach to or overwrite earlier overlay.
-let mut rto: Runtime<u32> = Runtime::<u32>::new(20, 6, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rto: Runtime<u32> = Runtime::<u32>::new(20, 6, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rto.render(1, |v| {
 v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), anchor: Anchor::Absolute, offset_x: 10, offset_y: 2, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| v.text("m", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 v.text("unrelated", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
@@ -2359,7 +2359,7 @@ Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, });
 let res: bool = if reg {
 let mut h: heme_terminal::Host = heme_terminal::Host::from_fds(inp.read, outp.write);
-let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rth.set_cursor_shape(heme_terminal::CursorShape::Bar);
 let len1: u64 = rth.render(1, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 let f1: bool = rth.flush(&mut h);
@@ -2450,11 +2450,11 @@ fn r19_runtime_new_and_runtime_resize_keep_enc_rows_clamped_synced_with_max_term
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 let big: u16 = (heme_terminal::MAX_TERM_ROWS + 10) as u16;
-let mut rt_big: Runtime<u8> = Runtime::<u8>::new(80, big, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_big: Runtime<u8> = Runtime::<u8>::new(80, big, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt_big.enc.rows_clamped);
 rt_big.resize(80, 24);
 assert!(!rt_big.enc.rows_clamped);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(!rt.enc.rows_clamped);
 let _ = rt.route_event(heme_terminal::Event::Resize { cols: 80, rows: big as u32, width: 0, height: 0, inband: false });
 assert!(rt.enc.rows_clamped);
@@ -2529,7 +2529,7 @@ Action::None
 fn r21_chained_focus_then_hover_settles_label_msg_oscillating_layout_stays_dirty_and_expired_deadline_fires_on_wake_resize() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt.mouse_col = 0;
 rt.mouse_row = 0;
 let mut app: ShiftHoverApp = ShiftHoverApp { last_msg: 0 };
@@ -2541,7 +2541,7 @@ Some(ix) => { assert_eq!(rt.view.msgs[ix as u64 as usize], 2); },
 None => { assert!(false); },
 }
 // paint_with_canvas + commit and oscillating layout exhaustion.
-let mut rto: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rto: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rto.mouse_col = 0;
 rto.mouse_row = 0;
 rt::sure(rto.paint_with_canvas(1, |v| osc_draw(v), |_d, _l, _g| -> Result<_, std::convert::Infallible> { Ok(()) }));
@@ -2549,7 +2549,7 @@ assert!(rto.is_dirty() && rto.layout_dirty);
 let _ = rto.commit();
 assert!(rto.is_dirty() && rto.layout_dirty);
 // Batched dispatch also keeps layout_dirty when oscillating and settles chained focus->hover.
-let mut rtd: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtd: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rtd.mouse_col = 0;
 rtd.mouse_row = 0;
 let evs: Vec<heme_terminal::Event> = vec![mouse_ev(heme_terminal::MOUSE_PRESS, 0, 0, 0), mouse_ev(heme_terminal::MOUSE_RELEASE, 0, 0, 0)];
@@ -2583,7 +2583,7 @@ Ok(true)
 let res: bool = if reg {
 let h: heme_terminal::Host = heme_terminal::Host::from_fds(inp.read, outp.write);
 let wch: heme_terminal::WakeChannel = heme_terminal::WakeChannel::open();
-let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let now0: u64 = h.now();
 rth.keys.cursor.saved[0] = 27;
 rth.keys.cursor.saved_len = 1;
@@ -2691,7 +2691,7 @@ assert_eq!(min_deadline(0, 50), 50);
 assert_eq!(min_deadline(100, 50), 50);
 assert_eq!(min_deadline(30, 50), 30);
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(16, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt::sure(rt.paint_with_canvas(1, |v| v.row_keyed("r", Box { width: Sizing::Fill, height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 v.button("b1", "One", 1, ButtonOptions { width: Sizing::fixed(4), padding: Insets::zero(), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false });
 v.button("b2", "Two", 2, ButtonOptions { width: Sizing::fixed(4), padding: Insets::zero(), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false });
@@ -2705,7 +2705,7 @@ assert!(rt.is_dirty() && rt.layout_dirty);
 let _ = rt.commit();
 assert!(rt.is_dirty() && rt.layout_dirty);
 let mut papp: FivePassApp = FivePassApp { saw_d_focused: false, settled_before_q: false };
-let mut rtp: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtp: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rtp.render(1, |v| five_pass_draw(&mut papp, v));
 assert!(rtp.is_dirty() && !papp.saw_d_focused);
 let _ = rtp.render(2, |v| five_pass_draw(&mut papp, v));
@@ -2731,7 +2731,7 @@ Ok(true)
 let res: bool = if reg {
 let h: heme_terminal::Host = heme_terminal::Host::from_fds(inp.read, outp.write);
 let wch: heme_terminal::WakeChannel = heme_terminal::WakeChannel::open();
-let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { probes: false, tick_ms: 0, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, title: Str::new(), init_cap: 256 });
+let mut rth: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { probes: false, tick_ms: 0, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, title: Str::new(), init_cap: 256 });
 let rx_ch: Channel<u8> = rt::Channel::<u8>::new(4);
 let mut fapp: FivePassApp = FivePassApp { saw_d_focused: false, settled_before_q: false };
 let wfd: i32 = inp.write;
@@ -2793,7 +2793,7 @@ Ok(())
 fn r23_set_ground_follow_true_queues_ask_ground_for_cached_rgb_less_background() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.route_event(heme_terminal::Event::Mode { mode: 2031, value: 1 });
 rt.modes.want = 0;
 let _ = rt.route_event(heme_terminal::Event::Background { light: true, rgb: None });
@@ -2801,7 +2801,7 @@ assert_eq!(rt.modes.want, 0);
 rt.set_ground_follow(true);
 assert_eq!(rt.modes.want, 8);
 // Without MODE_THEME active, set_ground_follow(true) does not queue ASK_GROUND.
-let mut rt2: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt2: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt2.modes.want = 0;
 let _ = rt2.route_event(heme_terminal::Event::Background { light: true, rgb: None });
 rt2.set_ground_follow(true);
@@ -2814,7 +2814,7 @@ Ok(())
 fn inline_shrink_failure_records_written_frame_and_retries_set_inline_rows_without_rewriting() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(12, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 4, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt::push_bytes(&mut rt.out, "FRAME".as_bytes());
 rt.out_inline_rows = 4;
 rt.out_written_from = 0;
@@ -2828,13 +2828,13 @@ flush_mark_written(&mut rt, total, true);
 assert!(!rt.out_flushed && rt.pending_inline_rows == 4 && rt.out_written_from == total);
 assert!(flush_next(&rt, 8, 8) == FlushAction::Shrink(4));
 // Grow clamps to inline_cap (never loops if out_inline_rows > inline_cap).
-let mut rtg: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtg: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt::push_bytes(&mut rtg.out, "X".as_bytes());
 rtg.out_inline_rows = 12;
 rtg.out_flushed = false;
 assert!(flush_next(&rtg, 8, 4) == FlushAction::Grow(8));
 // Consecutive non-empty (metadata/cursor) then unchanged re-encodes before flush must preserve pending_inline_rows.
-let mut rt2: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt2: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt2.resize(12, 4);
 let _ = rt2.render(1, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 assert_eq!(rt2.out_inline_rows, 4);
@@ -2862,7 +2862,7 @@ assert!(n6 > 0 && rt2.out_inline_rows == 6 && rt2.pending_inline_rows == 4);
 assert_eq!(rt2.pending_inline_rows, 6);
 assert!(flush_next(&rt2, 8, 8) == FlushAction::Shrink(6));
 // Unwritten out_inline_rows with no pending_inline_rows must not emit .Shrink when total == start.
-let mut rtu: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rtu: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rtu.out_inline_rows = 4;
 rtu.out_written_from = rtu.out.len() as u64;
 rtu.out_flushed = false;
@@ -2896,7 +2896,7 @@ let entry_ok: bool = h.is_tty() && h.inline_rows() == 8 && pty_expect(master, b"
 let f1_ok: bool = entry_ok && rt.flush(&mut h) && pty_poll(master, 25) == 0 && h.inline_rows() == 4 && rt.out_flushed && rt.out_inline_rows == 0 && rt.pending_inline_rows == 0 && rt.out_written_from == 0;
 // 2. Grow back to 8 (in-place, 0 bytes), then title + unchanged re-encode shrinks 8 -> 4 and writes exact OSC 2.
 let g2_ok: bool = f1_ok && h.set_inline_rows(8) && h.inline_rows() == 8 && pty_poll(master, 0) == 0;
-let mut rt3: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt3: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt3.resize(12, 4);
 let _ = rt3.render(1, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 { let item_77__ = rt3.out.len() as u64; flush_mark_written(&mut rt3, item_77__, true) };
@@ -2906,7 +2906,7 @@ let _ = rt3.render(3, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 
 let f3_ok: bool = g2_ok && rt3.flush(&mut h) && h.inline_rows() == 4 && pty_expect(master, b"\x1b]2;T\x1b\\") && rt3.out_flushed && rt3.pending_inline_rows == 0;
 // 3. Single set_title render (wrote_frame=true, out_inline_rows==0) directly via Runtime.flush shrinks 8 -> 4.
 let g3_ok: bool = f3_ok && h.set_inline_rows(8) && h.inline_rows() == 8;
-let mut rt4: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt4: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt4.resize(12, 4);
 let _ = rt4.render(1, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 { let item_78__ = rt4.out.len() as u64; flush_mark_written(&mut rt4, item_78__, true) };
@@ -2915,7 +2915,7 @@ let _ = rt4.render(2, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 
 let f4_ok: bool = g3_ok && rt4.flush(&mut h) && h.inline_rows() == 4 && pty_expect(master, b"\x1b]2;U\x1b\\") && rt4.out_flushed && rt4.pending_inline_rows == 0;
 // 4. Single set_cursor_shape render (out_cursor_end==total, wrote_frame=false) directly via Runtime.flush shrinks 8 -> 4.
 let g4_ok: bool = f4_ok && h.set_inline_rows(8) && h.inline_rows() == 8;
-let mut rt5: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt5: Runtime<u8> = Runtime::<u8>::new(12, 8, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: false, inline_rows: 8, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt5.resize(12, 4);
 let _ = rt5.render(1, |v| v.text("HI", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 { let item_79__ = rt5.out.len() as u64; flush_mark_written(&mut rt5, item_79__, true) };
@@ -2955,7 +2955,7 @@ Ok(())
 fn runtime_query_helpers_expose_layout_metadata_messages_and_clear_focus() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = heme_terminal::caps_for_env("xterm-256color", "truecolor", &None, &None, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(40, 12, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(40, 12, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(1, |v| v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, padding: Insets::xy(2, 1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.box_keyed("btn", Box { width: Sizing::fixed(6), height: Sizing::fixed(1), focusable: true, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, selected: false }, |v| {
 v.on_click(42);
 v.on_hover(7);
@@ -3096,7 +3096,7 @@ pub on_event_calls: u64,
 fn r24_runtime_message_lookup_is_bounds_checked() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let _ = rt.render(1, |v| {
 v.button("a", "A", 7, ButtonOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false });
 });
@@ -3129,7 +3129,7 @@ Ok(())
 fn r11_apply_wait_resize_refreshes_mode_1016_pixel_geometry_and_modes() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 { let ev = heme_terminal::Event::Mode { mode: 1016, value: 2 }; let form = rt.keys.cursor.form; rt.modes.hear(ev, form) };
 assert_eq!(rt.modes.want, 0);
 let ws_px: heme_terminal::Winsize = heme_terminal::Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 800, ws_ypixel: 480 };
@@ -3168,7 +3168,7 @@ assert!(rt.keys.cursor.form.w == 10 && rt.keys.cursor.form.h == 20 && rt.keys.cu
 apply_wait_resize(&mut rt, ws_zero_cells, heme_terminal::WAIT_RESIZE);
 assert!(rt.keys.cursor.form.w == 10 && rt.keys.cursor.form.h == 20 && rt.keys.cursor.pixels_source == 2);
 // Rows above MAX_TERM_ROWS clamp the grid while preserving exact per-cell pixels and the clamped flag.
-let mut rt_tall: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_tall: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 let tall_rows: u16 = (heme_terminal::MAX_TERM_ROWS + 100) as u16;
 let ws_tall: heme_terminal::Winsize = heme_terminal::Winsize { ws_row: tall_rows, ws_col: 10, ws_xpixel: 100, ws_ypixel: (tall_rows as u32 * 20) as u16 };
 apply_wait_resize(&mut rt_tall, ws_tall, heme_terminal::WAIT_RESIZE);
@@ -3182,7 +3182,7 @@ fn r11_note_host_size_startup_geometry_and_buffered_host_resize_ordering() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = test_caps(heme_terminal::ColorDepth::Truecolor, heme_terminal::Glyphs::Octant, false);
 // note_host_size seeds pixel geometry and Modes on a fresh runtime before any WAIT_RESIZE.
-let mut rt0: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt0: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 { let ev = heme_terminal::Event::Mode { mode: 1016, value: 2 }; let form = rt0.keys.cursor.form; rt0.modes.hear(ev, form) };
 assert!(rt0.keys.cursor.form.w == 0 && rt0.keys.cursor.form.h == 0 && rt0.keys.cursor.pixels_source == 0);
 let ws_px: heme_terminal::Winsize = heme_terminal::Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 800, ws_ypixel: 480 };
@@ -3191,7 +3191,7 @@ assert!(rt0.keys.cursor.form.w == 10 && rt0.keys.cursor.form.h == 20 && rt0.keys
 assert!((rt0.modes.want & 2) != 0);
 // Undecoded buffered input decodes before the newer host resize boundary; later input uses the
 // refreshed pixel geometry instead of retroactively changing the earlier mouse report.
-let mut rt1: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt1: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt1.keys.cursor.form.pixels = true;
 rt1.keys.cursor.form.w = 10;
 rt1.keys.cursor.form.h = 20;
@@ -3213,7 +3213,7 @@ _ => false,
 }));
 assert!(rt1.keys.cursor.form.w == 20 && rt1.keys.cursor.form.h == 40 && rt1.keys.cursor.pixels_source == 1);
 // A newer host resize queued behind an earlier buffered in-band resize wins after draining.
-let mut rt2: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt2: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt::push_bytes(&mut rt2.rx, b"\x1b[48;24;80;480;800t");
 apply_wait_resize(&mut rt2, ws_hi, heme_terminal::WAIT_RESIZE);
 assert!(rt2.keys.cursor.form.w == 0 && rt2.keys.cursor.form.h == 0 && rt2.keys.cursor.pixels_source == 0);
@@ -3222,7 +3222,7 @@ rt2.step_bytes(b"", 20, &mut evs2);
 assert!(rt2.keys.cursor.form.w == 20 && rt2.keys.cursor.form.h == 40 && rt2.keys.cursor.pixels_source == 1);
 // Empty rt.rx with an interrupted saved ESC applies the host resize immediately instead of
 // queueing it, and the expired prefix still flushes through drain_events.
-let mut rt_esc: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_esc: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt_esc.keys.cursor.saved[0] = 27;
 rt_esc.keys.cursor.saved_len = 1;
 rt_esc.keys.observed = 0;
@@ -3234,7 +3234,7 @@ let mut evs_esc: Vec<heme_terminal::Event> = Vec::with_capacity(4);
 drain_events(&mut rt_esc, 100, &mut evs_esc);
 assert!(evs_esc.len() == 1 && rt_esc.keys.deadline == 0 && rt_esc.keys.cursor.saved_len == 0);
 // A HostSize-only chunk at total == 0 still runs terminal.decode and flushes the expired ESC.
-let mut rt_esc2: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt_esc2: Runtime<u32> = Runtime::<u32>::new(80, 24, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 rt_esc2.keys.cursor.saved[0] = 27;
 rt_esc2.keys.cursor.saved_len = 1;
 rt_esc2.keys.observed = 0;
@@ -3324,7 +3324,7 @@ let ready_ch: Channel<u8> = rt::Channel::<u8>::new(4);
 let woke_ch: Channel<u8> = rt::Channel::<u8>::new(4);
 let drew_x_ch: Channel<u8> = rt::Channel::<u8>::new(4);
 let mut app = CrossWakeRunApp { msgs: 0, saw_x: false, woke_before_x: false, notified_ready: false, notified_woke: false, notified_x: false };
-let mut rt: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, caps, &cfg);
+let mut rt: Runtime<u8> = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &caps, &cfg);
 let wfd: i32 = inp.write;
 let mut rc: i32 = 1;
 let mut worker_ok: bool = false;
@@ -3416,5 +3416,56 @@ res
 assert!(ok);
 Ok(())
 }
+});
+}
+
+#[test]
+fn runtime_route_event_settles_deviceattrs_keeps_vs_code_kitty_suppression_and_preserves_dirty_state() {
+rt::testing::check(|| {
+let plain_caps = heme_terminal::caps_from_term_env(&heme_terminal::Env { term_name: Str::lit("xterm-256color"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+let mut rt = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &plain_caps, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+assert!(rt.modes.kitty == 31 && rt.caps.kitty_keyboard && !rt.caps.reply_settled);
+rt.dirty = false;
+let _ = rt.route_event(heme_terminal::Event::KittyFlags(3));
+assert!(rt.caps.kitty_keyboard && rt.caps.kitty_keyboard_queried && rt.modes.kitty == 31 && !rt.dirty);
+let _ = rt.route_event(heme_terminal::Event::DeviceAttrs);
+assert!(rt.caps.reply_settled && !rt.dirty);
+// Explicit opt-out (kitty: false) and inline (7) stay intact after KittyFlags.
+let mut rt_off = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &plain_caps, &RunConfig { alt_screen: true, kitty: false, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+assert_eq!(rt_off.modes.kitty, 0);
+let _ = rt_off.route_event(heme_terminal::Event::KittyFlags(3));
+assert!(rt_off.caps.kitty_keyboard_queried && rt_off.modes.kitty == 0);
+let mut rt_inl = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &plain_caps, &RunConfig { alt_screen: false, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+assert_eq!(rt_inl.modes.kitty, 7);
+let _ = rt_inl.route_event(heme_terminal::Event::KittyFlags(1));
+assert!(rt_inl.modes.kitty == 7 && rt_inl.caps.kitty_keyboard_queried);
+// VS Code keeps kitty_keyboard disabled and modes.kitty == 0 in either reply order (including flags: 0).
+let vsc_caps = heme_terminal::caps_from_term_env(&heme_terminal::Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("vscode")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+let mut rt_vsc = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &vsc_caps, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+assert!(rt_vsc.modes.kitty == 0 && !rt_vsc.caps.kitty_keyboard);
+rt_vsc.dirty = false;
+let _ = rt_vsc.route_event(heme_terminal::Event::KittyFlags(0));
+assert!(!rt_vsc.caps.kitty_keyboard && rt_vsc.caps.kitty_keyboard_queried && rt_vsc.modes.kitty == 0 && !rt_vsc.dirty);
+let mut rt_a = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &plain_caps, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let _ = rt_a.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::VSCode, major: 1, minor: 0, patch: 0 });
+let _ = rt_a.route_event(heme_terminal::Event::KittyFlags(3));
+assert!(rt_a.modes.kitty == 0 && !rt_a.caps.kitty_keyboard && rt_a.caps.kitty_keyboard_queried);
+let mut rt_b = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &plain_caps, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let _ = rt_b.route_event(heme_terminal::Event::KittyFlags(3));
+let _ = rt_b.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::VSCode, major: 1, minor: 0, patch: 0 });
+assert!(rt_b.modes.kitty == 0 && !rt_b.caps.kitty_keyboard && rt_b.caps.kitty_keyboard_queried);
+// Real-world VS Code XTVERSION (xterm.js) + KittyFlags keeps kitty_keyboard false and modes.kitty == 0.
+let mut rt_xjs = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &vsc_caps, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let _ = rt_xjs.route_event(heme_terminal::Event::TermVersion { kind: heme_terminal::Kind::XTermJs, major: 6, minor: 1, patch: 0 });
+let _ = rt_xjs.route_event(heme_terminal::Event::KittyFlags(0));
+assert!(!rt_xjs.caps.kitty_keyboard && rt_xjs.caps.kitty_keyboard_queried && rt_xjs.modes.kitty == 0);
+// Pending force_hyperlink update is applied through apply_caps when DeviceAttrs routes.
+let mut rt_hl = Runtime::<u8>::new(20, 4, heme_ui_tokens::Theme::Dark, &plain_caps, &RunConfig { alt_screen: true, kitty: true, inline_rows: 0, mouse: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+assert!(!rt_hl.caps.osc8 && !rt_hl.enc.osc8);
+rt_hl.dirty = false;
+rt_hl.caps.force_hyperlink = Some(true);
+let _ = rt_hl.route_event(heme_terminal::Event::DeviceAttrs);
+assert!(rt_hl.caps.osc8 && rt_hl.caps.reply_settled && rt_hl.dirty && rt_hl.enc.osc8);
+Ok(())
 });
 }

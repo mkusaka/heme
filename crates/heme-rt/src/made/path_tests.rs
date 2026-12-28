@@ -118,6 +118,14 @@ pub static PATH_SIMD_CONST_OK: std::sync::LazyLock<bool> =
 // std/path_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn check_is_normalized_no_alloc(p: &str) -> bool {
+    let _budget = AllocBudget::new(0);
+    rt::path::is_normalized(p)
+}
+
+// std/path_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub(crate) fn path_simd_const_probe() -> bool {
     let px: PathFlavor = PathFlavor::Posix;
     let wn: PathFlavor = PathFlavor::Windows;

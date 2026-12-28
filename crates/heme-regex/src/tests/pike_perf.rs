@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -11,7 +13,11 @@ use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_literal::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_pcre_regex::*;
 use crate::tests_v017_issue250::*;
 #[allow(unused_imports)]
 use crate::tests_v018_regex_fix::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 pub(crate) fn pp_rep(unit: &str, n: u64) -> Str {
 let mut out: Str = Str::new();
@@ -436,6 +444,203 @@ let abc: &[u8] = b"abc";
 let mut empty_out: Vec<Span> = Vec::new();
 assert_eq!(find_all_lead_byte_into(&m_tag, abc, &mut empty_out), 4);
 assert_eq!(empty_out.len() as u64, 0);
+Ok(())
+});
+}
+
+pub(crate) fn pp_assert_onepass_parity(pat: &str, hay: &str) -> Result<(), Refused> {
+let p: Pike = pike_unicode(pat)?;
+let nslots: u64 = (p.prog.captures + 1) * 2;
+let mut w: PikeWork = p.work();
+let want: bool = pike_exec(&p.prog, &p.alphabet, &mut w, hay.as_bytes(), 0, nslots, None, true, false);
+let mut slots: [u64; 16] = [PIKE_UNSET; 16];
+if pike_try_onepass_slots(&p.prog, &p.alphabet, hay.as_bytes(), 0, nslots, &mut slots) {
+assert!(want);
+for s in 0u64..nslots {
+assert_eq!(slots[s as usize], w.best_slots[s as usize]);
+}
+}
+if p.prog.anchored {
+let mut w2: PikeWork = pike_work_empty();
+let got: Option<Captures> = captures(&p, &mut w2, hay);
+if want {
+let Some(c) = &got else {
+assert!(false);
+return Ok(());
+};
+for s in 0u64..nslots {
+assert_eq!(cap_slot(c, s), w.best_slots[s as usize]);
+}
+assert!(matches!(find_first_bytes(&p, &mut w2, hay.as_bytes(), 0), Some(Span { lo, hi }) if lo == w.best_slots[0] && hi == w.best_slots[1]));
+} else {
+assert!(matches!(got, None));
+assert!(matches!(find_first_bytes(&p, &mut w2, hay.as_bytes(), 0), None));
+}
+};
+Ok(())
+}
+
+#[test]
+fn pike_perf_savenode_compaction_raw_byte_captures_and_200_group_alternation() {
+rt::testing::check(|| {
+let pa: Pike = pike_unicode("(a)*")?;
+assert!(matches!(pa.prog.run, None));
+let mut wa: PikeWork = pa.work();
+let a10k: Str = pp_rep("a", 10000);
+assert!(pike_exec(&pa.prog, &pa.alphabet, &mut wa, a10k.as_bytes(), 0, 4, None, false, false));
+assert!(wa.scratch.len() >= 4);
+assert!(wa.best_slots[0] == 0 && wa.best_slots[1] == 10000);
+assert!(wa.best_slots[2] == 9999 && wa.best_slots[3] == 10000);
+// Warm reuse across compaction (and a subsequent smaller search) performs zero heap allocations.
+let a5k_warm: Str = pp_rep("a", 5000);
+let alloc0: u64 = heap_allocs();
+let c_warm: Option<Captures> = captures(&pa, &mut wa, &a10k);
+let c_small: Option<Captures> = captures(&pa, &mut wa, &a5k_warm);
+assert_eq!(heap_allocs(), alloc0);
+assert!(matches!(&c_warm, Some(cw) if matches!(cw.group(1), Some((9999, 10000)))));
+assert!(matches!(&c_small, Some(cs0) if matches!(cs0.group(1), Some((4999, 5000)))));
+// Shared prefix stays shared during compaction (never expands past `n` or below `save_limit`).
+let sp_pat: Str = rt::text(&[&"^", &pp_rep("()", 200), &"a*(a)[ab]{300}"]);
+let psp: Pike = pike_from_parsed(&parse_runtime(&sp_pat)?)?;
+let mut wsp: PikeWork = psp.work();
+let sp_hay: Str = rt::text(&[&a5k_warm, &pp_rep("b", 300)]);
+assert!(pike_exec(&psp.prog, &psp.alphabet, &mut wsp, sp_hay.as_bytes(), 0, (psp.prog.captures + 1) * 2, None, false, false));
+assert!(wsp.gc_mark.len() as u64 >= PIKE_SAVE_INIT_LIMIT);
+assert!((wsp.saves.len() as u64) < PIKE_SAVE_INIT_LIMIT && wsp.save_limit == PIKE_SAVE_INIT_LIMIT);
+let csp: Captures = pike_pack_captures(&psp.prog, &wsp, (psp.prog.captures + 1) * 2);
+assert!(matches!(csp.group(0), Some((0, 5300))) && matches!(csp.group(1), Some((0, 0))));
+assert!(matches!(csp.group(200), Some((0, 0))) && matches!(csp.group(201), Some((4999, 5000))));
+// `save_limit` reserves two byte-step closures below `PIKE_CAP_NONE`, stays monotonic, and is `> kept`.
+let cmax: u64 = PIKE_CAP_NONE as u64;
+for &nops in [0u64, 65541u64, PIKE_RUNTIME_MAX_OPS].iter() {
+let smax: u64 = cmax - 2 * (nops + 1);
+assert_eq!(pike_step_save_reserve(nops), 2 * (nops + 1));
+let pts: [u64; 9] = [0, 2048, 2049, smax / 4, smax / 4 + 1, smax - 1, smax, cmax - 1, cmax];
+let mut prev_lim: u64 = 0;
+for &k in pts.iter() {
+let lim: u64 = pike_next_save_limit(k, nops);
+assert!(lim > k && lim >= prev_lim);
+if k < smax {
+assert!(lim <= smax);
+}
+prev_lim = lim;
+}
+assert_eq!(pike_next_save_limit(0, nops), PIKE_SAVE_INIT_LIMIT);
+assert!(pike_next_save_limit(1073741821, nops) <= smax);
+assert_eq!(pike_next_save_limit(cmax, nops), cmax + 1);
+}
+// The `byte_empty_wb` interior probe runs a second closure before `pike_finish_step`:
+// a nullable byte-empty-boundary pattern can emit more than `nops + 1` saves in one step.
+let pbed: Pike = pike_from_parsed(&parse_runtime(&rt::text(&[&pp_rep("()", 20), &"(?:[^a]|(?-u:\\B))"]))?)?;
+let mut wbed: PikeWork = pbed.work();
+let bed_hay: [u8; 3] = [b'a', 0xc3, 0xa9];
+assert!(pike_exec(&pbed.prog, &pbed.alphabet, &mut wbed, &bed_hay, 0, (pbed.prog.captures + 1) * 2, None, false, false));
+let bed_nops: u64 = pbed.prog.ops.len() as u64;
+assert!(wbed.saves.len() as u64 > bed_nops + 1 && (wbed.saves.len() as u64) <= 2 * (bed_nops + 1));
+let pab: Pike = pike_unicode("((a)|(b))*")?;
+let mut wab: PikeWork = pab.work();
+let ab10k: Str = pp_rep("ab", 5000);
+let Some(cab) = captures(&pab, &mut wab, &ab10k) else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(cab.group(0), Some((0, 10000))) && matches!(cab.group(1), Some((9999, 10000))));
+assert!(matches!(cab.group(2), Some((9998, 9999))) && matches!(cab.group(3), Some((9999, 10000))));
+// Shared prefix `(x)`: early `best_cap` survives >9,000 saves on a failing higher-priority branch,
+// and is replaced when the higher-priority branch succeeds.
+let psh: Pike = pike_unicode("^(x)(?:(a)+z|(a)b?)")?;
+let mut wsh: PikeWork = psh.work();
+let a5k: Str = pp_rep("a", 5000);
+assert!(pike_exec(&psh.prog, &psh.alphabet, &mut wsh, rt::text(&[&"x", &a5k, &"y"]).as_bytes(), 0, 8, None, false, false));
+assert!(wsh.scratch.len() >= 8);
+for s in 0u64..8 {
+assert_eq!(wsh.scratch[s as usize], PIKE_UNSET);
+}
+let cf: Captures = pike_pack_captures(&psh.prog, &wsh, 8);
+assert!(matches!(cf.group(0), Some((0, 2))) && matches!(cf.group(1), Some((0, 1))));
+assert!(matches!(cf.group(2), None) && matches!(cf.group(3), Some((1, 2))));
+assert!(pike_exec(&psh.prog, &psh.alphabet, &mut wsh, rt::text(&[&"x", &a5k, &"z"]).as_bytes(), 0, 8, None, false, false));
+let cs: Captures = pike_pack_captures(&psh.prog, &wsh, 8);
+assert!(matches!(cs.group(0), Some((0, 5002))) && matches!(cs.group(1), Some((0, 1))));
+assert!(matches!(cs.group(2), Some((5000, 5001))) && matches!(cs.group(3), None));
+// Raw-byte mode and >64-class Unicode pattern with captures.
+let praw: Pike = pike_from_parsed(&parse_runtime_bytes("(?-u)(\\w+)\\xff(.)")?)?;
+assert!(praw.prog.raw_bytes);
+let mut wraw: PikeWork = praw.work();
+let Some(cr) = captures_bytes(&praw, &mut wraw, b"  hi\xff!z", 0) else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(cr.group(0), Some((2, 6))) && matches!(cr.group(1), Some((2, 4))) && matches!(cr.group(2), Some((5, 6))));
+let seq: Str = Str::lit("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#%-_=:");
+let pbig: Pike = pike_unicode(&rt::text(&[&"(", &seq, &")(é)"]))?;
+assert!(pbig.prog.raw_bytes);
+let mut wbig: PikeWork = pbig.work();
+let Some(cb) = captures(&pbig, &mut wbig, &rt::text(&[&"x", &seq, &"éy"])) else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(cb.group(1), Some((1, 71))) && matches!(cb.group(2), Some((71, 73))));
+// 200-group alternation (nslots = 402).
+let mut alt: Str = Str::new();
+for i in 0u64..200 {
+if i > 0 {
+alt.push_str("|");
+}
+alt.push_str(&rt::text(&[&"(k", &i, &"x)"]));
+}
+let p200: Pike = pike_from_parsed(&parse_runtime(&alt)?)?;
+let mut w200: PikeWork = pike_work_empty();
+let Some(c200) = captures(&p200, &mut w200, "zz k173x yy") else {
+assert!(false);
+return Ok(());
+};
+assert!(c200.len() == 201 && matches!(c200.group(0), Some((3, 8))));
+assert!(matches!(c200.group(174), Some((3, 8))) && matches!(c200.group(1), None) && matches!(c200.group(200), None));
+Ok(())
+});
+}
+
+#[test]
+fn pike_perf_speculative_onepass_parity_with_pike_exec() {
+rt::testing::check(|| {
+let log_pat: Str = Str::lit("^(\\S+) - - \\[(.*?)\\] \"(.*?)\" (\\d+) (\\d+)$");
+let log_p: Pike = pike_unicode(&log_pat)?;
+let mut log_slots: [u64; 16] = [PIKE_UNSET; 16];
+let log_utf8: Str = Str::lit("10.0.0.1 - - [25/Dec/2026:01:02:03] \"GET /café/日本 HTTP/1.1\" 200 1234");
+assert!(pike_try_onepass_slots(&log_p.prog, &log_p.alphabet, log_utf8.as_bytes(), 0, 12, &mut log_slots));
+let log_hays: Vec<Str> = vec![Str::lit("127.0.0.1 - - [01/Jan/2026] \"GET /index.html\" 200 42"), log_utf8, Str::lit("127.0.0.1 - - [fake] [real] \"GET /a\" 200 9"), Str::lit("127.0.0.1 - - [01/Jan/2026] \"GET /a\" nope 9")];
+for h in log_hays.iter() {
+pp_assert_onepass_parity(&log_pat, h)?;
+}
+let md_pat: Str = Str::lit("^([^/]+?) - ([^/]+?) \\[([a-z0-9]+)\\]\\.md$");
+pp_assert_onepass_parity(&md_pat, "Weekly summary - Alice Bob [ab12].md")?;
+pp_assert_onepass_parity(&md_pat, "a - b - c [x9].md")?;
+pp_assert_onepass_parity(&md_pat, "no/slash - b [x9].md")?;
+let q_pat: Str = Str::lit("\"(.*?)\" (\\d+)");
+for &h in ["\"hi\" 42", "\"a\" \"b\" 7", "\"x\" nope"].iter() {
+pp_assert_onepass_parity(&q_pat, h)?;
+}
+for &pat in ["(a??)(a)", "(a?)(a)", "(a|ab)", "(ab|a)"].iter() {
+for &h in ["", "a", "aa", "ab"].iter() {
+pp_assert_onepass_parity(pat, h)?;
+}
+}
+for &pat in ["(|a)*", "(a*)*", "(?:b*a?|(a*))+", "(a|)*b"].iter() {
+for &h in ["", "a", "aa", "b", "ab"].iter() {
+pp_assert_onepass_parity(pat, h)?;
+}
+}
+for &h in ["hello world", "café!", " ! "].iter() {
+pp_assert_onepass_parity("\\b(\\w+?)\\b", h)?;
+}
+for &h in ["aaab", "aaac", "ab"].iter() {
+pp_assert_onepass_parity("a+?(?!b)", h)?;
+}
+let pg: Pike = pike_unicode("^.*needle")?;
+let mut g_slots: [u64; 16] = [PIKE_UNSET; 16];
+assert!(!pike_try_onepass_slots(&pg.prog, &pg.alphabet, b"xxneedle", 0, 2, &mut g_slots));
+pp_assert_onepass_parity("^.*needle", "xxneedle")?;
 Ok(())
 });
 }

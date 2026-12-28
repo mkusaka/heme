@@ -55,18 +55,7 @@ pub(crate) fn fast_slurp_at(
     held: &mut Vec<Value>,
     all_shallow: &mut bool,
 ) -> Option<u64> {
-    if count_only
-        && (matches!(
-            plan.emit,
-            EmitKind::Pair { .. } | EmitKind::Template { .. } | EmitKind::FieldArith(_)
-        ) || matches!(
-            plan.emit,
-            EmitKind::FieldOp {
-                op: FieldOp::AsciiDown | FieldOp::AsciiUp | FieldOp::Length,
-                ..
-            }
-        ))
-    {
+    if count_only && emit_may_fault(&plan.emit) {
         return None;
     }
     let mut st: WalkState = WalkState {
@@ -189,6 +178,13 @@ pub(crate) fn checked_arith_i64(op: BinOp, a: i64, b: i64) -> Option<i64> {
                 a * b
             }
         }
+        BinOp::Mod => {
+            if b == 0 {
+                return None;
+            } else {
+                a % b
+            }
+        }
         _ => return None,
     };
     if res < -999_999_999_999_999 || res > 999_999_999_999_999 {
@@ -196,6 +192,88 @@ pub(crate) fn checked_arith_i64(op: BinOp, a: i64, b: i64) -> Option<i64> {
     } else {
         Some(res)
     }
+}
+
+#[inline]
+pub(crate) fn raw_type_tag(c: u8) -> Str {
+    if c == b'"' {
+        Str::lit("string")
+    } else if c == b'n' {
+        Str::lit("null")
+    } else if c == b't' || c == b'f' {
+        Str::lit("boolean")
+    } else if c == b'[' {
+        Str::lit("array")
+    } else if c == b'{' {
+        Str::lit("object")
+    } else {
+        Str::lit("number")
+    }
+}
+
+#[inline]
+pub(crate) fn push_field_arith(
+    out: &mut Bytes,
+    data: &[u8],
+    slots: &Vec<Span>,
+    st: WalkState,
+    spec: &ArithSpec,
+) -> bool {
+    let is_null: bool = if (st.present & spec.slot.bit()) == 0 {
+        true
+    } else {
+        data[slots[spec.slot.index() as usize].start as usize] == b'n'
+    };
+    if is_null {
+        if !matches!(spec.op, BinOp::Add) {
+            return false;
+        }
+        rt::push_bytes(out, spec.null_rhs.as_bytes());
+        return true;
+    }
+    let sp: Span = slots[spec.slot.index() as usize];
+    let c: u8 = data[sp.start as usize];
+    if c != b'-' && !is_digit(c) {
+        return false;
+    }
+    if spec.is_int {
+        if let Some(pk) = parse_canon_i64_key(data, sp.start, sp.end) {
+            let iv: i64 = (pk ^ 0x8000_0000_0000_0000) as i64;
+            let (la, rb) = if spec.flipped {
+                (spec.rint, iv)
+            } else {
+                (iv, spec.rint)
+            };
+            if let Some(res) = checked_arith_i64(spec.op, la, rb) {
+                rt::bytes::bytes_::push_i64(out, res);
+                return true;
+            }
+        }
+    }
+    if matches!(spec.op, BinOp::Mod) {
+        return false;
+    }
+    let Some(fa) = parse_f64_slice(data, sp.start, sp.end) else {
+        return false;
+    };
+    let fv: f64 = match spec.op {
+        BinOp::Add => fa + spec.rhs,
+        BinOp::Sub => {
+            if spec.flipped {
+                spec.rhs - fa
+            } else {
+                fa - spec.rhs
+            }
+        }
+        BinOp::Mul => fa * spec.rhs,
+        _ => return false,
+    };
+    let inf: f64 = 1.0 / 0.0;
+    if fv.is_nan() || fv == inf || fv == -inf {
+        return false;
+    }
+    push_double(out, fv);
+    true
 }
 
 #[inline]
@@ -208,64 +286,10 @@ pub(crate) fn emit_field_arith(
     style: EmitStyle,
     end: u64,
 ) -> StepOutcome {
-    let join: bool = matches!(style, EmitStyle::Join);
-    let is_null: bool = if (st.present & spec.slot.bit()) == 0 {
-        true
-    } else {
-        data[slots[spec.slot.index() as usize].start as usize] == b'n'
-    };
-    if is_null {
-        if !matches!(spec.op, BinOp::Add) {
-            return StepOutcome::Fallback;
-        }
-        rt::push_bytes(out, spec.null_rhs.as_bytes());
-        if !join {
-            rt::push_byte(out, b'\n');
-        }
-        return StepOutcome::Emitted { end, truthy: true };
-    }
-    let sp: Span = slots[spec.slot.index() as usize];
-    let c: u8 = data[sp.start as usize];
-    if c != b'-' && !is_digit(c) {
+    if !push_field_arith(out, data, slots, st, spec) {
         return StepOutcome::Fallback;
     }
-    if spec.is_int {
-        if let Some(pk) = parse_canon_i64_key(data, sp.start, sp.end) {
-            let iv: i64 = (pk ^ 0x8000_0000_0000_0000) as i64;
-            let (la, rb) = if spec.flipped {
-                (spec.rint, iv)
-            } else {
-                (iv, spec.rint)
-            };
-            if let Some(res) = checked_arith_i64(spec.op, la, rb) {
-                rt::bytes::bytes_::push_i64(out, res);
-                if !join {
-                    rt::push_byte(out, b'\n');
-                }
-                return StepOutcome::Emitted { end, truthy: true };
-            }
-        }
-    }
-    let Some(fa) = parse_f64_slice(data, sp.start, sp.end) else {
-        return StepOutcome::Fallback;
-    };
-    let fv: f64 = match spec.op {
-        BinOp::Add => fa + spec.rhs,
-        BinOp::Sub => {
-            if spec.flipped {
-                spec.rhs - fa
-            } else {
-                fa - spec.rhs
-            }
-        }
-        _ => fa * spec.rhs,
-    };
-    let inf: f64 = 1.0 / 0.0;
-    if fv.is_nan() || fv == inf || fv == -inf {
-        return StepOutcome::Fallback;
-    }
-    push_double(out, fv);
-    if !join {
+    if !matches!(style, EmitStyle::Join) {
         rt::push_byte(out, b'\n');
     }
     StepOutcome::Emitted { end, truthy: true }
@@ -332,23 +356,10 @@ pub(crate) fn emit_fast_hit(
                     } else {
                         data[slots[slot.index() as usize].start as usize]
                     };
-                    let tag: &str = if c == b'"' {
-                        "string"
-                    } else if c == b'n' {
-                        "null"
-                    } else if c == b't' || c == b'f' {
-                        "boolean"
-                    } else if c == b'[' {
-                        "array"
-                    } else if c == b'{' {
-                        "object"
-                    } else {
-                        "number"
-                    };
                     if !raw {
                         rt::push_byte(out, b'"');
                     }
-                    rt::push_bytes(out, tag.as_bytes());
+                    rt::push_bytes(out, raw_type_tag(c).as_bytes());
                     if !raw {
                         rt::push_byte(out, b'"');
                     }

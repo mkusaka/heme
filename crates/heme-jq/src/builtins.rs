@@ -148,7 +148,8 @@ pub(crate) fn run_plain(
         }
         Builtin::Modulemeta => match input {
             Value::Str(name) => {
-                out.push_grown(module_meta(&ast.libraries, name)?);
+                let meta = module_meta(&ast.libraries, name)?;
+                out.push_grown(check_owned_depth_tracked(ast, meta, MAX_TREE_DEPTH)?);
                 Ok(())
             }
             _ => Err(runtime("modulemeta input module name must be a string")),
@@ -208,10 +209,7 @@ pub(crate) fn run_plain(
         Builtin::FromEntries => from_entries_into(input, out),
         Builtin::Transpose => transpose_into(ast, input, out),
         Builtin::Combinations => combinations_into(ast, input, None, out),
-        Builtin::Error => {
-            let msg: Str = error_message(&clone_value(input));
-            Err(raise_error_value(ast, clone_value(input), msg))
-        }
+        Builtin::Error => Err(raise_error_value(ast, clone_value(input))),
         Builtin::Fromdate | Builtin::Fromdateiso8601 => fromdate_into(input, out),
         Builtin::Todate | Builtin::Todateiso8601 => todate_into(input, out),
         Builtin::Abs => abs_into(input, out),
@@ -589,10 +587,13 @@ pub(crate) fn value_add(a: &Value, b: &Value) -> Result<Value, Fault> {
 pub(crate) fn value_add_owned(mut a: Value, mut b: Value) -> Result<Value, Fault> {
     // Append directly into an owned left string (e.g. `reduce .[] as $x (""; . + $x)`) instead of
     // reallocating via `av.concat(bv)` on every step; also reuse `a` on `str + null`.
+    if matches!(a, Value::Null) {
+        return Ok(b);
+    }
+    if matches!(b, Value::Null) {
+        return Ok(a);
+    }
     if matches!(a, Value::Str(_)) {
-        if matches!(b, Value::Null) {
-            return Ok(a);
-        }
         if matches!(b, Value::Str(_)) {
             let Value::Str(left) = &mut a else {
                 return Ok(Value::Null);
@@ -613,9 +614,6 @@ pub(crate) fn value_add_owned(mut a: Value, mut b: Value) -> Result<Value, Fault
     // no arm borrows `a` a second time.
     if !matches!(a, Value::List(_)) && !matches!(a, Value::Object(_)) {
         return value_add(&a, &b);
-    }
-    if matches!(b, Value::Null) {
-        return Ok(a);
     }
     if kind_rank(&a) != kind_rank(&b) {
         return Err(arithmetic_fault(&a, &b, "added"));

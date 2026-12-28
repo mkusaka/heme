@@ -9,6 +9,8 @@ use crate::tests_differ::*;
 use crate::tests_ffi::*;
 #[allow(unused_imports)]
 use crate::tests_merge3::*;
+#[allow(unused_imports)]
+use crate::tests_merge3_slide::*;
 use crate::*;
 
 /// Collects every row from `patch_rows(patch)` and verifies the lossless partition invariant:

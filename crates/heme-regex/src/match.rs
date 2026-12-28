@@ -362,12 +362,23 @@ wb_unicode(&parsed.sets[wb as usize])
 let ill_prev_word: bool = word_uni && (wrap_word || pat_start_half_unicode(&parsed.parts, &parsed.sets));
 // A `65+`-arm literal alternation is one automaton, not 65 Teddy buckets: it finds the same
 // leftmost-first span `find` reports but in one pass over the bytes.
-let wide: Option<AhoCorasick> = if parsed.raw_bytes {
+let aho_policy: AcBoundPolicy = if wrap_word {
+AcBoundPolicy::Forbid
+} else {
+AcBoundPolicy::Allow
+};
+// Lossy mode maps stray bytes to U+DC80..U+DCFF, diverging from AC's Unicode edge checks.
+let skip_aho = parsed.raw_bytes || mixed_wb || (parsed.raw_ill && word_uni);
+let aho_ext: Option<AhoExtract> = if skip_aho {
 None
 } else {
-extract_aho(parsed)
+extract_aho(parsed, aho_policy)
 };
-let wide_any: bool = matches!(wide, Some(_));
+let (wide, wide_wb) = match aho_ext {
+Some(ext) => (Some(ext.ac), ext.wb_set),
+None => (None, WB_NONE),
+};
+let wide_any = matches!(wide, Some(_));
 // The PikeVM stays the fallback for `captures` and whole-string `matches`, and a wide
 // alternation alone can outgrow the compile-time op budget, so it gets the runtime one.
 let pike_cap: u64 = if wide_any || matches!(budget, BudgetMode::Runtime) {
@@ -380,10 +391,14 @@ let prefilter: Prefilter = plan.pf;
 let tex: TeddyExtract = extract_teddy(parsed, wrap_word, !matches!(plan.inner, InnerSkip::None));
 let teddy_full: bool = tex.full;
 if parsed.raw_bytes {
-return byte_matcher(parsed, extra_wb, prefilter, plan.inner, tex, pike_cap, wide);
+return byte_matcher(parsed, extra_wb, wide_wb, prefilter, plan.inner, tex, pike_cap, wide);
 }
+let has_uni_nwb: bool = word_uni && pat_has_not_boundary(&parsed.parts);
+// Keep lazy Unicode \B off has_uni_nwb (no O(n^2) is_ascii rescans in *_at loops) and lazy
+// unwrapped Unicode \b{start-half} off the 2-lane DFA (ill_prev_word conflates invalid UTF-8).
+let lazy_wb_pike: bool = parsed.has_lazy && (has_uni_nwb || (!wrap_word && ill_prev_word));
 let over_nfa: bool = matches!(budget, BudgetMode::Runtime) && pat_node_cost(&parsed.parts, parsed.root) > MAX_NODES;
-let use_pike: bool = wide_any || parsed.mixed_anchor || parsed.has_multiline || parsed.has_lazy || mixed_wb || over_nfa;
+let pike_only: bool = wide_any || parsed.mixed_anchor || parsed.has_multiline || mixed_wb || over_nfa || lazy_wb_pike;
 let words: u64 = pat_sig_words(parsed.sets.len() as u64);
 let mut sig: Vec<u64> = vec![0; words as usize];
 let split: Vec<Piece> = pat_partition_mode(&parsed.sets, &mut sig, words, parsed.raw_ill);
@@ -396,8 +411,14 @@ let count: u64 = sig.len() as u64 / words;
 if count + 1 > PAT_CLASSES {
 // No scalar class ID can represent this alphabet in one mask. The byte VM
 // already lowers arbitrary Unicode sets to UTF-8 sequences.
-if wide_any || (matches!(budget, BudgetMode::Runtime) && parsed.builtin) {
-return byte_matcher(parsed, extra_wb, prefilter, plan.inner, tex, pike_cap, wide);
+let edge_wb = if wrap_word {
+extra_wb
+} else {
+wide_wb
+};
+let wide_raw_ok = wide_any && (edge_wb == WB_NONE || parsed.builtin || pat_set_eq(&parsed.sets[edge_wb as usize], &pat_ascii_word()));
+if wide_raw_ok || (matches!(budget, BudgetMode::Runtime) && parsed.builtin) {
+return byte_matcher(parsed, extra_wb, wide_wb, prefilter, plan.inner, tex, pike_cap, wide);
 }
 return Err(Refused { from: 0, to: tlen, why: Str::lit("the pattern names more classes than one mask holds") });
 }
@@ -412,18 +433,13 @@ None
 } else {
 counted_program(parsed, &masks)
 };
-if use_pike || matches!(counted, Some(_)) {
-let mut prog = match counted {
+let lazy_dfa: bool = parsed.has_lazy && !pike_only;
+if pike_only || matches!(counted, Some(_)) {
+let prog = match counted {
 Some(run) => run,
 None => pike_compile_prog_with_cap(parsed, &masks, count, word_mask, wrap_word, word_uni, plan.inner, tex.teddy, teddy_full, pike_cap)?,
 };
-let alphabet: Alphabet = pat_alphabet_mode(&pieces, parsed.raw_ill);
-let direct = matches!(prog.run, Some(_));
-if !direct {
-pike_init_accel(&mut prog, &alphabet);
-}
-let fast = direct && alphabet.pages.is_empty() && alphabet.cells.len() == 1;
-return Ok(Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet, anchored: parsed.anchored, fwd: match_no_dfa(), un: match_no_dfa(), fast, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: None, teddy_full: false, prefilter, wide, word_mask, word_start: 1, prog, use_pike: !direct, wrap_word, ill_prev_word, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false });
+return Ok(pike_only_matcher(count, pat_alphabet_mode(&pieces, parsed.raw_ill), parsed.anchored, prefilter, wide, word_mask, prog, wrap_word, ill_prev_word, word_uni));
 }
 let teddy_opt: Option<Teddy> = tex.teddy;
 let mut prog: PikeProg = pike_compile_prog_with_cap(parsed, &masks, count, word_mask, wrap_word, word_uni, plan.inner, None, false, pike_cap)?;
@@ -453,10 +469,10 @@ pat_lower_wb(&mut n, &parsed.parts, parsed.root, &masks, word_mask, word_uni, 1u
 };
 let why: Str = node_over(&n);
 if !why.is_empty() {
-if matches!(budget, BudgetMode::Runtime) {
+if lazy_dfa || matches!(budget, BudgetMode::Runtime) {
 prog.teddy = teddy_opt;
 prog.teddy_full = teddy_full;
-return Ok(Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet: pat_alphabet_mode(&pieces, parsed.raw_ill), anchored: parsed.anchored, fwd: match_no_dfa(), un: match_no_dfa(), fast: false, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: None, teddy_full: false, prefilter, wide: None, word_mask, word_start: 1, prog, use_pike: true, wrap_word, ill_prev_word, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false });
+return Ok(pike_only_matcher(count, pat_alphabet_mode(&pieces, parsed.raw_ill), parsed.anchored, prefilter, None, word_mask, prog, wrap_word, ill_prev_word, word_uni));
 }
 return Err(Refused { from: 0, to: tlen, why: why.clone() });
 }
@@ -465,16 +481,21 @@ let mut settled: bool = false;
 let mut blow: bool = false;
 let m: Matcher = match_dfa(&n, lanes.nw, lanes.w, count + 1, &mut full, &mut settled, &mut blow);
 if !settled {
+if lazy_dfa {
+prog.teddy = teddy_opt;
+prog.teddy_full = teddy_full;
+return Ok(pike_only_matcher(count, pat_alphabet_mode(&pieces, parsed.raw_ill), parsed.anchored, prefilter, None, word_mask, prog, wrap_word, ill_prev_word, word_uni));
+}
 return Err(Refused { from: 0, to: tlen, why: Str::lit("the pattern's assertions do not settle") });
 }
-if (blow || full) && teddy_full && matches!(teddy_opt, Some(_)) {
+if (blow || full) && !lazy_dfa && teddy_full && matches!(teddy_opt, Some(_)) {
 let alphabet: Alphabet = pat_alphabet_mode(&pieces, parsed.raw_ill);
 return Ok(Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet, anchored: false, fwd: match_no_dfa(), un: match_no_dfa(), fast: false, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: teddy_opt, teddy_full: true, prefilter, wide: None, word_mask, word_start: 1, prog, use_pike: false, wrap_word, ill_prev_word, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false });
 }
-if (blow || full) && matches!(budget, BudgetMode::Runtime) {
+if (blow || full) && (lazy_dfa || matches!(budget, BudgetMode::Runtime)) {
 prog.teddy = teddy_opt;
 prog.teddy_full = teddy_full;
-return Ok(Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet: pat_alphabet_mode(&pieces, parsed.raw_ill), anchored: parsed.anchored, fwd: match_no_dfa(), un: match_no_dfa(), fast: false, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: None, teddy_full: false, prefilter, wide: None, word_mask, word_start: 1, prog, use_pike: true, wrap_word, ill_prev_word, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false });
+return Ok(pike_only_matcher(count, pat_alphabet_mode(&pieces, parsed.raw_ill), parsed.anchored, prefilter, None, word_mask, prog, wrap_word, ill_prev_word, word_uni));
 }
 if blow {
 let mut why: Str = Str::lit("the pattern asks for more compile work than the ConstBounded budget allows");
@@ -505,6 +526,11 @@ match_unanchored(&mut n, lanes.nw, lanes.w, word_mask, all, classes, &mut has_fl
 } else {
 match_no_dfa()
 };
+if lazy_dfa && !has_flat {
+prog.teddy = teddy_opt;
+prog.teddy_full = teddy_full;
+return Ok(pike_only_matcher(count, alphabet, parsed.anchored, prefilter, None, word_mask, prog, wrap_word, ill_prev_word, word_uni));
+}
 let fast: bool = has_flat && alphabet.pages.is_empty() && alphabet.cells.len() == 1;
 let can_skip: bool = has_flat && !parsed.anchored && un.accepts.len() > 1 && un.accepts[1] == 0 && (word_mask == 0 || un.accepts.len() <= 2 || un.accepts[2] == 0);
 let skip: SkipKind = if can_skip {
@@ -536,24 +562,31 @@ if un_hot && un_states >= 2 && un_states <= DIRECT_MAX_STATES {
 un.direct = match_build_direct(&un, un_states, count, &alphabet);
 }
 }
-let has_uni_nwb: bool = word_uni && pat_has_not_boundary(&parsed.parts);
-let single_lead: SingleLead = if !parsed.anchored && !teddy_full && matches!(teddy_opt, None) && matches!(prog.run, None) && matches!(lead, LeadSkip::None) && prog.min_bytes >= 1 && fwd.direct.len() >= 512 {
+let single_lead: SingleLead = if !lazy_dfa && !parsed.anchored && !teddy_full && matches!(teddy_opt, None) && matches!(prog.run, None) && matches!(lead, LeadSkip::None) && prog.min_bytes >= 1 && fwd.direct.len() >= 512 {
 match_single_lead(&alphabet, &fwd, &m.accepts, &m.inv, &m.next, m.stride, word_start, has_uni_nwb)
 } else {
 SingleLead::None
 };
-Ok(Matcher { stride: m.stride, next: m.next, accepts: m.accepts, inv: m.inv, alphabet, anchored: parsed.anchored, fwd, un, fast, skip, lead, inner, teddy: teddy_opt, teddy_full, prefilter, wide: None, word_mask, word_start, prog, use_pike: false, wrap_word, ill_prev_word, word_uni, has_uni_nwb, single_lead, longest: false })
+if lazy_dfa && matches!(prog.run, None) {
+pike_init_accel(&mut prog, &alphabet);
+}
+Ok(Matcher { stride: m.stride, next: m.next, accepts: m.accepts, inv: m.inv, alphabet, anchored: parsed.anchored, fwd, un, fast, skip, lead, inner, teddy: teddy_opt, teddy_full, prefilter, wide: None, word_mask, word_start, prog, use_pike: lazy_dfa, wrap_word, ill_prev_word, word_uni, has_uni_nwb, single_lead, longest: false })
 }
 
 /// Raw bytes and large alphabets use byte instructions. Only a wide Aho-Corasick
 /// alternation with word wrapping still needs a scalar table, for its edge checks.
-pub(crate) fn byte_matcher(parsed: &Parsed, extra_wb: u64, prefilter: Prefilter, inner: InnerSkip, tex: TeddyExtract, cap: u64, wide: Option<AhoCorasick>) -> Result<Matcher, Refused> {
+pub(crate) fn byte_matcher(parsed: &Parsed, extra_wb: u64, wide_wb: u64, prefilter: Prefilter, inner: InnerSkip, tex: TeddyExtract, cap: u64, wide: Option<AhoCorasick>) -> Result<Matcher, Refused> {
 let mut atoms: Vec<Set> = Vec::new();
 let wrap_word = extra_wb != WB_NONE;
-let word_edges = wrap_word && matches!(wide, Some(_));
+let edge_wb = if wrap_word {
+extra_wb
+} else {
+wide_wb
+};
+let word_edges = edge_wb != WB_NONE && matches!(wide, Some(_));
 // hand: clone until a partition can read a borrowed set
 if word_edges {
-atoms.push(Set { ranges: rt::clone_vec(&parsed.sets[extra_wb as usize].ranges) });
+atoms.push(Set { ranges: rt::clone_vec(&parsed.sets[edge_wb as usize].ranges) });
 }
 let words: u64 = pat_sig_words(atoms.len() as u64);
 let mut sig: Vec<u64> = vec![0; words as usize];
@@ -565,10 +598,11 @@ masks[0]
 } else {
 0
 };
-let word_uni = wrap_word && wb_unicode(&parsed.sets[extra_wb as usize]);
-let prog = pike_compile_raw_prog(parsed, wrap_word, word_uni, inner, tex.teddy, tex.full, cap)?;
+let word_uni = edge_wb != WB_NONE && wb_unicode(&parsed.sets[edge_wb as usize]);
+let wrap_uni = wrap_word && word_uni;
+let prog = pike_compile_raw_prog(parsed, wrap_word, wrap_uni, inner, tex.teddy, tex.full, cap)?;
 let direct = matches!(prog.run, Some(_));
-Ok(Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet: pat_alphabet_mode(&pieces, parsed.raw_ill), anchored: parsed.anchored, fwd: match_no_dfa(), un: match_no_dfa(), fast: direct, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: None, teddy_full: false, prefilter, wide, word_mask, word_start: 1, prog, use_pike: !direct, wrap_word, ill_prev_word: word_uni, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false })
+Ok(Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet: pat_alphabet_mode(&pieces, parsed.raw_ill), anchored: parsed.anchored, fwd: match_no_dfa(), un: match_no_dfa(), fast: direct, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: None, teddy_full: false, prefilter, wide, word_mask, word_start: 1, prog, use_pike: !direct, wrap_word, ill_prev_word: wrap_uni, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false })
 }
 
 /// The pattern's own table flattened for a scan; `fast` stays false when it would be too big.
@@ -729,11 +763,29 @@ match_no_dfa()
 }
 }
 
+/// Build a `Matcher` backed solely by `prog` (or its counted run), initializing PikeVM
+/// acceleration tables whenever `prog` is not a direct counted run.
+pub(crate) fn pike_only_matcher(count: u64, alphabet: Alphabet, anchored: bool, prefilter: Prefilter, wide: Option<AhoCorasick>, word_mask: u64, mut prog: PikeProg, wrap_word: bool, ill_prev_word: bool, word_uni: bool) -> Matcher {
+let direct: bool = matches!(prog.run, Some(_));
+if !direct {
+pike_init_accel(&mut prog, &alphabet);
+}
+let fast: bool = direct && alphabet.pages.is_empty() && alphabet.cells.len() == 1;
+Matcher { stride: count, next: Vec::new(), accepts: Vec::new(), inv: Vec::new(), alphabet, anchored, fwd: match_no_dfa(), un: match_no_dfa(), fast, skip: SkipKind::None, lead: LeadSkip::None, inner: InnerSkip::None, teddy: None, teddy_full: false, prefilter, wide, word_mask, word_start: 1, prog, use_pike: !direct, wrap_word, ill_prev_word, word_uni, has_uni_nwb: false, single_lead: SingleLead::None, longest: false }
+}
+
+/// Whether `m` carries flat DFA tables that decide membership and a sound match-start floor,
+/// including for lazy patterns whose span and capture extraction stays on the PikeVM.
+#[inline]
+pub(crate) fn has_match_dfa(m: &Matcher) -> bool {
+!m.fwd.trans.is_empty() && (m.anchored || !m.un.trans.is_empty())
+}
+
 impl Matcher {
 /// Whether `is_match`/`find` can search a whole buffer with flat transitions or a counted edge.
 #[inline]
 pub fn has_flat_dfa(&self) -> bool {
-matches!(self.prog.run, Some(_)) || (!self.fwd.trans.is_empty() && (self.anchored || !self.un.trans.is_empty()))
+matches!(self.prog.run, Some(_)) || (!self.use_pike && has_match_dfa(self))
 }
 }
 

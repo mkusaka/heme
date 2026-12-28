@@ -67,6 +67,53 @@ pub(crate) dense: Vec<u32>,
 /// ASCII lowercase both the trie's bytes and each scanned byte (`bgrep -i` over plain
 /// literals). The first-byte block skip stays off here because it would need a folded mask.
 pub(crate) fold: bool,
+/// Optional outer `\b` assertions peeled from a wide literal alternation.
+pub(crate) bounds: AcBounds,
+/// Non-ASCII Unicode case-fold twins present in a folded wide alternation.
+pub(crate) fold_twins: AcFoldTwins,
+/// Longest arm in UTF-8 bytes when every folded `s` is U+017F and every `k` is U+212A.
+pub(crate) max_twin_len: u64,
+}
+
+/// Optional outer `\b` assertions checked on each candidate hit of a wide literal alternation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AcBounds {
+Bare,
+Left,
+Right,
+Both,
+}
+
+/// Whether `extract_aho` may peel outer `\b` assertions (disabled under `-w` wrapping).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AcBoundPolicy {
+Allow,
+Forbid,
+}
+
+/// Non-ASCII Unicode case-fold twins (U+017F for `s`, U+212A for `k`) in a folded alternation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AcFoldTwins {
+AsciiOnly,
+LongS,
+Kelvin,
+Both,
+}
+
+/// Outcome of a wide Aho-Corasick search when Unicode fold twins may require PikeVM verification.
+/// `NeedsPike` carries the earliest byte offset not yet cleared of matches and a fold twin
+/// offset (`resume <= twin < d.len`) whose bounded PikeVM window must be checked.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WideHit {
+Exact(Option<Span>),
+NeedsPike { resume: u64, twin: u64 },
+}
+
+/// Result of `extract_aho`: the automaton and its outer `\b` word-set index (or `WB_NONE`).
+#[derive(Clone, Debug)]
+pub(crate) struct AhoExtract {
+pub(crate) ac: AhoCorasick,
+pub(crate) wb_set: u64,
 }
 
 /// Child of `s` under `b` by walking its edge list, or `AC_NONE`.
@@ -343,7 +390,7 @@ nib_freq += BYTE_FREQ[(b - 32) as usize] as u64;
 }
 }
 let first_nib_ok: bool = nib_ok && nib_cnt >= 1 && nib_cnt <= 32 && nib_freq <= 1200;
-Some(AhoCorasick { nodes, depth, edges, outs, first, min_len, first_n, first_bytes, first_nib_ok, first_nib_lo, fold, dense_row, row_node, dense })
+Some(AhoCorasick { nodes, depth, edges, outs, first, min_len, first_n, first_bytes, first_nib_ok, first_nib_lo, fold, dense_row, row_node, dense, bounds: AcBounds::Bare, fold_twins: AcFoldTwins::AsciiOnly, max_twin_len: 0 })
 }
 
 /// High bit in dense-table entries flagging states with an output or output link.
@@ -481,7 +528,7 @@ impl AhoCorasick {
 /// Record all outputs ending at `at` in state `start_s`, checking `m.wrap_word` when enabled.
 #[cold]
 pub(crate) fn record_hits_mode(&self, m: &Matcher, d: &[u8], start_s: u32, at: u64, tie: AcTie, best_lo: &mut u64, best_hi: &mut u64, best_idx: &mut u64) {
-if !m.wrap_word {
+if !ac_has_edge_check(self, m) {
 self.record_hits_bare(start_s, at, tie, best_lo, best_hi, best_idx);
 return;
 }
@@ -498,7 +545,7 @@ at > *best_hi || (at == *best_hi && idx < *best_idx)
 } else {
 idx < *best_idx
 };
-if (lo < *best_lo || (lo == *best_lo && tie_ok)) && ac_word_edges(m, d, lo, at) {
+if (lo < *best_lo || (lo == *best_lo && tie_ok)) && ac_edges_ok(self, m, d, lo, at) {
 *best_lo = lo;
 *best_hi = at;
 *best_idx = idx;
@@ -723,7 +770,7 @@ AcTie::Longest
 } else {
 AcTie::First
 };
-if self.first_n == 0 && !m.wrap_word {
+if self.first_n == 0 && !ac_has_edge_check(self, m) {
 return self.find_plain(d, from, tie);
 }
 self.find_general(m, d, from, tie)
@@ -817,31 +864,375 @@ None => d.len() as u64,
 }
 }
 
-/// The `AhoCorasick` for a pattern that is exactly a `65+`-arm alternation of plain literal runs
-/// (`tok0000|tok0001|…`), or `None` for every other pattern. Teddy already covers `2..=64` arms
-/// with SIMD buckets; beyond that the buckets stop paying and one automaton is the whole answer.
-pub(crate) fn extract_aho(parsed: &Parsed) -> Option<AhoCorasick> {
+pub(crate) const AC_TWIN_CHUNK_MIN: u64 = 256;
+
+pub(crate) const AC_TWIN_CHUNK_MAX: u64 = 65_536;
+
+/// Earliest start offset in `d[from..to]` of a Unicode fold twin that `a` cannot match directly
+/// (U+017F `C5 BF` or U+212A `E2 84 AA`), or `to` when none lies wholly inside `from..to`. Probes
+/// the rarer trailing bytes `0xbf`/`0xaa` in one left-to-right pass (the two encodings share no
+/// bytes, so trailing-byte order matches start-byte order).
+#[inline]
+pub(crate) fn ac_first_fold_twin(a: &AhoCorasick, d: &[u8], from: u64, to: u64) -> u64 {
+first_fold_twin(a.fold_twins, d, from, to)
+}
+
+/// Shared trailing-byte scanner for [[ac_first_fold_twin]] and PCRE's folded literal prefilter.
+#[inline]
+pub(crate) fn first_fold_twin(twins: AcFoldTwins, d: &[u8], from: u64, to: u64) -> u64 {
+if from >= to {
+return to;
+}
+let mut p = from + 1;
+while p < to {
+let hit = match twins {
+AcFoldTwins::AsciiOnly => return to,
+AcFoldTwins::LongS => rt::bytes::find_byte(d, p, to, 0xbf),
+AcFoldTwins::Kelvin => rt::bytes::find_byte(d, p, to, 0xaa),
+AcFoldTwins::Both => rt::bytes::find_byte2(d, p, to, 0xbf, 0xaa),
+};
+if hit >= to {
+return to;
+}
+if d[hit as usize] == 0xbf {
+if d[(hit - 1) as usize] == 0xc5 {
+return hit - 1;
+}
+} else if hit - from >= 2 && d[(hit - 1) as usize] == 0x84 && d[(hit - 2) as usize] == 0xe2 {
+return hit - 2;
+}
+p = hit + 1;
+}
+to
+}
+
+/// Runs `a` from `start` in growing chunks so work stays proportional to the distance to the
+/// first ASCII match or Unicode fold twin (avoiding quadratic rescans under repeated `find_at`).
+/// Returns `.NeedsPike { resume, twin }` with the earliest uncleared offset and twin offset only
+/// when a twin can beat or precede any ASCII hit.
+pub(crate) fn ac_find_checked(a: &AhoCorasick, m: &Matcher, d: &[u8], start: u64) -> WideHit {
+if matches!(a.fold_twins, AcFoldTwins::AsciiOnly) {
+return WideHit::Exact(a.find_at_mode(m, d, start, m.longest));
+}
+let n = d.len() as u64;
+// Keep 4 trailing bytes inside each prefix slice so `\b` never reads a fake EOF mid-scalar.
+let overlap = a.max_twin_len.saturating_add(4);
+let mut step = AC_TWIN_CHUNK_MIN.max(overlap.saturating_mul(4));
+let mut scan_from = start;
+let mut twin_from = start;
+while true {
+let end = n.min(scan_from.saturating_add(step));
+let tp = ac_first_fold_twin(a, d, twin_from, end);
+if tp < end {
+// Only an ASCII match starting at or before `tp - max_twin_len` cannot be beaten by
+// a match containing the twin at `tp`.
+let mut resume = scan_from;
+if tp >= scan_from.saturating_add(a.max_twin_len) {
+let slice_end = n.min(tp.saturating_add(4));
+let hit = a.find_at_mode(m, &d[..slice_end as usize], scan_from, m.longest);
+if let Some(sp) = hit {
+if sp.lo.saturating_add(a.max_twin_len) <= tp {
+return WideHit::Exact(Some(sp));
+}
+}
+resume = tp - a.max_twin_len + 1;
+}
+return WideHit::NeedsPike { resume, twin: tp };
+}
+if end == n {
+return WideHit::Exact(a.find_at_mode(m, d, scan_from, m.longest));
+}
+let safe_end = end - overlap;
+let hit = a.find_at_mode(m, &d[..end as usize], scan_from, m.longest);
+if let Some(sp) = hit {
+if sp.lo <= safe_end {
+return WideHit::Exact(Some(sp));
+}
+}
+// Re-check the last 2 bytes of the twin window in case a 2- or 3-byte twin straddled `end`.
+twin_from = if end >= 2 {
+end - 2
+} else {
+end
+};
+scan_from = safe_end + 1;
+if step < AC_TWIN_CHUNK_MAX {
+step = AC_TWIN_CHUNK_MAX.min(step * 2);
+}
+}
+WideHit::Exact(None)
+}
+
+/// Resumes the bounded-window PikeVM around a fold twin at `twin` and then returns to
+/// [[ac_find_checked]] past each cleared window, reusing `w` across calls (`resume <= twin`).
+pub(crate) fn ac_find_pike_resume(ac: &AhoCorasick, m: &Matcher, d: &[u8], resume: u64, twin: u64, w: &mut PikeWork) -> Option<Span> {
+let n = d.len() as u64;
+let overlap = ac.max_twin_len.saturating_add(4);
+let mut r: u64 = resume;
+let mut tp: u64 = twin;
+while true {
+let safe_lo: u64 = tp.saturating_add(ac.max_twin_len);
+let win_end: u64 = n.min(safe_lo.saturating_add(overlap));
+let hit: Option<Span> = pike_search_with(m, &d[..win_end as usize], r, w);
+if win_end == n {
+return hit;
+}
+if let Some(sp) = hit && sp.lo <= safe_lo {
+return Some(sp);
+}
+let next: u64 = safe_lo.saturating_add(1);
+if next > n {
+return None;
+}
+match ac_find_checked(ac, m, d, next) {
+WideHit::Exact(sp) => return sp,
+WideHit::NeedsPike { resume: nr, twin: nt } => {
+r = nr;
+tp = nt;
+},
+}
+}
+None
+}
+
+/// Bounded-window PikeVM search for twin-bearing `ac`, allocating `PikeWork` only on a twin hit.
+pub(crate) fn ac_find_pike(ac: &AhoCorasick, m: &Matcher, d: &[u8], start: u64) -> Option<Span> {
+let mut w: PikeWork = pike_work_empty();
+ac_find_pike_scratch(ac, m, d, start, &mut w)
+}
+
+/// Like [[ac_find_pike]], reusing the caller's `w` across twin windows.
+pub(crate) fn ac_find_pike_scratch(ac: &AhoCorasick, m: &Matcher, d: &[u8], start: u64, w: &mut PikeWork) -> Option<Span> {
+match ac_find_checked(ac, m, d, start) {
+WideHit::Exact(sp) => sp,
+WideHit::NeedsPike { resume, twin } => ac_find_pike_resume(ac, m, d, resume, twin, w),
+}
+}
+
+/// Candidate byte offset in `from..to` (or `to` when none exists) for `Matcher.next_candidate`.
+/// `.AsciiOnly` delegates directly to `find_candidate_at` (which may scan past `to`); twin-bearing
+/// automata stop at the earliest ASCII hit or fold twin without scanning past `to + overlap`.
+pub(crate) fn ac_next_candidate(a: &AhoCorasick, m: &Matcher, d: &[u8], from: u64, to: u64) -> u64 {
+if matches!(a.fold_twins, AcFoldTwins::AsciiOnly) {
+let hit = a.find_candidate_at(m, d, from);
+return if hit < to {
+hit
+} else {
+to
+};
+}
+let n = d.len() as u64;
+let overlap = a.max_twin_len.saturating_add(4);
+let limit = n.min(to.saturating_add(overlap));
+let mut step = AC_TWIN_CHUNK_MIN.max(overlap.saturating_mul(4));
+let mut scan_from = from;
+let mut twin_from = from;
+while scan_from < to {
+let end = limit.min(scan_from.saturating_add(step));
+let tp = ac_first_fold_twin(a, d, twin_from, end);
+if tp < end {
+let cand = if tp < to {
+tp
+} else {
+to - 1
+};
+let slice_end = limit.min(tp.saturating_add(4));
+let hit = a.find_candidate_at(m, &d[..slice_end as usize], scan_from);
+return cand.min(if hit < to {
+hit
+} else {
+to
+});
+}
+let hit = a.find_candidate_at(m, &d[..end as usize], scan_from);
+if end == limit {
+return if hit < to {
+hit
+} else {
+to
+};
+}
+let safe_end = end - overlap;
+if hit <= safe_end {
+return if hit < to {
+hit
+} else {
+to
+};
+}
+twin_from = if end >= 2 {
+end - 2
+} else {
+end
+};
+scan_from = safe_end + 1;
+if step < AC_TWIN_CHUNK_MAX {
+step = AC_TWIN_CHUNK_MAX.min(step * 2);
+}
+}
+to
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AcArmState {
+pub(crate) saw_exact_alpha: bool,
+pub(crate) saw_fold: bool,
+pub(crate) has_long_s: bool,
+pub(crate) has_kelvin: bool,
+pub(crate) twin_len: u64,
+}
+
+/// Appends one literal or uniformly ASCII-folded arm into `out`, rejecting mixed folded and
+/// unfolded ASCII letters because `aho_build_fold` folds every ASCII letter in the trie.
+pub(crate) fn ac_collect_arm(parts: &Vec<Part>, sets: &Vec<Set>, id: u64, out: &mut Str, st: &mut AcArmState) -> bool {
+match &parts[id as usize] {
+Part::Sym(set) => {
+let s = &sets[*set as usize];
+if let Some(c) = literal_scalar(s) {
+if (c >= b'A' as u64 && c <= b'Z' as u64) || (c >= b'a' as u64 && c <= b'z' as u64) {
+if st.saw_fold {
+return false;
+}
+st.saw_exact_alpha = true;
+}
+let txt = rt::text::from_scalar(c as u32);
+st.twin_len = st.twin_len.saturating_add(txt.len() as u64);
+out.push_str(&txt);
+return true;
+}
+let ea = exact_ascii(s);
+if ea.ok && ea.fold {
+if st.saw_exact_alpha {
+return false;
+}
+st.saw_fold = true;
+st.twin_len = st.twin_len.saturating_add(1);
+out.push_str(&rt::text::from_scalar(ea.b as u32));
+return true;
+}
+if let SkipKind::Byte3 { b, .. } = literal_twin(s) {
+if st.saw_exact_alpha {
+return false;
+}
+st.saw_fold = true;
+if b == b's' {
+st.has_long_s = true;
+st.twin_len = st.twin_len.saturating_add(2);
+} else {
+st.has_kelvin = true;
+st.twin_len = st.twin_len.saturating_add(3);
+}
+out.push_str(&rt::text::from_scalar(b as u32));
+return true;
+}
+false
+},
+Part::Capture { body, .. } => ac_collect_arm(parts, sets, *body, out, st),
+Part::Series(kids) => {
+if kids.is_empty() {
+return false;
+}
+for k in 0..kids.len() as u64 {
+if !ac_collect_arm(parts, sets, kids[k as usize], out, st) {
+return false;
+}
+}
+true
+},
+_ => false,
+}
+}
+
+/// Peels optional leading and/or trailing `\b` nodes around a root node.
+pub(crate) fn ac_peel_bounds(parts: &Vec<Part>, root: u64, policy: AcBoundPolicy) -> (u64, AcBounds, u64) {
+if matches!(policy, AcBoundPolicy::Forbid) {
+return (root, AcBounds::Bare, WB_NONE);
+}
+let Part::Series(kids) = &parts[root as usize] else {
+return (root, AcBounds::Bare, WB_NONE);
+};
+if kids.len() == 3 {
+let k0 = pat_bare_root(parts, kids[0]);
+let k1 = pat_bare_root(parts, kids[1]);
+let k2 = pat_bare_root(parts, kids[2]);
+if let Part::WordBound { set: s0, kind: WordBoundKind::Boundary } = &parts[k0 as usize] && let Part::WordBound { set: s2, kind: WordBoundKind::Boundary } = &parts[k2 as usize] && *s0 == *s2 {
+return (k1, AcBounds::Both, *s0);
+}
+} else if kids.len() == 2 {
+let k0 = pat_bare_root(parts, kids[0]);
+let k1 = pat_bare_root(parts, kids[1]);
+if let Part::WordBound { set: s0, kind: WordBoundKind::Boundary } = &parts[k0 as usize] {
+return (k1, AcBounds::Left, *s0);
+}
+if let Part::WordBound { set: s1, kind: WordBoundKind::Boundary } = &parts[k1 as usize] {
+return (k0, AcBounds::Right, *s1);
+}
+}
+(root, AcBounds::Bare, WB_NONE)
+}
+
+/// The `AhoCorasick` for a `65+`-arm alternation of plain or uniformly ASCII-folded literal runs,
+/// optionally wrapped in outer `\b` assertions, or `.None` for every other pattern. Teddy already
+/// covers `2..=64` arms with SIMD buckets; beyond that one automaton replaces per-arm PikeVM work.
+pub(crate) fn extract_aho(parsed: &Parsed, policy: AcBoundPolicy) -> Option<AhoExtract> {
 if parsed.anchored || parsed.mixed_anchor || parsed.has_multiline {
 return None;
 }
+let root = pat_bare_root(&parsed.parts, parsed.root);
+let (choice_id, bounds, wb_set) = ac_peel_bounds(&parsed.parts, root, policy);
 // Cheapest test first: only a wide choice is worth naming its arms.
-let root: u64 = pat_bare_root(&parsed.parts, parsed.root);
-match &parsed.parts[root as usize] {
-Part::Choice(kids) => if (kids.len() as u64) <= TEDDY_MAX_LITERALS {
+let Part::Choice(kids) = &parsed.parts[choice_id as usize] else {
 return None;
-},
-_ => return None,
-}
-let alts: Vec<Str> = pat_literal_alts(parsed);
-if (alts.len() as u64) <= TEDDY_MAX_LITERALS {
+};
+if (kids.len() as u64) <= TEDDY_MAX_LITERALS {
 return None;
 }
-aho_build(&alts)
+let mut alts: Vec<Str> = Vec::with_capacity(kids.len());
+let mut st = AcArmState { saw_exact_alpha: false, saw_fold: false, has_long_s: false, has_kelvin: false, twin_len: 0 };
+let mut max_twin_len: u64 = 0;
+for k in 0..kids.len() as u64 {
+let mut arm = Str::new();
+st.twin_len = 0;
+if !ac_collect_arm(&parsed.parts, &parsed.sets, kids[k as usize], &mut arm, &mut st) {
+return None;
+}
+if arm.is_empty() {
+return None;
+}
+if st.twin_len > max_twin_len {
+max_twin_len = st.twin_len;
+}
+alts.push(arm);
+}
+let twins: AcFoldTwins = if st.has_long_s && st.has_kelvin {
+AcFoldTwins::Both
+} else if st.has_long_s {
+AcFoldTwins::LongS
+} else if st.has_kelvin {
+AcFoldTwins::Kelvin
+} else {
+AcFoldTwins::AsciiOnly
+};
+// Bound initial twin-scan chunks so one huge arm cannot cause quadratic suffix rescans.
+if !matches!(twins, AcFoldTwins::AsciiOnly) && max_twin_len > AC_TWIN_CHUNK_MIN {
+return None;
+}
+let Some(mut ac) = aho_build_fold(&alts, st.saw_fold) else {
+return None;
+};
+ac.bounds = bounds;
+ac.fold_twins = twins;
+ac.max_twin_len = if matches!(twins, AcFoldTwins::AsciiOnly) {
+0
+} else {
+max_twin_len
+};
+Some(AhoExtract { ac, wb_set })
 }
 
 /// `(valid, is_word)` for the scalar starting at `at`, over `m`'s `\w` set: the end of input is
-/// a valid non-word position, and a stray ill-formed byte is neither, so `-w`'s `(?!\w)` fails
-/// there exactly as `NextNotWord` does (`tok0000` followed by `0xFF` is no match).
+/// a valid non-word position, and a stray ill-formed byte returns `(false, false)` so callers can
+/// reject it in Unicode `-w` mode while treating it as non-word in ASCII `-w` and `\b`.
 #[inline]
 pub(crate) fn ac_next_scalar(m: &Matcher, d: &[u8], at: u64) -> (bool, bool) {
 if at >= d.len() as u64 {
@@ -858,13 +1249,42 @@ return (false, false);
 (true, ((m.word_mask >> ws.cls) & 1) != 0)
 }
 
-/// Whether `lo..hi` satisfies `-w`'s `(?<!\w)…(?!\w)`; either side next to a stray ill-formed
-/// byte fails it, the same relation `PrevNotWord` / `NextNotWord` hold.
+/// Whether `lo..hi` satisfies `-w`'s `(?<!\w)...(?!\w)`; a stray ill-formed byte on either side
+/// fails in Unicode mode (`m.word_uni`) and counts as non-word in ASCII mode, matching
+/// `PrevNotWord` / `NextNotWord`.
 #[inline]
 pub(crate) fn ac_word_edges(m: &Matcher, d: &[u8], lo: u64, hi: u64) -> bool {
 if match_prev_word_bytes(m, d, lo) {
 return false;
 }
 let (nv, nw): (bool, bool) = ac_next_scalar(m, d, hi);
-nv && !nw
+(!m.word_uni || nv) && !nw
+}
+
+#[inline]
+pub(crate) fn ac_has_edge_check(a: &AhoCorasick, m: &Matcher) -> bool {
+m.wrap_word || !matches!(a.bounds, AcBounds::Bare)
+}
+
+/// Whether `at` satisfies `\b` (`prev_word != next_word`) over `m`'s `\w` set, matching
+/// `PikeOp.WordBound` and `RawWordBound` (including Unicode `decode_last` and treating
+/// ill-formed UTF-8 bytes as non-word when `m.ill_prev_word` is false).
+#[inline]
+pub(crate) fn ac_is_boundary(m: &Matcher, d: &[u8], at: u64) -> bool {
+let pw = match_prev_word_bytes(m, d, at);
+let (_, nw) = ac_next_scalar(m, d, at);
+pw != nw
+}
+
+#[inline]
+pub(crate) fn ac_edges_ok(a: &AhoCorasick, m: &Matcher, d: &[u8], lo: u64, hi: u64) -> bool {
+if m.wrap_word && !ac_word_edges(m, d, lo, hi) {
+return false;
+}
+match a.bounds {
+AcBounds::Bare => true,
+AcBounds::Left => ac_is_boundary(m, d, lo),
+AcBounds::Right => ac_is_boundary(m, d, hi),
+AcBounds::Both => ac_is_boundary(m, d, lo) && ac_is_boundary(m, d, hi),
+}
 }

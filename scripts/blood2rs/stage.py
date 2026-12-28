@@ -8,7 +8,7 @@ need it (`NEEDS`). What it changes is names, and only these:
 - `ui.tokens` and `ui.doc` are `ui_tokens` and `ui_doc`: a package has a name of one word here. In `apps/bpm`, `procs.x` is written out as `bpm.procs.x`.
 - `apps/bdu` gets one more file, `std_json.blood`: `std.Json.from_json` of the three types that it reads, as functions, with the bodies of std.
 
-Everything else is a link to the sources as they are."""
+One test of `pkg/git` is left out (`NOT_HERE`). Everything else is a link to the sources as they are."""
 import glob,os,re,shutil,sys
 import paths
 NEEDS={'hgrep','git','gitindex','hfd','deflate','gzip','zstd'}
@@ -16,6 +16,8 @@ UI={'pkg/ui_tokens':'pkg/ui/tokens','pkg/ui_doc':'pkg/ui/doc','pkg/terminal':'pk
 NEEDS_UI={'tokens','doc','terminal','tui','hdu','hpm'}
 GIT=('oid.blood','repo.blood','repo_tests.blood')
 CODECS=('deflate','gzip','zstd')
+# A test of `pkg/git/repo_tests.blood` that reads branches and the status of a working tree, with files of `pkg/git` that `bfd` does not need
+NOT_HERE=('repo object_format: linked worktree with relativeWorktrees reads branch and status',)
 def names(s): return re.sub(r'\bstd\.compress\.(deflate|gzip|zstd)\b',r'\1',re.sub(r'\bgit\.index\b','gitindex',s))
 def make(out):
     """Writes the tree to `out`, new every time, and returns it as a root for `b2r`."""
@@ -30,6 +32,11 @@ def make(out):
                 if f.endswith('.blood') and which(r): put(p,os.path.join(dst,r));n+=1
         if not n: sys.exit(f'stage.py: nothing in {src}')
     for f in GIT: put(f'{P}pkg/git/{f}',f'{out}/pkg/git/{f}')
+    p=f'{out}/pkg/git/repo_tests.blood';t=open(p).read()
+    for n in NOT_HERE:
+        t,k=re.subn(r'(?ms)^test "%s" \{\n.*?^\}\n'%re.escape(n),'',t)
+        if k!=1: sys.exit(f'stage.py: no test {n}')
+    open(p,'w').write(t)
     tree(P+'pkg/git/index',out+'/pkg/gitindex');tree(P+'apps/bfd',out+'/apps/bfd');tree(P+'apps/bgrep',out+'/apps/bgrep')
     for c in CODECS: tree(P+'std/compress',f'{out}/pkg/{c}',lambda r: r.split('/')[0]==c or re.fullmatch(c+r'(_\w+)?\.blood',r) is not None)
     for d in('walk','regex','verify'): os.symlink(f'{P}pkg/{d}',f'{out}/pkg/{d}')

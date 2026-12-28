@@ -108,7 +108,8 @@ fn deferred_removal_stays_under_the_opened_root_when_its_path_is_replaced() {
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };
-            match rt::clear_tree_root(dir) {
+            let mut failed_rel: Vec<Vec<u8>> = Vec::new();
+            match rt::clear_tree_root(dir, &mut failed_rel) {
                 Ok(v) => v,
                 Err(e) => break 'defer_1 Err(e.into()),
             };

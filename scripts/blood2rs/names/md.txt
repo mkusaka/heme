@@ -22,25 +22,27 @@ std.bytes.is_valid_utf8
 std.bytes.parse_u64
 std.enc.HEX_VALUES
 std.enc.hex_digit_in
-std.enc.hex_digit_lower
-std.enc.hex_digit_upper
+std.rand.Rng.below
+std.rand.seeded
 std.text.Char
 std.text.cluster_at
 std.text.count
+std.text.find
 std.text.fold_char
-std.text.from_scalar
 std.text.from_utf8_lossy
 std.text.is_ascii_alnum
-std.text.is_ascii_lower
-std.text.is_char_boundary
 std.text.lines_views
 std.text.repeat
+std.text.split
+std.text.starts_with
+std.text.trim_view
 std.u64.mask_below
 type Case
 type Cluster
 type Malformed
 type Map
+type NotFound
 type Option
 type Overflow
-type Tape
+type Rng
 type Vec

@@ -1,3 +1,5 @@
 std.bytes.find_byte3
-type Tape
-type Vec
+std.rand.Rng.next
+std.rand.seeded
+std.text.from_utf8_lossy
+type Rng

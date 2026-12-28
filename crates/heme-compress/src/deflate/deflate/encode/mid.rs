@@ -2,16 +2,6 @@
 use super::*;
 
 // --------------------- level 3: two-table search ---------------------
-#[inline]
-pub(crate) fn two_note(table: &mut [u32], mask: u64, factor: u64, data: &[u8], at: u64) -> u64 {
-    let h: u64 = load_u64_le(data, at).wrapping_mul(factor);
-    let slot: u64 = (h >> 49) & mask;
-    let old_v: u32 = table[slot as usize];
-    let new_v: u32 = ((h >> 16).wrapping_add(at) & 0xffff_ffff) as u32;
-    table[slot as usize] = new_v.wrapping_add(1);
-    new_v.wrapping_sub(old_v) as u64
-}
-
 /// Unified-slab 32,768-slot two-table matcher for inputs >= 16,385 B.
 /// Slab layout (`>= 131,072` u32): `0..32,768` short hash, `32,768..65,536` long hash,
 /// `65,536..65,856` `seen[320]`, `65,856..131,072` tokens (`65,856 <= off_in <= 130,040`).
@@ -343,39 +333,6 @@ pub(crate) fn two_rehash_slab_32k(
         let hl: u64 = ww.wrapping_mul(long_key);
         slab[32_768u64.wrapping_add(((hl >> 49u64) & 32_767)) as usize] =
             ((hl >> 16u64).wrapping_add(fi) as u32).wrapping_add(1);
-    }
-}
-
-/// Out-of-line leaf rehash pass for `deflate_two_tables` when `mask == 32_767`: loads each
-/// 8-byte window once and updates both 32,768-slot hash tables across `from..at` without spilling
-/// inside `deflate_two_tables`'s frame.
-#[cold]
-pub(crate) fn two_rehash_32k(
-    data: &[u8],
-    from: u64,
-    at: u64,
-    key: u64,
-    long_key: u64,
-    table: &mut [u32],
-    longs: &mut [u32],
-) {
-    let n: u64 = data.len() as u64;
-    if table.len() < 32_768 || longs.len() < 32_768 || n < 8 || n > (1u64 << 60) {
-        return;
-    }
-    if from >= at || at > n.wrapping_sub(8) {
-        return;
-    }
-    let mut fill: u64 = from;
-    while fill < at {
-        let w: u64 = load_u64_le(data, fill);
-        let hs: u64 = w.wrapping_mul(key);
-        table[((hs >> 49u64) & 32_767) as usize] =
-            ((hs >> 16u64).wrapping_add(fill) as u32).wrapping_add(1);
-        let hl: u64 = w.wrapping_mul(long_key);
-        longs[((hl >> 49u64) & 32_767) as usize] =
-            ((hl >> 16u64).wrapping_add(fill) as u32).wrapping_add(1);
-        fill = fill.wrapping_add(1);
     }
 }
 

@@ -493,22 +493,6 @@ let mut pivot_prefilter: Bytes = Bytes::new();
 rt::push_byte(&mut pivot_prefilter, pair.pivot);
 return Ok(CompiledRegex { engine: RegexEngine::PivotPair { pivot: pair.pivot, left_table: pair.left_table, right_table: pair.right_table, left_group: pair.left_group, right_group: pair.right_group, matcher, pike }, num_groups: pair_groups, has_captures: pair_groups > 0, icase: flags.icase, multiline: flags.multiline, anchored_start: false, anchored_end: tr.anchored_end, prefilter_lit: pivot_prefilter, nul_multiline: false, cap1_wrap: None, exact_prefix_lit: false, trim_mode: 0, trim_table: Vec::new(), pfx_class_lo: 1, pfx_class_hi: 0 });
 }
-// When the regex has capture groups, also compile an end-anchored Pike twin `(?:...)z` so
-// POSIX leftmost-longest DFA matches whose alternation arm differs from leftmost-first Pike
-// (e.g. `(a|ab)` on `ab`) still resolve every capture group against the exact DFA span.
-let pike_end: Option<heme_regex::Pike> = if tr.groups > 0 {
-let mut end_pat: Str = Str::new();
-push_regex_flags(&mut end_pat, flags, lf_multiline, nul_multiline);
-end_pat.push_str("(?:");
-end_pat.push_str(&body);
-end_pat.push_str(")\\z");
-match 'try_10: {
-let end_parsed: heme_regex::Parsed = match heme_regex::parse_runtime(&end_pat) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
-Ok(Some(match heme_regex::pike_from_parsed(&end_parsed) { Ok(v) => v, Err(e) => break 'try_10 Err(e) }))
-} { Ok(v) => v, Err(heme_regex::Refused { .. }) => None, }
-} else {
-None
-};
 let anchored_start: bool = info.anchored_start;
 let ere_view = &tr.ere[..];
 let mut exact_prefix_lit: bool = false;
@@ -554,5 +538,5 @@ pfx_class_hi = rhi;
 }
 }
 }
-Ok(CompiledRegex { engine: RegexEngine::Dfa { matcher, pike, pike_end, anchored_start, icase: flags.icase, multiline: flags.multiline }, num_groups: tr.groups, has_captures: tr.groups > 0, icase: flags.icase, multiline: flags.multiline, nul_multiline, anchored_start, anchored_end: tr.anchored_end, prefilter_lit: prefilter, cap1_wrap, exact_prefix_lit, trim_mode, trim_table, pfx_class_lo, pfx_class_hi })
+Ok(CompiledRegex { engine: RegexEngine::Dfa { matcher, pike, anchored_start, icase: flags.icase, multiline: flags.multiline }, num_groups: tr.groups, has_captures: tr.groups > 0, icase: flags.icase, multiline: flags.multiline, nul_multiline, anchored_start, anchored_end: tr.anchored_end, prefilter_lit: prefilter, cap1_wrap, exact_prefix_lit, trim_mode, trim_table, pfx_class_lo, pfx_class_hi })
 }

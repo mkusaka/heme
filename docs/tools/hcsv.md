@@ -1,7 +1,7 @@
 # hcsv
 
 Port of `bcsv` 0.1.3 (`apps/bcsv`, which uses `pkg/csv`) at the pinned commit, translated by `blood2rs`: count, select, filter, slice,
-summarize, convert and index CSV and TSV. The reference is Blood v0.0.23. Only the two `Cargo.toml`, the heads of `src/root.rs` and
+summarize, convert and index CSV and TSV. The reference is Blood v0.0.25. Only the two `Cargo.toml`, the heads of `src/root.rs` and
 `src/lib.rs`, and `src/bin.rs` are written by hand. Each file of Blood is the Rust file of the same name; `src/expanded` holds what
 Blood's derives stand for.
 
@@ -42,13 +42,13 @@ There are two crates, as in Blood: `heme-csv-lib` (library `heme_csv_lib`) is `p
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `pkg/csv/csv_tests.blood` | `heme-csv-lib/src/tests/csv.rs` | 27 |
+| `pkg/csv/csv_tests.blood` | `heme-csv-lib/src/tests/csv.rs` | 31 |
 | `pkg/csv/stream_tests.blood` | `heme-csv-lib/src/tests/stream.rs` | 14 |
 | `pkg/csv/stream_cr_tests.blood` | `heme-csv-lib/src/tests/stream_cr.rs` | 4 |
-| `apps/bcsv/bcsv_tests.blood` | `heme-csv/src/tests/bcsv.rs` | 83 |
+| `apps/bcsv/bcsv_tests.blood` | `heme-csv/src/tests/bcsv.rs` | 84 |
 | `apps/bcsv/cli_path_fidelity_tests.blood` | `heme-csv/src/tests/cli_path_fidelity.rs` | 1 |
 
-129 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test. Parts of them that Rust cannot check:
+134 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test. Parts of them that Rust cannot check:
 
 - Limits on executed steps (`@budget(max_steps)`): Rust has no such counter. The limits on heap allocations are checked.
 - `@budget(max_buffer_copies: 0)` (3 places): Blood counts the copies it makes when a program changes a constant buffer, and

@@ -370,14 +370,19 @@ fn a_full_output_device_is_an_error() {
     assert_eq!(out.stderr, b"hmd: <stdout>: No space left on device\n");
 }
 
-/// Runs `hmd` with standard descriptor `fd` closed, and returns its exit code, output and errors.
-fn with_closed(fd: i32, args: &[&str]) -> (Option<i32>, String, String) {
+/// Runs `hmd` with standard descriptor `fd` open in the wrong direction only, and returns its exit code, output and errors.
+fn with_unusable(fd: i32, args: &[&str]) -> (Option<i32>, String, String) {
     let mut c = hmd(args);
     c.stdin(Stdio::null());
-    // SAFETY: `close` is async-signal-safe and only touches the forked child.
+    // SAFETY: the calls are async-signal-safe and only touches the forked child.
     unsafe {
         c.pre_exec(move || {
-            libc::close(fd);
+            let how = if fd == 0 {
+                libc::O_WRONLY
+            } else {
+                libc::O_RDONLY
+            };
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), how), fd);
             Ok(())
         });
     }
@@ -388,7 +393,7 @@ fn with_closed(fd: i32, args: &[&str]) -> (Option<i32>, String, String) {
 
 /// Expected results were checked against the pinned Blood binary.
 #[test]
-fn closed_descriptors_are_errors_only_when_used() {
+fn unusable_descriptors_are_errors_only_when_used() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.md");
     fs::write(&file, "a\n").unwrap();
@@ -398,23 +403,23 @@ fn closed_descriptors_are_errors_only_when_used() {
         (Some(2), String::new(), error)
     };
     for args in [&[file][..], &["--html", file], &["-V"], &["--help"]] {
-        assert_eq!(with_closed(1, args), bad("<stdout>"), "{args:?}");
+        assert_eq!(with_unusable(1, args), bad("<stdout>"), "{args:?}");
     }
     let quiet = (Some(0), String::new(), String::new());
-    assert_eq!(with_closed(1, &["/dev/null"]), quiet);
+    assert_eq!(with_unusable(1, &["/dev/null"]), quiet);
 
-    assert_eq!(with_closed(0, &[]), bad("<stdin>"));
-    assert_eq!(with_closed(0, &["-"]), bad("<stdin>"));
-    // On Linux the name of a closed descriptor is gone from /proc.
+    assert_eq!(with_unusable(0, &[]), bad("<stdin>"));
+    assert_eq!(with_unusable(0, &["-"]), bad("<stdin>"));
+    // Linux opens `/dev/null` anew under this name, macOS asks for the rights of the descriptor.
     let closed = |name: &str| {
         if cfg!(target_os = "linux") {
-            let error = format!("hmd: {name}: No such file or directory\n");
-            return (Some(2), String::new(), error);
+            return quiet.clone();
         }
-        bad(name)
+        let error = format!("hmd: {name}: Permission denied\n");
+        (Some(2), String::new(), error)
     };
-    assert_eq!(with_closed(0, &["/dev/stdin"]), closed("/dev/stdin"));
-    assert_eq!(with_closed(0, &["/dev/fd/0"]), closed("/dev/fd/0"));
+    assert_eq!(with_unusable(0, &["/dev/stdin"]), closed("/dev/stdin"));
+    assert_eq!(with_unusable(0, &["/dev/fd/0"]), closed("/dev/fd/0"));
     let html = (Some(0), "<p>a</p>\n".into(), String::new());
-    assert_eq!(with_closed(0, &["--commonmark", file]), html);
+    assert_eq!(with_unusable(0, &["--commonmark", file]), html);
 }

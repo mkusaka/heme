@@ -57,213 +57,6 @@ pub trait Json: Sized {
     fn absent() -> Result<Self, Bad>;
 }
 
-// std/expanded/perf.blood
-// Defined in std/perf.blood:888 as
-//     @derive(std.Eq, std.Show, std.Json, Copy)
-//     pub struct std.perf.HwSample {
-//         instructions: Option<u64>,
-//         cycles: Option<u64>,
-//         branch_misses: Option<u64>,
-//         cache_misses: Option<u64>,
-//         time_enabled: Option<u64> = Option.None,
-//         time_running: Option<u64> = Option.None,
-//     }
-impl rt::Json for HwSample {
-    fn absent() -> Result<HwSample, Bad> {
-        Ok(HwSample {
-            instructions: <Option<u64> as rt::Json>::absent()?,
-            cycles: <Option<u64> as rt::Json>::absent()?,
-            branch_misses: <Option<u64> as rt::Json>::absent()?,
-            cache_misses: <Option<u64> as rt::Json>::absent()?,
-            time_enabled: None,
-            time_running: None,
-        })
-    }
-    fn from_json(v0: &[u8], v1: &mut u64) -> Result<HwSample, Bad> {
-        <HwSample as rt::Json>::from_json_at(v0, v1, 0)
-    }
-    fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<HwSample, Bad> {
-        let v3: u64 = *v1;
-        let mut v4: Option<u64> = None;
-        let mut v5: Option<u64> = None;
-        let mut v6: Option<u64> = None;
-        let mut v7: Option<u64> = None;
-        let mut v8: Option<u64> = None;
-        let mut v9: Option<u64> = None;
-        {
-            rt::json_derive_open_object(v0, v1, v2, "HwSample")?;
-            let mut v10: bool = true;
-            let mut v11: u64 = 0;
-            loop {
-                let v12: u64 = match rt::json_derive_scan_next_field(v0, v1, v10, b"\x0c\0instructions\x06\x01cycles\r\x02branch_misses\x0c\x03cache_misses\x0c\x04time_enabled\x0c\x05time_running", &mut v11)? {
-None => break,
-Some(v12) => {
-v10 = false;
-match v12 {
-Some(v13) => v13,
-None => {
-rt::json::skip_value_at(v0, v1, v2 + 1)?;
-continue;
-},
-}
-},
-};
-                match v12 {
-                    0 => {
-                        if matches!(v4, None) {
-                            v4 = Some(*v1);
-                        } else {
-                            return Err(rt::json_derive_bad_field(
-                                v11,
-                                "instructions",
-                                "a unique field",
-                                rt::json::Token::Str,
-                            ));
-                        }
-                    }
-                    1 => {
-                        if matches!(v5, None) {
-                            v5 = Some(*v1);
-                        } else {
-                            return Err(rt::json_derive_bad_field(
-                                v11,
-                                "cycles",
-                                "a unique field",
-                                rt::json::Token::Str,
-                            ));
-                        }
-                    }
-                    2 => {
-                        if matches!(v6, None) {
-                            v6 = Some(*v1);
-                        } else {
-                            return Err(rt::json_derive_bad_field(
-                                v11,
-                                "branch_misses",
-                                "a unique field",
-                                rt::json::Token::Str,
-                            ));
-                        }
-                    }
-                    3 => {
-                        if matches!(v7, None) {
-                            v7 = Some(*v1);
-                        } else {
-                            return Err(rt::json_derive_bad_field(
-                                v11,
-                                "cache_misses",
-                                "a unique field",
-                                rt::json::Token::Str,
-                            ));
-                        }
-                    }
-                    4 => {
-                        if matches!(v8, None) {
-                            v8 = Some(*v1);
-                        } else {
-                            return Err(rt::json_derive_bad_field(
-                                v11,
-                                "time_enabled",
-                                "a unique field",
-                                rt::json::Token::Str,
-                            ));
-                        }
-                    }
-                    5 => {
-                        if matches!(v9, None) {
-                            v9 = Some(*v1);
-                        } else {
-                            return Err(rt::json_derive_bad_field(
-                                v11,
-                                "time_running",
-                                "a unique field",
-                                rt::json::Token::Str,
-                            ));
-                        }
-                    }
-                    _ => {}
-                }
-                rt::json::skip_value_at(v0, v1, v2 + 1)?;
-            }
-        }
-        let v10: u64 = *v1;
-        let v11: Option<u64> = match v4 {
-            Some(v11) => {
-                *v1 = v11;
-                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
-                    .map_err(|v12| rt::json_derive_bad_in_field(v12, "instructions"))?
-            }
-            _ => None,
-        };
-        let v12: Option<u64> = match v5 {
-            Some(v12) => {
-                *v1 = v12;
-                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
-                    .map_err(|v13| rt::json_derive_bad_in_field(v13, "cycles"))?
-            }
-            _ => None,
-        };
-        let v13: Option<u64> = match v6 {
-            Some(v13) => {
-                *v1 = v13;
-                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
-                    .map_err(|v14| rt::json_derive_bad_in_field(v14, "branch_misses"))?
-            }
-            _ => None,
-        };
-        let v14: Option<u64> = match v7 {
-            Some(v14) => {
-                *v1 = v14;
-                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
-                    .map_err(|v15| rt::json_derive_bad_in_field(v15, "cache_misses"))?
-            }
-            _ => None,
-        };
-        *v1 = v10;
-        let mut v15: HwSample = HwSample {
-            instructions: v11,
-            cycles: v12,
-            branch_misses: v13,
-            cache_misses: v14,
-            time_enabled: None,
-            time_running: None,
-        };
-        match v8 {
-            Some(v16) => {
-                *v1 = v16;
-                v15.time_enabled = <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
-                    .map_err(|v17| rt::json_derive_bad_in_field(v17, "time_enabled"))?;
-            }
-            _ => {}
-        }
-        match v9 {
-            Some(v16) => {
-                *v1 = v16;
-                v15.time_running = <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
-                    .map_err(|v17| rt::json_derive_bad_in_field(v17, "time_running"))?;
-            }
-            _ => {}
-        }
-        *v1 = v10;
-        Ok(v15)
-    }
-    fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
-        rt::json::put(v1, v2, "{\"instructions\":");
-        rt::Json::to_json(&self.instructions, v1, v2);
-        rt::json::put(v1, v2, ",\"cycles\":");
-        rt::Json::to_json(&self.cycles, v1, v2);
-        rt::json::put(v1, v2, ",\"branch_misses\":");
-        rt::Json::to_json(&self.branch_misses, v1, v2);
-        rt::json::put(v1, v2, ",\"cache_misses\":");
-        rt::Json::to_json(&self.cache_misses, v1, v2);
-        rt::json::put(v1, v2, ",\"time_enabled\":");
-        rt::Json::to_json(&self.time_enabled, v1, v2);
-        rt::json::put(v1, v2, ",\"time_running\":");
-        rt::Json::to_json(&self.time_running, v1, v2);
-        rt::json::put(v1, v2, "}");
-    }
-}
-
 // std/json/dom.blood
 impl rt::Json for Number {
     fn to_json(&self, out: &mut [u8], at: &mut u64) {
@@ -315,764 +108,6 @@ impl<T: rt::Json> rt::Json for Option<T> {
     }
     fn absent() -> Result<Option<T>, Bad> {
         Ok(None)
-    }
-}
-
-// std/expanded/perf/stats.blood
-// Defined in std/perf/stats.blood:58 as
-//     @derive(std.Eq, std.Show, std.Json, Copy)
-//     pub enum PerfVerdict {
-//         Faster { ratio: f64, ci_lo: f64, ci_hi: f64 }
-//         Slower { ratio: f64, ci_lo: f64, ci_hi: f64 }
-//         Inconclusive { ratio: f64, ci_lo: f64, ci_hi: f64, reason: InconclusiveReason }
-//     }
-impl rt::Json for PerfVerdict {
-    fn absent() -> Result<PerfVerdict, Bad> {
-        Err(rt::json_derive_bad(
-            0,
-            "PerfVerdict",
-            rt::json::Token::Missing,
-        ))
-    }
-    fn from_json(v0: &[u8], v1: &mut u64) -> Result<PerfVerdict, Bad> {
-        <PerfVerdict as rt::Json>::from_json_at(v0, v1, 0)
-    }
-    fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<PerfVerdict, Bad> {
-        let v3: u64 = *v1;
-        let v4: u64 = if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
-            *v1
-        } else {
-            rt::json::skip_ws(v0, *v1)
-        };
-        if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
-            if v2 >= 128 {
-                return Err(rt::json_bad_depth(v4, true));
-            }
-        }
-        if let Err(v5) = 'try_1: {
-            if v4 < v0.len() as u64 && v0[v4 as usize] == 34 {
-            } else if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
-                if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 11
-                    && load_u64_le(v0, v4) ^ 8243122731873608315
-                        | load_u64_le(v0, v4 + 3) ^ 8879447490038100833
-                        == 0
-                {
-                    if v2 + 1 >= 128 {
-                        break 'try_1 Err(rt::json_bad_depth(v4 + 10, true));
-                    }
-                    *v1 = v4 + 11;
-                    if *v1 <= v0.len() as u64
-                        && v0.len() as u64 - *v1 >= 8
-                        && load_u64_le(v0, *v1) == 4189033102122775074
-                    {
-                        *v1 = *v1 + 8;
-
-                        let v5: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
-                            Ok(v) => v,
-                            Err(v5) => break 'try_1 Err(rt::json_derive_bad_in_field(v5, "ratio")),
-                        };
-                        if *v1 <= v0.len() as u64
-                            && v0.len() as u64 - *v1 >= 9
-                            && load_u64_le(v0, *v1) ^ 2481321076750230060
-                                | load_u64_le(v0, *v1 + 1) ^ 4189033114655875874
-                                == 0
-                        {
-                            *v1 = *v1 + 9;
-
-                            let v6: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
-                                Ok(v) => v,
-                                Err(v6) => {
-                                    break 'try_1 Err(rt::json_derive_bad_in_field(v6, "ci_lo"));
-                                }
-                            };
-                            if *v1 <= v0.len() as u64
-                                && v0.len() as u64 - *v1 >= 9
-                                && load_u64_le(v0, *v1) ^ 2479627828843455020
-                                    | load_u64_le(v0, *v1 + 1) ^ 4189026500406240034
-                                    == 0
-                            {
-                                *v1 = *v1 + 9;
-
-                                let v7: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                                {
-                                    Ok(v) => v,
-                                    Err(v7) => {
-                                        break 'try_1 Err(rt::json_derive_bad_in_field(
-                                            v7, "ci_hi",
-                                        ));
-                                    }
-                                };
-                                if *v1 <= v0.len() as u64
-                                    && v0.len() as u64 - *v1 >= 2
-                                    && v0[*v1 as usize] == 125
-                                    && v0[(*v1 + 1) as usize] == 125
-                                {
-                                    *v1 = *v1 + 2;
-                                    return Ok(PerfVerdict::Faster {
-                                        ratio: v5,
-                                        ci_lo: v6,
-                                        ci_hi: v7,
-                                    });
-                                }
-                            }
-                        }
-                    }
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 11
-                    && load_u64_le(v0, v4) ^ 8243126013414023803
-                        | load_u64_le(v0, v4 + 3) ^ 8879447490038296428
-                        == 0
-                {
-                    if v2 + 1 >= 128 {
-                        break 'try_1 Err(rt::json_bad_depth(v4 + 10, true));
-                    }
-                    *v1 = v4 + 11;
-                    if *v1 <= v0.len() as u64
-                        && v0.len() as u64 - *v1 >= 8
-                        && load_u64_le(v0, *v1) == 4189033102122775074
-                    {
-                        *v1 = *v1 + 8;
-
-                        let v5: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
-                            Ok(v) => v,
-                            Err(v5) => break 'try_1 Err(rt::json_derive_bad_in_field(v5, "ratio")),
-                        };
-                        if *v1 <= v0.len() as u64
-                            && v0.len() as u64 - *v1 >= 9
-                            && load_u64_le(v0, *v1) ^ 2481321076750230060
-                                | load_u64_le(v0, *v1 + 1) ^ 4189033114655875874
-                                == 0
-                        {
-                            *v1 = *v1 + 9;
-
-                            let v6: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
-                                Ok(v) => v,
-                                Err(v6) => {
-                                    break 'try_1 Err(rt::json_derive_bad_in_field(v6, "ci_lo"));
-                                }
-                            };
-                            if *v1 <= v0.len() as u64
-                                && v0.len() as u64 - *v1 >= 9
-                                && load_u64_le(v0, *v1) ^ 2479627828843455020
-                                    | load_u64_le(v0, *v1 + 1) ^ 4189026500406240034
-                                    == 0
-                            {
-                                *v1 = *v1 + 9;
-
-                                let v7: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                                {
-                                    Ok(v) => v,
-                                    Err(v7) => {
-                                        break 'try_1 Err(rt::json_derive_bad_in_field(
-                                            v7, "ci_hi",
-                                        ));
-                                    }
-                                };
-                                if *v1 <= v0.len() as u64
-                                    && v0.len() as u64 - *v1 >= 2
-                                    && v0[*v1 as usize] == 125
-                                    && v0[(*v1 + 1) as usize] == 125
-                                {
-                                    *v1 = *v1 + 2;
-                                    return Ok(PerfVerdict::Slower {
-                                        ratio: v5,
-                                        ci_lo: v6,
-                                        ci_hi: v7,
-                                    });
-                                }
-                            }
-                        }
-                    }
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 17
-                    && load_u64_le(v0, v4) == 7164786530035769979
-                    && load_u64_le(v0, v4 + 8) == 4189022162657703276
-                    && load_u64_le(v0, v4 + 9) == 8879447434488017781
-                {
-                    if v2 + 1 >= 128 {
-                        break 'try_1 Err(rt::json_bad_depth(v4 + 16, true));
-                    }
-                    *v1 = v4 + 17;
-                    if *v1 <= v0.len() as u64
-                        && v0.len() as u64 - *v1 >= 8
-                        && load_u64_le(v0, *v1) == 4189033102122775074
-                    {
-                        *v1 = *v1 + 8;
-
-                        let v5: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
-                            Ok(v) => v,
-                            Err(v5) => break 'try_1 Err(rt::json_derive_bad_in_field(v5, "ratio")),
-                        };
-                        if *v1 <= v0.len() as u64
-                            && v0.len() as u64 - *v1 >= 9
-                            && load_u64_le(v0, *v1) ^ 2481321076750230060
-                                | load_u64_le(v0, *v1 + 1) ^ 4189033114655875874
-                                == 0
-                        {
-                            *v1 = *v1 + 9;
-
-                            let v6: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
-                                Ok(v) => v,
-                                Err(v6) => {
-                                    break 'try_1 Err(rt::json_derive_bad_in_field(v6, "ci_lo"));
-                                }
-                            };
-                            if *v1 <= v0.len() as u64
-                                && v0.len() as u64 - *v1 >= 9
-                                && load_u64_le(v0, *v1) ^ 2479627828843455020
-                                    | load_u64_le(v0, *v1 + 1) ^ 4189026500406240034
-                                    == 0
-                            {
-                                *v1 = *v1 + 9;
-
-                                let v7: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                                {
-                                    Ok(v) => v,
-                                    Err(v7) => {
-                                        break 'try_1 Err(rt::json_derive_bad_in_field(
-                                            v7, "ci_hi",
-                                        ));
-                                    }
-                                };
-                                if *v1 <= v0.len() as u64
-                                    && v0.len() as u64 - *v1 >= 10
-                                    && load_u64_le(v0, *v1) ^ 7957705928737956396
-                                        | load_u64_le(v0, *v1 + 2) ^ 4189032028364170610
-                                        == 0
-                                {
-                                    *v1 = *v1 + 10;
-
-                                    let v8: InconclusiveReason =
-                                        match <InconclusiveReason as rt::Json>::from_json_at(
-                                            v0,
-                                            v1,
-                                            v2 + 2,
-                                        ) {
-                                            Ok(v) => v,
-                                            Err(v8) => {
-                                                break 'try_1 Err(rt::json_derive_bad_in_field(
-                                                    v8, "reason",
-                                                ));
-                                            }
-                                        };
-                                    if *v1 <= v0.len() as u64
-                                        && v0.len() as u64 - *v1 >= 2
-                                        && v0[*v1 as usize] == 125
-                                        && v0[(*v1 + 1) as usize] == 125
-                                    {
-                                        *v1 = *v1 + 2;
-                                        return Ok(PerfVerdict::Inconclusive {
-                                            ratio: v5,
-                                            ci_lo: v6,
-                                            ci_hi: v7,
-                                            reason: v8,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            *v1 = v3;
-            Ok(())
-        } {
-            if (matches!(v5.found, rt::json::Token::Open)
-                || matches!(v5.found, rt::json::Token::OpenList))
-                && v5.expected == "at most 128 levels of nesting"
-            {
-                return Err(v5.clone());
-            } else {
-                *v1 = v3;
-            };
-        }
-        let v5: bool = {
-            let v5: rt::json::Token = <rt::json::Token as rt::Json>::from_json_at(v0, v1, 0)?;
-            match v5 {
-                rt::json::Token::Open => true,
-                rt::json::Token::Str => false,
-                v6 => return Err(rt::json_derive_bad(v3, "PerfVerdict", v6)),
-            }
-        };
-        if v5 {
-        } else {
-            *v1 = v3;
-        }
-        let v6: Str = match <Str as rt::Json>::from_json_at(v0, v1, 0) {
-            Ok(v) => v,
-            Err(v6) => {
-                if v5
-                    && matches!(v6.found, rt::json::Token::End)
-                    && v6.at < v0.len() as u64
-                    && v0[v6.at as usize] != 34
-                {
-                    return Err(rt::json_derive_bad(
-                        v6.at,
-                        &v6.expected,
-                        rt::json::Token::Other,
-                    ));
-                } else {
-                    return Err(v6.clone());
-                }
-            }
-        };
-        if v5 {
-            rt::json_derive_expect_token(v0, v1, rt::json::Token::Colon, "`:`")?;
-        }
-        if v6 == "Faster" {
-            let mut v7: Option<u64> = None;
-            let mut v8: Option<u64> = None;
-            let mut v9: Option<u64> = None;
-            if v5 {
-                rt::json_derive_open_object(v0, v1, v2 + 1, "PerfVerdict")?;
-                let mut v10: bool = true;
-                let mut v11: u64 = 0;
-                loop {
-                    let v12: u64 = match rt::json_derive_scan_next_field(
-                        v0,
-                        v1,
-                        v10,
-                        b"\x05\0ratio\x05\x01ci_lo\x05\x02ci_hi",
-                        &mut v11,
-                    )? {
-                        None => break,
-                        Some(v12) => {
-                            v10 = false;
-                            match v12 {
-                                Some(v13) => v13,
-                                None => {
-                                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
-                                    continue;
-                                }
-                            }
-                        }
-                    };
-                    match v12 {
-                        0 => {
-                            if matches!(v7, None) {
-                                v7 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v11,
-                                    "ratio",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        1 => {
-                            if matches!(v8, None) {
-                                v8 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v11,
-                                    "ci_lo",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        2 => {
-                            if matches!(v9, None) {
-                                v9 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v11,
-                                    "ci_hi",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        _ => {}
-                    }
-                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
-                }
-            }
-            if v5 {
-                rt::json_derive_expect_token(v0, v1, rt::json::Token::Close, "`}`")?;
-            }
-            let v10: u64 = *v1;
-            let v11: f64 = match v7 {
-                Some(v11) => {
-                    *v1 = v11;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v12| rt::json_derive_bad_in_field(v12, "ratio"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ratio",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v12: f64 = match v8 {
-                Some(v12) => {
-                    *v1 = v12;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v13| rt::json_derive_bad_in_field(v13, "ci_lo"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ci_lo",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v13: f64 = match v9 {
-                Some(v13) => {
-                    *v1 = v13;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v14| rt::json_derive_bad_in_field(v14, "ci_hi"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ci_hi",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            *v1 = v10;
-            Ok(PerfVerdict::Faster {
-                ratio: v11,
-                ci_lo: v12,
-                ci_hi: v13,
-            })
-        } else if v6 == "Slower" {
-            let mut v7: Option<u64> = None;
-            let mut v8: Option<u64> = None;
-            let mut v9: Option<u64> = None;
-            if v5 {
-                rt::json_derive_open_object(v0, v1, v2 + 1, "PerfVerdict")?;
-                let mut v10: bool = true;
-                let mut v11: u64 = 0;
-                loop {
-                    let v12: u64 = match rt::json_derive_scan_next_field(
-                        v0,
-                        v1,
-                        v10,
-                        b"\x05\0ratio\x05\x01ci_lo\x05\x02ci_hi",
-                        &mut v11,
-                    )? {
-                        None => break,
-                        Some(v12) => {
-                            v10 = false;
-                            match v12 {
-                                Some(v13) => v13,
-                                None => {
-                                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
-                                    continue;
-                                }
-                            }
-                        }
-                    };
-                    match v12 {
-                        0 => {
-                            if matches!(v7, None) {
-                                v7 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v11,
-                                    "ratio",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        1 => {
-                            if matches!(v8, None) {
-                                v8 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v11,
-                                    "ci_lo",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        2 => {
-                            if matches!(v9, None) {
-                                v9 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v11,
-                                    "ci_hi",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        _ => {}
-                    }
-                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
-                }
-            }
-            if v5 {
-                rt::json_derive_expect_token(v0, v1, rt::json::Token::Close, "`}`")?;
-            }
-            let v10: u64 = *v1;
-            let v11: f64 = match v7 {
-                Some(v11) => {
-                    *v1 = v11;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v12| rt::json_derive_bad_in_field(v12, "ratio"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ratio",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v12: f64 = match v8 {
-                Some(v12) => {
-                    *v1 = v12;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v13| rt::json_derive_bad_in_field(v13, "ci_lo"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ci_lo",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v13: f64 = match v9 {
-                Some(v13) => {
-                    *v1 = v13;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v14| rt::json_derive_bad_in_field(v14, "ci_hi"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ci_hi",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            *v1 = v10;
-            Ok(PerfVerdict::Slower {
-                ratio: v11,
-                ci_lo: v12,
-                ci_hi: v13,
-            })
-        } else if v6 == "Inconclusive" {
-            let mut v7: Option<u64> = None;
-            let mut v8: Option<u64> = None;
-            let mut v9: Option<u64> = None;
-            let mut v10: Option<u64> = None;
-            if v5 {
-                rt::json_derive_open_object(v0, v1, v2 + 1, "PerfVerdict")?;
-                let mut v11: bool = true;
-                let mut v12: u64 = 0;
-                loop {
-                    let v13: u64 = match rt::json_derive_scan_next_field(
-                        v0,
-                        v1,
-                        v11,
-                        b"\x05\0ratio\x05\x01ci_lo\x05\x02ci_hi\x06\x03reason",
-                        &mut v12,
-                    )? {
-                        None => break,
-                        Some(v13) => {
-                            v11 = false;
-                            match v13 {
-                                Some(v14) => v14,
-                                None => {
-                                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
-                                    continue;
-                                }
-                            }
-                        }
-                    };
-                    match v13 {
-                        0 => {
-                            if matches!(v7, None) {
-                                v7 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v12,
-                                    "ratio",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        1 => {
-                            if matches!(v8, None) {
-                                v8 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v12,
-                                    "ci_lo",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        2 => {
-                            if matches!(v9, None) {
-                                v9 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v12,
-                                    "ci_hi",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        3 => {
-                            if matches!(v10, None) {
-                                v10 = Some(*v1);
-                            } else {
-                                return Err(rt::json_derive_bad_field(
-                                    v12,
-                                    "reason",
-                                    "a unique field",
-                                    rt::json::Token::Str,
-                                ));
-                            }
-                        }
-                        _ => {}
-                    }
-                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
-                }
-            }
-            if v5 {
-                rt::json_derive_expect_token(v0, v1, rt::json::Token::Close, "`}`")?;
-            }
-            let v11: u64 = *v1;
-            let v12: f64 = match v7 {
-                Some(v12) => {
-                    *v1 = v12;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v13| rt::json_derive_bad_in_field(v13, "ratio"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ratio",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v13: f64 = match v8 {
-                Some(v13) => {
-                    *v1 = v13;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v14| rt::json_derive_bad_in_field(v14, "ci_lo"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ci_lo",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v14: f64 = match v9 {
-                Some(v14) => {
-                    *v1 = v14;
-                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v15| rt::json_derive_bad_in_field(v15, "ci_hi"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "ci_hi",
-                        "f64",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            let v15: InconclusiveReason = match v10 {
-                Some(v15) => {
-                    *v1 = v15;
-                    <InconclusiveReason as rt::Json>::from_json_at(v0, v1, v2 + 2)
-                        .map_err(|v16| rt::json_derive_bad_in_field(v16, "reason"))?
-                }
-                _ => {
-                    return Err(rt::json_derive_bad_field(
-                        v3,
-                        "reason",
-                        "InconclusiveReason",
-                        rt::json::Token::Missing,
-                    ));
-                }
-            };
-            *v1 = v11;
-            Ok(PerfVerdict::Inconclusive {
-                ratio: v12,
-                ci_lo: v13,
-                ci_hi: v14,
-                reason: v15,
-            })
-        } else {
-            Err(rt::json_derive_bad(v3, "PerfVerdict", rt::json::Token::Str))
-        }
-    }
-    fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
-        match *self {
-            PerfVerdict::Faster {
-                ratio: v3,
-                ci_lo: v4,
-                ci_hi: v5,
-            } => {
-                rt::json::put(v1, v2, "{\"Faster\":{\"ratio\":");
-                rt::Json::to_json(&v3, v1, v2);
-                rt::json::put(v1, v2, ",\"ci_lo\":");
-                rt::Json::to_json(&v4, v1, v2);
-                rt::json::put(v1, v2, ",\"ci_hi\":");
-                rt::Json::to_json(&v5, v1, v2);
-                rt::json::put(v1, v2, "}}");
-            }
-            PerfVerdict::Slower {
-                ratio: v3,
-                ci_lo: v4,
-                ci_hi: v5,
-            } => {
-                rt::json::put(v1, v2, "{\"Slower\":{\"ratio\":");
-                rt::Json::to_json(&v3, v1, v2);
-                rt::json::put(v1, v2, ",\"ci_lo\":");
-                rt::Json::to_json(&v4, v1, v2);
-                rt::json::put(v1, v2, ",\"ci_hi\":");
-                rt::Json::to_json(&v5, v1, v2);
-                rt::json::put(v1, v2, "}}");
-            }
-            PerfVerdict::Inconclusive {
-                ratio: v3,
-                ci_lo: v4,
-                ci_hi: v5,
-                reason: v6,
-            } => {
-                rt::json::put(v1, v2, "{\"Inconclusive\":{\"ratio\":");
-                rt::Json::to_json(&v3, v1, v2);
-                rt::json::put(v1, v2, ",\"ci_lo\":");
-                rt::Json::to_json(&v4, v1, v2);
-                rt::json::put(v1, v2, ",\"ci_hi\":");
-                rt::Json::to_json(&v5, v1, v2);
-                rt::json::put(v1, v2, ",\"reason\":");
-                rt::Json::to_json(&v6, v1, v2);
-                rt::json::put(v1, v2, "}}");
-            }
-        }
     }
 }
 
@@ -1528,22 +563,25 @@ pub fn match_true(bytes: &[u8], i: u64) -> bool {
     rt::match_true_raw(bytes, i) && rt::json_at_value_end(bytes, i.wrapping_add(4))
 }
 
+// std/map/secure.blood
+#[inline]
+pub(crate) fn sm_hash_le(v: u64, n: u64, key: SipKey) -> u64 {
+    assert!(n <= 8);
+    key.hash13_le(v, n)
+}
+
 // std/sys/fs/tree.blood
 /// Byte-slice counterpart of [[std.rt.temp_nonce]].
 pub fn temp_nonce_bytes(pid: i32, hint: &[u8]) -> u64 {
     let drawn: Option<u64> = {
         match 'try_1: {
             Ok({
-                let raw = &mut rt::filled::<u8>(0, 8)[..];
-                match rt::raw::os::random_sys::getentropy(raw) {
+                let mut raw = [0u8; 8];
+                match rt::raw::os::random_sys::getentropy(&mut raw) {
                     Ok(v) => v,
                     Err(e) => break 'try_1 Err(e),
                 };
-                let mut v: u64 = 0;
-                for i in 0u64..8 {
-                    v = (v << 8u64) | raw[i as usize] as u64;
-                }
-                Some(v)
+                Some(load_u64_be(&raw, 0))
             })
         } {
             Ok(v) => v,
@@ -1560,13 +598,6 @@ pub fn temp_nonce_bytes(pid: i32, hint: &[u8]) -> u64 {
             rt::rand::splitmix_mix(h)
         }
     }
-}
-
-// std/map/secure.blood
-#[inline]
-pub(crate) fn sm_hash_le(v: u64, n: u64, key: SipKey) -> u64 {
-    assert!(n <= 8);
-    key.hash13_le(v, n)
 }
 
 // std/json/parse.blood
@@ -1685,278 +716,6 @@ pub(crate) fn skip_ws_out_of_line(bytes: &[u8], at: u64) -> u64 {
     rt::json::skip_ws(bytes, at)
 }
 
-// std/expanded/perf/stats.blood
-// Defined in std/perf/stats.blood:37 as
-//     @derive(std.Eq, std.Show, std.Json, Copy)
-//     pub enum InconclusiveReason {
-//         /// Fewer usable pairs than `VerdictConfig.min_samples`.
-//         InsufficientSamples
-//         /// A pair had a zero duration, so no honest ratio exists.
-//         InvalidSamples
-//         /// The confidence interval contains `1.0`: the two sides are indistinguishable.
-//         OverlappingCi
-//         /// The interval is one-sided but inside the `min_effect_permille` indifference band.
-//         BelowThreshold
-//         /// Paired ratios are too dispersed for a quiet-host verdict (MAD/IQR gate) and their
-//         /// confidence interval does not decisively clear `1.0`.
-//         Noisy
-//         /// Sorted ratios split into two separated clusters, not one population, and their confidence
-//         /// interval does not decisively clear `1.0`.
-//         Bimodal
-//     }
-impl rt::Json for InconclusiveReason {
-    fn absent() -> Result<InconclusiveReason, Bad> {
-        Err(rt::json_derive_bad(
-            0,
-            "InconclusiveReason",
-            rt::json::Token::Missing,
-        ))
-    }
-    fn from_json(v0: &[u8], v1: &mut u64) -> Result<InconclusiveReason, Bad> {
-        <InconclusiveReason as rt::Json>::from_json_at(v0, v1, 0)
-    }
-    fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<InconclusiveReason, Bad> {
-        let v3: u64 = *v1;
-        let v4: u64 = if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
-            *v1
-        } else {
-            rt::json::skip_ws(v0, *v1)
-        };
-        if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
-            if v2 >= 128 {
-                return Err(rt::json_bad_depth(v4, true));
-            }
-        }
-        {
-            if v4 < v0.len() as u64 && v0[v4 as usize] == 34 {
-                if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 21
-                    && load_u64_le(v0, v4) == 7594870476240734498
-                    && load_u64_le(v0, v4 + 8) == 7881672582408530275
-                    && load_u64_le(v0, v4 + 13) == 2482439336028365139
-                {
-                    *v1 = v4 + 21;
-                    return Ok(InconclusiveReason::InsufficientSamples);
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 16
-                    && load_u64_le(v0, v4) ^ 7235433442201979170
-                        | load_u64_le(v0, v4 + 8) ^ 2482439336028365139
-                        == 0
-                {
-                    *v1 = v4 + 16;
-                    return Ok(InconclusiveReason::InvalidSamples);
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 15
-                    && load_u64_le(v0, v4) ^ 8097872843573186338
-                        | load_u64_le(v0, v4 + 7) ^ 2479587181357265008
-                        == 0
-                {
-                    *v1 = v4 + 15;
-                    return Ok(InconclusiveReason::OverlappingCi);
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 16
-                    && load_u64_le(v0, v4) ^ 7517764998431851042
-                        | load_u64_le(v0, v4 + 8) ^ 2478224920710178162
-                        == 0
-                {
-                    *v1 = v4 + 16;
-                    return Ok(InconclusiveReason::BelowThreshold);
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 7
-                    && load_u32_le(v0, v4) == 1768902178
-                    && load_u32_le(v0, v4 + 3) == 578384745
-                {
-                    *v1 = v4 + 7;
-                    return Ok(InconclusiveReason::Noisy);
-                } else if v4 <= v0.len() as u64
-                    && v0.len() as u64 - v4 >= 9
-                    && load_u64_le(v0, v4) ^ 7809633658576912930
-                        | load_u64_le(v0, v4 + 1) ^ 2480464578768365890
-                        == 0
-                {
-                    *v1 = v4 + 9;
-                    return Ok(InconclusiveReason::Bimodal);
-                }
-            } else if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
-            }
-            *v1 = v3;
-        }
-        let v5: bool = {
-            let v5: rt::json::Token = <rt::json::Token as rt::Json>::from_json_at(v0, v1, 0)?;
-            match v5 {
-                rt::json::Token::Open => true,
-                rt::json::Token::Str => false,
-                v6 => return Err(rt::json_derive_bad(v3, "InconclusiveReason", v6)),
-            }
-        };
-        if v5 {
-        } else {
-            *v1 = v3;
-        }
-        let v6: Str = match <Str as rt::Json>::from_json_at(v0, v1, 0) {
-            Ok(v) => v,
-            Err(v6) => {
-                if v5
-                    && matches!(v6.found, rt::json::Token::End)
-                    && v6.at < v0.len() as u64
-                    && v0[v6.at as usize] != 34
-                {
-                    return Err(rt::json_derive_bad(
-                        v6.at,
-                        &v6.expected,
-                        rt::json::Token::Other,
-                    ));
-                } else {
-                    return Err(v6.clone());
-                }
-            }
-        };
-        if v5 {
-            rt::json_derive_expect_token(v0, v1, rt::json::Token::Colon, "`:`")?;
-        }
-        if v6 == "InsufficientSamples" {
-            if v5 {
-                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
-            }
-            Ok(InconclusiveReason::InsufficientSamples)
-        } else if v6 == "InvalidSamples" {
-            if v5 {
-                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
-            }
-            Ok(InconclusiveReason::InvalidSamples)
-        } else if v6 == "OverlappingCi" {
-            if v5 {
-                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
-            }
-            Ok(InconclusiveReason::OverlappingCi)
-        } else if v6 == "BelowThreshold" {
-            if v5 {
-                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
-            }
-            Ok(InconclusiveReason::BelowThreshold)
-        } else if v6 == "Noisy" {
-            if v5 {
-                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
-            }
-            Ok(InconclusiveReason::Noisy)
-        } else if v6 == "Bimodal" {
-            if v5 {
-                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
-            }
-            Ok(InconclusiveReason::Bimodal)
-        } else {
-            Err(rt::json_derive_bad(
-                v3,
-                "InconclusiveReason",
-                rt::json::Token::Str,
-            ))
-        }
-    }
-    fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
-        match *self {
-            InconclusiveReason::InsufficientSamples => {
-                rt::json::put(v1, v2, "\"InsufficientSamples\"")
-            }
-            InconclusiveReason::InvalidSamples => rt::json::put(v1, v2, "\"InvalidSamples\""),
-            InconclusiveReason::OverlappingCi => rt::json::put(v1, v2, "\"OverlappingCi\""),
-            InconclusiveReason::BelowThreshold => rt::json::put(v1, v2, "\"BelowThreshold\""),
-            InconclusiveReason::Noisy => rt::json::put(v1, v2, "\"Noisy\""),
-            InconclusiveReason::Bimodal => rt::json::put(v1, v2, "\"Bimodal\""),
-        }
-    }
-}
-
-// std/json.blood
-/// A token writes its punctuation or literal (`Str` as `""`, `Number` as `0`, the rest as
-/// `null`) and reads one token; derived code reads records through it.
-impl rt::Json for rt::json::Token {
-    fn to_json(&self, out: &mut [u8], at: &mut u64) {
-        let text: &str = match *self {
-            rt::json::Token::Open => "{",
-            rt::json::Token::Close => "}",
-            rt::json::Token::OpenList => "[",
-            rt::json::Token::CloseList => "]",
-            rt::json::Token::Comma => ",",
-            rt::json::Token::Colon => ":",
-            rt::json::Token::Str => "\"\"",
-            rt::json::Token::Number => "0",
-            rt::json::Token::True => "true",
-            rt::json::Token::False => "false",
-            rt::json::Token::Null
-            | rt::json::Token::End
-            | rt::json::Token::Missing
-            | rt::json::Token::Other => "null",
-        };
-        rt::json::put(out, at, text);
-    }
-    fn from_json(bytes: &[u8], at: &mut u64) -> Result<rt::json::Token, Bad> {
-        let t = rt::lex_token_with(
-            bytes,
-            at,
-            ScalarDelim::InContainer,
-            Surrogates::Replace,
-            TruncMode::AsEnd,
-        );
-        if matches!(t, rt::json::Token::End | rt::json::Token::Other) {
-            return Err(Bad {
-                at: *at,
-                field: None,
-                expected: Str::lit("a JSON value"),
-                found: t,
-            });
-        }
-        Ok(t)
-    }
-    fn from_json_at(bytes: &[u8], at: &mut u64, _depth: u64) -> Result<rt::json::Token, Bad> {
-        <rt::json::Token as rt::Json>::from_json(bytes, at)
-    }
-    fn absent() -> Result<rt::json::Token, Bad> {
-        Err(Bad {
-            at: 0,
-            field: None,
-            expected: Str::lit("Token"),
-            found: rt::json::Token::Missing,
-        })
-    }
-}
-
-// std/json/parse.blood
-#[cold]
-pub(crate) fn json_bad_depth(pos: u64, is_obj: bool) -> Bad {
-    rt::json_bad_depth_at(pos, is_obj, rt::json::MAX_DEPTH)
-}
-
-// std/json/derive_runtime.blood
-/// Reads one token and requires it to equal `want`.
-///
-/// Non-opening punctuation reads via [[lex_punct_token]] (raw `std.json.lex`) so a truncated token
-/// in a punctuation slot stays `Other`; opening and value tokens read via `std.Json.from_json` so
-/// an unfinished token prefix reports `End`.
-#[inline(never)]
-pub(crate) fn json_derive_expect_token(
-    bytes: &[u8],
-    at: &mut u64,
-    want: rt::json::Token,
-    expected: &str,
-) -> Result<(), Bad> {
-    let start = *at;
-    let got: rt::json::Token = if matches!(
-        want,
-        rt::json::Token::Colon
-            | rt::json::Token::Close
-            | rt::json::Token::Comma
-            | rt::json::Token::CloseList
-    ) {
-        rt::lex_punct_token(bytes, at)?
-    } else {
-        <rt::json::Token as rt::Json>::from_json(bytes, at)?
-    };
-    if got != want {
-        return Err(rt::json_derive_bad(start, expected, got));
-    };
-    Ok(())
-}
-
 // std/json/dom.blood
 /// Parses one JSON value at `at` with SWAR plain-string, number, and literal fast paths.
 pub(crate) fn read_elem(bytes: &[u8], at: &mut u64, depth: u64, cap: u64) -> Result<Value, Bad> {
@@ -2064,6 +823,12 @@ pub(crate) fn write_value(x: &Value, out: &mut [u8], at: &mut u64) {
 
 // std/json/parse.blood
 #[cold]
+pub(crate) fn json_bad_depth(pos: u64, is_obj: bool) -> Bad {
+    rt::json_bad_depth_at(pos, is_obj, rt::json::MAX_DEPTH)
+}
+
+// std/json/parse.blood
+#[cold]
 pub(crate) fn json_bad_punct_at(bytes: &[u8], at: &mut u64, pos: u64, expected: &str) -> Bad {
     rt::json_bad_punct_at_delim(bytes, at, pos, expected, ScalarDelim::InContainer)
 }
@@ -2159,8 +924,8 @@ pub fn wall_ns() -> i64 {
 // std/sys/env.blood
 /// Reverse-scans `patch.ops` so the latest matching operation wins in O(ops) without cloning an
 /// enclosing environment. Invalid keys evaluate to `Unset` so they always report `None`.
-pub(crate) fn env_patch_find_str(patch: &EnvPatch, case_mode: EnvCase, name: &str) -> EnvPatchHit {
-    if !rt::env_key_str_ok(name) {
+pub(crate) fn env_patch_find_str(patch: &EnvPatch, case_mode: EnvCase, name: &[u8]) -> EnvPatchHit {
+    if !rt::env_key_bytes_ok(name) {
         return EnvPatchHit::Unset;
     }
     let mut i: u64 = patch.ops.len() as u64;
@@ -2168,12 +933,12 @@ pub(crate) fn env_patch_find_str(patch: &EnvPatch, case_mode: EnvCase, name: &st
         i = i - 1;
         match &patch.ops[i as usize] {
             EnvPatchOp::Set { key, value: _ } => {
-                if rt::env_key_matches_str(case_mode, key, name) {
+                if rt::env_keys_match_bytes(case_mode, key, name) {
                     return EnvPatchHit::Set(i);
                 }
             }
             EnvPatchOp::Unset(key) => {
-                if rt::env_key_matches_str(case_mode, key, name) {
+                if rt::env_keys_match_bytes(case_mode, key, name) {
                     return EnvPatchHit::Unset;
                 }
             }
@@ -2187,24 +952,22 @@ pub(crate) fn env_patch_find_str(patch: &EnvPatch, case_mode: EnvCase, name: &st
 pub const RAND_MAX_ENTROPY: u64 = 256;
 
 // std/rand.blood
-/// Appends `n` bytes of OS entropy to `out`, wiping the scratch arena slice on ok and error exits.
+/// Appends `n` bytes of OS entropy to `out`, wiping the scratch stack buffer on ok and error exits.
 /// Stays private to `namespace std;` for `std.sys.Random.Live.bytes` and tests; callers use `std.sys.Random`.
 pub(crate) fn rand_entropy_into(n: u64, out: &mut Vec<u8>) -> Result<(), Errno> {
     assert!(n <= rt::RAND_MAX_ENTROPY);
     {
-        {
-            let part = &mut rt::filled::<u8>(0, n)[..];
-            let end_1__ = 'defer_1: {
-                match rt::raw::os::random_sys::getentropy(part) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_1 Err(e),
-                };
-                out.extend_from_slice(part);
-                Ok(())
+        let mut raw = [0u8; 256];
+        let end_1__ = 'defer_1: {
+            match rt::raw::os::random_sys::getentropy(&mut raw[..n as usize]) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e),
             };
-            rt::volatile_zero(part);
-            end_1__
-        }
+            out.extend_from_slice(&raw[..n as usize]);
+            Ok(())
+        };
+        rt::volatile_zero(&mut raw[..n as usize]);
+        end_1__
     }
 }
 
@@ -2744,6 +1507,99 @@ pub(crate) fn regular_file_prealloc(fd: Fd) -> u64 {
 }
 
 // std/sys/fs/tree.blood
+/// Shared body of [[std.os.remove_all]] and `std.sys.SystemFs.remove_tree`. Leaves `failed_rel`
+/// empty on success or root-level failure, and populated with the failing child's segments on a
+/// nested failure.
+pub(crate) fn remove_all_tracking(path: &str, failed_rel: &mut Vec<Vec<u8>>) -> Result<(), Errno> {
+    let target = rt::remove_tree_target(path)?;
+    // POSIX permits removing an empty directory without permission to read its entries.
+    // POSIX permits removing an empty directory without permission to read its entries.
+    {
+        let fast = match 'try_1: {
+            match rt::os::rmdir_bytes(target.as_bytes()) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(0i32)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+        if fast == 0 || fast == libc::ENOENT {
+            return Ok(());
+        }
+    }
+    let mut opened = false;
+    let err = match 'try_2: {
+        let dir = match rt::DirFd::open_dir_nofollow(&target) {
+            Ok(v) => v,
+            Err(e) => break 'try_2 Err(e),
+        };
+        let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
+        let dir = &mut *dir_scope;
+        opened = true;
+        match rt::clear_tree_root(dir, failed_rel) {
+            Ok(v) => v,
+            Err(e) => break 'try_2 Err(e),
+        };
+        Ok(0i32)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
+    };
+    if err == 0 {
+        let rerr = match 'try_3: {
+            match rt::os::rmdir(&target) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            Ok(0i32)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+        if rerr != 0 && rerr != libc::ENOENT {
+            return Err(Errno { code: rerr });
+        };
+        Ok(())
+    } else if !opened && err == libc::ENOENT {
+        Ok(())
+    } else if !opened && (err == libc::ENOTDIR || err == libc::ELOOP) {
+        if target.len() < path.len() {
+            let mut st = rt::sys::zero_stat();
+            let code = rt::os::lstat_code(&target, &mut st);
+            if code == libc::ENOENT {
+                return Ok(());
+            }
+            if code != 0 {
+                return Err(Errno { code });
+            }
+            if !matches!(rt::mode_kind(rt::sys::stat_mode(st)), FileKind::Symlink) {
+                return Err(Errno {
+                    code: libc::ENOTDIR,
+                });
+            }
+        }
+        let uerr: i32 = match 'try_4: {
+            match rt::os::unlink(&target) {
+                Ok(v) => v,
+                Err(e) => break 'try_4 Err(e),
+            };
+            Ok(0)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+        if uerr != 0 && uerr != libc::ENOENT {
+            return Err(Errno { code: uerr });
+        };
+        Ok(())
+    } else {
+        Err(Errno { code: err })
+    }
+}
+
+// std/sys/fs/tree.blood
 /// Removes the file, link or empty directory at `path`: `0`, or the `errno` it failed with.
 /// `unlink` refuses a directory (`EPERM` on Darwin, `EISDIR` on Linux), so that falls back to
 /// `rmdir`.
@@ -2816,6 +1672,24 @@ pub(crate) fn remove_code_bytes(path: &[u8]) -> i32 {
     }
 }
 
+// std/sys/fs/tree.blood
+/// Formats the failing path for `std.sys.Fs.remove_tree` under `flavor`, keeping `path` verbatim
+/// when the failure occurred at the root and joining recorded child segments via `display_safe`.
+pub(crate) fn remove_tree_error_path_in(
+    flavor: PathFlavor,
+    path: &str,
+    failed_rel: &[Vec<u8>],
+) -> Str {
+    if failed_rel.is_empty() {
+        return rt::owned(&path);
+    }
+    let mut out = rt::OsPath::from_str(&rt::path::trim_dir_in(flavor, path));
+    for seg in failed_rel.iter() {
+        out.push_in(flavor, seg);
+    }
+    out.display_safe()
+}
+
 // std/sys/fs.blood
 pub(crate) fn resolve_follow_link(
     w: &mut ResolveWalk,
@@ -2856,14 +1730,6 @@ pub(crate) fn resolve_needs_dir_in(flavor: PathFlavor, path: &str) -> bool {
 pub fn resolve_next_is_parent(w: &ResolveWalk) -> bool {
     let qlen: u64 = w.queue.len() as u64;
     qlen > 0 && w.queue[(qlen - 1) as usize] == ".."
-}
-
-// std/sys/fs/tree.blood
-/// Unpredictable 64-bit starting nonce for temp files/dirs: draws 8 bytes from OS entropy
-/// (`BCryptGenRandom` on Windows, `getentropy` on POSIX/WASI), falling back to SplitMix64 over
-/// monotonic time, `pid`, and `hint` bytes if unavailable.
-pub fn temp_nonce(pid: i32, hint: &str) -> u64 {
-    rt::rt::temp_nonce_bytes(pid, hint.as_bytes())
 }
 
 // std/sys/fs.blood
@@ -2910,6 +1776,14 @@ pub(crate) fn system_set_times_path(
         Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
     };
     Ok(())
+}
+
+// std/sys/fs/tree.blood
+/// Unpredictable 64-bit starting nonce for temp files/dirs: draws 8 bytes from OS entropy
+/// (`BCryptGenRandom` on Windows, `getentropy` on POSIX/WASI), falling back to SplitMix64 over
+/// monotonic time, `pid`, and `hint` bytes if unavailable.
+pub fn temp_nonce(pid: i32, hint: &str) -> u64 {
+    rt::temp_nonce_bytes(pid, hint.as_bytes())
 }
 
 // std/sys/fs/os.blood
@@ -4220,253 +3094,100 @@ pub(crate) fn decode_utf8_non_ascii(bytes: &[u8], i: u64, b0: u8) -> Result<Deco
 }
 
 // std/bytes.blood
-/// Out-of-line fallback for [[std.bytes.eq]] on lengths outside `0` and `4..=16` bytes (`1..=3`,
-/// `17..=64`, and longer pairs via `eq_long`). Total for all inputs: the leading length guards
-/// let the prover discharge every bounds check inside this helper and keep it safe for any
-/// package-internal caller in `namespace std`. Outlining keeps `std.bytes.eq` within the
-/// cross-shard `@inline` leaf ceiling; `@inline(never)` keeps `eq_other` out of cross-shard
-/// leaf pools and un-inlined under ThinLTO without marking callers cold on `1..=3`-,
-/// `17..=64`-, or longer slices.
-#[inline(never)]
-pub(crate) fn eq_other(a: &[u8], b: &[u8]) -> bool {
+/// Overlapping 16-byte SIMD equality for `16..=32`-byte slices; total for all inputs, forwarding
+/// other lengths to `eq_long`. Kept within the cross-shard Tier-1 leaf ceiling.
+#[inline]
+pub(crate) fn eq_16_32(a: &[u8], b: &[u8]) -> bool {
     let n: u64 = a.len() as u64;
-    if n != b.len() as u64 {
-        false
-    } else if n == 0 {
-        true
-    } else if n == 1 {
-        a[0] == b[0]
-    } else if n < 4 {
-        a[0] == b[0] && a[1] == b[1] && (n == 2 || a[2] == b[2])
-    } else if n < 16 {
-        rt::eq_long(a, b)
-    } else if n <= 32 {
+    if n == b.len() as u64 && n >= 16 && n <= 32 {
+        let t = n.wrapping_sub(16);
         let d: U8x16 = (U8x16::load(a, 0) ^ U8x16::load(b, 0))
-            | (U8x16::load(a, n.wrapping_sub(16) as usize)
-                ^ U8x16::load(b, n.wrapping_sub(16) as usize));
+            | (U8x16::load(a, t as usize) ^ U8x16::load(b, t as usize));
         !(!d.eq(U8x16::splat(0u8))).any()
-    } else if n <= 64 {
+    } else {
+        rt::eq_long(a, b)
+    }
+}
+
+// std/bytes.blood
+/// Overlapping 32-byte SIMD equality for `32..=64`-byte slices; total for all inputs, forwarding
+/// other lengths to `eq_long`. Kept within the cross-shard Tier-1 leaf ceiling so constant-length
+/// `33..=64`-byte calls fold to inline vector loads without a call.
+#[inline]
+pub(crate) fn eq_gt32(a: &[u8], b: &[u8]) -> bool {
+    let n: u64 = a.len() as u64;
+    if n == b.len() as u64 && n >= 32 && n <= 64 {
+        let t = n.wrapping_sub(32);
         let d: U8x32 = (U8x32::load(a, 0) ^ U8x32::load(b, 0))
-            | (U8x32::load(a, n.wrapping_sub(32) as usize)
-                ^ U8x32::load(b, n.wrapping_sub(32) as usize));
+            | (U8x32::load(a, t as usize) ^ U8x32::load(b, t as usize));
         !(!d.eq(U8x32::splat(0u8))).any()
     } else {
         rt::eq_long(a, b)
     }
 }
 
-// std/bytes/ops.blood
-/// Out-of-line single-byte wrapper so [[std.bytes.find]] stays compact at multi-byte call sites.
-pub(crate) fn find_byte_one(buf: &[u8], from: u64, to: u64, needle: u8) -> u64 {
-    if from <= to && to <= buf.len() as u64 {
-        rt::bytes::find_byte(buf, from, to, needle)
+// std/bytes.blood
+/// Branchless equality for `0..=3`-byte slices; returns `false` on length mismatch or `>= 4` bytes.
+/// Kept as a separate small `@inline` helper so it stays within the cross-shard Tier-1 leaf ceiling
+/// while keeping [[std.bytes.eq]] within the Tier-2 single-site ceiling.
+#[inline]
+pub(crate) fn eq_lt4(a: &[u8], b: &[u8]) -> bool {
+    let n: u64 = a.len() as u64;
+    let mlen: u64 = b.len() as u64;
+    if n == mlen && n > 0 && n < 4 {
+        let mid = n >> 1u64;
+        let last = n.wrapping_sub(1);
+        ((a[0] ^ b[0])
+            | (a[mid as usize] ^ b[mid as usize])
+            | (a[last as usize] ^ b[last as usize]))
+            == 0
     } else {
-        to
+        (n | mlen) == 0
     }
 }
 
 // std/bytes/ops.blood
-/// [[std.bytes.find]] for needles of length `2..=3` or `>= 9` over `sub`.
-pub(crate) fn find_pair_slice(sub: &[u8], needle: &[u8]) -> u64 {
+/// Contract-free core of [[std.bytes.find]], shared with [[std.text.find_sub_in]] and
+/// [[std.text.contains]] so internal callers avoid duplicate `requires`/`ensures` checks and
+/// stack-passed blame arguments. Returns the first offset of `needle` in `sub`, or `sub.len()`.
+#[inline(never)]
+pub(crate) fn find_in_slice(sub: &[u8], needle: &[u8]) -> u64 {
     let m: u64 = needle.len() as u64;
+    if m == 0 {
+        return 0;
+    }
     let n: u64 = sub.len() as u64;
-    if m < 2 || n < m {
+    if n < m {
         return n;
     }
-    let (k1, k2) = rt::bytes::find_pair_offsets(needle);
-    if k1 >= m || k2 >= m {
-        return n;
+    if m == 1 {
+        let c: u8 = needle[0];
+        return if n < 16 {
+            rt::find_byte_near(sub, 0, n, c)
+        } else {
+            rt::find_byte_one(sub, c)
+        };
     }
     let starts: u64 = n.wrapping_sub(m).wrapping_add(1);
-    let c1: u8 = needle[k1 as usize];
-    let c2: u8 = needle[k2 as usize];
-    let a = &sub[k1 as usize..k1.wrapping_add(starts) as usize];
-    let b = &sub[k2 as usize..k2.wrapping_add(starts) as usize];
-    let mut at: u64 = 0;
-    if a.len() as u64 == starts && b.len() as u64 == starts {
-        if starts >= 128 {
-            let limit128: u64 = starts.wrapping_sub(128);
-            while at <= limit128 {
-                let (hit_at, lo, hi): (u64, u64, u64) = rt::scan_pair128(a, b, at, starts, c1, c2);
-                at = hit_at;
-                if (lo | hi) == 0 {
-                    break;
-                }
-                let mut base: u64 = if lo != 0 { at } else { at.wrapping_add(64) };
-                let mut mask: u64 = if lo != 0 { lo } else { hi };
-                let mut rest: u64 = if lo != 0 { hi } else { 0 };
-                while mask != 0 {
-                    let cand: u64 = base.wrapping_add((mask.trailing_zeros() as u64 & 63));
-                    if cand < starts && rt::holds_at(sub, cand, needle) {
-                        return cand;
-                    }
-                    mask = rt::u64_::clear_lowest(mask);
-                    if mask == 0 {
-                        if rest == 0 {
-                            break;
-                        }
-                        mask = rest;
-                        rest = 0;
-                        base = at.wrapping_add(64);
-                    }
-                }
-                at = at.wrapping_add(128);
-            }
+    if m >= 4 && m <= 8 {
+        if starts < 32 {
+            let tail: u64 = m.wrapping_sub(4);
+            let w0: u32 = load_u32_le(needle, 0);
+            let w1: u32 = load_u32_le(needle, tail);
+            return rt::find_u32_tail(sub, 0, tail, w0, w1);
         }
-        while starts.wrapping_sub(at) >= 32 {
-            let mut pm: u64 = rt::pair_eq32(a, b, at, c1, c2).bitmask() as u64;
-            while pm != 0 {
-                let cand: u64 = at.wrapping_add((pm.trailing_zeros() as u64 & 31));
-                if cand < starts && rt::holds_at(sub, cand, needle) {
-                    return cand;
-                }
-                pm = rt::u64_::clear_lowest(pm);
-            }
-            at = at.wrapping_add(32);
-        }
-        while at < starts {
-            if a[at as usize] == c1
-                && b[at as usize] == c2
-                && at < starts
-                && rt::holds_at(sub, at, needle)
-            {
-                return at;
-            }
-            at = at.wrapping_add(1);
-        }
+        return rt::find_pair_u32(sub, needle);
     }
-    n
-}
-
-// std/bytes/ops.blood
-/// [[std.bytes.find]] for `4..=8`-byte needles verified by two overlapping `u32` words. Scans
-/// 128-byte (4x32-lane) then 32-byte SIMD pair blocks with branchless low/high 64-byte hit
-/// selection. When a false positive occurs within [[PAIR_SWAP_GAP]] bytes of the start or the
-/// prior false positive (up to [[PAIR_SWAP_MAX]] times), rotates a mismatching byte into the pair
-/// while preserving distinct pair byte values: if it already equals `c1` or `c2`, only that
-/// slot's offset moves (so distinct bytes never collapse onto one, e.g. `"e   e"` onto
-/// `(' ', ' ')`); otherwise it enters `k1` and the prior `k1` shifts into `k2`.
-#[inline(always)]
-pub(crate) fn find_pair_u32(
-    sub: &[u8],
-    k1_0: u64,
-    k2_0: u64,
-    tail: u64,
-    c1_0: u8,
-    c2_0: u8,
-    w0: u32,
-    w1: u32,
-) -> u64 {
-    let m: u64 = tail.wrapping_add(4);
-    let n: u64 = sub.len() as u64;
-    if n < m || tail > 4 || k1_0 >= m || k2_0 >= m {
-        return n;
+    if starts >= 32 {
+        return rt::find_pair_slice(sub, needle);
     }
-    let starts: u64 = n.wrapping_sub(m).wrapping_add(1);
-    let mut k1: u64 = k1_0;
-    let mut k2: u64 = k2_0;
-    let mut c1: u8 = c1_0;
-    let mut c2: u8 = c2_0;
-    let mut cur: u64 = 0;
-    let mut swaps: u64 = 0;
-    loop {
-        let a = &sub[k1 as usize..k1.wrapping_add(starts) as usize];
-        let b = &sub[k2 as usize..k2.wrapping_add(starts) as usize];
-        if a.len() as u64 != starts || b.len() as u64 != starts {
-            return n;
-        }
-        let mut at: u64 = cur;
-        let mut last_fp: u64 = cur;
-        let mut swapped: bool = false;
-        if starts >= 128 {
-            let limit128: u64 = starts.wrapping_sub(128);
-            while at <= limit128 {
-                let (hit_at, lo, hi): (u64, u64, u64) = rt::scan_pair128(a, b, at, starts, c1, c2);
-                at = hit_at;
-                if (lo | hi) == 0 {
-                    break;
-                }
-                let mut base: u64 = if lo != 0 { at } else { at.wrapping_add(64) };
-                let mut mask: u64 = if lo != 0 { lo } else { hi };
-                let mut rest: u64 = if lo != 0 { hi } else { 0 };
-                while mask != 0 {
-                    let cand: u64 = base.wrapping_add((mask.trailing_zeros() as u64 & 63));
-                    if cand < starts {
-                        let d0: u32 = load_u32_le(sub, cand) ^ w0;
-                        let d1: u32 = load_u32_le(sub, cand.wrapping_add(tail)) ^ w1;
-                        if (d0 | d1) == 0 {
-                            return cand;
-                        }
-                        if swaps < rt::PAIR_SWAP_MAX
-                            && cand.wrapping_sub(last_fp) < rt::PAIR_SWAP_GAP
-                        {
-                            let k3: u64 = if d0 != 0 {
-                                d0.trailing_zeros() as u32 as u64 >> 3u64
-                            } else {
-                                tail.wrapping_add((d1.trailing_zeros() as u32 as u64 >> 3u64))
-                            };
-                            if k3 < m {
-                                let c3: u8 = rt::u32_pair_byte(w0, w1, tail, k3);
-                                if c3 == c1 {
-                                    k1 = k3;
-                                } else if c3 == c2 {
-                                    k2 = k3;
-                                } else {
-                                    k2 = k1;
-                                    c2 = c1;
-                                    k1 = k3;
-                                    c1 = c3;
-                                }
-                                cur = cand.wrapping_add(1);
-                                swaps = swaps.wrapping_add(1);
-                                swapped = true;
-                                break;
-                            }
-                        }
-                        last_fp = cand;
-                    }
-                    mask = rt::u64_::clear_lowest(mask);
-                    if mask == 0 {
-                        if rest == 0 {
-                            break;
-                        }
-                        mask = rest;
-                        rest = 0;
-                        base = at.wrapping_add(64);
-                    }
-                }
-                if swapped {
-                    break;
-                }
-                at = at.wrapping_add(128);
-            }
-        }
-        if swapped {
-            continue;
-        }
-        while starts.wrapping_sub(at) >= 32 {
-            let mut pm: u64 = rt::pair_eq32(a, b, at, c1, c2).bitmask() as u64;
-            while pm != 0 {
-                let cand: u64 = at.wrapping_add((pm.trailing_zeros() as u64 & 31));
-                if cand < starts
-                    && ((load_u32_le(sub, cand) ^ w0)
-                        | (load_u32_le(sub, cand.wrapping_add(tail)) ^ w1))
-                        == 0
-                {
-                    return cand;
-                }
-                pm = rt::u64_::clear_lowest(pm);
-            }
-            at = at.wrapping_add(32);
-        }
-        while at < starts {
-            if ((load_u32_le(sub, at) ^ w0) | (load_u32_le(sub, at.wrapping_add(tail)) ^ w1)) == 0 {
-                return at;
-            }
-            at = at.wrapping_add(1);
-        }
-        return n;
+    if m <= 3 {
+        return rt::find_tiny_short(sub, needle);
     }
+    if starts == 1 {
+        return if rt::bytes::eq(sub, needle) { 0 } else { n };
+    }
+    rt::find_slice_short(sub, needle)
 }
 
 // std/bytes/ops.blood
@@ -5073,6 +3794,197 @@ pub(crate) fn base64_decoded_shape(
     ))
 }
 
+// std/enc/base64.blood
+#[inline]
+pub(crate) fn b64_flags(pads: bool, is_std: bool) -> u8 {
+    (if pads { 1 } else { 0 }) | (if is_std { 0 } else { 2 })
+}
+
+// std/enc/base64.blood
+#[inline]
+pub(crate) fn base64_is_standard(alphabet: Base64) -> bool {
+    matches!(alphabet, Base64::Standard) || matches!(alphabet, Base64::StandardNoPad)
+}
+
+// std/enc/base64.blood
+#[inline]
+pub(crate) fn base64_pads(alphabet: Base64) -> bool {
+    matches!(alphabet, Base64::Standard) || matches!(alphabet, Base64::Url)
+}
+
+// std/enc/base64.blood
+/// Bulk SIMD base64 encode of `groups` 3-byte input groups into `dst`, returning groups encoded.
+/// Hoists the `prove` span guard to 1024-group (`3072 B -> 4096 B`) chunks (2x unrolled 48 -> 64 B)
+/// and hoisted `bulk16` tails using single `bi - 4` unaligned 32-byte loads after the first block.
+pub(crate) fn enc_b64_bulk(bytes: &[u8], groups: u64, dst: &mut [u8], is_std: bool) -> u64 {
+    let mut g: u64 = 0;
+    if groups >= 8 && bytes.len() >= 28 && dst.len() >= 32 {
+        let lut: U8x32 = U8x32::from_array(if is_std {
+            rt::B64_ENC_LUT_STD32
+        } else {
+            rt::B64_ENC_LUT_URL32
+        });
+        let shuf0: U8x32 = U8x32::from_array(rt::B64_ENC_SHUF32_JOIN);
+        let shuf4: U8x32 = U8x32::from_array(rt::B64_ENC_SHUF32_OFF4);
+        let odd: M8x16 = M8x16::from_array(rt::B64_ENC_ODD16);
+        let mask2: U16x16 = U16x16::from_array(rt::B64_ENC_MASK2);
+        // Callers pass `groups = len / 3 < 2^63`, so `groups >> 63 == 0`; keeps `vpmullw`.
+        // Callers pass `groups = len / 3 < 2^63`, so `groups >> 63 == 0`; keeps `vpmullw`.
+        let mullo: U16x16 =
+            U16x16::from_array(rt::B64_ENC_MULLO) + U16x16::splat((groups >> 63u64) as u16);
+        let mask1: U16x16 = U16x16::from_array(rt::B64_ENC_MASK1);
+        let c51: U8x32 = U8x32::splat(51);
+        let c26: U8x32 = U8x32::splat(26);
+        let c13: U8x32 = U8x32::splat(13);
+        let first: U8x32 = rt::u8x16_join(U8x16::load(bytes, 0), U8x16::load(bytes, 12));
+        rt::enc_b64_block24(first, shuf0, odd, mask2, mullo, mask1, c51, c26, c13, lut)
+            .store(dst, 0);
+        g = 8;
+        while g.wrapping_add(1024) <= groups {
+            let bs0: u64 = g.wrapping_mul(3).wrapping_sub(4);
+            let di0: u64 = g.wrapping_mul(4);
+            if bs0 <= bytes.len() as u64
+                && (bytes.len() as u64).wrapping_sub(bs0) >= 3080
+                && di0 <= dst.len() as u64
+                && (dst.len() as u64).wrapping_sub(di0) >= 4096
+            {
+                for c0 in 0u64..64 {
+                    let bi: u64 = bs0.wrapping_add(c0.wrapping_mul(48));
+                    let di: u64 = di0.wrapping_add(c0.wrapping_mul(64));
+                    let w7_: &[_; 56] = rt::window(bytes, bi);
+                    let v0: U8x32 = U8x32::load(w7_, 0);
+                    let v1: U8x32 = U8x32::load(w7_, 24);
+                    let o0: U8x32 = rt::enc_b64_block24(
+                        v0, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut,
+                    );
+                    let o1: U8x32 = rt::enc_b64_block24(
+                        v1, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut,
+                    );
+                    o0.store(dst, di as usize);
+                    o1.store(dst, di.wrapping_add(32) as usize);
+                }
+                g = g.wrapping_add(1024);
+            } else {
+                break;
+            }
+        }
+        while g.wrapping_add(64) <= groups {
+            let bs0: u64 = g.wrapping_mul(3).wrapping_sub(4);
+            let di0: u64 = g.wrapping_mul(4);
+            if bs0 <= bytes.len() as u64
+                && (bytes.len() as u64).wrapping_sub(bs0) >= 200
+                && di0 <= dst.len() as u64
+                && (dst.len() as u64).wrapping_sub(di0) >= 256
+            {
+                for c0 in 0u64..4 {
+                    let bi: u64 = bs0.wrapping_add(c0.wrapping_mul(48));
+                    let di: u64 = di0.wrapping_add(c0.wrapping_mul(64));
+                    let w8_: &[_; 56] = rt::window(bytes, bi);
+                    let v0: U8x32 = U8x32::load(w8_, 0);
+                    let v1: U8x32 = U8x32::load(w8_, 24);
+                    rt::enc_b64_block24(v0, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut)
+                        .store(dst, di as usize);
+                    rt::enc_b64_block24(v1, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut)
+                        .store(dst, di.wrapping_add(32) as usize);
+                }
+                g = g.wrapping_add(64);
+            } else {
+                break;
+            }
+        }
+        while g.wrapping_add(8) <= groups {
+            let bs0: u64 = g.wrapping_mul(3).wrapping_sub(4);
+            let di0: u64 = g.wrapping_mul(4);
+            if bs0 <= bytes.len() as u64
+                && (bytes.len() as u64).wrapping_sub(bs0) >= 32
+                && di0 <= dst.len() as u64
+                && (dst.len() as u64).wrapping_sub(di0) >= 32
+            {
+                let v0: U8x32 = U8x32::load(bytes, bs0 as usize);
+                rt::enc_b64_block24(v0, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut)
+                    .store(dst, di0 as usize);
+                g = g.wrapping_add(8);
+            } else {
+                break;
+            }
+        }
+    }
+    while g.wrapping_add(4) <= groups {
+        let si: u64 = g.wrapping_mul(3);
+        let di: u64 = g.wrapping_mul(4);
+        if si <= bytes.len() as u64
+            && (bytes.len() as u64).wrapping_sub(si) >= 16
+            && di <= dst.len() as u64
+            && (dst.len() as u64).wrapping_sub(di) >= 16
+        {
+            let lut16: U8x16 = U8x16::from_array(if is_std {
+                rt::B64_ENC_LUT_STD16
+            } else {
+                rt::B64_ENC_LUT_URL16
+            });
+            rt::enc_b64_block12(U8x16::load(bytes, si as usize), lut16).store(dst, di as usize);
+            g = g.wrapping_add(4);
+        } else {
+            break;
+        }
+    }
+    g
+}
+
+// std/enc/base64.blood
+/// Scalar base64 tail encoder for groups `from_group..groups` plus optional `rest` (`1..=2`) bytes.
+#[inline]
+pub(crate) fn enc_b64_scalar(
+    bytes: &[u8],
+    from_group: u64,
+    groups: u64,
+    rest: u64,
+    flags: u8,
+    dst: &mut [u8],
+) {
+    let base: u64 = ((flags & 2) as u64) << 5u64;
+    for g in from_group..groups {
+        let si: u64 = g.wrapping_mul(3);
+        let di: u64 = g.wrapping_mul(4);
+        if di.wrapping_add(3) < dst.len() as u64 {
+            let n: u32 = ((bytes[si as usize] as u32) << 16u32)
+                | ((bytes[si.wrapping_add(1) as usize] as u32) << 8u32)
+                | bytes[si.wrapping_add(2) as usize] as u32;
+            dst[di as usize] = rt::B64_DIGITS[base.wrapping_add((n >> 18u32) as u64) as usize];
+            dst[di.wrapping_add(1) as usize] =
+                rt::B64_DIGITS[base.wrapping_add(((n >> 12u32) & 63) as u64) as usize];
+            dst[di.wrapping_add(2) as usize] =
+                rt::B64_DIGITS[base.wrapping_add(((n >> 6u32) & 63) as u64) as usize];
+            dst[di.wrapping_add(3) as usize] =
+                rt::B64_DIGITS[base.wrapping_add((n & 63) as u64) as usize];
+        }
+    }
+    if rest > 0 {
+        let pads: bool = (flags & 1) != 0;
+        let si: u64 = groups.wrapping_mul(3);
+        let di: u64 = groups.wrapping_mul(4);
+        let n: u32 = ((bytes[si as usize] as u32) << 16u32)
+            | (if rest == 2 {
+                (bytes[si.wrapping_add(1) as usize] as u32) << 8u32
+            } else {
+                0
+            });
+        dst[di as usize] = rt::B64_DIGITS[base.wrapping_add((n >> 18u32) as u64) as usize];
+        dst[di.wrapping_add(1) as usize] =
+            rt::B64_DIGITS[base.wrapping_add(((n >> 12u32) & 63) as u64) as usize];
+        if rest == 2 {
+            dst[di.wrapping_add(2) as usize] =
+                rt::B64_DIGITS[base.wrapping_add(((n >> 6u32) & 63) as u64) as usize];
+            if pads {
+                dst[di.wrapping_add(3) as usize] = 61;
+            }
+        } else if pads {
+            dst[di.wrapping_add(2) as usize] = 61;
+            dst[di.wrapping_add(3) as usize] = 61;
+        }
+    }
+}
+
 // std/enc/hex.blood
 pub const HEX_LUT_LOWER: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::HEX_LUT_LOWER16);
 
@@ -5134,24 +4046,6 @@ pub const B64_ENC_LUT_URL16: [u8; 16] = [
 ];
 
 // std/enc/base64.blood
-#[inline]
-pub(crate) fn b64_flags(pads: bool, is_std: bool) -> u8 {
-    (if pads { 1 } else { 0 }) | (if is_std { 0 } else { 2 })
-}
-
-// std/enc/base64.blood
-#[inline]
-pub(crate) fn base64_is_standard(alphabet: Base64) -> bool {
-    matches!(alphabet, Base64::Standard) || matches!(alphabet, Base64::StandardNoPad)
-}
-
-// std/enc/base64.blood
-#[inline]
-pub(crate) fn base64_pads(alphabet: Base64) -> bool {
-    matches!(alphabet, Base64::Standard) || matches!(alphabet, Base64::Url)
-}
-
-// std/enc/base64.blood
 pub(crate) fn enc_b64_alloc_str(
     bs: &[u8],
     groups: u64,
@@ -5183,60 +4077,6 @@ pub(crate) fn enc_b64_block12(v: U8x16, lut: U8x16) -> U8x16 {
         .lt(U8x16::splat(26))
         .select(U8x16::splat(13), idx.sat_sub(U8x16::splat(51)));
     idx + lut.swizzle(key)
-}
-
-// std/enc/base64.blood
-/// Scalar base64 tail encoder for groups `from_group..groups` plus optional `rest` (`1..=2`) bytes.
-#[inline]
-pub(crate) fn enc_b64_scalar(
-    bytes: &[u8],
-    from_group: u64,
-    groups: u64,
-    rest: u64,
-    flags: u8,
-    dst: &mut [u8],
-) {
-    let base: u64 = ((flags & 2) as u64) << 5u64;
-    for g in from_group..groups {
-        let si: u64 = g.wrapping_mul(3);
-        let di: u64 = g.wrapping_mul(4);
-        if di.wrapping_add(3) < dst.len() as u64 {
-            let n: u32 = ((bytes[si as usize] as u32) << 16u32)
-                | ((bytes[si.wrapping_add(1) as usize] as u32) << 8u32)
-                | bytes[si.wrapping_add(2) as usize] as u32;
-            dst[di as usize] = rt::B64_DIGITS[base.wrapping_add((n >> 18u32) as u64) as usize];
-            dst[di.wrapping_add(1) as usize] =
-                rt::B64_DIGITS[base.wrapping_add(((n >> 12u32) & 63) as u64) as usize];
-            dst[di.wrapping_add(2) as usize] =
-                rt::B64_DIGITS[base.wrapping_add(((n >> 6u32) & 63) as u64) as usize];
-            dst[di.wrapping_add(3) as usize] =
-                rt::B64_DIGITS[base.wrapping_add((n & 63) as u64) as usize];
-        }
-    }
-    if rest > 0 {
-        let pads: bool = (flags & 1) != 0;
-        let si: u64 = groups.wrapping_mul(3);
-        let di: u64 = groups.wrapping_mul(4);
-        let n: u32 = ((bytes[si as usize] as u32) << 16u32)
-            | (if rest == 2 {
-                (bytes[si.wrapping_add(1) as usize] as u32) << 8u32
-            } else {
-                0
-            });
-        dst[di as usize] = rt::B64_DIGITS[base.wrapping_add((n >> 18u32) as u64) as usize];
-        dst[di.wrapping_add(1) as usize] =
-            rt::B64_DIGITS[base.wrapping_add(((n >> 12u32) & 63) as u64) as usize];
-        if rest == 2 {
-            dst[di.wrapping_add(2) as usize] =
-                rt::B64_DIGITS[base.wrapping_add(((n >> 6u32) & 63) as u64) as usize];
-            if pads {
-                dst[di.wrapping_add(3) as usize] = 61;
-            }
-        } else if pads {
-            dst[di.wrapping_add(2) as usize] = 61;
-            dst[di.wrapping_add(3) as usize] = 61;
-        }
-    }
 }
 
 // std/enc/base64.blood
@@ -5343,147 +4183,6 @@ pub(crate) fn percent_find_stop(bytes: &[u8], set: PercentSet) -> u64 {
         return len;
     }
     rt::percent_find_stop_long(bytes, set)
-}
-
-// std/math/trig.blood
-/// Cutoff (`2^26`) between 4-part Cody-Waite and 1216-bit integer Payne-Hanek reduction.
-pub const CODY_WAITE_LIMIT64: f64 = 67_108_864.0;
-
-// std/math/trig.blood
-/// Upper bound (1 ulp below `PIO4_HI`, shared by `sin`, `cos`, `sin_cos`, and [[std.f64.tan]]) for
-/// skipping range reduction on the primary octant.
-pub const PRIMARY_LIMIT64: f64 = 0.785_398_163_397_448_2;
-
-// std/math/trig.blood
-/// `cos r` for `|r| <= pi/4`: Taylor to `r^16` (truncation `2e-18`).
-#[inline]
-pub(crate) fn cos_kernel64(r: f64) -> f64 {
-    let z: f64 = r * r;
-    1.0 - z
-        * (0.5
-            - z * (0.041666666666666664
-                - z * (0.001388888888888889
-                    - z * (0.0000248015873015873
-                        - z * (0.0000002755731922398589
-                            - z * (0.00000000208767569878681
-                                - z * (1.1470745597729725e-11 - z * 4.779477332387385e-14)))))))
-}
-
-// std/math/trig.blood
-/// Payne-Hanek reduction of finite `a = |x| >= 2^26` to `(q mod 4, r_hi, r_lo)` with
-/// `r_hi + r_lo` in `[-pi/4, pi/4]`. Uses 8 words of [[TWO_OVER_PI64]] (256 bits) yielding
-/// 128 fraction bits (>= 67 exact bits even after worst-case 61-bit cancellation near `k * pi/2`).
-#[cold]
-pub(crate) fn reduce_large_hilo64(a: f64) -> (i64, f64, f64) {
-    let u: u64 = a.to_bits();
-    let p: i64 = (((u >> 52u64) & 0x7ff) as i64).wrapping_sub(1075);
-    let m: u64 = (u & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
-    let m_lo: u64 = m & 0xffff_ffff;
-    let m_hi: u64 = m >> 32u64;
-    let w0: u64 = if p >= 34 {
-        (p.wrapping_sub(2) / 32) as u64
-    } else {
-        0
-    };
-    let mut prod: [u32; 10] = [0u32; 10];
-    let mut carry: u64 = 0;
-    for r in 0u64..8 {
-        let j: u64 = 7u64.wrapping_sub(r);
-        let v: u64 = m_lo
-            .wrapping_mul(rt::TWO_OVER_PI64[w0.wrapping_add(j) as usize] as u64)
-            .wrapping_add(carry);
-        prod[j.wrapping_add(2) as usize] = (v & 0xffff_ffff) as u32;
-        carry = v >> 32u64;
-    }
-    prod[1] = carry as u32;
-    carry = 0;
-    for r in 0u64..8 {
-        let j: u64 = 7u64.wrapping_sub(r);
-        let v: u64 = (prod[j.wrapping_add(1) as usize] as u64)
-            .wrapping_add(m_hi.wrapping_mul(rt::TWO_OVER_PI64[w0.wrapping_add(j) as usize] as u64))
-            .wrapping_add(carry);
-        prod[j.wrapping_add(1) as usize] = (v & 0xffff_ffff) as u32;
-        carry = v >> 32u64;
-    }
-    prod[0] = carry as u32;
-    let bp: u64 = 32i64
-        .wrapping_mul((w0 as i64).wrapping_add(8))
-        .wrapping_sub(p) as u64;
-    let q0: i64 = (rt::bits_at64(prod, bp) & 3) as i64;
-    let f_hi: u64 = rt::bits_at64(prod, bp.wrapping_sub(64));
-    let f_lo: u64 = rt::bits_at64(prod, bp.wrapping_sub(128));
-    if (f_hi >> 63u64) == 1 {
-        let new_lo: u64 = 0u64.wrapping_sub(f_lo);
-        let borrow: u64 = if f_lo == 0 { 0 } else { 1 };
-        let new_hi: u64 = 0u64.wrapping_sub(f_hi).wrapping_sub(borrow);
-        let (rh, rl) = rt::frac_to_rad_hilo64(new_hi, new_lo);
-        (q0.wrapping_add(1) & 3, -rh, -rl)
-    } else {
-        let (rh, rl) = rt::frac_to_rad_hilo64(f_hi, f_lo);
-        (q0, rh, rl)
-    }
-}
-
-// std/math/trig.blood
-/// Cold full-precision Cody-Waite fallback for `sin_cos` when `|h1| < CW_CANCEL_LIMIT64`.
-#[cold]
-pub(crate) fn sin_cos_cancel64(x: f64, q: i64) -> (f64, f64) {
-    let (r, _) = rt::reduced_hilo64(x, q);
-    rt::sin_cos_quadrant64(q, r)
-}
-
-// std/math/trig.blood
-/// Branchless `(sin, cos)` for finite reduced `r` and quarter-turn count `q`: `q & 3` selects the
-/// swap and IEEE-754 sign-bit flips (`-x` is an exact sign-bit XOR for finite `f64`).
-#[inline]
-pub(crate) fn sin_cos_quadrant64(q: i64, r: f64) -> (f64, f64) {
-    let k: u64 = (q & 3) as u64;
-    let sb: u64 = rt::sin_kernel64(r).to_bits();
-    let cb: u64 = rt::cos_kernel64(r).to_bits();
-    let swap: u64 = 0u64.wrapping_sub(k & 1);
-    let diff: u64 = (sb ^ cb) & swap;
-    let s_sign: u64 = (k & 2) << 62u64;
-    let c_sign: u64 = (k.wrapping_add(1) & 2) << 62u64;
-    (
-        f64::from_bits((sb ^ diff) ^ s_sign),
-        f64::from_bits((cb ^ diff) ^ c_sign),
-    )
-}
-
-// std/math/trig.blood
-/// `sin r` for nonzero `|r| <= pi/4`: Taylor to `r^15` (at `pi/4`, `(pi/4)^17 / 17!` truncation is
-/// `~4.6e-17` absolute, `< 6.6e-17` relative), evaluated as `r - (r * z) * q` so rounding in
-/// `1 - z * q` does not amplify when `|r|` sits just above `2^-k`. Callers handle `±0.0` before
-/// calling so `-0.0` keeps its sign bit.
-#[inline]
-pub(crate) fn sin_kernel64(r: f64) -> f64 {
-    let z: f64 = r * r;
-    let q = 0.16666666666666666
-        - z * (0.008333333333333333
-            - z * (0.0001984126984126984
-                - z * (0.0000027557319223985893
-                    - z * (0.00000002505210838544172
-                        - z * (1.6059043836821613e-10 - z * 7.647163731819817e-13)))));
-    r - (r * z) * q
-}
-
-// std/math/trig.blood
-/// Single-Two-Sum Cody-Waite reduction for `PRIMARY_LIMIT64 <= |x| < 2^26`. Returns
-/// `(q, .Some(r))` when `|h1| >= CW_CANCEL_LIMIT64`, or `(q, .None)` so the caller can tail-call
-/// its `@cold` [[reduced_hilo64]] fallback.
-#[inline]
-pub(crate) fn try_reduce_small64(x: f64) -> (i64, Option<f64>) {
-    let q = rt::quadrant64(x);
-    let qf = q as f64;
-    let (h1, e1) = rt::two_sum64(x - qf * rt::HALF_PI_1, -qf * rt::HALF_PI_2);
-    if h1.abs() >= rt::CW_CANCEL_LIMIT64 {
-        (
-            q,
-            Some(h1 + ((e1 - qf * rt::HALF_PI_3) - qf * rt::HALF_PI_4)),
-        )
-    } else {
-        (q, None)
-    }
 }
 
 // std/hash_fast.blood
@@ -5672,11 +4371,11 @@ pub(crate) fn find_escape_wide(bytes: &[u8], from: u64) -> u64 {
     if n >= 128 {
         let lim128: u64 = n.wrapping_sub(128);
         while at <= lim128 {
-            let w7_: &[_; 128] = rt::window(bytes, at);
-            let x0: U8x32 = U8x32::load(w7_, 0);
-            let x1: U8x32 = U8x32::load(w7_, 32);
-            let x2: U8x32 = U8x32::load(w7_, 64);
-            let x3: U8x32 = U8x32::load(w7_, 96);
+            let w9_: &[_; 128] = rt::window(bytes, at);
+            let x0: U8x32 = U8x32::load(w9_, 0);
+            let x1: U8x32 = U8x32::load(w9_, 32);
+            let x2: U8x32 = U8x32::load(w9_, 64);
+            let x3: U8x32 = U8x32::load(w9_, 96);
             let h0: M8x32 = x0.lt(v32) | x0.eq(vq) | x0.eq(vb);
             let h1: M8x32 = x1.lt(v32) | x1.eq(vq) | x1.eq(vb);
             let h2: M8x32 = x2.lt(v32) | x2.eq(vq) | x2.eq(vb);
@@ -5971,9 +4670,9 @@ pub(crate) fn skip_ws_slow(bytes: &[u8], at: u64) -> u64 {
         if n >= 64 {
             let lim64: u64 = n.wrapping_sub(64);
             while i <= lim64 {
-                let w8_: &[_; 64] = rt::window(bytes, i);
-                let a: U8x32 = U8x32::load(w8_, 0);
-                let b: U8x32 = U8x32::load(w8_, 32);
+                let w10_: &[_; 64] = rt::window(bytes, i);
+                let a: U8x32 = U8x32::load(w10_, 0);
+                let b: U8x32 = U8x32::load(w10_, 32);
                 let wa: M8x32 = a.eq(vsp) | a.eq(vtab) | a.eq(vnl) | a.eq(vcr);
                 let wb: M8x32 = b.eq(vsp) | b.eq(vtab) | b.eq(vnl) | b.eq(vcr);
                 if !(wa & wb).all() {
@@ -6027,9 +4726,9 @@ pub(crate) fn stop_at_slow(bytes: &[u8], from: u64) -> u64 {
         if n >= 64 {
             let lim64: u64 = n.wrapping_sub(64);
             while at <= lim64 {
-                let w9_: &[_; 64] = rt::window(bytes, at);
-                let x0: U8x32 = U8x32::load(w9_, 0);
-                let x1: U8x32 = U8x32::load(w9_, 32);
+                let w11_: &[_; 64] = rt::window(bytes, at);
+                let x0: U8x32 = U8x32::load(w11_, 0);
+                let x1: U8x32 = U8x32::load(w11_, 32);
                 let h0: M8x32 = x0.lt(v32) | x0.eq(vq) | x0.eq(vb) | x0.ge(v128);
                 let h1: M8x32 = x1.lt(v32) | x1.eq(vq) | x1.eq(vb) | x1.ge(v128);
                 if (h0 | h1).any() {
@@ -6173,19 +4872,56 @@ pub(crate) fn json_derive_bad_with_field(err: Bad, field: Option<Str>) -> Bad {
 
 // std/json/derive_runtime.blood
 /// Returns the first entry's text for `want_slot` (the primary wire name when aliases follow),
-/// or `.None` when `want_slot` is absent. `table` must come from [[json_derive_table_push]] so
-/// every `from..to` slice is valid UTF-8.
+/// or `.None` when `want_slot` is absent. `table` must come from [[json_derive_table_push]]
+/// (optionally passed through [[json_derive_table_index]]) so every `from..to` slice is valid
+/// UTF-8.
 #[cold]
 pub(crate) fn json_derive_table_text(table: &[u8], want_slot: u64) -> Option<Str> {
-    let mut pos: u64 = 0;
-    while let Some((slot, from, to)) = rt::json_derive_table_next(table, &mut pos) {
+    let Some((_, start)) = rt::json_derive_table_header(table) else {
+        return None;
+    };
+    let mut pos = start;
+    while let Some((slot, from, len)) = rt::json_derive_table_entry(table, pos) {
+        let to = from + len;
         if slot == want_slot {
             return Some(Str::from(rt::raw_str_view(
                 &table[from as usize..to as usize],
             )));
         }
+        pos = to;
     }
     None
+}
+
+// std/json/derive_runtime.blood
+/// Reads one token and requires it to equal `want`.
+///
+/// Non-opening punctuation reads via [[lex_punct_token]] (raw `std.json.lex`) so a truncated token
+/// in a punctuation slot stays `Other`; opening and value tokens read via `std.Json.from_json` so
+/// an unfinished token prefix reports `End`.
+#[inline(never)]
+pub(crate) fn json_derive_expect_token(
+    bytes: &[u8],
+    at: &mut u64,
+    want: rt::json::Token,
+    expected: &str,
+) -> Result<(), Bad> {
+    let start = *at;
+    let got: rt::json::Token = if matches!(
+        want,
+        rt::json::Token::Colon
+            | rt::json::Token::Close
+            | rt::json::Token::Comma
+            | rt::json::Token::CloseList
+    ) {
+        rt::lex_punct_token(bytes, at)?
+    } else {
+        <rt::json::Token as rt::Json>::from_json(bytes, at)?
+    };
+    if got != want {
+        return Err(rt::json_derive_bad(start, expected, got));
+    };
+    Ok(())
 }
 
 // std/json/derive_runtime.blood
@@ -6219,17 +4955,59 @@ pub(crate) fn json_derive_read_escaped_key(
 }
 
 // std/json/derive_runtime.blood
-/// Returns the first slot whose entry bytes equal `key`, or `.None` when absent.
-#[inline]
+/// Returns the first slot whose entry bytes equal `key`, or `.None` when absent. Forced inline
+/// into its two shared runtime callers so plain-key lookup avoids a call frame per field.
+#[inline(always)]
 pub(crate) fn json_derive_table_find(table: &[u8], key: &[u8]) -> Option<u64> {
+    let Some((log2_cap, entries_start)) = rt::json_derive_table_header(table) else {
+        return None;
+    };
     let want_len = key.len() as u64;
-    let mut pos: u64 = 0;
-    while let Some((slot, from, to)) = rt::json_derive_table_next(table, &mut pos) {
-        if to.wrapping_sub(from) == want_len
-            && rt::bytes::eq(&table[from as usize..to as usize], key)
+    if log2_cap == 0 {
+        let mut pos = entries_start;
+        while let Some((slot, from, len)) = rt::json_derive_table_entry(table, pos) {
+            let to = from.wrapping_add(len);
+            if len == want_len && rt::bytes::eq(&table[from as usize..to as usize], key) {
+                return Some(slot);
+            }
+            pos = to;
+        }
+        return None;
+    }
+    let limit = (table.len() as u64).wrapping_sub(2);
+    let capacity = 1u64.wrapping_shl(log2_cap as u64 as u32);
+    let max_offset = limit.wrapping_sub(entries_start);
+    let mask = capacity.wrapping_sub(1);
+    let mut bucket = rt::json_derive_table_hash(key) & mask;
+    let mut probe: u64 = 0;
+    while probe < capacity {
+        let slot_at = 1u64.wrapping_add((bucket << 1));
+        // Discharges both slot-byte bounds checks without emitting two trap blocks.
+        // Discharges both slot-byte bounds checks without emitting two trap blocks.
+        if slot_at > limit {
+            return None;
+        }
+        let encoded = table[slot_at as usize] as u64
+            | ((table[slot_at.wrapping_add(1) as usize] as u64) << 7);
+        if encoded == 0 {
+            return None;
+        }
+        let offset = encoded.wrapping_sub(1);
+        if offset > max_offset {
+            return None;
+        }
+        let Some((slot, from, len)) =
+            rt::json_derive_table_entry(table, entries_start.wrapping_add(offset))
+        else {
+            return None;
+        };
+        if len == want_len
+            && rt::bytes::eq(&table[from as usize..from.wrapping_add(len) as usize], key)
         {
             return Some(slot);
         }
+        bucket = bucket.wrapping_add(1) & mask;
+        probe = probe.wrapping_add(1);
     }
     None
 }
@@ -6869,6 +5647,7 @@ pub(crate) fn swar8_non_dec(d: u64) -> u64 {
 
 // std/parse.blood
 /// SWAR signed decimal parser for lengths `>= 4` (and `0`), taking a decoded byte slice once.
+#[inline(never)]
 pub(crate) fn parse_i64_wide(b: &[u8]) -> Result<i64, rt::OneOf2<Malformed, Overflow>> {
     let len: u64 = b.len() as u64;
     if len.wrapping_sub(8) <= 12 {
@@ -7602,8 +6381,26 @@ pub(crate) fn retire_pin_slot_inner(st: &mut DirPinInner, slot_u32: u32, idx: u6
 }
 
 // std/os/poll.blood
+pub const EP_INTEREST_READ: u64 = 1u64 << 62;
+
+// std/os/poll.blood
+pub const EP_INTEREST_WRITE: u64 = 1u64 << 63;
+
+// std/os/poll.blood
 pub(crate) fn clamp_kevent_rc(rc: i32, limit: u64) -> u64 {
     if rc <= 0 { 0 } else { (rc as u64).min(limit) }
+}
+
+// std/os/poll.blood
+#[inline]
+pub(crate) fn cpu_arch_of_word(word: u64) -> Option<CpuArch> {
+    if word == 1 {
+        Some(CpuArch::X86_64)
+    } else if word == 2 {
+        Some(CpuArch::Aarch64)
+    } else {
+        None
+    }
 }
 
 // std/sys/fs/tree.blood
@@ -7738,35 +6535,6 @@ pub(crate) fn mode_of(st: CStat, n: StatLayout) -> u16 {
     (w & 65535) as u64 as u16
 }
 
-// std/sys/fs/tree.blood
-pub(crate) fn clear_tree_root(dir: &DirFd) -> Result<(), Errno> {
-    let mut entries: Vec<DirEntry> = Vec::new();
-    let mut unnameable: Vec<Vec<u8>> = Vec::new();
-    let code = rt::read_dir_bulk_raw(
-        dir.raw_fd(),
-        "",
-        UnknownEntry::Defer,
-        &mut entries,
-        &mut unnameable,
-    );
-    if code != 0 {
-        return Err(Errno { code });
-    }
-    let mut scratch = Bytes::new();
-    for e in entries.iter() {
-        rt::remove_root_entry(dir, e.name.as_bytes(), e.kind, &mut scratch)?;
-    }
-    for raw in unnameable.iter() {
-        rt::remove_root_entry(dir, raw, FileKind::Other, &mut scratch)?;
-    }
-    Ok(())
-}
-
-// std/sys/fs/tree.blood
-pub fn remove_tree_target(path: &str) -> Result<Str, Errno> {
-    rt::remove_tree_target_in(rt::path::host_flavor(), path)
-}
-
 // std/sys/fs/os.blood
 /// Canonicalize a symlinked executable path on macOS (`_NSGetExecutablePath` can return an
 /// unresolved symlink, unlike Linux `/proc/self/exe`), falling back to `raw` if resolution fails.
@@ -7803,37 +6571,37 @@ pub(crate) fn raw_leaf_prefix_len(leaf: &[u8], max_bytes: u64) -> u64 {
 }
 
 // std/sys/fs/tree.blood
-/// Byte length of the longest valid UTF-8 prefix of `s` fitting within `max_bytes`.
-pub(crate) fn utf8_prefix_len(s: &str, max_bytes: u64) -> u64 {
-    if (s.len() as u64) <= max_bytes {
-        return s.len() as u64;
-    }
-    let mut cut: u64 = max_bytes;
-    while cut > 0 && (s.as_bytes()[cut as usize] & 192) == 128 {
-        cut = cut - 1;
-    }
-    cut
+/// Formats `.<prefix><suffix>`, trimming `prefix` at a UTF-8 boundary so the leaf stays within
+/// `TEMP_NAME_MAX` (255 bytes) when `suffix` fits (otherwise `prefix` is trimmed to empty).
+pub fn temp_leaf(prefix: &str, suffix: &str) -> Str {
+    let max_prefix = if (suffix.len() as u64) < rt::TEMP_NAME_MAX - 1 {
+        rt::TEMP_NAME_MAX - 1 - suffix.len() as u64
+    } else {
+        0
+    };
+    let cut = rt::text::floor_char_boundary(prefix, max_prefix);
+    let mut name = if cut == prefix.len() as u64 {
+        rt::str_concat(".", prefix)
+    } else {
+        rt::str_concat(".", &prefix[..cut as usize])
+    };
+    name.push_str(suffix);
+    name
 }
 
 // std/os/poll.blood
-/// Whether the bytes at `at` in `name` begin with one of `names`.
-pub(crate) fn uts_named(name: UtsName, at: u64, names: &[&str; 2]) -> bool {
-    for k in 0..names.len() as u64 {
-        if (at + names[k as usize].len() as u64) <= name.bytes.len() as u64 {
-            let same: bool = 'find_2: {
-                for i in 0..names[k as usize].len() as u64 {
-                    if name.bytes[(at + i) as usize] != names[k as usize].as_bytes()[i as usize] {
-                        break 'find_2 false;
-                    }
-                }
-                true
-            };
-            if same {
-                return true;
-            }
-        }
+/// Single `uname(2)` `machine` parser returning `1` for x86_64, `2` for aarch64, or `0` when
+/// unrecognized (byte 260 on Linux, byte 1024 on Darwin). Shared by [[std.os.uts_arch]] and
+/// `std/rt/futex.blood`.
+pub(crate) fn uts_arch_word(name: UtsName) -> u64 {
+    let at = if cfg!(target_os = "linux") { 260 } else { 1024 };
+    if rt::uts_named(name, at, &rt::os::MACHINE_X86_64) {
+        1
+    } else if rt::uts_named(name, at, &rt::os::MACHINE_AARCH64) {
+        2
+    } else {
+        0
     }
-    false
 }
 
 // std/sys/fs/os.blood
@@ -8446,6 +7214,7 @@ pub(crate) fn simfs_prune(fs: &mut SimFs) {
                 .retain(|&id| -> Result<_, std::convert::Infallible> { Ok(held.contains(&id)) }),
         );
     }
+    rt::sim::simfs_retain_dirty(fs, &held);
     if !fs.mtime_by_id.is_empty() {
         rt::sure(
             fs.mtime_by_id
@@ -8726,13 +7495,17 @@ pub(crate) fn simfs_short_write(
     };
     let chunk = &bytes[..take as usize];
     if let Some(idx) = fs.files_by_id.index_of_opt(&id) {
-        fs.files_by_id.with_value_mut(idx, |cur: &mut Vec<u8>| {
-            rt::simfs_patch_bytes(cur, at, chunk)
+        let mut old_len = cur_len;
+        fs.files_by_id.with_value_mut(idx, |cur| {
+            old_len = cur.len() as u64;
+            rt::simfs_patch_bytes(cur, at, chunk);
         });
+        rt::sim::simfs_mark_dirty(fs, id, rt::simfs_dirty_write(old_len, at, take));
     } else {
         let mut fresh: Vec<u8> = Vec::new();
         rt::simfs_patch_bytes(&mut fresh, at, chunk);
         fs.files_by_id.insert(id, fresh);
+        rt::sim::simfs_forget_dirty(fs, id);
     }
     let reconciled_changed: bool = if fs.diverged_inodes.contains(&id) {
         rt::simfs_reconcile_live(fs, id)
@@ -8936,13 +7709,7 @@ pub(crate) fn simfs_sync(
             }
             rt::simfs_prune(fs);
         } else {
-            let now: Vec<u8> = rt::simfs_bytes_of(fs, d.id)?;
-            if fs.diverged_inodes.contains(&d.id) {
-                rt::simfs_store_aliases(&mut fs.live.files, &fs.ino, d.id, &now);
-                let _ = fs.diverged_inodes.remove(&d.id);
-            }
-            rt::simfs_store_aliases(&mut fs.disk.files, &fs.disk_ino, d.id, &now);
-            fs.synced.insert(d.id, now);
+            rt::sim::simfs_sync_file_stable(fs, d.id)?;
             rt::simfs_sync_mtime(fs, d.id);
         }
     }
@@ -9350,12 +8117,17 @@ pub(crate) fn simfs_sync_dir_with(
 // std/sim/fs.blood
 pub(crate) fn simfs_truncate_inode(fs: &mut SimFs, id: u64, len: u64) {
     if let Some(idx) = fs.files_by_id.index_of_opt(&id) {
-        fs.files_by_id
-            .with_value_mut(idx, |cur: &mut Vec<u8>| rt::simfs_resize_bytes(cur, len));
+        let mut old_len: u64 = 0;
+        fs.files_by_id.with_value_mut(idx, |cur| {
+            old_len = cur.len() as u64;
+            rt::simfs_resize_bytes(cur, len);
+        });
+        rt::sim::simfs_mark_dirty(fs, id, rt::simfs_dirty_truncate(old_len, len));
     } else {
         let mut fresh: Vec<u8> = Vec::new();
         rt::simfs_resize_bytes(&mut fresh, len);
         fs.files_by_id.insert(id, fresh);
+        rt::sim::simfs_forget_dirty(fs, id);
     }
     if fs.diverged_inodes.contains(&id) {
         let _ = rt::simfs_reconcile_live(fs, id);
@@ -9912,44 +8684,36 @@ pub(crate) fn no_color(v: &Option<Str>) -> bool {
 }
 
 // std/sys/env.blood
-pub(crate) fn env_bytes_from_str(s: &str) -> Bytes {
-    let mut out: Bytes = Bytes::with_capacity(s.len());
-    rt::push_bytes(&mut out, s.as_bytes());
+pub(crate) fn env_bytes_from_slice(xs: &[u8]) -> Bytes {
+    let mut out: Bytes = Bytes::with_capacity(xs.len());
+    rt::push_bytes(&mut out, xs);
     out
 }
 
 // std/sys/env.blood
-pub(crate) fn env_validate_key_str(key: &str) -> Result<(), Malformed> {
-    if key.is_empty() {
-        return Err(Malformed { at: 0 });
-    }
-    for i in 0u64..key.len() as u64 {
-        let b: u8 = key.as_bytes()[i as usize];
-        if b == 0 || b == b'=' {
-            return Err(Malformed { at: i });
-        }
-    }
+pub(crate) fn env_validate_key_bytes(key: &[u8]) -> Result<(), Malformed> {
+    if let Some(at) = rt::env_find_bad_key_byte(key) {
+        return Err(Malformed { at });
+    };
     Ok(())
 }
 
 // std/sys/env.blood
-pub(crate) fn env_validate_value_str(value: &str) -> Result<(), Malformed> {
-    for i in 0u64..value.len() as u64 {
-        if value.as_bytes()[i as usize] == 0 {
-            return Err(Malformed { at: i });
-        }
-    }
+pub(crate) fn env_validate_value_bytes(value: &[u8]) -> Result<(), Malformed> {
+    if let Some(at) = rt::env_find_nul_byte(value) {
+        return Err(Malformed { at });
+    };
     Ok(())
 }
 
 // std/sys/env.blood
-pub(crate) fn env_find_str(m: &EnvMap, name: &str) -> Option<u64> {
-    if !rt::env_key_str_ok(name) {
+pub(crate) fn env_find_str(m: &EnvMap, name: &[u8]) -> Option<u64> {
+    if !rt::env_key_bytes_ok(name) {
         return None;
     }
     'find_1: {
         for i in 0u64..m.entries.len() as u64 {
-            if rt::env_key_matches_str(m.case_mode, &m.entries[i as usize].key, name) {
+            if rt::env_keys_match_bytes(m.case_mode, &m.entries[i as usize].key, name) {
                 break 'find_1 Some(i);
             }
         }
@@ -10448,8 +9212,10 @@ pub(crate) fn read_inherited_env(drop_profile_stats: bool) -> Vec<Str> {
 pub(crate) fn io_kind(code: i32) -> IoKind {
     if code == libc::ENOENT {
         IoKind::NotFound
-    } else if code == libc::EPERM || code == libc::EACCES {
+    } else if code == libc::EACCES {
         IoKind::Denied
+    } else if code == libc::EPERM {
+        IoKind::NotPermitted
     } else if code == libc::EEXIST {
         IoKind::Exists
     } else if code == libc::ENOTDIR {
@@ -10610,7 +9376,7 @@ pub(crate) fn run_child_bytes(cmd: &Command, limit: u64) -> Result<BytesOutput, 
             Some(rt::sys::io(kind, &path))
         }
     };
-    match &drain_err {
+    let status = match &drain_err {
         Some(e) => {
             let phase: ChildPhase = child.phase;
             if let ChildPhase::Spawned(pid) = phase {
@@ -10620,38 +9386,31 @@ pub(crate) fn run_child_bytes(cmd: &Command, limit: u64) -> Result<BytesOutput, 
             if !too_large {
                 return Err(e.clone());
             }
-            Ok(BytesOutput {
-                status,
-                stdout: out_bytes,
-                stderr: err_bytes,
-                truncated: true,
-                timed_out: child.spent,
-                elapsed_ms: 0,
-                spawn: None,
-            })
+            status
         }
         None => {
             let status: Exit = rt::abandon(&mut child);
             if child.spent {
                 return Err(rt::sys::io(IoKind::TimedOut, &cmd.program));
             }
-            let now: u64 = rt::rt::monotonic_ns();
-            let elapsed_ms: u64 = if now > child.budget.started {
-                (now - child.budget.started) / 1000000
-            } else {
-                0
-            };
-            Ok(BytesOutput {
-                status,
-                stdout: out_bytes,
-                stderr: err_bytes,
-                elapsed_ms,
-                truncated: false,
-                timed_out: false,
-                spawn: None,
-            })
+            status
         }
-    }
+    };
+    let now = rt::rt::monotonic_ns();
+    let elapsed_ms = if now > child.budget.started {
+        (now - child.budget.started) / 1_000_000
+    } else {
+        0
+    };
+    Ok(BytesOutput {
+        status,
+        stdout: out_bytes,
+        stderr: err_bytes,
+        truncated: too_large,
+        timed_out: child.spent,
+        elapsed_ms,
+        spawn: None,
+    })
 }
 
 // std/sys/process.blood
@@ -10704,52 +9463,6 @@ pub(crate) fn is_capture(s: &Stream) -> bool {
     *s == Stream::Capture
 }
 
-// std/sys/process/capture/drain.blood
-pub(crate) fn is_file(s: &Stream) -> bool {
-    match s {
-        Stream::File { .. } => true,
-        _ => false,
-    }
-}
-
-// std/sys/process/capture.blood
-/// Opens a `Stream.File` destination once with `O_WRONLY | O_CREAT | (O_APPEND or O_TRUNC) |
-/// O_CLOEXEC`, relocates it above stdio (`>= 3`, preserving `FD_CLOEXEC`), and stores it in
-/// `ends.write` so `spawn_child` duplicates it via `dup2` instead of probing (open+close) and
-/// reopening inside `posix_spawn` under the signal-table lock.
-pub(crate) fn open_raw_stream_file(ends: &mut PipeEnds, s: &Stream) -> Result<(), IoError> {
-    match s {
-        Stream::File { path, append } => {
-            let mode_flag: i32 = if *append {
-                rt::os::O_APPEND
-            } else {
-                rt::os::O_TRUNC
-            };
-            let flags: i32 = rt::os::O_WRONLY | rt::os::O_CREAT | mode_flag | rt::os::O_CLOEXEC;
-            let raw: i32 = match 'try_1: {
-                let opened: Fd = match rt::os::open(path, flags, rt::sys::MODE_FILE as u32) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-                Ok(rt::os::into_raw(opened))
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
-            };
-            let lifted: i32 = match rt::lift_above_stdio(raw) {
-                Ok(v) => v,
-                Err(Errno { code }) => {
-                    rt::sys::close_raw(raw);
-                    return Err(rt::sys::io_of(code, path));
-                }
-            };
-            ends.write = rt::end_of(lifted);
-            Ok(())
-        }
-        _ => Ok(()),
-    }
-}
-
 // std/sys/process/capture.blood
 pub(crate) fn raw_cmd_empty(cmd: &RawCommand) -> bool {
     cmd.argv.is_empty() || cmd.argv[0].is_empty()
@@ -10767,122 +9480,24 @@ pub(crate) fn raw_program_label(rc: &RawCommand) -> Str {
 
 // std/sys/process/spawn.blood
 /// Builds `child`'s file targets, pipes and actions and starts `cmd` in it, in a process group of
-/// its own with `group` its signal mask when one is given. Any `Stream.File` not already opened by
-/// a raw launcher is opened once without `O_TRUNC` via `open_stream_file_notrunc` (`O_CLOEXEC`,
-/// relocated above stdio), truncated only once all stream/pipe/action setup succeeds (if regular),
-/// and duplicated into the child, sharing one descriptor when `stdout` and `stderr` name the same
-/// path. Every failure leaves `child` owning what it opened, for `abandon`.
+/// its own with `group` its signal mask when one is given. Each `Stream.File` is opened once
+/// without `O_TRUNC` via `open_stream_file_notrunc` (`O_CLOEXEC`, relocated above stdio).
+/// Non-append regular files are truncated only once all stream, pipe, and action setup succeeds,
+/// and equal `stdout` and `stderr` file streams share one descriptor. Every failure leaves
+/// `child` owning what it opened, for `abandon`.
 pub(crate) fn spawn_child(
     child: &mut Child,
     cmd: &Command,
     stdin_mode: SpawnStdin,
     group: SpawnGroup,
 ) -> Result<(), IoError> {
-    let share_file: bool = rt::is_file(&cmd.stdout) && cmd.stdout == cmd.stderr;
-    let opened_out: bool = if rt::is_file(&cmd.stdout) && rt::raw_of(child.out.write) < 0 {
-        rt::open_stream_file_notrunc(&mut child.out, &cmd.stdout)?
-    } else {
-        false
-    };
-    let opened_err: bool =
-        if !share_file && rt::is_file(&cmd.stderr) && rt::raw_of(child.err.write) < 0 {
-            rt::open_stream_file_notrunc(&mut child.err, &cmd.stderr)?
+    let cwd_mode: SpawnCwdMode =
+        if cfg!(target_os = "linux") && !cmd.cwd.is_empty() && !rt::linux_has_addchdir() {
+            SpawnCwdMode::LinuxFork
         } else {
-            false
+            SpawnCwdMode::PosixSpawn
         };
-    if rt::is_capture(&cmd.stdout) {
-        rt::pipe_into(&mut child.out, &cmd.program)?;
-    }
-    if rt::is_capture(&cmd.stderr) {
-        rt::pipe_into(&mut child.err, &cmd.program)?;
-    }
-    let use_linux_fork_cwd: bool =
-        cfg!(target_os = "linux") && !cmd.cwd.is_empty() && !rt::linux_has_addchdir();
-    if !use_linux_fork_cwd {
-        let init: i32 = rt::raw::sys::proc_sys::actions_init(&mut child.actions);
-        if init != 0 {
-            return Err(rt::sys::io_of(init, &cmd.program));
-        }
-        child.actions_live = true;
-        let in_rc: i32 = match stdin_mode {
-            SpawnStdin::Inherit => 0,
-            SpawnStdin::Null => rt::raw::sys::proc_sys::actions_open(
-                &mut child.actions,
-                0,
-                "/dev/null",
-                rt::os::O_RDONLY,
-                0,
-            ),
-            SpawnStdin::Pipe(raw) => {
-                rt::raw::sys::proc_sys::actions_dup(&mut child.actions, raw, 0)
-            }
-        };
-        if in_rc != 0 {
-            return Err(rt::sys::io_of(in_rc, &cmd.program));
-        }
-        let out_rc: i32 = rt::stream_action(child, &cmd.stdout, 1);
-        if out_rc != 0 {
-            return Err(rt::sys::io_of(
-                out_rc,
-                &rt::named_stream(&cmd.stdout, &cmd.program),
-            ));
-        }
-        let err_rc: i32 = if share_file || matches!(cmd.stderr, Stream::MergeStdout) {
-            rt::raw::sys::proc_sys::actions_dup(&mut child.actions, 1, 2)
-        } else {
-            rt::stream_action(child, &cmd.stderr, 2)
-        };
-        if err_rc != 0 {
-            return Err(rt::sys::io_of(
-                err_rc,
-                &rt::named_stream(&cmd.stderr, &cmd.program),
-            ));
-        }
-        // Add `chdir` after stream opens so relative `Stream.File` paths open against the caller's
-        // working directory (matching `open_stream_file_notrunc` and `std.sys.Stream`).
-        // Add `chdir` after stream opens so relative `Stream.File` paths open against the caller's
-        // working directory (matching `open_stream_file_notrunc` and `std.sys.Stream`).
-        if !cmd.cwd.is_empty() {
-            let cd: i32 = rt::sys::actions_dir(&mut child.actions, &cmd.cwd);
-            if cd != 0 {
-                return Err(rt::sys::io_of(cd, &cmd.program));
-            }
-        }
-    }
-    let mut pid: SpawnPid = SpawnPid { value: 0 };
-    let mut argv: Vec<Str> = Vec::with_capacity(cmd.args.len() + 1);
-    argv.push(cmd.program.clone());
-    for i in 0..cmd.args.len() as u64 {
-        argv.push(cmd.args[i as usize].clone());
-    }
-    let envp: Vec<Str> = match &cmd.env {
-        Some(value) => rt::clone_vec(value),
-        None => rt::inherited_env_without_profile_stats(),
-    };
-    if opened_out {
-        rt::truncate_regular_stream(child.out, &cmd.stdout)?;
-    }
-    if opened_err {
-        rt::truncate_regular_stream(child.err, &cmd.stderr)?;
-    }
-    let rc: i32 = if use_linux_fork_cwd {
-        rt::linux_fork_exec_in_dir(
-            &mut pid, *child, cmd, stdin_mode, share_file, group, &argv, &envp,
-        )
-    } else {
-        let actions: SpawnActions = child.actions;
-        let spawned_rc: i32 = rt::spawn_in(&mut pid, &cmd.program, actions, group, &argv, &envp);
-        rt::close_actions(child);
-        spawned_rc
-    };
-    if rc != 0 {
-        return Err(rt::sys::io_of(rc, &cmd.program));
-    }
-    child.phase = ChildPhase::Spawned(pid);
-    child.grouped = rt::spawn_group_is_grouped(group);
-    rt::close_write(&mut child.out);
-    rt::close_write(&mut child.err);
-    Ok(())
+    rt::spawn_child_with_mode(child, cmd, stdin_mode, group, cwd_mode)
 }
 
 // std/sys/process/capture.blood
@@ -11419,10 +10034,10 @@ pub(crate) fn cmp_long(a: &str, b: &str, al: u64, bl: u64, n: u64) -> Ordering {
         if n >= 64 {
             let lim64: u64 = n.wrapping_sub(64);
             while off <= lim64 {
-                let w10_: &[_; 64] = rt::window(ab, off);
-                let w11_: &[_; 64] = rt::window(bb, off);
-                let m0: u32 = U8x32::load(w10_, 0).eq(U8x32::load(w11_, 0)).bitmask();
-                let m1: u32 = U8x32::load(w10_, 32).eq(U8x32::load(w11_, 32)).bitmask();
+                let w12_: &[_; 64] = rt::window(ab, off);
+                let w13_: &[_; 64] = rt::window(bb, off);
+                let m0: u32 = U8x32::load(w12_, 0).eq(U8x32::load(w13_, 0)).bitmask();
+                let m1: u32 = U8x32::load(w12_, 32).eq(U8x32::load(w13_, 32)).bitmask();
                 if (m0 & m1) != 0xffff_ffff {
                     let diff: u64 = (!m0) as u64 | (((!m1) as u64) << 32u64);
                     let k: u64 = off.wrapping_add(diff.trailing_zeros() as u64);
@@ -11786,9 +10401,9 @@ pub(crate) fn find_fold_alpha(src: &[u8], from: u64, limit: u64, f0: u8) -> u64 
         if limit >= 64 {
             let lim64: u64 = limit.wrapping_sub(64);
             while i <= lim64 {
-                let w12_: &[_; 64] = rt::window(src, i);
-                let c0: M8x32 = (U8x32::load(w12_, 0) | v32).eq(vf);
-                let c1: M8x32 = (U8x32::load(w12_, 32) | v32).eq(vf);
+                let w14_: &[_; 64] = rt::window(src, i);
+                let c0: M8x32 = (U8x32::load(w14_, 0) | v32).eq(vf);
+                let c1: M8x32 = (U8x32::load(w14_, 32) | v32).eq(vf);
                 if (c0 | c1).any() {
                     let m: u64 = c0.bitmask() as u64 | ((c1.bitmask() as u64) << 32u64);
                     return i.wrapping_add(m.trailing_zeros() as u64);
@@ -11846,12 +10461,12 @@ pub(crate) fn find_fold_pair(
         let vft: U8x32 = U8x32::splat(flast);
         if head.len() as u64 == limit && tail.len() as u64 == limit {
             while i <= lim64 {
-                let w13_: &[_; 64] = rt::window(head, i);
-                let w14_: &[_; 64] = rt::window(tail, i);
+                let w15_: &[_; 64] = rt::window(head, i);
+                let w16_: &[_; 64] = rt::window(tail, i);
                 let c0: M8x32 =
-                    (U8x32::load(w13_, 0) | vm0).eq(vf0) & (U8x32::load(w14_, 0) | vmt).eq(vft);
+                    (U8x32::load(w15_, 0) | vm0).eq(vf0) & (U8x32::load(w16_, 0) | vmt).eq(vft);
                 let c1: M8x32 =
-                    (U8x32::load(w13_, 32) | vm0).eq(vf0) & (U8x32::load(w14_, 32) | vmt).eq(vft);
+                    (U8x32::load(w15_, 32) | vm0).eq(vf0) & (U8x32::load(w16_, 32) | vmt).eq(vft);
                 if (c0 | c1).any() {
                     let m: u64 = c0.bitmask() as u64 | ((c1.bitmask() as u64) << 32u64);
                     return i.wrapping_add(m.trailing_zeros() as u64);
@@ -12496,43 +11111,22 @@ pub(crate) fn map_case(s: &str, upper: bool) -> Str {
 }
 
 // std/text.blood
-/// Out-of-line 32-byte SIMD equality for [[std.text.matches_at]] when `m >= 32`. Uses a counted
-/// `for` loop so refined-type laws stay total.
-pub(crate) fn matches_long(sb: &[u8], nb: &[u8], m: u64) -> bool {
-    if sb.len() as u64 != m || nb.len() as u64 != m || m < 32 {
+/// Out-of-line SIMD equality for [[std.text.matches_at]] on slices of 16 or more bytes; returns
+/// false on length mismatch or lengths under 16. Kept `@inline(never)` so LLVM and ThinLTO do not
+/// fold SIMD paths or [[matches_long]] into the `@inline(always)` 0..=16-byte fast path.
+#[inline(never)]
+pub(crate) fn matches_wide(sub: &[u8], nb: &[u8]) -> bool {
+    let m: u64 = sub.len() as u64;
+    if nb.len() as u64 != m || m < 16 {
         return false;
     }
-    let mut i: u64 = 0;
-    if m >= 64 {
-        let lim64: u64 = m.wrapping_sub(64);
-        for _ in 0u64..(m >> 6u64) {
-            if i > lim64 {
-                break;
-            }
-            let w15_: &[_; 64] = rt::window(sb, i);
-            let w16_: &[_; 64] = rt::window(nb, i);
-            let m0: u32 = U8x32::load(w15_, 0).eq(U8x32::load(w16_, 0)).bitmask();
-            let m1: u32 = U8x32::load(w15_, 32).eq(U8x32::load(w16_, 32)).bitmask();
-            if (m0 & m1) != 0xffff_ffff {
-                return false;
-            }
-            i = i.wrapping_add(64);
-        }
+    if m >= 32 {
+        return rt::matches_long(sub, nb, m);
     }
-    let lim32: u64 = m.wrapping_sub(32);
-    if i <= lim32 {
-        if !U8x32::load(sb, i as usize)
-            .eq(U8x32::load(nb, i as usize))
-            .all()
-        {
-            return false;
-        }
-        i = i.wrapping_add(32);
-    }
-    i == m
-        || U8x32::load(sb, lim32 as usize)
-            .eq(U8x32::load(nb, lim32 as usize))
-            .all()
+    let tail: u64 = m.wrapping_sub(16);
+    let d: U8x16 = (U8x16::load(sub, 0) ^ U8x16::load(nb, 0))
+        | (U8x16::load(sub, tail as usize) ^ U8x16::load(nb, tail as usize));
+    !(!d.eq(U8x16::splat(0u8))).any()
 }
 
 // std/unicode.blood
@@ -13061,7 +11655,8 @@ pub(crate) fn push_hex_u64_alpha(s: &mut Str, x: u64, width: u64, alpha: u64) {
         16 - (x.leading_zeros() as u64 >> 2u64)
     };
     if width > 16 {
-        rt::push_hex_zeros(s, width - 16);
+        let z = &rt::PAD_ZEROS_64;
+        rt::push_view_chunks(s, z, width - 16);
     }
     let len: u64 = if width >= 16 {
         16
@@ -13189,14 +11784,22 @@ pub(crate) fn push_scalar_repeat(s: &mut Str, fill: u32, count: u64) {
     }
 }
 
-// std/text/ops.blood
-pub const ROW_SPACES_16: &str = "                ";
+// std/text/fmt.blood
+pub const PAD_SPACES_64: &str = "                                                                ";
 
-// std/text/ops.blood
-pub const ROW_SPACES_16_BYTES: [u8; 16] = [32u8; 16];
-
-// std/text/ops.blood
-pub const ROW_SPACES_64: &str = "                                                                ";
+// std/text/fmt.blood
+#[inline]
+pub(crate) fn push_view_chunks(s: &mut Str, table: &str, count: u64) {
+    let mut rem: u64 = count;
+    while rem >= 64 {
+        s.push_str(table);
+        rem = rem.wrapping_sub(64);
+    }
+    if rem > 0 {
+        let seg = &table[..rem as usize];
+        s.push_str(seg);
+    }
+}
 
 // std/text/fmt.blood
 /// Pairs `"00"`..`"99"` as a static ASCII string for single-slice zero-Arena small-int formatting.
@@ -14572,6 +13175,20 @@ pub(crate) fn div_rem_wide_nonzero_hi(hi: u64, lo: u64, d: u64) -> (u64, u64) {
     ((q1 << 32) | q0, rem.wrapping_shr(shift as u32))
 }
 
+// std/num.blood
+pub const U8_ISQRT: [u8; 256] = [
+    0, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5,
+    5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+    8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+    9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12,
+    12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+    13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+    13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+];
+
 // std/time.blood
 /// Writes `dt` as civil ISO 8601 `YYYY-MM-DDTHH:MM:SS` (with trimmed `.frac` when `dt.time.nano > 0`)
 /// into `dst[at..]`, returning the new offset (`dst` must have at least `at + 36` bytes).
@@ -14690,169 +13307,6 @@ pub(crate) fn put_null_at(out: &mut [u8], pos: u64) -> u64 {
     } else {
         rt::put_literal_slow(out, pos, 0x6c6c_756e, 4)
     }
-}
-
-// std/json/parse.blood
-/// Shared tokenizer for `bytes[at..]` after whitespace. Leaves `at` at the token start on
-/// `Other` or `End` (at EOF when no token starts). Under `TruncMode.AsEnd`, a valid unfinished
-/// prefix under `surrogates` reports `End`, while a closed string remains `Str` even if it holds
-/// an unpaired surrogate.
-#[inline(always)]
-pub(crate) fn lex_token_with(
-    bytes: &[u8],
-    at: &mut u64,
-    delim: ScalarDelim,
-    surrogates: Surrogates,
-    mode: TruncMode,
-) -> rt::json::Token {
-    let i = rt::json::skip_ws(bytes, *at);
-    *at = i;
-    let n = bytes.len() as u64;
-    if i >= n {
-        return rt::json::Token::End;
-    }
-    let c = bytes[i as usize];
-    if c == b'{' {
-        *at = i.wrapping_add(1);
-        rt::json::Token::Open
-    } else if c == b'}' {
-        *at = i.wrapping_add(1);
-        rt::json::Token::Close
-    } else if c == b'[' {
-        *at = i.wrapping_add(1);
-        rt::json::Token::OpenList
-    } else if c == b']' {
-        *at = i.wrapping_add(1);
-        rt::json::Token::CloseList
-    } else if c == b',' {
-        *at = i.wrapping_add(1);
-        rt::json::Token::Comma
-    } else if c == b':' {
-        *at = i.wrapping_add(1);
-        rt::json::Token::Colon
-    } else if c == b'"' {
-        match mode {
-            TruncMode::Raw => {
-                let end = rt::lex_str_end(bytes, i);
-                if end == i {
-                    rt::json::Token::Other
-                } else {
-                    *at = end;
-                    rt::json::Token::Str
-                }
-            }
-            TruncMode::AsEnd => match rt::scan_string_status(bytes, i, surrogates) {
-                ScanOutcome::Complete(end) => {
-                    *at = end;
-                    rt::json::Token::Str
-                }
-                ScanOutcome::Incomplete => rt::json::Token::End,
-                ScanOutcome::Invalid => {
-                    if matches!(surrogates, Surrogates::Reject) {
-                        let end = rt::lex_str_end(bytes, i);
-                        if end != i {
-                            *at = end;
-                            rt::json::Token::Str
-                        } else {
-                            rt::json::Token::Other
-                        }
-                    } else {
-                        rt::json::Token::Other
-                    }
-                }
-            },
-        }
-    } else if c == b'-' || rt::is_ascii_digit_fast(c) {
-        match rt::scan_number_core(bytes, i) {
-            ScanOutcome::Complete(end) => {
-                if rt::json_at_scalar_end(bytes, end, delim) {
-                    *at = end;
-                    rt::json::Token::Number
-                } else {
-                    rt::json::Token::Other
-                }
-            }
-            ScanOutcome::Incomplete => {
-                if matches!(mode, TruncMode::AsEnd) {
-                    rt::json::Token::End
-                } else {
-                    rt::json::Token::Other
-                }
-            }
-            ScanOutcome::Invalid => rt::json::Token::Other,
-        }
-    } else if c == b't' {
-        if rt::match_true_raw(bytes, i) && rt::json_at_scalar_end(bytes, i.wrapping_add(4), delim) {
-            *at = i.wrapping_add(4);
-            rt::json::Token::True
-        } else if matches!(mode, TruncMode::AsEnd)
-            && n.wrapping_sub(i) < 4
-            && rt::matches_u32_prefix(bytes, i, rt::TRUE_WORD)
-        {
-            rt::json::Token::End
-        } else {
-            rt::json::Token::Other
-        }
-    } else if c == b'f' {
-        if rt::match_false_raw(bytes, i) && rt::json_at_scalar_end(bytes, i.wrapping_add(5), delim)
-        {
-            *at = i.wrapping_add(5);
-            rt::json::Token::False
-        } else if matches!(mode, TruncMode::AsEnd)
-            && n.wrapping_sub(i) < 5
-            && rt::matches_u32_prefix(bytes, i.wrapping_add(1), rt::FALSE_TAIL_WORD)
-        {
-            rt::json::Token::End
-        } else {
-            rt::json::Token::Other
-        }
-    } else if c == b'n' {
-        if rt::match_null_raw(bytes, i) && rt::json_at_scalar_end(bytes, i.wrapping_add(4), delim) {
-            *at = i.wrapping_add(4);
-            rt::json::Token::Null
-        } else if matches!(mode, TruncMode::AsEnd)
-            && n.wrapping_sub(i) < 4
-            && rt::matches_u32_prefix(bytes, i, rt::NULL_WORD)
-        {
-            rt::json::Token::End
-        } else {
-            rt::json::Token::Other
-        }
-    } else {
-        rt::json::Token::Other
-    }
-}
-
-// std/json/parse.blood
-/// The same refusal for a reader given its own nesting ceiling: the message names the ceiling it
-/// enforced, so a limit and the sentence about it can never disagree.
-#[cold]
-pub(crate) fn json_bad_depth_at(pos: u64, is_obj: bool, cap: u64) -> Bad {
-    Bad {
-        at: pos,
-        field: None,
-        expected: rt::text(&[&"at most ", &cap, &" levels of nesting"]),
-        found: if is_obj {
-            rt::json::Token::Open
-        } else {
-            rt::json::Token::OpenList
-        },
-    }
-}
-
-// std/json.blood
-#[inline]
-pub(crate) fn lex_punct_token(bytes: &[u8], at: &mut u64) -> Result<rt::json::Token, Bad> {
-    let t = rt::json::lex(bytes, at);
-    if matches!(t, rt::json::Token::End | rt::json::Token::Other) {
-        return Err(Bad {
-            at: *at,
-            field: None,
-            expected: Str::lit("a JSON value"),
-            found: t,
-        });
-    }
-    Ok(t)
 }
 
 // std/json/dom.blood
@@ -15175,6 +13629,23 @@ pub(crate) fn write_object_at(
 }
 
 // std/json/parse.blood
+/// The same refusal for a reader given its own nesting ceiling: the message names the ceiling it
+/// enforced, so a limit and the sentence about it can never disagree.
+#[cold]
+pub(crate) fn json_bad_depth_at(pos: u64, is_obj: bool, cap: u64) -> Bad {
+    Bad {
+        at: pos,
+        field: None,
+        expected: rt::text(&[&"at most ", &cap, &" levels of nesting"]),
+        found: if is_obj {
+            rt::json::Token::Open
+        } else {
+            rt::json::Token::OpenList
+        },
+    }
+}
+
+// std/json/parse.blood
 #[cold]
 pub(crate) fn json_bad_punct_at_delim(
     bytes: &[u8],
@@ -15240,7 +13711,7 @@ pub(crate) fn dbx_digits(mant: u64) -> (u64, u64, u64, u64) {
 
 // std/text/f64.blood
 /// The value of a finite `f64` (biased exponent `ieee_exp`, fraction `ieee_mant`) when it is an
-/// integer in `1..=2^53`, else `0`.
+/// integer in `1..2^53`, else `0`.
 #[inline(always)]
 pub(crate) fn dbx_exact_int(ieee_exp: u64, ieee_mant: u64) -> u64 {
     let off: u64 = ieee_exp.wrapping_sub(1023);
@@ -15559,6 +14030,7 @@ pub(crate) fn simfs_finish_crash(fs: &mut SimFs) {
     }
     fs.files_by_id = rt::Map::new();
     fs.diverged_inodes = rt::Set::new();
+    rt::sim::simfs_clear_dirty(fs);
     for k in fs.ino.keys_view().iter() {
         let id: u64 = match fs.ino.get_view(k) {
             Some(v) => *v,
@@ -15724,62 +14196,31 @@ pub(crate) fn rt_clock_ns(clock: i32) -> i64 {
 pub const CLOCK_REALTIME: i32 = 0;
 
 // std/sys/env.blood
-pub(crate) fn env_key_matches_str(case_mode: EnvCase, a: &[u8], name: &str) -> bool {
-    if a.len() != name.len() {
-        return false;
-    }
-    'find_1: {
-        for i in 0u64..name.len() as u64 {
-            let ab: u8 = a[i as usize];
-            let nb: u8 = name.as_bytes()[i as usize];
-            match case_mode {
-                EnvCase::Exact => {
-                    if ab != nb {
-                        break 'find_1 false;
-                    }
-                }
-                EnvCase::AsciiFold => {
-                    if ab.to_ascii_lowercase() != nb.to_ascii_lowercase() {
-                        break 'find_1 false;
-                    }
-                }
-            }
-        }
-        true
-    }
-}
-
-// std/sys/env.blood
-pub(crate) fn env_key_str_ok(key: &str) -> bool {
-    if key.is_empty() {
-        return false;
-    }
-    'find_1: {
-        for i in 0u64..key.len() as u64 {
-            let b: u8 = key.as_bytes()[i as usize];
-            if b == 0 || b == b'=' {
-                break 'find_1 false;
-            }
-        }
-        true
-    }
-}
-
-// std/sys/env.blood
 pub(crate) fn env_key_bytes_ok(key: &[u8]) -> bool {
     matches!(rt::env_find_bad_key_byte(key), None)
 }
 
 // std/sys/env.blood
-pub(crate) fn env_value_bytes_ok(value: &[u8]) -> bool {
-    matches!(rt::env_find_nul_byte(value), None)
+pub(crate) fn env_keys_match_bytes(case_mode: EnvCase, a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    match case_mode {
+        EnvCase::Exact => rt::bytes::eq(a, b),
+        EnvCase::AsciiFold => 'find_1: {
+            for i in 0u64..a.len() as u64 {
+                if a[i as usize].to_ascii_lowercase() != b[i as usize].to_ascii_lowercase() {
+                    break 'find_1 false;
+                }
+            }
+            true
+        }
+    }
 }
 
 // std/sys/env.blood
-pub(crate) fn env_bytes_from_slice(xs: &[u8]) -> Bytes {
-    let mut out: Bytes = Bytes::with_capacity(xs.len());
-    rt::push_bytes(&mut out, xs);
-    out
+pub(crate) fn env_value_bytes_ok(value: &[u8]) -> bool {
+    matches!(rt::env_find_nul_byte(value), None)
 }
 
 // std/sys/env.blood
@@ -15968,7 +14409,9 @@ pub(crate) fn fs_copy_errno(code: i32, path: &str) -> IoError {
 
 // std/sys/fs.blood
 /// Fails `path` for a copy when a copy could never mean it: empty (`NotFound`), holding an
-/// embedded NUL (`Invalid`), or ending in `'/'` (`IsDir` for a directory, else `NotDir`).
+/// embedded NUL (`Invalid`), or ending in a path separator (`'/'`, or `'\\'` on Windows).
+/// For a trailing separator, propagates `Fs.stat` errors (such as `NotFound` for a missing
+/// path); when `Fs.stat` succeeds, fails with `IsDir` for a directory or `NotDir` otherwise.
 pub(crate) fn fs_copy_path(path: &str) -> Result<(), IoError> {
     if path.is_empty() {
         return Err(rt::sys::io(IoKind::NotFound, path));
@@ -16216,13 +14659,44 @@ pub const MAX_LINK_BYTES: u64 = 1048576;
 /// files) before streaming reads prove the file's real byte length.
 pub const READ_PREALLOC_CAP: u64 = 16_777_216;
 
+// std/sys/fs/tree.blood
+/// Removes every entry inside `dir`, recording the failing entry's relative segments in
+/// `failed_rel` on error (empty when reading `dir` itself fails).
+pub(crate) fn clear_tree_root(dir: &DirFd, failed_rel: &mut Vec<Vec<u8>>) -> Result<(), Errno> {
+    let mut entries: Vec<DirEntry> = Vec::new();
+    let mut unnameable: Vec<Vec<u8>> = Vec::new();
+    let code = rt::read_dir_bulk_raw(
+        dir.raw_fd(),
+        "",
+        UnknownEntry::Defer,
+        &mut entries,
+        &mut unnameable,
+    );
+    if code != 0 {
+        return Err(Errno { code });
+    }
+    let mut scratch = Bytes::new();
+    for e in entries.iter() {
+        rt::remove_root_entry(dir, e.name.as_bytes(), e.kind, &mut scratch, failed_rel)?;
+    }
+    for raw in unnameable.iter() {
+        rt::remove_root_entry(dir, raw, FileKind::Other, &mut scratch, failed_rel)?;
+    }
+    Ok(())
+}
+
+// std/sys/fs/tree.blood
+pub fn remove_tree_target(path: &str) -> Result<Str, Errno> {
+    rt::remove_tree_target_in(rt::path::host_flavor(), path)
+}
+
 // std/sys/process/capture/drain.blood
 /// Polls `child`'s captured streams and appends what each wrote to `out` and `err_text` until
 /// both reach end of file or the child ends, closing each read end then. One [[std.sys.Poll]] queue
 /// watches both streams, so a child writing more than one pipe holds cannot block forever. A child
 /// with a run budget gets each wait capped at what the budget has left, and the run fails `TimedOut`
 /// naming `program` once the budget is spent. `limit` bounds each captured stream: a chunk that
-/// would push it past the cap fails `EFBIG` before it is appended, so the read stops there.
+/// would push it past the cap keeps the fitting prefix and fails `EFBIG`, so the read stops there.
 pub fn drain(
     child: &mut Child,
     program: &str,
@@ -17335,110 +15809,331 @@ pub(crate) fn read_utf8_byte(bytes: &[u8], idx: u64, lo: u8, hi: u8) -> Result<u
 }
 
 // std/bytes.blood
+/// Out-of-line equality fallback for [[std.bytes.eq]] on slices longer than 64 bytes. Marked
+/// `@inline(never)` so callers and short-slice helpers stay frameless and tail-call it instead of
+/// inlining a non-tail `common_prefix_len_long` call.
+#[inline(never)]
 pub(crate) fn eq_long(a: &[u8], b: &[u8]) -> bool {
-    rt::common_prefix_len_long(a, b) == a.len() as u64
+    a.len() == b.len() && rt::common_prefix_len_long(a, b) == a.len() as u64
 }
 
 // std/bytes/ops.blood
-#[inline]
-pub(crate) fn holds_at(buf: &[u8], at: u64, needle: &[u8]) -> bool {
-    assert!(
-        at <= buf.len() as u64
-            && needle.len() >= 2
-            && (needle.len() as u64) <= (buf.len() as u64).wrapping_sub(at)
-    );
+/// Out-of-line single-byte wrapper for `sub.len() >= 16` so [[find_in_slice]] stays compact and
+/// skips wide-vector cleanup on short or multi-byte calls.
+#[inline(never)]
+pub(crate) fn find_byte_one(sub: &[u8], needle: u8) -> u64 {
+    rt::bytes::find_byte(sub, 0, sub.len() as u64, needle)
+}
+
+// std/bytes/ops.blood
+/// [[std.bytes.find]] for needles of length `2..=3` or `>= 9` over `sub`. Candidates are visited
+/// in strictly ascending order, so once [[should_use_two_way]] triggers, resuming
+/// with [[find_two_way]] at `cand + 1` preserves the earliest match.
+#[inline(never)]
+pub(crate) fn find_pair_slice(sub: &[u8], needle: &[u8]) -> u64 {
     let m: u64 = needle.len() as u64;
-    if m <= 3 {
-        m == 2
-            || (buf[at as usize] == needle[0]
-                && buf[at.wrapping_add(1) as usize] == needle[1]
-                && buf[at.wrapping_add(2) as usize] == needle[2])
-    } else if m <= 8 {
-        load_u32_le(buf, at) == load_u32_le(needle, 0)
-            && load_u32_le(buf, at.wrapping_add(m).wrapping_sub(4))
-                == load_u32_le(needle, m.wrapping_sub(4))
-    } else if m <= 16 {
-        load_u64_le(buf, at) == load_u64_le(needle, 0)
-            && load_u64_le(buf, at.wrapping_add(m).wrapping_sub(8))
-                == load_u64_le(needle, m.wrapping_sub(8))
+    let n: u64 = sub.len() as u64;
+    if m < 2 || n < m {
+        return n;
+    }
+    let (k1, k2) = rt::bytes::find_pair_offsets(needle);
+    if k1 >= m || k2 >= m {
+        return n;
+    }
+    let starts: u64 = n.wrapping_sub(m).wrapping_add(1);
+    let c1: u8 = needle[k1 as usize];
+    let c2: u8 = needle[k2 as usize];
+    let a = &sub[k1 as usize..k1.wrapping_add(starts) as usize];
+    let b = &sub[k2 as usize..k2.wrapping_add(starts) as usize];
+    let mut at: u64 = 0;
+    let mut rejects: u64 = 0;
+    if a.len() as u64 == starts && b.len() as u64 == starts {
+        if starts >= 128 {
+            let limit128: u64 = starts.wrapping_sub(128);
+            while at <= limit128 {
+                let (hit_at, lo, hi): (u64, u64, u64) = rt::scan_pair128(a, b, at, starts, c1, c2);
+                at = hit_at;
+                if (lo | hi) == 0 {
+                    break;
+                }
+                let mut base: u64 = if lo != 0 { at } else { at.wrapping_add(64) };
+                let mut mask: u64 = if lo != 0 { lo } else { hi };
+                let mut rest: u64 = if lo != 0 { hi } else { 0 };
+                while mask != 0 {
+                    let cand: u64 = base.wrapping_add((mask.trailing_zeros() as u64 & 63));
+                    if cand < starts {
+                        if rt::holds_at(sub, cand, needle) {
+                            return cand;
+                        }
+                        if rt::note_deep_reject(sub, cand, needle, &mut rejects) {
+                            let next: u64 = cand.wrapping_add(1);
+                            return next.wrapping_add(rt::find_two_way(
+                                &sub[next as usize..n as usize],
+                                needle,
+                            ));
+                        }
+                    }
+                    mask = rt::u64_::clear_lowest(mask);
+                    if mask == 0 {
+                        if rest == 0 {
+                            break;
+                        }
+                        mask = rest;
+                        rest = 0;
+                        base = at.wrapping_add(64);
+                    }
+                }
+                at = at.wrapping_add(128);
+            }
+        }
+        while starts.wrapping_sub(at) >= 32 {
+            let mut pm: u64 = rt::pair_eq32(a, b, at, c1, c2).bitmask() as u64;
+            while pm != 0 {
+                let cand: u64 = at.wrapping_add((pm.trailing_zeros() as u64 & 31));
+                if cand < starts {
+                    if rt::holds_at(sub, cand, needle) {
+                        return cand;
+                    }
+                    if rt::note_deep_reject(sub, cand, needle, &mut rejects) {
+                        let next: u64 = cand.wrapping_add(1);
+                        return next.wrapping_add(rt::find_two_way(
+                            &sub[next as usize..n as usize],
+                            needle,
+                        ));
+                    }
+                }
+                pm = rt::u64_::clear_lowest(pm);
+            }
+            at = at.wrapping_add(32);
+        }
+        while at < starts {
+            if a[at as usize] == c1 && b[at as usize] == c2 {
+                if rt::holds_at(sub, at, needle) {
+                    return at;
+                }
+                if rt::note_deep_reject(sub, at, needle, &mut rejects) {
+                    let next: u64 = at.wrapping_add(1);
+                    return next
+                        .wrapping_add(rt::find_two_way(&sub[next as usize..n as usize], needle));
+                }
+            }
+            at = at.wrapping_add(1);
+        }
+    }
+    n
+}
+
+// std/bytes/ops.blood
+/// [[std.bytes.find]] for `4..=8`-byte needles verified by two overlapping `u32` words. Scans
+/// 128-byte (4x32-lane) then 32-byte SIMD pair blocks with branchless low/high 64-byte hit
+/// selection. When a false positive occurs within [[PAIR_SWAP_GAP]] bytes of the start or the
+/// prior false positive (up to [[PAIR_SWAP_MAX]] times), rotates a mismatching byte into the pair
+/// while preserving distinct pair byte values: if it already equals `c1` or `c2`, only that
+/// slot's offset moves (so distinct bytes never collapse onto one, e.g. `"e   e"` onto
+/// `(' ', ' ')`); otherwise it enters `k1` and the prior `k1` shifts into `k2`.
+#[inline(never)]
+pub(crate) fn find_pair_u32(sub: &[u8], needle: &[u8]) -> u64 {
+    let m: u64 = needle.len() as u64;
+    let n: u64 = sub.len() as u64;
+    if m < 4 || m > 8 || n < m {
+        return n;
+    }
+    let (k1_0, k2_0) = rt::bytes::find_pair_offsets(needle);
+    if k1_0 >= m || k2_0 >= m {
+        return n;
+    }
+    let tail: u64 = m.wrapping_sub(4);
+    let w0: u32 = load_u32_le(needle, 0);
+    let w1: u32 = load_u32_le(needle, tail);
+    let starts: u64 = n.wrapping_sub(m).wrapping_add(1);
+    let mut k1: u64 = k1_0;
+    let mut k2: u64 = k2_0;
+    let mut c1: u8 = needle[k1_0 as usize];
+    let mut c2: u8 = needle[k2_0 as usize];
+    let mut cur: u64 = 0;
+    let mut swaps: u64 = 0;
+    loop {
+        let a = &sub[k1 as usize..k1.wrapping_add(starts) as usize];
+        let b = &sub[k2 as usize..k2.wrapping_add(starts) as usize];
+        if a.len() as u64 != starts || b.len() as u64 != starts {
+            return n;
+        }
+        let mut at: u64 = cur;
+        let mut last_fp: u64 = cur;
+        let mut swapped: bool = false;
+        if starts >= 128 {
+            let limit128: u64 = starts.wrapping_sub(128);
+            while at <= limit128 {
+                let (hit_at, lo, hi): (u64, u64, u64) = rt::scan_pair128(a, b, at, starts, c1, c2);
+                at = hit_at;
+                if (lo | hi) == 0 {
+                    break;
+                }
+                let mut base: u64 = if lo != 0 { at } else { at.wrapping_add(64) };
+                let mut mask: u64 = if lo != 0 { lo } else { hi };
+                let mut rest: u64 = if lo != 0 { hi } else { 0 };
+                while mask != 0 {
+                    let cand: u64 = base.wrapping_add((mask.trailing_zeros() as u64 & 63));
+                    if cand < starts {
+                        let d0: u32 = load_u32_le(sub, cand) ^ w0;
+                        let d1: u32 = load_u32_le(sub, cand.wrapping_add(tail)) ^ w1;
+                        if (d0 | d1) == 0 {
+                            return cand;
+                        }
+                        if swaps < rt::PAIR_SWAP_MAX
+                            && cand.wrapping_sub(last_fp) < rt::PAIR_SWAP_GAP
+                        {
+                            let k3: u64 = if d0 != 0 {
+                                d0.trailing_zeros() as u32 as u64 >> 3u64
+                            } else {
+                                tail.wrapping_add((d1.trailing_zeros() as u32 as u64 >> 3u64))
+                            };
+                            if k3 < m {
+                                let c3: u8 = rt::u32_pair_byte(w0, w1, tail, k3);
+                                if c3 == c1 {
+                                    k1 = k3;
+                                } else if c3 == c2 {
+                                    k2 = k3;
+                                } else {
+                                    k2 = k1;
+                                    c2 = c1;
+                                    k1 = k3;
+                                    c1 = c3;
+                                }
+                                cur = cand.wrapping_add(1);
+                                swaps = swaps.wrapping_add(1);
+                                swapped = true;
+                                break;
+                            }
+                        }
+                        last_fp = cand;
+                    }
+                    mask = rt::u64_::clear_lowest(mask);
+                    if mask == 0 {
+                        if rest == 0 {
+                            break;
+                        }
+                        mask = rest;
+                        rest = 0;
+                        base = at.wrapping_add(64);
+                    }
+                }
+                if swapped {
+                    break;
+                }
+                at = at.wrapping_add(128);
+            }
+        }
+        if swapped {
+            continue;
+        }
+        while starts.wrapping_sub(at) >= 32 {
+            let mut pm: u64 = rt::pair_eq32(a, b, at, c1, c2).bitmask() as u64;
+            while pm != 0 {
+                let cand: u64 = at.wrapping_add((pm.trailing_zeros() as u64 & 31));
+                if cand < starts
+                    && ((load_u32_le(sub, cand) ^ w0)
+                        | (load_u32_le(sub, cand.wrapping_add(tail)) ^ w1))
+                        == 0
+                {
+                    return cand;
+                }
+                pm = rt::u64_::clear_lowest(pm);
+            }
+            at = at.wrapping_add(32);
+        }
+        return rt::find_u32_tail(sub, at, tail, w0, w1);
+    }
+}
+
+// std/bytes/ops.blood
+/// Endpoint-filtered scan for `>= 9`-byte needles with fewer than 32 start offsets, skipping
+/// [[BYTE_RANK]] setup and checking full candidates with [[std.bytes.eq]].
+#[inline(never)]
+pub(crate) fn find_slice_short(sub: &[u8], needle: &[u8]) -> u64 {
+    let m: u64 = needle.len() as u64;
+    let n: u64 = sub.len() as u64;
+    if m < 9 || n < m {
+        return n;
+    }
+    let last: u64 = n.wrapping_sub(m);
+    let end_off: u64 = m.wrapping_sub(1);
+    let c0: u8 = needle[0];
+    let c1: u8 = needle[end_off as usize];
+    let mut at: u64 = 0;
+    while at <= last {
+        if sub[at as usize] == c0
+            && sub[at.wrapping_add(end_off) as usize] == c1
+            && rt::bytes::eq(&sub[at as usize..at.wrapping_add(m) as usize], needle)
+        {
+            return at;
+        }
+        at = at.wrapping_add(1);
+    }
+    n
+}
+
+// std/bytes/ops.blood
+/// Scalar scan for `2..=3`-byte needles when fewer than 32 start offsets fit, skipping
+/// [[BYTE_RANK]] setup and keeping [[find_in_slice]] frameless on short needles.
+#[inline(always)]
+pub(crate) fn find_tiny_short(sub: &[u8], needle: &[u8]) -> u64 {
+    let m: u64 = needle.len() as u64;
+    let n: u64 = sub.len() as u64;
+    if m < 2 || m > 3 || n < m {
+        return n;
+    }
+    let last: u64 = n.wrapping_sub(m);
+    let c0: u8 = needle[0];
+    let c1: u8 = needle[1];
+    let mut at: u64 = 0;
+    if m == 2 {
+        while at <= last {
+            if sub[at as usize] == c0 && sub[at.wrapping_add(1) as usize] == c1 {
+                return at;
+            }
+            at = at.wrapping_add(1);
+        }
     } else {
-        let mut eq_ok: bool = load_u64_le(buf, at.wrapping_add(m).wrapping_sub(8))
-            == load_u64_le(needle, m.wrapping_sub(8));
-        let mut j: u64 = 0;
-        while eq_ok && j.wrapping_add(8) <= m {
-            if load_u64_le(buf, at.wrapping_add(j)) != load_u64_le(needle, j) {
-                eq_ok = false;
+        let c2: u8 = needle[2];
+        while at <= last {
+            if sub[at as usize] == c0
+                && sub[at.wrapping_add(1) as usize] == c1
+                && sub[at.wrapping_add(2) as usize] == c2
+            {
+                return at;
             }
-            j = j.wrapping_add(8);
-        }
-        eq_ok
-    }
-}
-
-// std/bytes/ops.blood
-#[inline(always)]
-pub(crate) fn pair_eq32(a: &[u8], b: &[u8], at: u64, c1: u8, c2: u8) -> M8x32 {
-    assert!(
-        at <= a.len() as u64
-            && (a.len() as u64).wrapping_sub(at) >= 32
-            && at <= b.len() as u64
-            && (b.len() as u64).wrapping_sub(at) >= 32
-    );
-    U8x32::load(a, at as usize).eq(U8x32::splat(c1))
-        & U8x32::load(b, at as usize).eq(U8x32::splat(c2))
-}
-
-// std/bytes/ops.blood
-/// Scans 128-byte blocks of `a`/`b` (`a.len == b.len == starts`) starting at `at0` for the first
-/// block containing a `(c1, c2)` pair match, returning `(hit_at, lo, hi)` with `(lo | hi) != 0`,
-/// or `(next_at, 0, 0)` once fewer than 128 starts remain.
-#[inline(always)]
-pub(crate) fn scan_pair128(
-    a: &[u8],
-    b: &[u8],
-    at0: u64,
-    starts: u64,
-    c1: u8,
-    c2: u8,
-) -> (u64, u64, u64) {
-    let mut at: u64 = at0;
-    if a.len() as u64 == starts && b.len() as u64 == starts && starts >= 128 {
-        let limit128: u64 = starts.wrapping_sub(128);
-        while at <= limit128 {
-            let h0: M8x32 = rt::pair_eq32(a, b, at, c1, c2);
-            let h1: M8x32 = rt::pair_eq32(a, b, at.wrapping_add(32), c1, c2);
-            let h2: M8x32 = rt::pair_eq32(a, b, at.wrapping_add(64), c1, c2);
-            let h3: M8x32 = rt::pair_eq32(a, b, at.wrapping_add(96), c1, c2);
-            if ((h0 | h1) | (h2 | h3)).any() {
-                let lo: u64 = h0.bitmask() as u64 | ((h1.bitmask() as u64) << 32u64);
-                let hi: u64 = h2.bitmask() as u64 | ((h3.bitmask() as u64) << 32u64);
-                return (at, lo, hi);
-            }
-            at = at.wrapping_add(128);
+            at = at.wrapping_add(1);
         }
     }
-    (at, 0, 0)
+    n
 }
 
 // std/bytes/ops.blood
-/// Byte spacing below which a false positive triggers rotating a mismatching needle byte into
-/// the scanned pair in [[find_pair_u32]].
-pub const PAIR_SWAP_GAP: u64 = 512;
-
-// std/bytes/ops.blood
-/// Maximum false-positive pair rotations per [[find_pair_u32]] call.
-pub const PAIR_SWAP_MAX: u64 = 2;
-
-// std/bytes/ops.blood
-/// Byte `k` (`0 <= k < tail + 4`) extracted from overlapping little-endian words `w0` (`0..4`)
-/// and `w1` (`tail..tail + 4`) of a `4..=8`-byte needle.
+/// Scalar overlapping-`u32` scan over `sub[at0..]` for a `4..=8`-byte needle (`tail = m - 4`).
+/// Shared by [[find_in_slice]] when fewer than 32 starts fit and by [[find_pair_u32]]'s tail.
 #[inline]
-pub(crate) fn u32_pair_byte(w0: u32, w1: u32, tail: u64, k: u64) -> u8 {
-    if k < 4 {
-        w0.wrapping_shr(k.wrapping_mul(8) as u32) as u8
-    } else {
-        w1.wrapping_shr(k.wrapping_sub(tail).wrapping_mul(8) as u32) as u8
+pub(crate) fn find_u32_tail(sub: &[u8], at0: u64, tail: u64, w0: u32, w1: u32) -> u64 {
+    let n: u64 = sub.len() as u64;
+    if tail > 4 || n < tail.wrapping_add(4) {
+        return n;
     }
+    let span: u64 = n.wrapping_sub(tail);
+    let lo = &sub[..span as usize];
+    let hi = &sub[tail as usize..n as usize];
+    // Expose subslice lengths (like scan_pair128) so both word loads prove in bounds.
+    // Expose subslice lengths (like scan_pair128) so both word loads prove in bounds.
+    if lo.len() as u64 == span && hi.len() as u64 == span && span >= 4 {
+        let last: u64 = span.wrapping_sub(4);
+        let mut at: u64 = at0;
+        while at <= last {
+            if load_u32_le(lo, at) == w0 && load_u32_le(hi, at) == w1 {
+                return at;
+            }
+            at = at.wrapping_add(1);
+        }
+    }
+    n
 }
 
 // std/bytes/ops.blood
@@ -17985,6 +16680,99 @@ pub(crate) fn dec_b64_bulk(s: &[u8], groups: u64, dst: &mut [u8], is_std: bool) 
     q
 }
 
+// std/enc/base64.blood
+pub const B64_ENC_LUT_STD32: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::B64_ENC_LUT_STD16);
+
+// std/enc/base64.blood
+pub const B64_ENC_LUT_URL32: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::B64_ENC_LUT_URL16);
+
+// std/enc/base64.blood
+pub const B64_ENC_MASK1: [u16; 16] = [
+    0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0,
+    0xfc00, 0x0fc0, 0xfc00, 0x0fc0,
+];
+
+// std/enc/base64.blood
+pub const B64_ENC_MASK2: [u16; 16] = [
+    0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f,
+    0x03f0, 0x003f, 0x03f0, 0x003f,
+];
+
+// std/enc/base64.blood
+pub const B64_ENC_MULLO: [u16; 16] = [
+    0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100,
+    0x0010, 0x0100, 0x0010, 0x0100,
+];
+
+// std/enc/base64.blood
+pub const B64_ENC_ODD16: [bool; 16] = [
+    false, true, false, true, false, true, false, true, false, true, false, true, false, true,
+    false, true,
+];
+
+// std/enc/base64.blood
+pub const B64_ENC_SHUF32_JOIN: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::B64_ENC_SHUF16);
+
+// std/enc/base64.blood
+pub const B64_ENC_SHUF32_OFF4: [u8; 32] = [
+    5, 4, 6, 5, 8, 7, 9, 8, 11, 10, 12, 11, 14, 13, 15, 14, 1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10,
+    9, 11, 10,
+];
+
+// std/enc/base64.blood
+/// Encodes 24 pre-gathered input bytes (arranged by `shuf` into `[b1, b0, b2, b1]` per dword)
+/// into 32 ASCII base64 bytes via `u16x16` masked shift-select + `vpmullw` + `vpshufb`.
+#[inline(always)]
+pub(crate) fn enc_b64_block24(
+    v: U8x32,
+    shuf: U8x32,
+    odd: M8x16,
+    mask2: U16x16,
+    mullo: U16x16,
+    mask1: U16x16,
+    c51: U8x32,
+    c26: U8x32,
+    c13: U8x32,
+    lut: U8x32,
+) -> U8x32 {
+    let g: U16x16 = rt::u8x32_to_u16x16(v.swizzle(shuf));
+    let s6: U16x16 = (g & mask1) >> U16x16::splat(6);
+    let t1: U16x16 = odd.widen().select_u16(s6, s6 >> U16x16::splat(4));
+    let t3: U16x16 = (g & mask2) * mullo;
+    let idx: U8x32 = rt::u16x16_to_u8x32((t1 | t3) & U16x16::splat(0x3f3f));
+    let key: U8x32 = idx.lt(c26).select(c13, idx.sat_sub(c51));
+    idx + lut.swizzle(key)
+}
+
+// std/enc.blood
+/// Joins two 16-byte vectors into one 32-byte vector (`vinserti128` on AVX2).
+#[inline(always)]
+pub(crate) fn u8x16_join(lo: U8x16, hi: U8x16) -> U8x32 {
+    let a: U32x4 = rt::u8x16_to_u32x4(lo);
+    let b: U32x4 = rt::u8x16_to_u32x4(hi);
+    rt::u32x8_to_u8x32(U32x8::from_array([
+        a.to_array()[0],
+        a.to_array()[1],
+        a.to_array()[2],
+        a.to_array()[3],
+        b.to_array()[0],
+        b.to_array()[1],
+        b.to_array()[2],
+        b.to_array()[3],
+    ]))
+}
+
+// std/enc/base64.blood
+/// Combined 128-byte base64 alphabet: `Standard` at `0..64`, `Url` at `64..128` (zero stack copy).
+pub const B64_DIGITS: [u8; 128] = [
+    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
+    89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
+    115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 43, 47, 65, 66,
+    67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+    97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
+    116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 45, 95,
+];
+
 // std/enc/hex.blood
 /// Duplicated 16-byte ASCII hex lookup tables for in-lane `simd_swizzle` (`vpshufb` / `tbl`).
 pub const HEX_LUT_LOWER16: [u8; 16] = [
@@ -18217,136 +17005,6 @@ pub(crate) fn u8x16_to_u32x4(v: U8x16) -> U32x4 {
     let mut t: [u8; 16] = [0u8; 16];
     v.store(&mut t, 0);
     U32x4::load_bytes(&t, 0)
-}
-
-// std/enc/base64.blood
-/// Combined 128-byte base64 alphabet: `Standard` at `0..64`, `Url` at `64..128` (zero stack copy).
-pub const B64_DIGITS: [u8; 128] = [
-    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88,
-    89, 90, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114,
-    115, 116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 43, 47, 65, 66,
-    67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
-    97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115,
-    116, 117, 118, 119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 45, 95,
-];
-
-// std/enc/base64.blood
-/// Bulk SIMD base64 encode of `groups` 3-byte input groups into `dst`, returning groups encoded.
-/// Hoists the `prove` span guard to 1024-group (`3072 B -> 4096 B`) chunks (2x unrolled 48 -> 64 B)
-/// and hoisted `bulk16` tails using single `bi - 4` unaligned 32-byte loads after the first block.
-pub(crate) fn enc_b64_bulk(bytes: &[u8], groups: u64, dst: &mut [u8], is_std: bool) -> u64 {
-    let mut g: u64 = 0;
-    if groups >= 8 && bytes.len() >= 28 && dst.len() >= 32 {
-        let lut: U8x32 = U8x32::from_array(if is_std {
-            rt::B64_ENC_LUT_STD32
-        } else {
-            rt::B64_ENC_LUT_URL32
-        });
-        let shuf0: U8x32 = U8x32::from_array(rt::B64_ENC_SHUF32_JOIN);
-        let shuf4: U8x32 = U8x32::from_array(rt::B64_ENC_SHUF32_OFF4);
-        let odd: M8x16 = M8x16::from_array(rt::B64_ENC_ODD16);
-        let mask2: U16x16 = U16x16::from_array(rt::B64_ENC_MASK2);
-        // Callers pass `groups = len / 3 < 2^63`, so `groups >> 63 == 0`; keeps `vpmullw`.
-        // Callers pass `groups = len / 3 < 2^63`, so `groups >> 63 == 0`; keeps `vpmullw`.
-        let mullo: U16x16 =
-            U16x16::from_array(rt::B64_ENC_MULLO) + U16x16::splat((groups >> 63u64) as u16);
-        let mask1: U16x16 = U16x16::from_array(rt::B64_ENC_MASK1);
-        let c51: U8x32 = U8x32::splat(51);
-        let c26: U8x32 = U8x32::splat(26);
-        let c13: U8x32 = U8x32::splat(13);
-        let first: U8x32 = rt::u8x16_join(U8x16::load(bytes, 0), U8x16::load(bytes, 12));
-        rt::enc_b64_block24(first, shuf0, odd, mask2, mullo, mask1, c51, c26, c13, lut)
-            .store(dst, 0);
-        g = 8;
-        while g.wrapping_add(1024) <= groups {
-            let bs0: u64 = g.wrapping_mul(3).wrapping_sub(4);
-            let di0: u64 = g.wrapping_mul(4);
-            if bs0 <= bytes.len() as u64
-                && (bytes.len() as u64).wrapping_sub(bs0) >= 3080
-                && di0 <= dst.len() as u64
-                && (dst.len() as u64).wrapping_sub(di0) >= 4096
-            {
-                for c0 in 0u64..64 {
-                    let bi: u64 = bs0.wrapping_add(c0.wrapping_mul(48));
-                    let di: u64 = di0.wrapping_add(c0.wrapping_mul(64));
-                    let w28_: &[_; 56] = rt::window(bytes, bi);
-                    let v0: U8x32 = U8x32::load(w28_, 0);
-                    let v1: U8x32 = U8x32::load(w28_, 24);
-                    let o0: U8x32 = rt::enc_b64_block24(
-                        v0, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut,
-                    );
-                    let o1: U8x32 = rt::enc_b64_block24(
-                        v1, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut,
-                    );
-                    o0.store(dst, di as usize);
-                    o1.store(dst, di.wrapping_add(32) as usize);
-                }
-                g = g.wrapping_add(1024);
-            } else {
-                break;
-            }
-        }
-        while g.wrapping_add(64) <= groups {
-            let bs0: u64 = g.wrapping_mul(3).wrapping_sub(4);
-            let di0: u64 = g.wrapping_mul(4);
-            if bs0 <= bytes.len() as u64
-                && (bytes.len() as u64).wrapping_sub(bs0) >= 200
-                && di0 <= dst.len() as u64
-                && (dst.len() as u64).wrapping_sub(di0) >= 256
-            {
-                for c0 in 0u64..4 {
-                    let bi: u64 = bs0.wrapping_add(c0.wrapping_mul(48));
-                    let di: u64 = di0.wrapping_add(c0.wrapping_mul(64));
-                    let w29_: &[_; 56] = rt::window(bytes, bi);
-                    let v0: U8x32 = U8x32::load(w29_, 0);
-                    let v1: U8x32 = U8x32::load(w29_, 24);
-                    rt::enc_b64_block24(v0, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut)
-                        .store(dst, di as usize);
-                    rt::enc_b64_block24(v1, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut)
-                        .store(dst, di.wrapping_add(32) as usize);
-                }
-                g = g.wrapping_add(64);
-            } else {
-                break;
-            }
-        }
-        while g.wrapping_add(8) <= groups {
-            let bs0: u64 = g.wrapping_mul(3).wrapping_sub(4);
-            let di0: u64 = g.wrapping_mul(4);
-            if bs0 <= bytes.len() as u64
-                && (bytes.len() as u64).wrapping_sub(bs0) >= 32
-                && di0 <= dst.len() as u64
-                && (dst.len() as u64).wrapping_sub(di0) >= 32
-            {
-                let v0: U8x32 = U8x32::load(bytes, bs0 as usize);
-                rt::enc_b64_block24(v0, shuf4, odd, mask2, mullo, mask1, c51, c26, c13, lut)
-                    .store(dst, di0 as usize);
-                g = g.wrapping_add(8);
-            } else {
-                break;
-            }
-        }
-    }
-    while g.wrapping_add(4) <= groups {
-        let si: u64 = g.wrapping_mul(3);
-        let di: u64 = g.wrapping_mul(4);
-        if si <= bytes.len() as u64
-            && (bytes.len() as u64).wrapping_sub(si) >= 16
-            && di <= dst.len() as u64
-            && (dst.len() as u64).wrapping_sub(di) >= 16
-        {
-            let lut16: U8x16 = U8x16::from_array(if is_std {
-                rt::B64_ENC_LUT_STD16
-            } else {
-                rt::B64_ENC_LUT_URL16
-            });
-            rt::enc_b64_block12(U8x16::load(bytes, si as usize), lut16).store(dst, di as usize);
-            g = g.wrapping_add(4);
-        } else {
-            break;
-        }
-    }
-    g
 }
 
 // std/text.blood
@@ -18600,164 +17258,6 @@ pub(crate) const fn percent_set_index(set: PercentSet) -> u64 {
     // Mask bounds the index to 0..4 for table indexing.
     // Mask bounds the index to 0..4 for table indexing.
     index & 3
-}
-
-// std/math/trig.blood
-/// First 1216 bits (38 big-endian `u32` words) of `2/pi` after the binary point, for exact
-/// Payne-Hanek range reduction of every finite `f64` with `|x| >= 2^26` up to `f64.MAX`.
-pub const TWO_OVER_PI64: [u32; 38] = [
-    0xa2f9_836e,
-    0x4e44_1529,
-    0xfc27_57d1,
-    0xf534_ddc0,
-    0xdb62_9599,
-    0x3c43_9041,
-    0xfe51_63ab,
-    0xdebb_c561,
-    0xb724_6e3a,
-    0x424d_d2e0,
-    0x0649_2eea,
-    0x09d1_921c,
-    0xfe1d_eb1c,
-    0xb129_a73e,
-    0xe882_35f5,
-    0x2ebb_4484,
-    0xe99c_7026,
-    0xb45f_7e41,
-    0x3991_d639,
-    0x8353_39f4,
-    0x9c84_5f8b,
-    0xbdf9_283b,
-    0x1ff8_97ff,
-    0xde05_980f,
-    0xef2f_118b,
-    0x5a0a_6d1f,
-    0x6d36_7ecf,
-    0x27cb_09b7,
-    0x4f46_3f66,
-    0x9e5f_ea2d,
-    0x7527_bac7,
-    0xebe5_f17b,
-    0x3d07_39f7,
-    0x8a52_92ea,
-    0x6bfb_5fb1,
-    0x1f8d_5d08,
-    0x5603_3046,
-    0xfc7b_6bab,
-];
-
-// std/math/trig.blood
-/// 64 bits from big-endian 10-word product `prod` starting at bit `at` above LSB of `prod[9]`.
-pub(crate) fn bits_at64(prod: [u32; 10], at: u64) -> u64 {
-    let wi: u64 = at >> 5u64;
-    let s: u64 = at & 31;
-    let lo: u64 = prod[9u64.wrapping_sub(wi) as usize] as u64;
-    let mid: u64 = prod[8u64.wrapping_sub(wi) as usize] as u64;
-    if s == 0 {
-        lo | (mid << 32u64)
-    } else {
-        let hi: u64 = if wi < 8 {
-            prod[7u64.wrapping_sub(wi) as usize] as u64
-        } else {
-            0
-        };
-        lo.wrapping_shr(s as u32)
-            | mid.wrapping_shl(32u64.wrapping_sub(s) as u32)
-            | hi.wrapping_shl(64u64.wrapping_sub(s) as u32)
-    }
-}
-
-// std/math/trig.blood
-/// Converts a 128-bit unsigned fraction `(f_hi * 2^-64 + f_lo * 2^-128)` in `[0, 0.5]` to `(hi, lo)`
-/// radians by multiplying its top 78 normalized bits by `pi/2` in exact 26-bit chunks.
-pub(crate) fn frac_to_rad_hilo64(f_hi: u64, f_lo: u64) -> (f64, f64) {
-    if f_hi == 0 && f_lo == 0 {
-        return (0.0, 0.0);
-    }
-    let (lz, nhi, nlo): (u64, u64, u64) = if f_hi != 0 {
-        let z: u64 = f_hi.leading_zeros() as u64;
-        if z == 0 {
-            (0, f_hi, f_lo)
-        } else {
-            (
-                z,
-                f_hi.wrapping_shl(z as u32) | f_lo.wrapping_shr(64u64.wrapping_sub(z) as u32),
-                f_lo.wrapping_shl(z as u32),
-            )
-        }
-    } else {
-        let z2: u64 = f_lo.leading_zeros() as u64;
-        (64u64.wrapping_add(z2), f_lo.wrapping_shl(z2 as u32), 0)
-    };
-    let a: f64 = (nhi >> 38u64) as f64 * rt::pow2_64_fast(-26);
-    let b: f64 = ((nhi >> 12u64) & 0x3ff_ffff) as f64 * rt::pow2_64_fast(-52);
-    let c: f64 = (((nhi & 0xfff) << 14u64) | (nlo >> 50u64)) as f64 * rt::pow2_64_fast(-78);
-    let hi: f64 = a * rt::HALF_PI_1;
-    let (m_hi, m_lo) = rt::two_sum64(a * rt::HALF_PI_2, b * rt::HALF_PI_1);
-    let tail: f64 = m_lo + ((a * rt::HALF_PI_3 + b * rt::HALF_PI_2) + c * rt::HALF_PI_1);
-    let (s_hi, s_lo) = rt::two_sum64(hi, m_hi);
-    let (r_hi, r_lo) = rt::two_sum64(s_hi, s_lo + tail);
-    let scale: f64 = rt::pow2_64_fast((lz as i64).wrapping_neg());
-    (r_hi * scale, r_lo * scale)
-}
-
-// std/math/trig.blood
-/// Error-free `(hi, lo)` form of `x - q pi/2` for `|x| < 2^26`: keeps 106-bit precision across
-/// both high-cancellation poles and `|r|` near `pi/4`.
-pub(crate) fn reduced_hilo64(x: f64, q: i64) -> (f64, f64) {
-    let qf: f64 = q as f64;
-    let hi0: f64 = x - qf * rt::HALF_PI_1;
-    let (h1, e1) = rt::two_sum64(hi0, -qf * rt::HALF_PI_2);
-    let (h2, e2) = rt::two_sum64(h1, -qf * rt::HALF_PI_3);
-    let (h3, e3) = rt::two_sum64(h2, -qf * rt::HALF_PI_4_HI);
-    let (h4, e4) = rt::two_sum64(h3, -qf * rt::HALF_PI_4_LO);
-    rt::two_sum64(h4, ((e1 + e2) + e3) + e4)
-}
-
-// std/math/trig.blood
-/// Single-Two-Sum threshold (`2^-15`) for `h1` in `x - q * (HALF_PI_1 + HALF_PI_2)`.
-/// For `PRIMARY_LIMIT64 <= |x| < 2^26`, `1 <= |q| <= 42_722_830 < 2^26` and `x - q * HALF_PI_1` is
-/// exact by Sterbenz's lemma (`0.5 <= x / (q * HALF_PI_1) <= 2`). The remaining terms satisfy
-/// `|q * HALF_PI_3| < 2^-31`, `|q * HALF_PI_4| < 2^-60` (product rounding `< 2^-113`),
-/// `|e1| <= 2^-54`, and neglected tail `|q| * (pi/2 - sum(HALF_PI_1..4)) < 2^-115`. Hence
-/// `corr = (e1 - q * HALF_PI_3) - q * HALF_PI_4` has total error `< 2 * 2^-84 + 2^-112 < 2^-82`
-/// and `|corr| < 2^-31`. Whenever `|h1| >= 2^-15`, `|h1 + corr| > 2^-16` (`ulp(r) >= 2^-68`), so
-/// `corr`'s error is `< 2^-14 ulp(r)` and `|r - r_true| <= 0.5001 ulp(r)`. Below `2^-15`, the
-/// `@cold` helpers defer to [[reduced_hilo64]] so cancellation keeps 106-bit precision.
-pub const CW_CANCEL_LIMIT64: f64 = 3.051_757_812_5e-5;
-
-// std/math/trig.blood
-/// `pi/2` in pieces: the first three carry 27/25/25 significant bits so `q * piece` is exact
-/// for every `|q| < 2^26`, `HALF_PI_4` holds the full 53-bit residual (`0x3a94_5c06_e0e6_8948`),
-/// and `HALF_PI_4_HI` + `HALF_PI_4_LO` split that residual into an exact 25-bit high word plus tail
-/// for `(hi, lo)` Two-Sum reduction in [[reduced_hilo64]].
-pub const HALF_PI_1: f64 = 1.570_796_325_802_803;
-
-// std/math/trig.blood
-pub const HALF_PI_2: f64 = 9.920_935_739_593_517e-10;
-
-// std/math/trig.blood
-pub const HALF_PI_3: f64 = 5.721_188_709_663_575e-18;
-
-// std/math/trig.blood
-pub const HALF_PI_4: f64 = 1.644_625_693_632_425_8e-26;
-
-// std/math/trig.blood
-/// The nearest whole number of quarter turns to `x` (halves away from zero), far inside `i64` for
-/// `|x| < 2^26`.
-pub(crate) fn quadrant64(x: f64) -> i64 {
-    let y: f64 = x * 0.636_619_772_367_581_4;
-    (if y < 0.0 { y - 0.5 } else { y + 0.5 }) as i64
-}
-
-// std/math.blood
-// Error-free arithmetic and bit primitives every family here builds on.
-/// Error-free Knuth Two-Sum: `a + b == s + e` with `s = fl(a + b)` for all finite `a, b`.
-#[inline]
-pub(crate) fn two_sum64(a: f64, b: f64) -> (f64, f64) {
-    let s: f64 = a + b;
-    let v: f64 = s - a;
-    (s, (a - (s - v)) + (b - v))
 }
 
 // std/sys/host/dirs.blood
@@ -19024,6 +17524,137 @@ pub(crate) fn unescape_body_buf(
     )
 }
 
+// std/json/parse.blood
+/// Shared tokenizer for `bytes[at..]` after whitespace. Leaves `at` at the token start on
+/// `Other` or `End` (at EOF when no token starts). Under `TruncMode.AsEnd`, a valid unfinished
+/// prefix under `surrogates` reports `End`, while a closed string remains `Str` even if it holds
+/// an unpaired surrogate.
+#[inline(always)]
+pub(crate) fn lex_token_with(
+    bytes: &[u8],
+    at: &mut u64,
+    delim: ScalarDelim,
+    surrogates: Surrogates,
+    mode: TruncMode,
+) -> rt::json::Token {
+    let i = rt::json::skip_ws(bytes, *at);
+    *at = i;
+    let n = bytes.len() as u64;
+    if i >= n {
+        return rt::json::Token::End;
+    }
+    let c = bytes[i as usize];
+    if c == b'{' {
+        *at = i.wrapping_add(1);
+        rt::json::Token::Open
+    } else if c == b'}' {
+        *at = i.wrapping_add(1);
+        rt::json::Token::Close
+    } else if c == b'[' {
+        *at = i.wrapping_add(1);
+        rt::json::Token::OpenList
+    } else if c == b']' {
+        *at = i.wrapping_add(1);
+        rt::json::Token::CloseList
+    } else if c == b',' {
+        *at = i.wrapping_add(1);
+        rt::json::Token::Comma
+    } else if c == b':' {
+        *at = i.wrapping_add(1);
+        rt::json::Token::Colon
+    } else if c == b'"' {
+        match mode {
+            TruncMode::Raw => {
+                let end = rt::lex_str_end(bytes, i);
+                if end == i {
+                    rt::json::Token::Other
+                } else {
+                    *at = end;
+                    rt::json::Token::Str
+                }
+            }
+            TruncMode::AsEnd => match rt::scan_string_status(bytes, i, surrogates) {
+                ScanOutcome::Complete(end) => {
+                    *at = end;
+                    rt::json::Token::Str
+                }
+                ScanOutcome::Incomplete => rt::json::Token::End,
+                ScanOutcome::Invalid => {
+                    if matches!(surrogates, Surrogates::Reject) {
+                        let end = rt::lex_str_end(bytes, i);
+                        if end != i {
+                            *at = end;
+                            rt::json::Token::Str
+                        } else {
+                            rt::json::Token::Other
+                        }
+                    } else {
+                        rt::json::Token::Other
+                    }
+                }
+            },
+        }
+    } else if c == b'-' || rt::is_ascii_digit_fast(c) {
+        match rt::scan_number_core(bytes, i) {
+            ScanOutcome::Complete(end) => {
+                if rt::json_at_scalar_end(bytes, end, delim) {
+                    *at = end;
+                    rt::json::Token::Number
+                } else {
+                    rt::json::Token::Other
+                }
+            }
+            ScanOutcome::Incomplete => {
+                if matches!(mode, TruncMode::AsEnd) {
+                    rt::json::Token::End
+                } else {
+                    rt::json::Token::Other
+                }
+            }
+            ScanOutcome::Invalid => rt::json::Token::Other,
+        }
+    } else if c == b't' {
+        if rt::match_true_raw(bytes, i) && rt::json_at_scalar_end(bytes, i.wrapping_add(4), delim) {
+            *at = i.wrapping_add(4);
+            rt::json::Token::True
+        } else if matches!(mode, TruncMode::AsEnd)
+            && n.wrapping_sub(i) < 4
+            && rt::matches_u32_prefix(bytes, i, rt::TRUE_WORD)
+        {
+            rt::json::Token::End
+        } else {
+            rt::json::Token::Other
+        }
+    } else if c == b'f' {
+        if rt::match_false_raw(bytes, i) && rt::json_at_scalar_end(bytes, i.wrapping_add(5), delim)
+        {
+            *at = i.wrapping_add(5);
+            rt::json::Token::False
+        } else if matches!(mode, TruncMode::AsEnd)
+            && n.wrapping_sub(i) < 5
+            && rt::matches_u32_prefix(bytes, i.wrapping_add(1), rt::FALSE_TAIL_WORD)
+        {
+            rt::json::Token::End
+        } else {
+            rt::json::Token::Other
+        }
+    } else if c == b'n' {
+        if rt::match_null_raw(bytes, i) && rt::json_at_scalar_end(bytes, i.wrapping_add(4), delim) {
+            *at = i.wrapping_add(4);
+            rt::json::Token::Null
+        } else if matches!(mode, TruncMode::AsEnd)
+            && n.wrapping_sub(i) < 4
+            && rt::matches_u32_prefix(bytes, i, rt::NULL_WORD)
+        {
+            rt::json::Token::End
+        } else {
+            rt::json::Token::Other
+        }
+    } else {
+        rt::json::Token::Other
+    }
+}
+
 // std/json/emit.blood
 #[inline]
 pub(crate) fn find_escape_with(bytes: &[u8], from: u64, options: PutStrOptions) -> u64 {
@@ -19210,26 +17841,143 @@ pub(crate) fn escaped_byte_len(c: u8) -> u64 {
 }
 
 // std/json/derive_runtime.blood
-/// Reads the next `(slot, from, to)` entry written by [[json_derive_table_push]], advancing `pos`
-/// to the start of the following entry.
+/// Reads the `(slot, from, len)` entry at `pos` written by [[json_derive_table_push]]; `from + len`
+/// is the start of the following entry.
 #[inline]
-pub(crate) fn json_derive_table_next(table: &[u8], pos: &mut u64) -> Option<(u64, u64, u64)> {
+pub(crate) fn json_derive_table_entry(table: &[u8], pos: u64) -> Option<(u64, u64, u64)> {
     let total = table.len() as u64;
-    if *pos >= total {
+    if total < 2 || pos > total.wrapping_sub(2) {
         return None;
     }
-    let len = rt::json_derive_table_read_u64(table, pos);
-    if *pos >= total {
+    let len_byte = table[pos as usize];
+    let slot_byte = table[pos.wrapping_add(1) as usize];
+    let mut len = len_byte as u64;
+    let mut slot = slot_byte as u64;
+    let mut from = pos.wrapping_add(2);
+    if (len_byte | slot_byte) >= 64 {
+        let (wide_len, after_len) = rt::json_derive_table_read_u64(table, pos);
+        if after_len >= total {
+            return None;
+        }
+        let (wide_slot, after_slot) = rt::json_derive_table_read_u64(table, after_len);
+        len = wide_len;
+        slot = wide_slot;
+        from = after_slot;
+    }
+    if len > total.wrapping_sub(from) {
         return None;
     }
-    let slot = rt::json_derive_table_read_u64(table, pos);
-    if len > total.wrapping_sub(*pos) {
+    Some((slot, from, len))
+}
+
+// std/json/derive_runtime.blood
+/// Returns `(log2_cap, entries_start)` when `table` has a valid header and room for at least one
+/// 2-byte entry, or `.None` when empty, truncated, or malformed. `log2_cap == 0` marks an
+/// unindexed table whose entries start at byte 1.
+#[inline]
+pub(crate) fn json_derive_table_header(table: &[u8]) -> Option<(u8, u64)> {
+    let total = table.len() as u64;
+    if total < 3 {
         return None;
     }
-    let from = *pos;
-    let to = (*pos).wrapping_add(len);
-    *pos = to;
-    Some((slot, from, to))
+    let log2_cap = table[0];
+    if log2_cap == 0 {
+        return Some((0, 1));
+    }
+    if log2_cap > rt::JSON_DERIVE_INDEX_MAX_LOG2 {
+        return None;
+    }
+    let entries_start =
+        1u64.wrapping_add(1u64.wrapping_shl((log2_cap as u64).wrapping_add(1) as u32));
+    if entries_start > total.wrapping_sub(2) {
+        return None;
+    }
+    Some((log2_cap, entries_start))
+}
+
+// std/json.blood
+/// A token writes its punctuation or literal (`Str` as `""`, `Number` as `0`, the rest as
+/// `null`) and reads one token; derived code reads records through it.
+impl rt::Json for rt::json::Token {
+    fn to_json(&self, out: &mut [u8], at: &mut u64) {
+        let text: &str = match *self {
+            rt::json::Token::Open => "{",
+            rt::json::Token::Close => "}",
+            rt::json::Token::OpenList => "[",
+            rt::json::Token::CloseList => "]",
+            rt::json::Token::Comma => ",",
+            rt::json::Token::Colon => ":",
+            rt::json::Token::Str => "\"\"",
+            rt::json::Token::Number => "0",
+            rt::json::Token::True => "true",
+            rt::json::Token::False => "false",
+            rt::json::Token::Null
+            | rt::json::Token::End
+            | rt::json::Token::Missing
+            | rt::json::Token::Other => "null",
+        };
+        rt::json::put(out, at, text);
+    }
+    fn from_json(bytes: &[u8], at: &mut u64) -> Result<rt::json::Token, Bad> {
+        let t = rt::lex_token_with(
+            bytes,
+            at,
+            ScalarDelim::InContainer,
+            Surrogates::Replace,
+            TruncMode::AsEnd,
+        );
+        if matches!(t, rt::json::Token::End | rt::json::Token::Other) {
+            return Err(Bad {
+                at: *at,
+                field: None,
+                expected: Str::lit("a JSON value"),
+                found: t,
+            });
+        }
+        Ok(t)
+    }
+    fn from_json_at(bytes: &[u8], at: &mut u64, _depth: u64) -> Result<rt::json::Token, Bad> {
+        <rt::json::Token as rt::Json>::from_json(bytes, at)
+    }
+    fn absent() -> Result<rt::json::Token, Bad> {
+        Err(Bad {
+            at: 0,
+            field: None,
+            expected: Str::lit("Token"),
+            found: rt::json::Token::Missing,
+        })
+    }
+}
+
+// std/json.blood
+#[inline]
+pub(crate) fn lex_punct_token(bytes: &[u8], at: &mut u64) -> Result<rt::json::Token, Bad> {
+    let t = rt::json::lex(bytes, at);
+    if matches!(t, rt::json::Token::End | rt::json::Token::Other) {
+        return Err(Bad {
+            at: *at,
+            field: None,
+            expected: Str::lit("a JSON value"),
+            found: t,
+        });
+    }
+    Ok(t)
+}
+
+// std/json/derive_runtime.blood
+/// O(1) bucket hash packing the first, middle, and last bytes with the low 40 bits of `key.len()`
+/// and mixing via [[swar_mix]]; callers still verify full byte equality on each probe.
+#[inline]
+pub(crate) fn json_derive_table_hash(key: &[u8]) -> u64 {
+    let n = key.len() as u64;
+    if n == 0 {
+        return 0;
+    }
+    let packed = key[0] as u64
+        | ((key[(n >> 1) as usize] as u64) << 8)
+        | ((key[n.wrapping_sub(1) as usize] as u64) << 16)
+        | (n << 24);
+    rt::swar_mix(packed)
 }
 
 // std/json/parse.blood
@@ -20832,6 +19580,7 @@ pub(crate) fn rm_clear_dir_fd_bytes(
                     if code == libc::ENOENT {
                         None
                     } else {
+                        rel.push(child.to_vec());
                         return Err(Errno { code });
                     }
                 }
@@ -20853,7 +19602,7 @@ pub(crate) fn rm_clear_dir_fd_bytes(
                 hit_emfile,
             )? {
                 RmByteEntry::Done => {}
-                RmByteEntry::NotDir => rt::unlink_at_bytes_ok(sub, child, 0)?,
+                RmByteEntry::NotDir => rt::unlink_at_bytes_ok(sub, child, 0, rel)?,
                 RmByteEntry::Deferred => {
                     deferred = true;
                 }
@@ -20879,12 +19628,16 @@ pub(crate) fn rm_clear_dir_fd_bytes(
                     sub, child, open_depth, hint, dent_buf, rel, deep, hit_emfile,
                 )? {
                     RmByteEntry::Done => {}
-                    RmByteEntry::NotDir => return Err(Errno { code }),
+                    RmByteEntry::NotDir => {
+                        rel.push(child.to_vec());
+                        return Err(Errno { code });
+                    }
                     RmByteEntry::Deferred => {
                         deferred = true;
                     }
                 }
             } else if code != 0 && code != libc::ENOENT {
+                rel.push(child.to_vec());
                 return Err(Errno { code });
             }
         }
@@ -20919,12 +19672,17 @@ pub(crate) fn rm_drain_deferred_bytes_borrowed(
         let mut opened: bool = false;
         let mut sub_deep: Vec<Vec<Vec<u8>>> = Vec::new();
         let mut more: bool = false;
+        let mut failed_len: u64 = 0;
         let err: i32 = match 'try_3: {
-            let adir: DirFd =
-                match rt::open_dir_chain_borrowed(parent, &anchor, anchor.len() as u64) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_3 Err(e),
-                };
+            let adir: DirFd = match rt::open_dir_chain_borrowed(
+                parent,
+                &anchor,
+                anchor.len() as u64,
+                &mut failed_len,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
             opened = true;
             let mut rel: Vec<Vec<u8>> = rt::clone_byte_segs(&anchor);
             let mut hit_emfile: bool = false;
@@ -20955,7 +19713,7 @@ pub(crate) fn rm_drain_deferred_bytes_borrowed(
                     work.push(sd);
                 }
             } else {
-                rt::rmdir_chain_borrowed(parent, &anchor)?;
+                rt::rmdir_chain_borrowed(parent, &anchor, &mut failed_len)?;
             }
         } else if !opened && err == libc::ENOENT {
         } else {
@@ -21093,142 +19851,53 @@ pub(crate) fn ep_update_io(arch: CpuArch, ep: i32, fd: i32, add: Option<(u32, u6
             );
         }
         let rest = mask & !rt::os::EPOLLOUT;
-        return rt::os::ep_ctl(
-            ep,
-            rt::os::EPOLL_CTL_MOD,
-            fd,
-            rt::os::ep_entry_for(arch, rest, data),
-        );
+        let udata = rt::os::ep_tag_udata(data);
+        return rt::os::ep_arm_for(arch, ep, rt::os::EPOLL_CTL_MOD, fd, rest, udata);
     }
     if matches!(add, None) { 0 } else { libc::ENOENT }
+}
+
+// std/os/poll.blood
+/// Queries the host CPU directly from the OS (`GetNativeSystemInfo` on Windows, `uname(2)` on
+/// POSIX) into a stack buffer without consulting `getenv("OS")`, returning `1` (x86_64),
+/// `2` (aarch64), or `0` (unknown/unavailable). Lives in `std.rt` so runtime callers stay
+/// step-uncounted while sharing one probe with [[std.os.host_arch_raw]].
+pub(crate) fn uname_arch_word() -> u64 {
+    {
+        let mut name = UtsName { bytes: [0u8; 1536] };
+        let rc = rt::raw::os::uname_sys::uname(&mut name);
+        if rc < 0 {
+            return 0;
+        }
+        rt::uts_arch_word(name)
+    }
 }
 
 // std/sys/fs/os.blood
 pub const F_PEOFPOSMODE: u64 = 3;
 
-// std/sys/fs/stat.blood
-/// Appends the entries of the directory open as `raw` to `out` with `getdents64` (Linux) or
-/// `getdirentries` (Darwin), skipping `.` and `..` and sending each non-UTF-8 name to `invalid`
-/// as its raw bytes: `0`, or the `errno` it failed with.
-pub(crate) fn read_dir_bulk_raw(
-    raw: i32,
-    _path: &str,
-    unknown: UnknownEntry,
-    out: &mut Vec<DirEntry>,
-    invalid: &mut Vec<Vec<u8>>,
-) -> i32 {
-    {
-        let buf = &mut rt::filled::<u8>(0, 32768)[..];
-        let mut base: DirSeek = DirSeek { pos: 0 };
-        loop {
-            let got: Attempt<i64> = match 'try_2: {
-                Ok({
-                    Attempt::Done(if cfg!(target_os = "linux") {
-                        match rt::os::getdents64(raw, buf) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_2 Err(e),
-                        }
-                    } else if cfg!(target_os = "macos") {
-                        match rt::raw::sys::fs_sys::getdirentries(raw, buf, &mut base) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_2 Err(e),
-                        }
-                    } else {
-                        break 'try_2 Err(Errno { code: libc::ENOSYS });
-                    })
-                })
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => rt::os::interrupted(code),
-            };
-            match got {
-                Attempt::Err(code) => break code,
-                Attempt::Again => continue,
-                Attempt::Done(n) => {
-                    if n <= 0 {
-                        break 0;
-                    }
-                    let code: i32 = rt::push_packed(raw, buf, n as u64, unknown, out, invalid);
-                    if code != 0 {
-                        break code;
-                    } else {
-                        continue;
+// std/os/poll.blood
+/// Whether the bytes at `at` in `name` begin with one of `names`. Lives in `std.rt` so the
+/// first futex probe on a thread shares this single reader without entering step-counted code
+/// (`std.text.byte` is `@intrinsic("str_byte")`).
+pub(crate) fn uts_named(name: UtsName, at: u64, names: &[&str; 2]) -> bool {
+    for k in 0..names.len() as u64 {
+        let nlen = names[k as usize].len() as u64;
+        if at + nlen <= name.bytes.len() as u64 {
+            let same = 'find_2: {
+                for i in 0..nlen {
+                    if name.bytes[(at + i) as usize] != names[k as usize].as_bytes()[i as usize] {
+                        break 'find_2 false;
                     }
                 }
-            }
-        }
-    }
-}
-
-// std/sys/fs/tree.blood
-/// Keep the root open while the descriptor-relative walker drains each subtree. A deferred
-/// descent starts from this descriptor even if the supplied path now names another directory.
-pub(crate) fn remove_root_entry(
-    dir: &DirFd,
-    name: &[u8],
-    kind: FileKind,
-    scratch: &mut Bytes,
-) -> Result<(), Errno> {
-    let code = if matches!(kind, FileKind::Dir) {
-        0i32
-    } else {
-        let err = match 'try_1: {
-            match dir.unlink_at_bytes(name, 0) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
+                true
             };
-            Ok(0i32)
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
-        if err == 0 || err == libc::ENOENT {
-            return Ok(());
-        }
-        if err != libc::EPERM && err != libc::EISDIR {
-            return Err(Errno { code: err });
-        }
-        err
-    };
-    let hint = if code == libc::EPERM {
-        RmDirHint::ProbeDir
-    } else {
-        RmDirHint::KnownDir
-    };
-    let mut rel: Vec<Vec<u8>> = Vec::new();
-    let mut deep: Vec<Vec<Vec<u8>>> = Vec::new();
-    let mut hit_emfile = false;
-    match rt::rm_dir_entry_at_bytes(
-        dir,
-        name,
-        1,
-        hint,
-        scratch,
-        &mut rel,
-        &mut deep,
-        &mut hit_emfile,
-    )? {
-        RmByteEntry::Done => Ok(()),
-        RmByteEntry::NotDir => {
-            if code != 0 {
-                return Err(Errno { code });
+            if same {
+                return true;
             }
-            rt::unlink_at_bytes_ok(dir, name, 0)
         }
-        RmByteEntry::Deferred => rt::drain_root_entry(dir, name, scratch, deep),
     }
-}
-
-// std/sys/fs/tree.blood
-/// Validate `path` for `flavor` without resolving anything (including a symlink before "..").
-/// Never pass trailing separators to O_NOFOLLOW: the kernel would first follow a final link. On
-/// Windows, incomplete prefixes and non-verbatim non-'.' / non-'..' components ending in ASCII
-/// '.' or ' ' also fail EINVAL because Win32 strips trailing dots/spaces before opening targets.
-pub fn remove_tree_target_in(flavor: PathFlavor, path: &str) -> Result<Str, Errno> {
-    match rt::classify_remove_path_in(flavor, path) {
-        RemovePathKind::Valid => Ok(rt::path::trim_dir_in(flavor, path)),
-        RemovePathKind::Empty | RemovePathKind::Invalid => Err(Errno { code: libc::EINVAL }),
-    }
+    false
 }
 
 // std/sys/fs/os.blood
@@ -21401,7 +20070,7 @@ impl rt::Json for EpochRecord {
                                 v0,
                                 v1,
                                 v13,
-                                b"\x05\0epoch\x05\x01owner\x08\x02since_ns\x05\x03state",
+                                b"\0\x05\0epoch\x05\x01owner\x08\x02since_ns\x05\x03state",
                                 &mut v14,
                             ) {
                                 Ok(v) => v,
@@ -21478,7 +20147,7 @@ impl rt::Json for EpochRecord {
                         v10 = (15 ^ v9 & 15).trailing_zeros() as u64;
                         break 'try_1 Err(rt::json_derive_bad_missing(
                             v3,
-                            b"\x03\0u64\x03\x01str\x03\x02u64\n\x03EpochState",
+                            b"\0\x03\0u64\x03\x01str\x03\x02u64\n\x03EpochState",
                             v10,
                         ));
                     }
@@ -21491,7 +20160,7 @@ impl rt::Json for EpochRecord {
                 Some(v12) => {
                     return Err(rt::json_derive_bad_in_slot(
                         v12,
-                        b"\x05\0epoch\x05\x01owner\x08\x02since_ns\x05\x03state",
+                        b"\0\x05\0epoch\x05\x01owner\x08\x02since_ns\x05\x03state",
                         v10,
                     ));
                 }
@@ -22028,6 +20697,7 @@ pub(crate) fn simfs_apply_barrier(fs: &mut SimFs, b: &SimBarrier) {
     } else if b.id != 0 {
         fs.synced.insert(b.id, rt::clone_vec(&b.bytes));
         rt::simfs_store_aliases(&mut fs.disk.files, &fs.disk_ino, b.id, &b.bytes);
+        rt::sim::simfs_forget_dirty(fs, b.id);
         rt::simfs_apply_disk_mtime(fs, b.id, b.mtime);
     }
 }
@@ -22081,6 +20751,7 @@ pub(crate) fn simfs_store(fs: &mut SimFs, id: u64, bytes: Vec<u8>) {
     rt::simfs_store_aliases_view(&mut fs.live.files, &fs.ino, id, &bytes);
     fs.files_by_id.insert(id, bytes);
     let _ = fs.diverged_inodes.remove(&id);
+    rt::sim::simfs_forget_dirty(fs, id);
 }
 
 // std/sim/fs.blood
@@ -22105,6 +20776,20 @@ pub(crate) fn simfs_path_on_disk_id(fs: &SimFs, p: &str, id: u64, is_link: bool)
 pub(crate) fn simfs_move_ino(fs: &mut SimFs, from: &str, to: &str) {
     if let Some(id) = fs.ino.shift_remove(from) {
         let _ = fs.ino.insert(rt::owned(&to), id);
+    }
+}
+
+// std/sim/fs.blood
+/// Dirty delta produced by writing `take` bytes at `at` over a file of length `old_len`.
+pub(crate) fn simfs_dirty_write(old_len: u64, at: u64, take: u64) -> SimSyncDirty {
+    if take == 0 && at <= old_len {
+        return SimSyncDirty::Clean;
+    }
+    let end = at + take;
+    if end > old_len {
+        SimSyncDirty::From(rt::simfs_min(at, old_len))
+    } else {
+        SimSyncDirty::Range { lo: at, hi: end }
     }
 }
 
@@ -22466,6 +21151,16 @@ pub(crate) fn simfs_touches(fs: &SimFs, r: &SimRename, dir: &str) -> bool {
         }
     }
     false
+}
+
+// std/sim/fs.blood
+/// Dirty delta produced by resizing a file from `old_len` to `new_len`.
+pub(crate) fn simfs_dirty_truncate(old_len: u64, new_len: u64) -> SimSyncDirty {
+    if new_len == old_len {
+        SimSyncDirty::Clean
+    } else {
+        SimSyncDirty::From(rt::simfs_min(old_len, new_len))
+    }
 }
 
 // std/sim/fs.blood
@@ -23510,6 +22205,21 @@ pub(crate) fn radix_try_stack<T: RadixWord + Copy>(xs: &mut [T]) -> bool {
     }
 }
 
+// std/sys/env.blood
+pub(crate) fn env_find_bad_key_byte(key: &[u8]) -> Option<u64> {
+    if key.is_empty() {
+        return Some(0);
+    }
+    rt::bytes::find_any2(key, 0, b'=')
+}
+
+// std/sys/env.blood
+pub(crate) fn env_find_nul_byte(value: &[u8]) -> Option<u64> {
+    let n = value.len() as u64;
+    let at = rt::bytes::find_byte(value, 0, n, 0);
+    if at < n { Some(at) } else { None }
+}
+
 // std/sys/process/capture/drain.blood
 /// Destroys `child`'s action set once, when this run made one, and re-zeroes the words either way
 /// so a later close never frees stale bytes. A set whose `actions_init` failed is never destroyed:
@@ -23754,7 +22464,9 @@ pub(crate) fn batch_window(
     mut on_done: impl FnMut(&BatchProgress, &Output) -> bool,
     mut launch: impl FnMut(&Command, SigSet) -> Result<Child, IoError>,
 ) -> Result<Vec<BytesOutput>, IoError> {
-    let limit: u64 = if width < 1 { 1 } else { width };
+    let nofile: u64 = { rt::os::nofile_soft_limit() };
+    let limit: u64 = rt::batch_limit_for(width, nofile);
+    let mut fd_wait: bool = false;
     progress.total = cmds.len() as u64;
     let blank: BytesOutput = BytesOutput {
         status: Exit::Unknown,
@@ -23791,6 +22503,7 @@ pub(crate) fn batch_window(
                 &mut launch,
                 prior,
                 progress.stopped_early,
+                &mut fd_wait,
                 &mut next,
                 &mut idle_us,
                 &mut active,
@@ -23914,6 +22627,143 @@ pub(crate) fn env_map_os_words_for(env: &EnvMap, fold_first_wins: bool) -> Vec<S
     out
 }
 
+// std/sys/process/linux_chdir.blood
+pub(crate) fn linux_has_addchdir() -> bool {
+    rt::linux_addchdir_fp() != 0
+}
+
+// std/sys/process/spawn.blood
+/// Runs [[spawn_child]] with an explicit working-directory launch mode so Linux fallback tests can
+/// exercise the `fork` + `chdir` + `execve` branch on hosts that also provide `addchdir_np`.
+pub(crate) fn spawn_child_with_mode(
+    child: &mut Child,
+    cmd: &Command,
+    stdin_mode: SpawnStdin,
+    group: SpawnGroup,
+    cwd_mode: SpawnCwdMode,
+) -> Result<(), IoError> {
+    let share_file: bool = rt::is_file(&cmd.stdout) && cmd.stdout == cmd.stderr;
+    let opened_out = rt::open_stream_file_notrunc(&mut child.out, &cmd.stdout)?;
+    let opened_err = if share_file {
+        false
+    } else {
+        rt::open_stream_file_notrunc(&mut child.err, &cmd.stderr)?
+    };
+    if rt::is_capture(&cmd.stdout) {
+        rt::pipe_into(&mut child.out, &cmd.program)?;
+    }
+    if rt::is_capture(&cmd.stderr) {
+        rt::pipe_into(&mut child.err, &cmd.program)?;
+    }
+    let use_linux_fork_cwd = matches!(cwd_mode, SpawnCwdMode::LinuxFork);
+    let fork_fds = rt::linux_fork_fds_closed();
+    let mut fork_fds_scope = Scoped::new(fork_fds, rt::linux_fork_fds_close);
+    let fork_fds = &mut *fork_fds_scope;
+    if use_linux_fork_cwd {
+        let stderr_mode: ForkStderr = if share_file || matches!(cmd.stderr, Stream::MergeStdout) {
+            ForkStderr::MergeStdout
+        } else {
+            ForkStderr::Separate
+        };
+        match rt::linux_prepare_fork_fds(fork_fds, *child, cmd, stdin_mode, stderr_mode) {
+            Ok(()) => {}
+            Err(Errno { code }) => return Err(rt::sys::io_of(code, &cmd.program)),
+        };
+    } else {
+        let init: i32 = rt::raw::sys::proc_sys::actions_init(&mut child.actions);
+        if init != 0 {
+            return Err(rt::sys::io_of(init, &cmd.program));
+        }
+        child.actions_live = true;
+        let in_rc: i32 = match stdin_mode {
+            SpawnStdin::Inherit => 0,
+            SpawnStdin::Null => rt::raw::sys::proc_sys::actions_open(
+                &mut child.actions,
+                0,
+                "/dev/null",
+                rt::os::O_RDONLY,
+                0,
+            ),
+            SpawnStdin::Pipe(raw) => {
+                rt::raw::sys::proc_sys::actions_dup(&mut child.actions, raw, 0)
+            }
+        };
+        if in_rc != 0 {
+            return Err(rt::sys::io_of(in_rc, &cmd.program));
+        }
+        let out_rc: i32 = rt::stream_action(child, &cmd.stdout, 1);
+        if out_rc != 0 {
+            return Err(rt::sys::io_of(
+                out_rc,
+                &rt::named_stream(&cmd.stdout, &cmd.program),
+            ));
+        }
+        let err_rc: i32 = if share_file || matches!(cmd.stderr, Stream::MergeStdout) {
+            rt::raw::sys::proc_sys::actions_dup(&mut child.actions, 1, 2)
+        } else {
+            rt::stream_action(child, &cmd.stderr, 2)
+        };
+        if err_rc != 0 {
+            return Err(rt::sys::io_of(
+                err_rc,
+                &rt::named_stream(&cmd.stderr, &cmd.program),
+            ));
+        }
+        // Add `chdir` after stream opens so relative `Stream.File` paths open against the caller's
+        // working directory (matching `open_stream_file_notrunc` and `std.sys.Stream`).
+        // Add `chdir` after stream opens so relative `Stream.File` paths open against the caller's
+        // working directory (matching `open_stream_file_notrunc` and `std.sys.Stream`).
+        if !cmd.cwd.is_empty() {
+            let cd: i32 = rt::sys::actions_dir(&mut child.actions, &cmd.cwd);
+            if cd != 0 {
+                return Err(rt::sys::io_of(cd, &cmd.program));
+            }
+        }
+    }
+    let mut pid: SpawnPid = SpawnPid { value: 0 };
+    let mut argv: Vec<Str> = Vec::with_capacity(cmd.args.len() + 1);
+    argv.push(cmd.program.clone());
+    for i in 0..cmd.args.len() as u64 {
+        argv.push(cmd.args[i as usize].clone());
+    }
+    let envp: Vec<Str> = match &cmd.env {
+        Some(value) => rt::clone_vec(value),
+        None => rt::inherited_env_without_profile_stats(),
+    };
+    if opened_out {
+        rt::truncate_regular_stream(child.out, &cmd.stdout)?;
+    }
+    if opened_err {
+        rt::truncate_regular_stream(child.err, &cmd.stderr)?;
+    }
+    let rc: i32 = if use_linux_fork_cwd {
+        rt::linux_fork_exec_prepared(&mut pid, fork_fds, cmd, group, &argv, &envp)
+    } else {
+        let actions: SpawnActions = child.actions;
+        let spawned_rc: i32 = rt::spawn_in(&mut pid, &cmd.program, actions, group, &argv, &envp);
+        rt::close_actions(child);
+        spawned_rc
+    };
+    if rc != 0 {
+        return Err(rt::sys::io_of(rc, &cmd.program));
+    }
+    child.phase = ChildPhase::Spawned(pid);
+    child.grouped = rt::spawn_group_is_grouped(group);
+    rt::close_write(&mut child.out);
+    rt::close_write(&mut child.err);
+    Ok(())
+}
+
+// std/sys/process/capture/io_helpers.blood
+pub(crate) fn io_abort_posix(poller: &mut Vec<Poller>, stdin: &mut PipeEnds, child: &mut Child) {
+    rt::pipe_close_poller_quiet(poller);
+    rt::close_write(stdin);
+    rt::close_read(stdin);
+    child.budget.limit_ns = 0;
+    rt::kill_child_phase(child);
+    let _ = rt::abandon(child);
+}
+
 // std/sys/process/spawn.blood
 /// A raw descriptor as one pipe end: `Open`, or `Closed` for the `-1` none, the door the C-ABI
 /// `PipePair` crosses through.
@@ -23956,517 +22806,6 @@ pub(crate) fn lift_above_stdio(raw: i32) -> Result<i32, Errno> {
     Ok(moved)
 }
 
-// std/sys/process/spawn.blood
-pub(crate) fn inherited_env_without_profile_stats() -> Vec<Str> {
-    rt::read_inherited_env(true)
-}
-
-// std/sys/process/linux_chdir.blood
-/// Spawns `cmd` inside `cmd.cwd` on Linux using `fork` + `chdir` + `execve` when
-/// `posix_spawn_file_actions_addchdir_np` is unavailable. Returns `0` (writing `pid`) or an errno.
-pub(crate) fn linux_fork_exec_in_dir(
-    pid: &mut SpawnPid,
-    child: Child,
-    cmd: &Command,
-    stdin_mode: SpawnStdin,
-    share_file: bool,
-    group: SpawnGroup,
-    argv: &Vec<Str>,
-    envp: &Vec<Str>,
-) -> i32 {
-    if !cfg!(target_os = "linux") {
-        return libc::ENOSYS;
-    }
-    if cmd.program.is_empty() {
-        return libc::ENOENT;
-    }
-    let need_null_rd: bool = matches!(stdin_mode, SpawnStdin::Null);
-    let merge_err: bool = share_file || matches!(cmd.stderr, Stream::MergeStdout);
-    let need_null_out: bool = matches!(cmd.stdout, Stream::Null);
-    let need_null_err: bool = !merge_err && matches!(cmd.stderr, Stream::Null);
-    let mut null_rd: i32 = -1;
-    let mut null_out: i32 = -1;
-    let mut null_err: i32 = -1;
-    let mut err_pair: PipePair = PipePair {
-        read: -1,
-        write: -1,
-    };
-    let end_1__ = 'defer_1: {
-        if need_null_rd {
-            null_rd = match rt::fork_open_devnull(rt::os::O_RDONLY) {
-                Ok(v) => v,
-                Err(Errno { code }) => break 'defer_1 code,
-            };
-        }
-        if need_null_out {
-            null_out = match rt::fork_open_devnull(rt::os::O_WRONLY) {
-                Ok(v) => v,
-                Err(Errno { code }) => break 'defer_1 code,
-            };
-        }
-        if need_null_err {
-            null_err = match rt::fork_open_devnull(rt::os::O_WRONLY) {
-                Ok(v) => v,
-                Err(Errno { code }) => break 'defer_1 code,
-            };
-        }
-        let in_fd: i32 = match stdin_mode {
-            SpawnStdin::Inherit => -1,
-            SpawnStdin::Null => null_rd,
-            SpawnStdin::Pipe(raw) => raw,
-        };
-        let out_fd: i32 = match cmd.stdout {
-            Stream::Inherit => -1,
-            Stream::Null => null_out,
-            Stream::Capture | Stream::File { .. } => rt::raw_of(child.out.write),
-            Stream::MergeStdout => break 'defer_1 libc::EINVAL,
-        };
-        let err_fd: i32 = if merge_err {
-            -2
-        } else {
-            match cmd.stderr {
-                Stream::Inherit => -1,
-                Stream::Null => null_err,
-                Stream::Capture | Stream::File { .. } => rt::raw_of(child.err.write),
-                Stream::MergeStdout => -2,
-            }
-        };
-        let pipe_rc: i32 = match 'try_2: {
-            let _ = match rt::raw::sys::proc_sys::pipe2(&mut err_pair, rt::os::O_CLOEXEC) {
-                Ok(v) => v,
-                Err(e) => break 'try_2 Err(e),
-            };
-            err_pair.read = match rt::lift_above_stdio(err_pair.read) {
-                Ok(v) => v,
-                Err(e) => break 'try_2 Err(e),
-            };
-            err_pair.write = match rt::lift_above_stdio(err_pair.write) {
-                Ok(v) => v,
-                Err(e) => break 'try_2 Err(e),
-            };
-            Ok(0)
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
-        if pipe_rc != 0 {
-            break 'defer_1 pipe_rc;
-        }
-        let mut buf: Bytes = Bytes::with_capacity(cmd.cwd.len() + 1);
-        let cwd_off: u64 = rt::fork_push_cstr(&mut buf, &cmd.cwd);
-        let mut argv_offs: Vec<u64> = Vec::with_capacity(argv.len());
-        for i in 0u64..argv.len() as u64 {
-            argv_offs.push(rt::fork_push_cstr(&mut buf, &argv[i as usize]));
-        }
-        let mut envp_offs: Vec<u64> = Vec::with_capacity(envp.len());
-        for i in 0u64..envp.len() as u64 {
-            envp_offs.push(rt::fork_push_cstr(&mut buf, &envp[i as usize]));
-        }
-        let mut cand_offs: Vec<u64> = Vec::new();
-        let path_env_owned: Option<Bytes> =
-            if rt::text::find_byte_in(&cmd.program, 0, cmd.program.len() as u64, 47)
-                < cmd.program.len() as u64
-            {
-                None
-            } else {
-                rt::fork_read_caller_path()
-            };
-        let search_path: bool = match &path_env_owned {
-            Some(pb) => {
-                rt::linux_append_path_candidates(&mut buf, &mut cand_offs, &cmd.program, Some(pb))
-            }
-            None => rt::linux_append_path_candidates(&mut buf, &mut cand_offs, &cmd.program, None),
-        };
-        let base: u64 = rt::fork_u8_slice_ptr(&buf);
-        let mut argv_ptrs: Vec<u64> = Vec::with_capacity(argv_offs.len() + 1);
-        for i in 0u64..argv_offs.len() as u64 {
-            argv_ptrs.push(base + argv_offs[i as usize]);
-        }
-        argv_ptrs.push(0);
-        let mut envp_ptrs: Vec<u64> = Vec::with_capacity(envp_offs.len() + 1);
-        for i in 0u64..envp_offs.len() as u64 {
-            envp_ptrs.push(base + envp_offs[i as usize]);
-        }
-        envp_ptrs.push(0);
-        let mut cand_ptrs: Vec<u64> = Vec::with_capacity(cand_offs.len() + 1);
-        for i in 0u64..cand_offs.len() as u64 {
-            cand_ptrs.push(base + cand_offs[i as usize]);
-        }
-        cand_ptrs.push(0);
-        let held: WatchedSpawn = rt::WatchedSpawn::hold();
-        let extra_sigdef: u64 = if rt::spawn_group_reset_sigpipe(group) {
-            1u64 << (rt::sys::SIGPIPE - 1) as u64
-        } else {
-            0
-        };
-        let sigdef_bits: u64 = held.sigdef | extra_sigdef;
-        let setsid: bool = rt::spawn_group_is_detached(group);
-        let setpgid: bool = !setsid && rt::spawn_group_is_grouped(group);
-        let all_sigs: SigSet = SigSet {
-            words: [u64::MAX; 16],
-        };
-        let mut saved_mask: SigSet = SigSet { words: [0u64; 16] };
-        let mut plan: ForkChildPlan = ForkChildPlan {
-            err_read: err_pair.read,
-            err_write: err_pair.write,
-            in_fd,
-            out_fd,
-            err_fd,
-            cwd_addr: base + cwd_off,
-            argv_addr: rt::fork_u64_slice_ptr(&argv_ptrs[..argv_ptrs.len()]),
-            envp_addr: rt::fork_u64_slice_ptr(&envp_ptrs[..envp_ptrs.len()]),
-            cand_addr: rt::fork_u64_slice_ptr(&cand_ptrs[..cand_ptrs.len()]),
-            cand_count: cand_offs.len() as u64,
-            search_path,
-            setsid,
-            setpgid,
-            sigdef_bits,
-            final_mask: saved_mask,
-        };
-        let mut forked: i32 = -1;
-        let mut fork_err: i32 = 0;
-        if rt::raw::sys::linux_fork_sys::sigprocmask(
-            rt::sys::SIG_SETMASK,
-            all_sigs,
-            &mut saved_mask,
-        ) < 0
-        {
-            fork_err = rt::fork_raw_errno(libc::EPERM);
-        } else {
-            let mut final_mask: SigSet = if let SpawnGroup::Masked(mask) = group {
-                mask
-            } else {
-                saved_mask
-            };
-            if held.unblock != 0 {
-                final_mask.words[0] = final_mask.words[0] & (!held.unblock);
-            }
-            plan.final_mask = final_mask;
-            forked = rt::raw::sys::linux_fork_sys::fork();
-            if forked == 0 {
-                rt::linux_fork_child_exec(&plan);
-            }
-            if forked < 0 {
-                fork_err = rt::fork_raw_errno(libc::ENOMEM);
-            }
-            let mut dummy: SigSet = SigSet { words: [0u64; 16] };
-            let _ = rt::raw::sys::linux_fork_sys::sigprocmask(
-                rt::sys::SIG_SETMASK,
-                saved_mask,
-                &mut dummy,
-            );
-        }
-        rt::WatchedSpawn::release(held);
-        // Keep pre-fork C buffers and pointer arrays live past `fork`.
-        // Keep pre-fork C buffers and pointer arrays live past `fork`.
-        let _keep: u64 = buf.len() as u64
-            + argv_ptrs.len() as u64
-            + envp_ptrs.len() as u64
-            + cand_ptrs.len() as u64;
-        if forked < 0 {
-            break 'defer_1 fork_err;
-        }
-        rt::sys::close_raw(err_pair.write);
-        err_pair.write = -1;
-        let err_read: i32 = err_pair.read;
-        err_pair.read = -1;
-        let child_rc: i32 = rt::fork_read_child_errno(err_read, forked);
-        if child_rc != 0 {
-            break 'defer_1 child_rc;
-        }
-        *pid = SpawnPid { value: forked };
-        0
-    };
-    {
-        if null_rd >= 0 {
-            rt::sys::close_raw(null_rd);
-        }
-        if null_out >= 0 {
-            rt::sys::close_raw(null_out);
-        }
-        if null_err >= 0 {
-            rt::sys::close_raw(null_err);
-        }
-        if err_pair.read >= 0 {
-            rt::sys::close_raw(err_pair.read);
-        }
-        if err_pair.write >= 0 {
-            rt::sys::close_raw(err_pair.write);
-        }
-    }
-    end_1__
-}
-
-// std/sys/process/linux_chdir.blood
-pub(crate) fn linux_has_addchdir() -> bool {
-    rt::linux_addchdir_fp() != 0
-}
-
-// std/sys/process/capture/drain.blood
-/// The path `s` writes to, or `program` for a stream that isn't a file.
-/// hand: copy until a result can say it borrows the bytes it hands back (b3677)
-pub(crate) fn named_stream(s: &Stream, program: &str) -> Str {
-    match s {
-        Stream::File { path, .. } => rt::owned(&path),
-        _ => rt::owned(&program),
-    }
-}
-
-// std/sys/process/spawn.blood
-/// Opens a `Stream.File` destination once with `O_WRONLY | O_CREAT | O_CLOEXEC` (adding
-/// `O_APPEND` when `append` is `true`, and omitting `O_TRUNC` so a sibling stream or spawn-action
-/// failure never erases an existing file), relocates it above stdio (`>= 3`, preserving
-/// `FD_CLOEXEC`), and stores it in `ends.write` for `spawn_child` to truncate once setup succeeds
-/// (when `append` is `false`) and duplicate via `dup2`. Returns whether a new descriptor was
-/// opened.
-pub(crate) fn open_stream_file_notrunc(ends: &mut PipeEnds, s: &Stream) -> Result<bool, IoError> {
-    match s {
-        Stream::File { path, append } => {
-            let append_flag: i32 = if *append { rt::os::O_APPEND } else { 0 };
-            let flags: i32 = rt::os::O_WRONLY | rt::os::O_CREAT | rt::os::O_CLOEXEC | append_flag;
-            let raw: i32 = match 'try_1: {
-                let opened: Fd = match rt::os::open(path, flags, rt::sys::MODE_FILE as u32) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-                Ok(rt::os::into_raw(opened))
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
-            };
-            let lifted: i32 = match rt::lift_above_stdio(raw) {
-                Ok(v) => v,
-                Err(Errno { code }) => {
-                    rt::sys::close_raw(raw);
-                    return Err(rt::sys::io_of(code, path));
-                }
-            };
-            ends.write = rt::end_of(lifted);
-            Ok(true)
-        }
-        _ => Ok(false),
-    }
-}
-
-// std/sys/process.blood
-pub(crate) fn spawn_group_is_grouped(group: SpawnGroup) -> bool {
-    match group {
-        SpawnGroup::None => false,
-        SpawnGroup::OwnGroup => true,
-        SpawnGroup::Masked(..) => true,
-        SpawnGroup::Raw {
-            own_group,
-            detached,
-            ..
-        } => own_group || detached,
-    }
-}
-
-// std/sys/process/spawn.blood
-/// `posix_spawnp` with `actions`, optionally placing the child in a new session
-/// (`POSIX_SPAWN_SETSID` when `detached`, omitting `POSIX_SPAWN_SETPGROUP`) or its own process
-/// group (and setting its initial signal mask for `SpawnGroup.Masked`): returns `0` or the failing
-/// `errno`.
-///
-/// The child never inherits what an open `SignalWatcher` or owning `SigpipeGuard` did to this
-/// process ([[std.sys.WatchedSpawn]]): `POSIX_SPAWN_SETSIGDEF` resets the `SIG_IGN` they installed
-/// (Darwin watchers and Linux/Darwin owning `SigpipeGuard`), which `exec` keeps, and on Linux
-/// `POSIX_SPAWN_SETSIGMASK` clears the signals a watcher blocked from the child's mask. The signal
-/// table stays locked across the spawn, so no watcher or guard opens or closes in between.
-pub(crate) fn spawn_in(
-    pid: &mut SpawnPid,
-    path: &str,
-    actions: SpawnActions,
-    group: SpawnGroup,
-    argv: &Vec<Str>,
-    envp: &Vec<Str>,
-) -> i32 {
-    let acts: Option<SpawnActions> = Some(actions);
-    let held: WatchedSpawn = rt::WatchedSpawn::hold();
-    let mut held_scope = Scoped::new(held, rt::WatchedSpawn::release);
-    let held = &mut *held_scope;
-    let child_mask: Option<SigSet> = if let SpawnGroup::Masked(mask) = group {
-        Some(mask)
-    } else if held.unblock != 0 {
-        Some(rt::thread_mask())
-    } else {
-        None
-    };
-    let extra_sigdef: u64 = if rt::spawn_group_reset_sigpipe(group) {
-        1u64 << (rt::sys::SIGPIPE - 1) as u64
-    } else {
-        0
-    };
-    let sigdef_bits: u64 = held.sigdef | extra_sigdef;
-    let setsid_flag: i16 = if rt::spawn_group_is_detached(group) {
-        rt::sys::SPAWN_SETSID
-    } else {
-        0
-    };
-    let pgroup_flag: i16 = if setsid_flag == 0 && rt::spawn_group_is_grouped(group) {
-        rt::sys::SPAWN_SETPGROUP
-    } else {
-        0
-    };
-    let mask_flag: i16 = if matches!(child_mask, Some(..)) {
-        rt::sys::SPAWN_SETSIGMASK
-    } else {
-        0
-    };
-    let sigdef_flag: i16 = if sigdef_bits != 0 {
-        rt::sys::SPAWN_SETSIGDEF
-    } else {
-        0
-    };
-    let attr_flags: i16 = setsid_flag | pgroup_flag | mask_flag | sigdef_flag;
-    if attr_flags == 0 {
-        return match rt::raw::sys::proc_sys::spawn_attrs(pid, path, acts, None, argv, envp) {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
-    }
-    let mut attrs: SpawnAttrs = SpawnAttrs { words: [0u64; 48] };
-    let init: i32 = rt::raw::sys::proc_sys::attrs_init(&mut attrs);
-    if init != 0 {
-        return init;
-    }
-    let flags: i32 = rt::raw::sys::proc_sys::attrs_flags(&mut attrs, attr_flags);
-    let pgroup: i32 = if flags != 0 || pgroup_flag == 0 {
-        flags
-    } else {
-        rt::raw::sys::proc_sys::attrs_pgroup(&mut attrs, 0)
-    };
-    let masked: i32 = if pgroup != 0 {
-        pgroup
-    } else if let Some(mask) = child_mask {
-        let mut m: SigSet = mask;
-        m.words[0] = m.words[0] & (!held.unblock);
-        rt::raw::sys::proc_sys::attrs_sigmask(&mut attrs, &mut m)
-    } else {
-        0
-    };
-    let defaulted: i32 = if masked != 0 || sigdef_flag == 0 {
-        masked
-    } else {
-        let mut d: SigSet = SigSet { words: [0u64; 16] };
-        d.words[0] = sigdef_bits;
-        rt::raw::sys::proc_sys::attrs_sigdefault(&mut attrs, &mut d)
-    };
-    let set: SpawnAttrs = attrs;
-    let rc: i32 = if defaulted != 0 {
-        defaulted
-    } else {
-        match rt::raw::sys::proc_sys::spawn_attrs(pid, path, acts, Some(set), argv, envp) {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        }
-    };
-    let _ = rt::raw::sys::proc_sys::attrs_destroy(&mut attrs);
-    rc
-}
-
-// std/sys/process/spawn.blood
-/// Adds `stream` to `child`'s actions as the child's descriptor `fd`: `Capture` duplicates this
-/// run's pipe, `Null` opens `/dev/null`, `File` opens its path, and `Inherit` leaves `fd` alone.
-pub(crate) fn stream_action(child: &mut Child, stream: &Stream, fd: i32) -> i32 {
-    match stream {
-        Stream::Capture => {
-            let end: PipeEnd = if fd == 1 {
-                child.out.write
-            } else {
-                child.err.write
-            };
-            let from: i32 = match end {
-                PipeEnd::Open(raw) => raw,
-                PipeEnd::Closed => -1,
-            };
-            rt::raw::sys::proc_sys::actions_dup(&mut child.actions, from, fd)
-        }
-        Stream::Null => rt::raw::sys::proc_sys::actions_open(
-            &mut child.actions,
-            fd,
-            "/dev/null",
-            rt::os::O_WRONLY,
-            0,
-        ),
-        Stream::File { path, append } => {
-            let end: PipeEnd = if fd == 1 {
-                child.out.write
-            } else {
-                child.err.write
-            };
-            match end {
-                PipeEnd::Open(raw) => {
-                    rt::raw::sys::proc_sys::actions_dup(&mut child.actions, raw, fd)
-                }
-                PipeEnd::Closed => {
-                    if rt::has_nul(path) {
-                        libc::EINVAL
-                    } else {
-                        let mode_flag: i32 = if *append {
-                            rt::os::O_APPEND
-                        } else {
-                            rt::os::O_TRUNC
-                        };
-                        rt::raw::sys::proc_sys::actions_open(
-                            &mut child.actions,
-                            fd,
-                            path,
-                            rt::os::O_WRONLY | rt::os::O_CREAT | mode_flag,
-                            rt::sys::MODE_FILE,
-                        )
-                    }
-                }
-            }
-        }
-        Stream::Inherit => 0,
-        Stream::MergeStdout => {
-            if fd == 2 {
-                rt::raw::sys::proc_sys::actions_dup(&mut child.actions, 1, 2)
-            } else {
-                libc::EINVAL
-            }
-        }
-    }
-}
-
-// std/sys/process/spawn.blood
-/// Truncates `ends.write` to zero bytes when `s` is a non-append `Stream.File` referring to a
-/// regular file, leaving append streams, FIFOs, character devices (such as `/dev/null`), and
-/// terminals untouched to match POSIX `O_TRUNC` / `O_APPEND` semantics.
-pub(crate) fn truncate_regular_stream(ends: PipeEnds, s: &Stream) -> Result<(), IoError> {
-    let raw: i32 = rt::raw_of(ends.write);
-    if raw < 0 {
-        return Ok(());
-    }
-    if let Stream::File { path, append } = s
-        && !*append
-    {
-        let mut st: CStat = rt::sys::zero_stat();
-        let code: i32 = rt::fstat_code(raw, &mut st);
-        if code != 0 {
-            return Err(rt::sys::io_of(code, path));
-        }
-        if matches!(rt::mode_kind(rt::sys::stat_mode(st)), FileKind::File) {
-            match rt::ftruncate_raw(raw, 0) {
-                Ok(()) => {}
-                Err(Errno { code: err }) => return Err(rt::sys::io_of(err, path)),
-            };
-        }
-    };
-    Ok(())
-}
-
-// std/sys/process/capture/io_helpers.blood
-pub(crate) fn io_abort_posix(poller: &mut Vec<Poller>, stdin: &mut PipeEnds, child: &mut Child) {
-    rt::pipe_close_poller_quiet(poller);
-    rt::close_write(stdin);
-    rt::close_read(stdin);
-    child.budget.limit_ns = 0;
-    rt::kill_child_phase(child);
-    let _ = rt::abandon(child);
-}
-
 // std/sys/win_process/spawn.blood
 pub(crate) fn winp_child_empty() -> WinChild {
     WinChild {
@@ -24483,6 +22822,7 @@ pub(crate) fn winp_child_empty() -> WinChild {
         spent: false,
         grouped: false,
         process_exited: false,
+        exit_pending: false,
         reaped: false,
         exit: Exit::Unknown,
     }
@@ -24640,11 +22980,11 @@ pub(crate) fn find_ascii_in_range(src: &[u8], min_b: u8, max_b: u8) -> u64 {
         if n >= 128 {
             let lim128: u64 = n.wrapping_sub(128);
             while i <= lim128 {
-                let w30_: &[_; 128] = rt::window(src, i);
-                let c0: M8x32 = U8x32::load(w30_, 0).in_range(min_b, max_b);
-                let c1: M8x32 = U8x32::load(w30_, 32).in_range(min_b, max_b);
-                let c2: M8x32 = U8x32::load(w30_, 64).in_range(min_b, max_b);
-                let c3: M8x32 = U8x32::load(w30_, 96).in_range(min_b, max_b);
+                let w28_: &[_; 128] = rt::window(src, i);
+                let c0: M8x32 = U8x32::load(w28_, 0).in_range(min_b, max_b);
+                let c1: M8x32 = U8x32::load(w28_, 32).in_range(min_b, max_b);
+                let c2: M8x32 = U8x32::load(w28_, 64).in_range(min_b, max_b);
+                let c3: M8x32 = U8x32::load(w28_, 96).in_range(min_b, max_b);
                 if ((c0 | c1) | (c2 | c3)).any() {
                     let lo: u64 = c0.bitmask() as u64 | ((c1.bitmask() as u64) << 32u64);
                     if lo != 0 {
@@ -24660,9 +23000,9 @@ pub(crate) fn find_ascii_in_range(src: &[u8], min_b: u8, max_b: u8) -> u64 {
             }
         }
         if n >= 64 && i <= n.wrapping_sub(64) {
-            let w31_: &[_; 64] = rt::window(src, i);
-            let c0: M8x32 = U8x32::load(w31_, 0).in_range(min_b, max_b);
-            let c1: M8x32 = U8x32::load(w31_, 32).in_range(min_b, max_b);
+            let w29_: &[_; 64] = rt::window(src, i);
+            let c0: M8x32 = U8x32::load(w29_, 0).in_range(min_b, max_b);
+            let c1: M8x32 = U8x32::load(w29_, 32).in_range(min_b, max_b);
             if (c0 | c1).any() {
                 let m: u64 = c0.bitmask() as u64 | ((c1.bitmask() as u64) << 32u64);
                 return i.wrapping_add(m.trailing_zeros() as u64);
@@ -24833,6 +23173,19 @@ pub(crate) fn grapheme_state_start(first: u64) -> GraphemeState {
     }
 }
 
+// std/bytes/ops.blood
+#[inline(always)]
+pub(crate) fn pair_eq32(a: &[u8], b: &[u8], at: u64, c1: u8, c2: u8) -> M8x32 {
+    assert!(
+        at <= a.len() as u64
+            && (a.len() as u64).wrapping_sub(at) >= 32
+            && at <= b.len() as u64
+            && (b.len() as u64).wrapping_sub(at) >= 32
+    );
+    U8x32::load(a, at as usize).eq(U8x32::splat(c1))
+        & U8x32::load(b, at as usize).eq(U8x32::splat(c2))
+}
+
 // std/text/utf8.blood
 /// Cold fallback for [[decode_char_lossy_to]] on truncated or malformed UTF-8 sequences within `s[at..lim]`.
 /// [[decode_char_lossy_to]] already returns for every valid 1..=4 byte scalar and stray continuation byte.
@@ -24865,10 +23218,10 @@ pub(crate) fn text_eq_icase_simd(ab: &[u8], bb: &[u8]) -> bool {
             if i > lim {
                 break;
             }
-            let w32_: &[_; 64] = rt::window(ab, i);
-            let w33_: &[_; 64] = rt::window(bb, i);
-            let b0: U8x32 = rt::diff_icase_vec32(U8x32::load(w32_, 0), U8x32::load(w33_, 0));
-            let b1: U8x32 = rt::diff_icase_vec32(U8x32::load(w32_, 32), U8x32::load(w33_, 32));
+            let w30_: &[_; 64] = rt::window(ab, i);
+            let w31_: &[_; 64] = rt::window(bb, i);
+            let b0: U8x32 = rt::diff_icase_vec32(U8x32::load(w30_, 0), U8x32::load(w31_, 0));
+            let b1: U8x32 = rt::diff_icase_vec32(U8x32::load(w30_, 32), U8x32::load(w31_, 32));
             if !(b0 | b1).eq(U8x32::splat(0u8)).all() {
                 return false;
             }
@@ -24877,10 +23230,10 @@ pub(crate) fn text_eq_icase_simd(ab: &[u8], bb: &[u8]) -> bool {
         if i == n {
             return true;
         }
-        let w34_: &[_; 64] = rt::window(ab, lim);
-        let w35_: &[_; 64] = rt::window(bb, lim);
-        let b0: U8x32 = rt::diff_icase_vec32(U8x32::load(w34_, 0), U8x32::load(w35_, 0));
-        let b1: U8x32 = rt::diff_icase_vec32(U8x32::load(w34_, 32), U8x32::load(w35_, 32));
+        let w32_: &[_; 64] = rt::window(ab, lim);
+        let w33_: &[_; 64] = rt::window(bb, lim);
+        let b0: U8x32 = rt::diff_icase_vec32(U8x32::load(w32_, 0), U8x32::load(w33_, 0));
+        let b1: U8x32 = rt::diff_icase_vec32(U8x32::load(w32_, 32), U8x32::load(w33_, 32));
         return (b0 | b1).eq(U8x32::splat(0u8)).all();
     }
     if n >= 32 {
@@ -25308,9 +23661,9 @@ pub(crate) fn ascii_case_into(dst: &mut [u8], src: &[u8], upper: bool) -> u64 {
             let lim64: u64 = n.wrapping_sub(64);
             if upper {
                 while i <= lim64 {
-                    let w36_: &[_; 64] = rt::window(src, i);
-                    let v0: U8x32 = U8x32::load(w36_, 0);
-                    let v1: U8x32 = U8x32::load(w36_, 32);
+                    let w34_: &[_; 64] = rt::window(src, i);
+                    let v0: U8x32 = U8x32::load(w34_, 0);
+                    let v1: U8x32 = U8x32::load(w34_, 32);
                     if (v0 | v1).ge(U8x32::splat(128u8)).any() {
                         break;
                     }
@@ -25320,9 +23673,9 @@ pub(crate) fn ascii_case_into(dst: &mut [u8], src: &[u8], upper: bool) -> u64 {
                 }
             } else {
                 while i <= lim64 {
-                    let w37_: &[_; 64] = rt::window(src, i);
-                    let v0: U8x32 = U8x32::load(w37_, 0);
-                    let v1: U8x32 = U8x32::load(w37_, 32);
+                    let w35_: &[_; 64] = rt::window(src, i);
+                    let v0: U8x32 = U8x32::load(w35_, 0);
+                    let v1: U8x32 = U8x32::load(w35_, 32);
                     if (v0 | v1).ge(U8x32::splat(128u8)).any() {
                         break;
                     }
@@ -25468,6 +23821,46 @@ pub(crate) fn map_case_utf8(
         }
     }
     rt::text_into_str(out, w)
+}
+
+// std/text.blood
+/// Out-of-line 32-byte SIMD equality for [[std.text.matches_at]] when `m >= 32`. Uses a counted
+/// `for` loop so refined-type laws stay total.
+pub(crate) fn matches_long(sb: &[u8], nb: &[u8], m: u64) -> bool {
+    if sb.len() as u64 != m || nb.len() as u64 != m || m < 32 {
+        return false;
+    }
+    let mut i: u64 = 0;
+    if m >= 64 {
+        let lim64: u64 = m.wrapping_sub(64);
+        for _ in 0u64..(m >> 6u64) {
+            if i > lim64 {
+                break;
+            }
+            let w36_: &[_; 64] = rt::window(sb, i);
+            let w37_: &[_; 64] = rt::window(nb, i);
+            let m0: u32 = U8x32::load(w36_, 0).eq(U8x32::load(w37_, 0)).bitmask();
+            let m1: u32 = U8x32::load(w36_, 32).eq(U8x32::load(w37_, 32)).bitmask();
+            if (m0 & m1) != 0xffff_ffff {
+                return false;
+            }
+            i = i.wrapping_add(64);
+        }
+    }
+    let lim32: u64 = m.wrapping_sub(32);
+    if i <= lim32 {
+        if !U8x32::load(sb, i as usize)
+            .eq(U8x32::load(nb, i as usize))
+            .all()
+        {
+            return false;
+        }
+        i = i.wrapping_add(32);
+    }
+    i == m
+        || U8x32::load(sb, lim32 as usize)
+            .eq(U8x32::load(nb, lim32 as usize))
+            .all()
 }
 
 // std/unicode.blood
@@ -25670,15 +24063,16 @@ pub const DBX_ZEROS: u64 = 0x3030303030303030;
 
 // std/text/f32.blood
 /// Interleaved `(mul, meta)` pairs indexed by `(ieee_exp & 255) << 1` for every normal biased
-/// exponent `ieee_exp in 1..=254` (slots `0` and `255` are unused and stay zero; 4 exponents per
-/// 64-byte cache line so `mul` and `meta` always share a line). Derived from [[POW5_HI]] with
+/// exponent `ieee_exp in 1..=254` (pair `0` holds `mul` for `q = 45` for [[dbx32_cache]] with
+/// `meta = 0`; pair `255` is unused and stays zero; 4 exponents per 64-byte cache line so `mul`
+/// and `meta` always share a line). Derived from [[POW5_HI]] with
 /// `e = ieee_exp - 150`, `dec_exp = floor(e * log10(2))` (`-45..=31`), `q = -1 - dec_exp`,
 /// `hi = POW5_HI[q + 342]`, `shift = (e + ((q * 217707) >> 16) + 35) & 63` (`31..=34`), and
 /// `half_base = (hi >> (65 - shift)) + 1` (`<= 0x1fb0f6be6 < 2^33`):
 /// - `mul = hi + 1` (never overflows `u64`; max `hi` is `0xfd87b5f28300ca0d`),
 /// - `meta = shift | ((dec_exp + 45) << 8) | (half_base << 31)`.
 pub const ZMIJ32_TBL: [u64; 512] = [
-    0,
+    0xb35dbf821ae4f38c,
     0,
     0x8f7e32ce7bea5c70,
     0x23df8cb400000020,
@@ -26695,8 +25089,8 @@ pub(crate) fn big_shr(x: &mut [u32], n: u64, bits: u64) -> u64 {
 
 // std/math/float_scratch.blood
 /// Low 64 bits of normalized `ceil(5^q * 2^(127 - floor(q * log2(5))))` for `q in -342..=326`
-/// (exact for `q in 0..=55`, `floor + 1` outside `0..=55`). Used directly by Dragonbox `f64`
-/// formatting (`k in -292..=326`) and with `- 1` outside `0..=55` on stage-2 Eisel-Lemire hits.
+/// (exact for `q in 0..=55`, `floor + 1` outside `0..=55`). Used with `- 1` outside `0..=55` by
+/// [[pow5_stage2_mid]] (stage-2 Eisel-Lemire hits) and [[sci_scale_128]].
 pub const POW5_LO_CEIL: [u64; 669] = [
     0x113faa2906a13b40,
     0x4ac7ca59a424c508,
@@ -27482,6 +25876,9 @@ pub(crate) fn zmij64_scale(ieee_exp: u64, sig: u64) -> (i64, u64, u64, u64) {
     )
 }
 
+// std/text/fmt.blood
+pub const PAD_ZEROS_64: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
 // std/text/ops.blood
 /// Packs 8 ASCII hex digits for `v` (most-significant nibble first) into little-endian `u64` via
 /// pure SWAR (0 memory loads, 0 branches). Pass `alpha = 39` for lowercase or `7` for uppercase.
@@ -27496,21 +25893,6 @@ pub(crate) fn hex_pack_8_alpha(v: u32, alpha: u64) -> u64 {
         .wrapping_add(gt9.wrapping_mul(alpha))
 }
 
-// std/text/ops.blood
-/// Cold zero-prefix helper when `push_hex_u64` is called with `width > 16`.
-pub(crate) fn push_hex_zeros(s: &mut Str, count: u64) {
-    let zs = &rt::HEX_ZEROS_16;
-    let mut left: u64 = count;
-    while left >= 16 {
-        s.push_str(zs);
-        left = left.wrapping_sub(16);
-    }
-    if left > 0 {
-        let zb: [u8; 16] = rt::HEX_ZEROS_16_BYTES;
-        s.push_str(rt::raw_str_view(&zb[..left as usize]));
-    }
-}
-
 // std/text/fmt.blood
 /// Packs `0 <= x < 10^16` into two zero-padded little-endian ASCII digit words via [[swar_pack_8]].
 #[inline(always)]
@@ -27518,26 +25900,6 @@ pub(crate) fn swar_pack_16(x: u64) -> (u64, u64) {
     let hi8: u32 = (x / 100000000) as u32;
     let lo8: u32 = x.wrapping_sub((hi8 as u64).wrapping_mul(100000000)) as u32;
     (rt::swar_pack_8(hi8), rt::swar_pack_8(lo8))
-}
-
-// std/text/fmt.blood
-pub const PAD_SPACES_64: &str = "                                                                ";
-
-// std/text/fmt.blood
-pub const PAD_ZEROS_64: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-
-// std/text/fmt.blood
-#[inline]
-pub(crate) fn push_view_chunks(s: &mut Str, table: &str, count: u64) {
-    let mut rem: u64 = count;
-    while rem >= 64 {
-        s.push_str(table);
-        rem = rem.wrapping_sub(64);
-    }
-    if rem > 0 {
-        let seg = &table[..rem as usize];
-        s.push_str(seg);
-    }
 }
 
 // std/bits.blood
@@ -28155,71 +26517,6 @@ pub(crate) fn put_literal_slow(out: &mut [u8], pos: u64, w: u64, len: u64) -> u6
     at
 }
 
-// std/json/parse.blood
-#[cold]
-pub(crate) fn json_bad_str_at(
-    bytes: &[u8],
-    pos: u64,
-    expected: &str,
-    surrogates: Surrogates,
-) -> Bad {
-    let found = rt::json::bad_str_token(bytes, pos, surrogates, rt::json::Token::Other);
-    Bad {
-        at: pos,
-        field: None,
-        expected: rt::owned(&expected),
-        found,
-    }
-}
-
-// std/json/parse.blood
-#[inline(always)]
-pub(crate) fn json_at_scalar_end(bytes: &[u8], i: u64, delim: ScalarDelim) -> bool {
-    match delim {
-        ScalarDelim::TopDoc => rt::json_at_doc_end(bytes, i),
-        ScalarDelim::InContainer => rt::json_at_value_end(bytes, i),
-    }
-}
-
-// std/json/parse.blood
-#[inline(always)]
-pub(crate) fn lex_str_end(bytes: &[u8], at: u64) -> u64 {
-    rt::lex_str_end_with(bytes, at, Surrogates::Replace)
-}
-
-// std/json/parse.blood
-/// Whether `bytes[i..]` (`bytes.len() - i < 4`) is a prefix of little-endian `word`.
-#[cold]
-pub(crate) fn matches_u32_prefix(bytes: &[u8], i: u64, word: u32) -> bool {
-    let rem = (bytes.len() as u64).wrapping_sub(i);
-    for j in 0..rem {
-        if bytes[i.wrapping_add(j) as usize]
-            != (word.wrapping_shr((j as u32).wrapping_mul(8)) & 0xff) as u8
-        {
-            return false;
-        }
-    }
-    true
-}
-
-// std/json/parse.blood
-/// Scans one quoted JSON string at `bytes[at..]`, distinguishing complete, truncated, and invalid.
-#[inline]
-pub(crate) fn scan_string_status(bytes: &[u8], at: u64, surrogates: Surrogates) -> ScanOutcome {
-    let n = bytes.len() as u64;
-    if at >= n || bytes[at as usize] != b'"' {
-        return ScanOutcome::Invalid;
-    }
-    let stop = rt::json::stop_at(bytes, at.wrapping_add(1));
-    if stop >= n {
-        return ScanOutcome::Incomplete;
-    }
-    if bytes[stop as usize] == b'"' {
-        return ScanOutcome::Complete(stop.wrapping_add(1));
-    }
-    rt::scan_string_slow_as_end(bytes, stop, surrogates)
-}
-
 // std/json/dom.blood
 /// Continues parsing a compact JSON array of objects (after element 0 is already in `items` and
 /// `start_pos` points at the second `{`) with a `KeyTmpl` cache, keeping the 328 B `KeyTmpl` off
@@ -28760,6 +27057,15 @@ pub(crate) fn dbx_trim_7(n0: u64, e0: i64) -> (u64, i64) {
 }
 
 // std/json/parse.blood
+#[inline(always)]
+pub(crate) fn json_at_scalar_end(bytes: &[u8], i: u64, delim: ScalarDelim) -> bool {
+    match delim {
+        ScalarDelim::TopDoc => rt::json_at_doc_end(bytes, i),
+        ScalarDelim::InContainer => rt::json_at_value_end(bytes, i),
+    }
+}
+
+// std/json/parse.blood
 /// Append decimal digits at `from` to the `nd` digits already in `w`.
 /// Returns (digits consumed, exact significand). Zero consumed means there
 /// were no digits or the combined run exceeded 19 digits. 10^19 - 1 fits in u64.
@@ -28897,68 +27203,6 @@ pub(crate) fn simfs_cut_with(
         rt::vec_::resize_u8(&mut out, cur.len() as u64, 0);
     }
     out
-}
-
-// std/sys/env.blood
-pub(crate) fn env_find_bad_key_byte(key: &[u8]) -> Option<u64> {
-    if key.is_empty() {
-        return Some(0);
-    }
-    'find_1: {
-        for i in 0u64..key.len() as u64 {
-            let b: u8 = key[i as usize];
-            if b == 0 || b == b'=' {
-                break 'find_1 Some(i);
-            }
-        }
-        None
-    }
-}
-
-// std/sys/env.blood
-pub(crate) fn env_find_nul_byte(value: &[u8]) -> Option<u64> {
-    'find_1: {
-        for i in 0u64..value.len() as u64 {
-            if value[i as usize] == 0 {
-                break 'find_1 Some(i);
-            }
-        }
-        None
-    }
-}
-
-// std/sys/env.blood
-pub(crate) fn env_keys_match_bytes(case_mode: EnvCase, a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    match case_mode {
-        EnvCase::Exact => rt::bytes::eq(a, b),
-        EnvCase::AsciiFold => 'find_1: {
-            for i in 0u64..a.len() as u64 {
-                if a[i as usize].to_ascii_lowercase() != b[i as usize].to_ascii_lowercase() {
-                    break 'find_1 false;
-                }
-            }
-            true
-        }
-    }
-}
-
-// std/sys/env.blood
-pub(crate) fn env_validate_key_bytes(key: &[u8]) -> Result<(), Malformed> {
-    if let Some(at) = rt::env_find_bad_key_byte(key) {
-        return Err(Malformed { at });
-    };
-    Ok(())
-}
-
-// std/sys/env.blood
-pub(crate) fn env_validate_value_bytes(value: &[u8]) -> Result<(), Malformed> {
-    if let Some(at) = rt::env_find_nul_byte(value) {
-        return Err(Malformed { at });
-    };
-    Ok(())
 }
 
 // std/sim/fs.blood
@@ -29134,6 +27378,60 @@ pub(crate) fn fs_copy_stage_and_publish(
     end_2__
 }
 
+// std/sys/fs/stat.blood
+/// Appends the entries of the directory open as `raw` to `out` with `getdents64` (Linux) or
+/// `getdirentries` (Darwin), skipping `.` and `..` and sending each non-UTF-8 name to `invalid`
+/// as its raw bytes: `0`, or the `errno` it failed with.
+pub(crate) fn read_dir_bulk_raw(
+    raw: i32,
+    _path: &str,
+    unknown: UnknownEntry,
+    out: &mut Vec<DirEntry>,
+    invalid: &mut Vec<Vec<u8>>,
+) -> i32 {
+    {
+        let buf = &mut rt::filled::<u8>(0, 32768)[..];
+        let mut base: DirSeek = DirSeek { pos: 0 };
+        loop {
+            let got: Attempt<i64> = match 'try_2: {
+                Ok({
+                    Attempt::Done(if cfg!(target_os = "linux") {
+                        match rt::os::getdents64(raw, buf) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_2 Err(e),
+                        }
+                    } else if cfg!(target_os = "macos") {
+                        match rt::raw::sys::fs_sys::getdirentries(raw, buf, &mut base) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_2 Err(e),
+                        }
+                    } else {
+                        break 'try_2 Err(Errno { code: libc::ENOSYS });
+                    })
+                })
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => rt::os::interrupted(code),
+            };
+            match got {
+                Attempt::Err(code) => break code,
+                Attempt::Again => continue,
+                Attempt::Done(n) => {
+                    if n <= 0 {
+                        break 0;
+                    }
+                    let code: i32 = rt::push_packed(raw, buf, n as u64, unknown, out, invalid);
+                    if code != 0 {
+                        break code;
+                    } else {
+                        continue;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // std/sys/fs/os.blood
 pub(crate) fn linux_renameat2_nr() -> Result<i64, Errno> {
     match rt::rt::host_cpu_word() {
@@ -29181,6 +27479,80 @@ pub(crate) fn fcntl_or_fsync(raw: i32, cmd: i32) -> Result<(), Errno> {
         }
     };
     Ok(())
+}
+
+// std/sys/fs/tree.blood
+/// Keep the root open while the descriptor-relative walker drains each subtree. A deferred
+/// descent starts from this descriptor even if the supplied path now names another directory.
+/// On failure, `failed_rel` holds the relative path segments of the failing entry.
+pub(crate) fn remove_root_entry(
+    dir: &DirFd,
+    name: &[u8],
+    kind: FileKind,
+    scratch: &mut Bytes,
+    failed_rel: &mut Vec<Vec<u8>>,
+) -> Result<(), Errno> {
+    let code = if matches!(kind, FileKind::Dir) {
+        0i32
+    } else {
+        let err = match 'try_1: {
+            match dir.unlink_at_bytes(name, 0) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(0i32)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+        if err == 0 || err == libc::ENOENT {
+            return Ok(());
+        }
+        if err != libc::EPERM && err != libc::EISDIR {
+            failed_rel.push(name.to_vec());
+            return Err(Errno { code: err });
+        }
+        err
+    };
+    let hint = if code == libc::EPERM {
+        RmDirHint::ProbeDir
+    } else {
+        RmDirHint::KnownDir
+    };
+    let mut deep: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut hit_emfile = false;
+    match rt::rm_dir_entry_at_bytes(
+        dir,
+        name,
+        1,
+        hint,
+        scratch,
+        failed_rel,
+        &mut deep,
+        &mut hit_emfile,
+    )? {
+        RmByteEntry::Done => Ok(()),
+        RmByteEntry::NotDir => {
+            if code != 0 {
+                failed_rel.push(name.to_vec());
+                return Err(Errno { code });
+            }
+            rt::unlink_at_bytes_ok(dir, name, 0, failed_rel)
+        }
+        RmByteEntry::Deferred => rt::drain_root_entry(dir, name, scratch, deep, failed_rel),
+    }
+}
+
+// std/sys/fs/tree.blood
+/// Validate `path` for `flavor` without resolving anything (including a symlink before "..").
+/// Never pass trailing separators to O_NOFOLLOW: the kernel would first follow a final link. On
+/// Windows, incomplete prefixes and non-verbatim non-'.' / non-'..' components ending in ASCII
+/// '.' or ' ' also fail EINVAL because Win32 strips trailing dots/spaces before opening targets.
+pub fn remove_tree_target_in(flavor: PathFlavor, path: &str) -> Result<Str, Errno> {
+    match rt::classify_remove_path_in(flavor, path) {
+        RemovePathKind::Valid => Ok(rt::path::trim_dir_in(flavor, path)),
+        RemovePathKind::Empty | RemovePathKind::Invalid => Err(Errno { code: libc::EINVAL }),
+    }
 }
 
 // std/os/fd/cpath.blood
@@ -29753,69 +28125,60 @@ pub(crate) fn sort_permute_done<T>(
     dead_bytes: u64,
     is_p32: bool,
 ) {
-    let n: u64 = xs.len() as u64;
-    let vbytes: u8 = rt::sort_scalar_val_bytes::<T>();
-    let src_p: u64 = rt::sort_slice_ptr::<T>(xs);
+    let n = xs.len() as u64;
+    let vbytes = rt::sort_scalar_val_bytes::<T>();
+    let src_p = rt::sort_slice_ptr::<T>(xs);
     if vbytes != 0 {
         for i in 0..n {
             rt::sort_store_scalar_raw(src_p, i, vbytes, rt::sort_get_idx(done_p, i, is_p32));
         }
         return;
     }
-    let sz: u64 = std::mem::size_of::<T>() as u64;
+    let sz = std::mem::size_of::<T>() as u64;
     if sz == 0 {
         return;
     }
-    let total: u64 = n.wrapping_mul(sz);
+    let total = n.wrapping_mul(sz);
+    let width: SortPairWidth = if is_p32 {
+        SortPairWidth::P32
+    } else {
+        SortPairWidth::P64
+    };
     if dead_p != 0 && total <= dead_bytes {
         rt::sort_gather_copy(src_p, done_p, dead_p, n, sz, is_p32);
-    } else if n >= 256 && sz <= 64 && total <= 67_108_864 {
-        // Sequential-write gather avoids serial cycle-chasing DRAM stalls (`buf<u8>` drops no `T`).
-        // Sequential-write gather avoids serial cycle-chasing DRAM stalls (`buf<u8>` drops no `T`).
+    } else if n >= 256 && sz <= 32 && total <= rt::SORT_GATHER_MAX_BYTES {
+        // Sequential-write gather avoids random `done_p` cache-line writes on small items
+        // (`buf<u8>` drops no `T`).
+        // Sequential-write gather avoids random `done_p` cache-line writes on small items
+        // (`buf<u8>` drops no `T`).
         let mut gb: Vec<u8> = Vec::new();
         rt::sort_grow_u8(&mut gb, 0, total);
-        let gp: u64 = rt::sort_slice_ptr::<u8>(&mut gb[..total as usize]);
+        let gp = rt::sort_slice_ptr::<u8>(&mut gb[..total as usize]);
         rt::sort_gather_copy(src_p, done_p, gp, n, sz, is_p32);
         let _ = std::hint::black_box::<u64>(gb.len() as u64);
-    } else if sz <= 64 {
-        let mut tmp: [u64; 8] = [0u64; 8];
-        let tp: u64 = rt::sort_slice_ptr::<u64>(&mut tmp[..8]);
-        for i in 0..n {
-            let mut next: u64 = rt::sort_get_idx(done_p, i, is_p32);
-            if next != i {
-                rt::sort_memcpy(tp, 0, src_p, i.wrapping_mul(sz), sz);
-                let mut cur: u64 = i;
-                while next != i {
-                    rt::sort_memcpy(
-                        src_p,
-                        cur.wrapping_mul(sz),
-                        src_p,
-                        next.wrapping_mul(sz),
-                        sz,
-                    );
-                    rt::sort_set_idx(done_p, cur, is_p32);
-                    cur = next;
-                    next = rt::sort_get_idx(done_p, cur, is_p32);
-                }
-                rt::sort_memcpy(src_p, cur.wrapping_mul(sz), tp, 0, sz);
-                rt::sort_set_idx(done_p, cur, is_p32);
-            }
-        }
+    } else if n >= 256 && sz <= 64 {
+        let mut tmp: [u64; 64] = [0u64; 64];
+        let tp = rt::sort_slice_ptr::<u64>(&mut tmp[..64]);
+        rt::sort_permute_lanes(src_p, done_p, tp, n, sz, width);
+        let _ = std::hint::black_box::<u64>(tmp[0]);
+    } else if n >= 256 && sz <= rt::SORT_PERM_LANE_MAX_ITEM {
+        let need = rt::SORT_PERM_LANES.wrapping_mul(sz);
+        let mut tb: Vec<u8> = Vec::new();
+        rt::sort_grow_u8(&mut tb, 0, need);
+        let tp = rt::sort_slice_ptr::<u8>(&mut tb[..need as usize]);
+        rt::sort_permute_lanes(src_p, done_p, tp, n, sz, width);
+        let _ = std::hint::black_box::<u64>(tb.len() as u64);
+    } else if sz <= 256 {
+        let mut tmp: [u64; 32] = [0u64; 32];
+        let tp = rt::sort_slice_ptr::<u64>(&mut tmp[..32]);
+        rt::sort_permute_single(src_p, done_p, tp, n, sz, width);
         let _ = std::hint::black_box::<u64>(tmp[0]);
     } else {
-        for i in 0..n {
-            let mut next: u64 = rt::sort_get_idx(done_p, i, is_p32);
-            if next != i {
-                let mut cur: u64 = i;
-                while next != i {
-                    rt::slice_swap_raw::<T>(xs, cur, next);
-                    rt::sort_set_idx(done_p, cur, is_p32);
-                    cur = next;
-                    next = rt::sort_get_idx(done_p, cur, is_p32);
-                }
-                rt::sort_set_idx(done_p, cur, is_p32);
-            }
-        }
+        let mut tb: Vec<u8> = Vec::new();
+        rt::sort_grow_u8(&mut tb, 0, sz);
+        let tp = rt::sort_slice_ptr::<u8>(&mut tb[..sz as usize]);
+        rt::sort_permute_single(src_p, done_p, tp, n, sz, width);
+        let _ = std::hint::black_box::<u64>(tb.len() as u64);
     }
 }
 
@@ -29959,6 +28322,211 @@ pub(crate) fn dup_lut32(lut: [u8; 16]) -> U8x32 {
         lut[5], lut[6], lut[7], lut[8], lut[9], lut[10], lut[11], lut[12], lut[13], lut[14],
         lut[15],
     ])
+}
+
+// std/bytes/ops.blood
+/// Zero-allocation `O(n + m)`-time, `O(1)`-space Crochemore-Perrin Two-Way search returning the
+/// first offset of `needle` in `sub`, or `sub.len` when absent. Used as the cold fallback for
+/// [[find_pair_slice]] after repeated deep rejections on periodic inputs.
+#[cold]
+pub(crate) fn find_two_way(sub: &[u8], needle: &[u8]) -> u64 {
+    let m: u64 = needle.len() as u64;
+    if m == 0 {
+        return 0;
+    }
+    let n: u64 = sub.len() as u64;
+    if n < m {
+        return n;
+    }
+    let (c1, p1): (u64, u64) = rt::max_suffix(needle, SuffixOrder::Asc);
+    let (c2, p2): (u64, u64) = rt::max_suffix(needle, SuffixOrder::Desc);
+    let (crit, period): (u64, u64) = if c1 >= c2 { (c1, p1) } else { (c2, p2) };
+    let last: u64 = n.wrapping_sub(m);
+    let mut pos: u64 = 0;
+    if crit < period
+        && period <= m.wrapping_sub(crit)
+        && rt::bytes::eq(
+            &needle[..crit as usize],
+            &needle[period as usize..period.wrapping_add(crit) as usize],
+        )
+    {
+        let mut mem: u64 = 0;
+        loop {
+            let mut i: u64 = if crit >= mem { crit } else { mem };
+            while i < m && needle[i as usize] == sub[pos.wrapping_add(i) as usize] {
+                i = i.wrapping_add(1);
+            }
+            if i < m {
+                let step: u64 = i.wrapping_sub(crit).wrapping_add(1);
+                if step > last.wrapping_sub(pos) {
+                    return n;
+                }
+                pos = pos.wrapping_add(step);
+                mem = 0;
+            } else {
+                let mut j: u64 = crit;
+                while j > mem
+                    && needle[j.wrapping_sub(1) as usize]
+                        == sub[pos.wrapping_add(j).wrapping_sub(1) as usize]
+                {
+                    j = j.wrapping_sub(1);
+                }
+                if j <= mem {
+                    return pos;
+                }
+                if period > last.wrapping_sub(pos) {
+                    return n;
+                }
+                pos = pos.wrapping_add(period);
+                mem = m.wrapping_sub(period);
+            }
+        }
+    } else {
+        let right: u64 = m.wrapping_sub(crit);
+        let shift: u64 = u64::wrapping_add((if crit >= right { crit } else { right }), 1);
+        loop {
+            let mut i: u64 = crit;
+            while i < m && needle[i as usize] == sub[pos.wrapping_add(i) as usize] {
+                i = i.wrapping_add(1);
+            }
+            if i < m {
+                let step: u64 = i.wrapping_sub(crit).wrapping_add(1);
+                if step > last.wrapping_sub(pos) {
+                    return n;
+                }
+                pos = pos.wrapping_add(step);
+            } else {
+                let mut j: u64 = crit;
+                while j > 0
+                    && needle[j.wrapping_sub(1) as usize]
+                        == sub[pos.wrapping_add(j).wrapping_sub(1) as usize]
+                {
+                    j = j.wrapping_sub(1);
+                }
+                if j == 0 {
+                    return pos;
+                }
+                if shift > last.wrapping_sub(pos) {
+                    return n;
+                }
+                pos = pos.wrapping_add(shift);
+            }
+        }
+    }
+}
+
+// std/bytes/ops.blood
+#[inline(always)]
+pub(crate) fn holds_at(buf: &[u8], at: u64, needle: &[u8]) -> bool {
+    assert!(
+        at <= buf.len() as u64
+            && needle.len() >= 2
+            && (needle.len() as u64) <= (buf.len() as u64).wrapping_sub(at)
+    );
+    let m: u64 = needle.len() as u64;
+    if m <= 3 {
+        m == 2
+            || (buf[at as usize] == needle[0]
+                && buf[at.wrapping_add(1) as usize] == needle[1]
+                && buf[at.wrapping_add(2) as usize] == needle[2])
+    } else if m <= 8 {
+        load_u32_le(buf, at) == load_u32_le(needle, 0)
+            && load_u32_le(buf, at.wrapping_add(m).wrapping_sub(4))
+                == load_u32_le(needle, m.wrapping_sub(4))
+    } else if m <= 16 {
+        load_u64_le(buf, at) == load_u64_le(needle, 0)
+            && load_u64_le(buf, at.wrapping_add(m).wrapping_sub(8))
+                == load_u64_le(needle, m.wrapping_sub(8))
+    } else {
+        let mut eq_ok: bool = load_u64_le(buf, at.wrapping_add(m).wrapping_sub(8))
+            == load_u64_le(needle, m.wrapping_sub(8));
+        let mut j: u64 = 0;
+        while eq_ok && j.wrapping_add(8) <= m {
+            if load_u64_le(buf, at.wrapping_add(j)) != load_u64_le(needle, j) {
+                eq_ok = false;
+            }
+            j = j.wrapping_add(8);
+        }
+        eq_ok
+    }
+}
+
+// std/bytes/ops.blood
+/// Records a rejected [[holds_at]] candidate only when it is long enough to scan past the two
+/// endpoint `u64` words and both endpoints matched, returning true once [[should_use_two_way]]
+/// triggers so shallow and sparse mismatches stay on the SIMD path.
+#[inline]
+pub(crate) fn note_deep_reject(sub: &[u8], cand: u64, needle: &[u8], rejects: &mut u64) -> bool {
+    assert!(
+        cand <= sub.len() as u64
+            && needle.len() >= 2
+            && (needle.len() as u64) <= (sub.len() as u64).wrapping_sub(cand)
+    );
+    let m: u64 = needle.len() as u64;
+    if m < rt::FIND_TWO_WAY_MIN_LEN {
+        return false;
+    }
+    let tail: u64 = m.wrapping_sub(8);
+    if load_u64_le(sub, cand.wrapping_add(tail)) != load_u64_le(needle, tail)
+        || load_u64_le(sub, cand) != load_u64_le(needle, 0)
+    {
+        return false;
+    }
+    *rejects = (*rejects).wrapping_add(1);
+    rt::should_use_two_way(*rejects, m, cand)
+}
+
+// std/bytes/ops.blood
+/// Scans 128-byte blocks of `a`/`b` (`a.len == b.len == starts`) starting at `at0` for the first
+/// block containing a `(c1, c2)` pair match, returning `(hit_at, lo, hi)` with `(lo | hi) != 0`,
+/// or `(next_at, 0, 0)` once fewer than 128 starts remain.
+#[inline(always)]
+pub(crate) fn scan_pair128(
+    a: &[u8],
+    b: &[u8],
+    at0: u64,
+    starts: u64,
+    c1: u8,
+    c2: u8,
+) -> (u64, u64, u64) {
+    let mut at: u64 = at0;
+    if a.len() as u64 == starts && b.len() as u64 == starts && starts >= 128 {
+        let limit128: u64 = starts.wrapping_sub(128);
+        while at <= limit128 {
+            let h0: M8x32 = rt::pair_eq32(a, b, at, c1, c2);
+            let h1: M8x32 = rt::pair_eq32(a, b, at.wrapping_add(32), c1, c2);
+            let h2: M8x32 = rt::pair_eq32(a, b, at.wrapping_add(64), c1, c2);
+            let h3: M8x32 = rt::pair_eq32(a, b, at.wrapping_add(96), c1, c2);
+            if ((h0 | h1) | (h2 | h3)).any() {
+                let lo: u64 = h0.bitmask() as u64 | ((h1.bitmask() as u64) << 32u64);
+                let hi: u64 = h2.bitmask() as u64 | ((h3.bitmask() as u64) << 32u64);
+                return (at, lo, hi);
+            }
+            at = at.wrapping_add(128);
+        }
+    }
+    (at, 0, 0)
+}
+
+// std/bytes/ops.blood
+/// Byte spacing below which a false positive triggers rotating a mismatching needle byte into
+/// the scanned pair in [[find_pair_u32]].
+pub const PAIR_SWAP_GAP: u64 = 512;
+
+// std/bytes/ops.blood
+/// Maximum false-positive pair rotations per [[find_pair_u32]] call.
+pub const PAIR_SWAP_MAX: u64 = 2;
+
+// std/bytes/ops.blood
+/// Byte `k` (`0 <= k < tail + 4`) extracted from overlapping little-endian words `w0` (`0..4`)
+/// and `w1` (`tail..tail + 4`) of a `4..=8`-byte needle.
+#[inline]
+pub(crate) fn u32_pair_byte(w0: u32, w1: u32, tail: u64, k: u64) -> u8 {
+    if k < 4 {
+        w0.wrapping_shr(k.wrapping_mul(8) as u32) as u8
+    } else {
+        w1.wrapping_shr(k.wrapping_sub(tail).wrapping_mul(8) as u32) as u8
+    }
 }
 
 // std/bytes/ops.blood
@@ -30291,6 +28859,22 @@ pub(crate) fn u8x32_split(v: U8x32) -> (U8x16, U8x16) {
     (U8x16::load(&t, 0), U8x16::load(&t, 16))
 }
 
+// std/enc.blood
+#[inline(always)]
+pub(crate) fn u16x16_to_u8x32(v: U16x16) -> U8x32 {
+    let mut t: [u8; 32] = [0u8; 32];
+    v.store_bytes(&mut t, 0);
+    U8x32::load(&t, 0)
+}
+
+// std/enc.blood
+#[inline(always)]
+pub(crate) fn u8x32_to_u16x16(v: U8x32) -> U16x16 {
+    let mut t: [u8; 32] = [0u8; 32];
+    v.store(&mut t, 0);
+    U16x16::load_bytes(&t, 0)
+}
+
 // std/enc/hex.blood
 pub const HEX_ZIP_EVEN_HI16: [u8; 16] = [
     8, 0x80, 9, 0x80, 10, 0x80, 11, 0x80, 12, 0x80, 13, 0x80, 14, 0x80, 15, 0x80,
@@ -30375,88 +28959,6 @@ pub(crate) fn pack_hex_nibs32(n0: U8x32, n1: U8x32, mul: U16x16) -> U8x32 {
         b[14] as u8,
         b[15] as u8,
     ])
-}
-
-// std/enc/base64.blood
-pub const B64_ENC_LUT_STD32: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::B64_ENC_LUT_STD16);
-
-// std/enc/base64.blood
-pub const B64_ENC_LUT_URL32: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::B64_ENC_LUT_URL16);
-
-// std/enc/base64.blood
-pub const B64_ENC_MASK1: [u16; 16] = [
-    0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0, 0xfc00, 0x0fc0,
-    0xfc00, 0x0fc0, 0xfc00, 0x0fc0,
-];
-
-// std/enc/base64.blood
-pub const B64_ENC_MASK2: [u16; 16] = [
-    0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f, 0x03f0, 0x003f,
-    0x03f0, 0x003f, 0x03f0, 0x003f,
-];
-
-// std/enc/base64.blood
-pub const B64_ENC_MULLO: [u16; 16] = [
-    0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100, 0x0010, 0x0100,
-    0x0010, 0x0100, 0x0010, 0x0100,
-];
-
-// std/enc/base64.blood
-pub const B64_ENC_ODD16: [bool; 16] = [
-    false, true, false, true, false, true, false, true, false, true, false, true, false, true,
-    false, true,
-];
-
-// std/enc/base64.blood
-pub const B64_ENC_SHUF32_JOIN: [u8; 32] = rt::bytes::repeat_lut16_to_32(rt::B64_ENC_SHUF16);
-
-// std/enc/base64.blood
-pub const B64_ENC_SHUF32_OFF4: [u8; 32] = [
-    5, 4, 6, 5, 8, 7, 9, 8, 11, 10, 12, 11, 14, 13, 15, 14, 1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10,
-    9, 11, 10,
-];
-
-// std/enc/base64.blood
-/// Encodes 24 pre-gathered input bytes (arranged by `shuf` into `[b1, b0, b2, b1]` per dword)
-/// into 32 ASCII base64 bytes via `u16x16` masked shift-select + `vpmullw` + `vpshufb`.
-#[inline(always)]
-pub(crate) fn enc_b64_block24(
-    v: U8x32,
-    shuf: U8x32,
-    odd: M8x16,
-    mask2: U16x16,
-    mullo: U16x16,
-    mask1: U16x16,
-    c51: U8x32,
-    c26: U8x32,
-    c13: U8x32,
-    lut: U8x32,
-) -> U8x32 {
-    let g: U16x16 = rt::u8x32_to_u16x16(v.swizzle(shuf));
-    let s6: U16x16 = (g & mask1) >> U16x16::splat(6);
-    let t1: U16x16 = odd.widen().select_u16(s6, s6 >> U16x16::splat(4));
-    let t3: U16x16 = (g & mask2) * mullo;
-    let idx: U8x32 = rt::u16x16_to_u8x32((t1 | t3) & U16x16::splat(0x3f3f));
-    let key: U8x32 = idx.lt(c26).select(c13, idx.sat_sub(c51));
-    idx + lut.swizzle(key)
-}
-
-// std/enc.blood
-/// Joins two 16-byte vectors into one 32-byte vector (`vinserti128` on AVX2).
-#[inline(always)]
-pub(crate) fn u8x16_join(lo: U8x16, hi: U8x16) -> U8x32 {
-    let a: U32x4 = rt::u8x16_to_u32x4(lo);
-    let b: U32x4 = rt::u8x16_to_u32x4(hi);
-    rt::u32x8_to_u8x32(U32x8::from_array([
-        a.to_array()[0],
-        a.to_array()[1],
-        a.to_array()[2],
-        a.to_array()[3],
-        b.to_array()[0],
-        b.to_array()[1],
-        b.to_array()[2],
-        b.to_array()[3],
-    ]))
 }
 
 // std/enc/hex.blood
@@ -30796,19 +29298,6 @@ pub(crate) fn percent_lo_lut32(set: PercentSet) -> U8x32 {
 
 // std/enc/percent.blood
 pub const PERCENT_LO16: [u8; 64] = rt::percent_lo_tables16();
-
-// std/math/exp.blood
-/// Wrapping, always-inlined `2^k` for callers that have already clamped `-1022 <= k <= 1023`.
-#[inline(always)]
-pub(crate) fn pow2_64_fast(k: i64) -> f64 {
-    f64::from_bits((k.wrapping_add(1023) as u64) << 52u64)
-}
-
-// std/math/trig.blood
-pub const HALF_PI_4_HI: f64 = f64::from_bits(0x3a94_5c06_e000_0000);
-
-// std/math/trig.blood
-pub const HALF_PI_4_LO: f64 = f64::from_bits(0x38cc_d129_024e_088a);
 
 // std/hash_fast.blood
 /// Lower eight slicing tables (0..7) via the standard byte-step recurrence: compute `all[0]`
@@ -31712,6 +30201,23 @@ pub(crate) fn get_str_from_with(
 }
 
 // std/json/parse.blood
+#[cold]
+pub(crate) fn json_bad_str_at(
+    bytes: &[u8],
+    pos: u64,
+    expected: &str,
+    surrogates: Surrogates,
+) -> Bad {
+    let found = rt::json::bad_str_token(bytes, pos, surrogates, rt::json::Token::Other);
+    Bad {
+        at: pos,
+        field: None,
+        expected: rt::owned(&expected),
+        found,
+    }
+}
+
+// std/json/parse.blood
 /// Where the string whose `"` is at `at` ends, past its closing `"`; `at` itself when it
 /// doesn't close or holds a raw control byte.
 pub(crate) fn string_end_from(bytes: &[u8], at: u64, from: u64) -> u64 {
@@ -31756,6 +30262,45 @@ pub(crate) fn unescape_body_buf_with(
     let dst = &mut out_buf[..n as usize];
     let out_at: u64 = rt::unescape_into(raw, dst, base_off, first_esc, check_utf8, surrogates)?;
     Ok((out_buf, out_at))
+}
+
+// std/json/parse.blood
+#[inline(always)]
+pub(crate) fn lex_str_end(bytes: &[u8], at: u64) -> u64 {
+    rt::lex_str_end_with(bytes, at, Surrogates::Replace)
+}
+
+// std/json/parse.blood
+/// Whether `bytes[i..]` (`bytes.len() - i < 4`) is a prefix of little-endian `word`.
+#[cold]
+pub(crate) fn matches_u32_prefix(bytes: &[u8], i: u64, word: u32) -> bool {
+    let rem = (bytes.len() as u64).wrapping_sub(i);
+    for j in 0..rem {
+        if bytes[i.wrapping_add(j) as usize]
+            != (word.wrapping_shr((j as u32).wrapping_mul(8)) & 0xff) as u8
+        {
+            return false;
+        }
+    }
+    true
+}
+
+// std/json/parse.blood
+/// Scans one quoted JSON string at `bytes[at..]`, distinguishing complete, truncated, and invalid.
+#[inline]
+pub(crate) fn scan_string_status(bytes: &[u8], at: u64, surrogates: Surrogates) -> ScanOutcome {
+    let n = bytes.len() as u64;
+    if at >= n || bytes[at as usize] != b'"' {
+        return ScanOutcome::Invalid;
+    }
+    let stop = rt::json::stop_at(bytes, at.wrapping_add(1));
+    if stop >= n {
+        return ScanOutcome::Incomplete;
+    }
+    if bytes[stop as usize] == b'"' {
+        return ScanOutcome::Complete(stop.wrapping_add(1));
+    }
+    rt::scan_string_slow_as_end(bytes, stop, surrogates)
 }
 
 // std/json/emit.blood
@@ -32054,15 +30599,30 @@ pub(crate) fn json_is_valid_utf8(s: &[u8]) -> bool {
 }
 
 // std/json/derive_runtime.blood
-#[inline]
-pub(crate) fn json_derive_table_read_u64(table: &[u8], pos: &mut u64) -> u64 {
-    let byte = table[*pos as usize];
-    *pos = (*pos).wrapping_add(1);
-    if byte < 64 {
-        return byte as u64;
+#[cold]
+pub(crate) fn json_derive_table_read_u64(table: &[u8], start: u64) -> (u64, u64) {
+    let first = table[start as usize];
+    let mut pos = start.wrapping_add(1);
+    if first < 64 {
+        return (first as u64, pos);
     }
-    rt::json_derive_table_read_u64_slow(table, pos, byte)
+    let mut value = (first & 63) as u64;
+    let mut shift: u64 = 6;
+    while pos < table.len() as u64 {
+        let byte = table[pos as usize];
+        pos = pos.wrapping_add(1);
+        value = value | ((byte & 63) as u64).wrapping_shl(shift as u32);
+        if byte < 64 {
+            break;
+        }
+        shift = shift.wrapping_add(6);
+    }
+    (value, pos)
 }
+
+// std/json/derive_runtime.blood
+/// Largest `log2(capacity)` stored in the 1-byte table header (`1 << 10 == 1024`).
+pub const JSON_DERIVE_INDEX_MAX_LOG2: u8 = 10;
 
 // std/parse/float_exact.blood
 /// Compares `d * 2^e` against `n * 2^h`, scaling by `5^e` or `5^(-e)` once and comparing
@@ -32408,6 +30968,7 @@ pub(crate) fn rm_dir_entry_at_bytes(
         if matches!(hint, RmDirHint::ProbeDir) && !rt::is_dir_at_bytes(dir, child) {
             return Ok(RmByteEntry::NotDir);
         }
+        rel.push(child.to_vec());
         return Err(Errno { code: fast });
     }
     if open_depth >= rt::RM_TREE_MAX_OPEN_DIRS || *hit_emfile {
@@ -32441,7 +31002,7 @@ pub(crate) fn rm_dir_entry_at_bytes(
         if sub_def {
             Ok(RmByteEntry::Deferred)
         } else {
-            rt::unlink_at_bytes_ok(dir, child, rt::os::AT_REMOVEDIR)?;
+            rt::unlink_at_bytes_ok(dir, child, rt::os::AT_REMOVEDIR, rel)?;
             Ok(RmByteEntry::Done)
         }
     } else if !opened && err == libc::ENOENT {
@@ -32449,19 +31010,41 @@ pub(crate) fn rm_dir_entry_at_bytes(
     } else if !opened && (err == libc::ENOTDIR || err == libc::ELOOP) {
         Ok(RmByteEntry::NotDir)
     } else if !opened && err == libc::EMFILE && open_depth > 1 {
-        let res: RmByteEntry = rt::rm_try_rmdir_or_defer_bytes(dir, child, hint, rel, deep)?;
+        let res: RmByteEntry = match rt::rm_try_rmdir_or_defer_bytes(dir, child, hint, rel, deep) {
+            Ok(v) => v,
+            Err(Errno { code }) => {
+                rel.push(child.to_vec());
+                return Err(Errno { code });
+            }
+        };
         if matches!(res, RmByteEntry::Deferred) {
             *hit_emfile = true;
         }
         Ok(res)
     } else {
+        if !opened {
+            rel.push(child.to_vec());
+        }
         Err(Errno { code: err })
     }
 }
 
 // std/os/fd/dirent.blood
-pub(crate) fn unlink_at_bytes_ok(dir: &DirFd, leaf: &[u8], flags: i32) -> Result<(), Errno> {
-    rt::unlink_at_bytes_ok_borrowed(dir.borrow_dir(), leaf, flags)
+/// Unlinks `leaf` under `dir`, ignoring `ENOENT` and appending `leaf` to `rel` on failure.
+pub(crate) fn unlink_at_bytes_ok(
+    dir: &DirFd,
+    leaf: &[u8],
+    flags: i32,
+    rel: &mut Vec<Vec<u8>>,
+) -> Result<(), Errno> {
+    match rt::unlink_at_bytes_ok_borrowed(dir.borrow_dir(), leaf, flags) {
+        Ok(()) => {}
+        Err(Errno { code }) => {
+            rel.push(leaf.to_vec());
+            return Err(Errno { code });
+        }
+    };
+    Ok(())
 }
 
 // std/os/fd/dirent.blood
@@ -32480,8 +31063,15 @@ pub(crate) fn open_dir_chain_borrowed(
     root: BorrowedDirFd,
     segs: &Vec<Vec<u8>>,
     count: u64,
+    failed_len: &mut u64,
 ) -> Result<DirFd, Errno> {
-    let first: DirFd = root.open_dir_at_nofollow_bytes(&segs[0])?;
+    let first: DirFd = match root.open_dir_at_nofollow_bytes(&segs[0]) {
+        Ok(v) => v,
+        Err(Errno { code }) => {
+            *failed_len = 1;
+            return Err(Errno { code });
+        }
+    };
     Ok({
         let (mut cur, mut i): (DirFd, u64) = (first, 1);
         loop {
@@ -32492,6 +31082,7 @@ pub(crate) fn open_dir_chain_borrowed(
                 Ok(v) => v,
                 Err(Errno { code }) => {
                     rt::DirFd::close_quiet(cur);
+                    *failed_len = i + 1;
                     return Err(Errno { code });
                 }
             };
@@ -32505,18 +31096,23 @@ pub(crate) fn open_dir_chain_borrowed(
 }
 
 // std/os/fd/dirent.blood
-pub(crate) fn rmdir_chain_borrowed(root: BorrowedDirFd, segs: &Vec<Vec<u8>>) -> Result<(), Errno> {
+pub(crate) fn rmdir_chain_borrowed(
+    root: BorrowedDirFd,
+    segs: &Vec<Vec<u8>>,
+    failed_len: &mut u64,
+) -> Result<(), Errno> {
     let n: u64 = segs.len() as u64;
     if n == 0 {
         return Ok(());
     }
+    *failed_len = n;
     if n == 1 {
         rt::unlink_at_bytes_ok_borrowed(root, &segs[0], rt::os::AT_REMOVEDIR)?;
         return Ok(());
     }
     let parent_len: u64 = n - 1;
     let err: i32 = match 'try_1: {
-        let pdir: DirFd = match rt::open_dir_chain_borrowed(root, segs, parent_len) {
+        let pdir: DirFd = match rt::open_dir_chain_borrowed(root, segs, parent_len, failed_len) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
@@ -32572,140 +31168,6 @@ pub(crate) fn ep_fdinfo_next(info: &[u8], at: &mut u64) -> Option<(u32, u64)> {
         return Some((mask as u32, data));
     }
     None
-}
-
-// std/sys/fs/stat.blood
-/// Appends the entries packed in `buf[0..n]` by `getdirentries` or `getdents64`, the target's
-/// `struct dirent` records at `std.sys.dirent_layout()`'s offsets, to `out`, skipping `.` and
-/// `..` and sending each name that is not valid UTF-8 to `invalid` as its raw bytes: `0`, or
-/// `EINVAL` for a malformed record.
-pub(crate) fn push_packed(
-    raw: i32,
-    buf: &[u8],
-    n: u64,
-    unknown: UnknownEntry,
-    out: &mut Vec<DirEntry>,
-    invalid: &mut Vec<Vec<u8>>,
-) -> i32 {
-    let layout: DirentLayout = rt::sys::dirent_layout();
-    {
-        let mut at: u64 = 0;
-        loop {
-            if at == n {
-                break 0;
-            }
-            if n > buf.len() as u64 || n - at < layout.name_at {
-                break libc::EINVAL;
-            }
-            let reclen: u64 = rt::dirent_len(
-                buf[(at + layout.rec_at) as usize],
-                buf[(at + layout.rec_at + 1) as usize],
-            );
-            if reclen < layout.name_at || reclen > n - at {
-                break libc::EINVAL;
-            }
-            let namlen: u64 = match layout.namlen_at {
-                None => rt::packed_namlen(buf, at, layout, reclen),
-                Some(len_at) => {
-                    rt::dirent_len(buf[(at + len_at) as usize], buf[(at + len_at + 1) as usize])
-                }
-            };
-            if namlen == 0 || layout.name_at + namlen > reclen {
-                break libc::EINVAL;
-            }
-            let start: u64 = at + layout.name_at;
-            let hidden: bool = false;
-            if !rt::dot_entry(
-                namlen,
-                buf[start as usize],
-                buf[(start + namlen - 1) as usize],
-            ) {
-                rt::push_entry(
-                    raw,
-                    &buf[start as usize..(start + namlen) as usize],
-                    buf[(at + layout.type_at) as usize],
-                    hidden,
-                    unknown,
-                    out,
-                    invalid,
-                );
-            }
-            {
-                at = at + reclen;
-                continue;
-            };
-        }
-    }
-}
-
-// std/sys/fs/tree.blood
-/// The open root counts toward the path API's descriptor limit. Reopen each deferred
-/// branch beneath it, then revisit its parent once all the children have drained.
-pub(crate) fn drain_root_entry(
-    dir: &DirFd,
-    name: &[u8],
-    scratch: &mut Bytes,
-    pending: Vec<Vec<Vec<u8>>>,
-) -> Result<(), Errno> {
-    let mut work = pending;
-    // Put the top-level child below all its deferred descendants on the stack.
-    // Put the top-level child below all its deferred descendants on the stack.
-    let last = work.len() as u64;
-    work.push(vec![name.to_vec()]);
-    work.swap(0, last as usize);
-    while !work.is_empty() {
-        let mut anchor = match work.pop().ok_or(NotFound {}) {
-            Ok(v) => v,
-            Err(_) => break,
-        };
-        let child = match rt::open_dir_chain_bytes(dir, &anchor, anchor.len() as u64) {
-            Ok(v) => v,
-            Err(Errno { code }) => {
-                if code == libc::ENOENT {
-                    continue;
-                }
-                return Err(Errno { code });
-            }
-        };
-        let before = work.len() as u64;
-        work.push(rt::clone_byte_segs(&anchor));
-        let mut hit_emfile = false;
-        if !rt::rm_clear_dir_fd_bytes(child, 2, scratch, &mut anchor, &mut work, &mut hit_emfile)? {
-            work.truncate(before as usize);
-            rt::rmdir_chain_bytes(dir, &anchor)?;
-        }
-    }
-    Ok(())
-}
-
-// std/sys/fs/tree.blood
-/// Classifies `path` under `flavor` without touching disk: rejects empty paths (`Empty`),
-/// embedded NUL bytes, roots, incomplete Windows prefixes, exact `.`/`..` leaves, and on
-/// non-verbatim Windows paths any non-`.` / non-`..` component (intermediate or final) ending in
-/// ASCII `'.'` or `' '` (`Invalid`). Win32 strips trailing dots and spaces from final components
-/// and a single trailing dot after a non-dot from intermediate components; strict `\\?\` paths
-/// stay verbatim and exact intermediate `.` and `..` remain allowed.
-pub(crate) fn classify_remove_path_in(flavor: PathFlavor, path: &str) -> RemovePathKind {
-    if path.is_empty() {
-        return RemovePathKind::Empty;
-    }
-    if rt::text::find_byte_in(path, 0, path.len() as u64, 0) < path.len() as u64 {
-        return RemovePathKind::Invalid;
-    }
-    if matches!(rt::path::file_name_view_in(flavor, path), None) {
-        return RemovePathKind::Invalid;
-    }
-    if matches!(flavor, PathFlavor::Windows) {
-        let wp = rt::path::parse_win_prefix(path.as_bytes());
-        if !rt::path::win_prefix_is_complete(path.as_bytes(), wp) {
-            return RemovePathKind::Invalid;
-        }
-        if !rt::path::win_kind_seps_literal(wp.kind) && rt::win_has_trailing_dot_or_space(path, wp)
-        {
-            return RemovePathKind::Invalid;
-        }
-    }
-    RemovePathKind::Valid
 }
 
 // std/sys/fs/tree.blood
@@ -32766,7 +31228,7 @@ pub(crate) fn replace_file_bytes_with_probe(
         None => create_mode,
     };
     let pid: i32 = rt::os::current_pid() as i32;
-    let seed: u64 = rt::rt::temp_nonce_bytes(pid, leaf);
+    let seed: u64 = rt::temp_nonce_bytes(pid, leaf);
     'find_1: {
         for attempt in 0u64..64 {
             let tmp: OsPath =
@@ -33089,8 +31551,60 @@ pub(crate) fn simfs_store_aliases_view(
 }
 
 // std/sim/fs.blood
+/// Merges two dirty deltas for one inode into a sound enclosing span.
+pub(crate) fn simfs_dirty_merge(cur: SimSyncDirty, delta: SimSyncDirty) -> SimSyncDirty {
+    match (cur, delta) {
+        (SimSyncDirty::Clean, d) => d,
+        (d, SimSyncDirty::Clean) => d,
+        (SimSyncDirty::From(a), SimSyncDirty::From(b)) => SimSyncDirty::From(rt::simfs_min(a, b)),
+        (SimSyncDirty::From(a), SimSyncDirty::Range { lo: b, .. }) => {
+            SimSyncDirty::From(rt::simfs_min(a, b))
+        }
+        (SimSyncDirty::Range { lo: a, .. }, SimSyncDirty::From(b)) => {
+            SimSyncDirty::From(rt::simfs_min(a, b))
+        }
+        (SimSyncDirty::Range { lo: a, hi: ha }, SimSyncDirty::Range { lo: b, hi: hb }) => {
+            let hi = if ha > hb { ha } else { hb };
+            SimSyncDirty::Range {
+                lo: rt::simfs_min(a, b),
+                hi,
+            }
+        }
+    }
+}
+
+// std/sim/fs.blood
 pub(crate) fn simfs_min(a: u64, b: u64) -> u64 {
     if a < b { a } else { b }
+}
+
+// std/sim/fs.blood
+/// Patches `dst` in place to match `src` using a verified dirty span, falling back to full
+/// replacement if `dst`'s length disagrees with the baseline (for example after a direct edit).
+pub(crate) fn simfs_apply_dirty(dst: &mut Vec<u8>, src: &[u8], span: SimSyncDirty) {
+    match span {
+        SimSyncDirty::Clean => {}
+        SimSyncDirty::Range { lo, hi } => {
+            if dst.len() != src.len() || hi > src.len() as u64 {
+                rt::simfs_replace_bytes(dst, src);
+            } else {
+                copy_bytes(dst, lo, src, lo, hi - lo);
+            }
+        }
+        SimSyncDirty::From(lo) => {
+            if lo > dst.len() as u64 || lo > src.len() as u64 {
+                rt::simfs_replace_bytes(dst, src);
+            } else {
+                let n = src.len() as u64;
+                if n < dst.len() as u64 {
+                    dst.truncate(n as usize);
+                }
+                if lo < n {
+                    rt::simfs_patch_bytes(dst, lo, &src[lo as usize..]);
+                }
+            }
+        }
+    }
 }
 
 // std/sim/fs.blood
@@ -35640,11 +34154,24 @@ pub(crate) fn abandon_window(active: &mut Vec<BatchSlot>) {
 }
 
 // std/sys/process.blood
+/// Clamps `width` (at least 1) to the active children that fit inside soft `RLIMIT_NOFILE`.
+pub(crate) fn batch_limit_for(width: u64, nofile: u64) -> u64 {
+    let want = if width < 1 { 1 } else { width };
+    let cap = if nofile > rt::BATCH_FD_RESERVE + 1 {
+        (nofile - rt::BATCH_FD_RESERVE) / 2
+    } else {
+        1
+    };
+    if want < cap { want } else { cap }
+}
+
+// std/sys/process.blood
 /// One turn of the bounded-width child window shared by `run_batch` and `run_batch_each`:
-/// refills up to `limit` children (unless `stop_launching`), each leading its own process group
+/// refills up to `limit` children (unless `stop_launching` or `fd_wait`), each in its own group
 /// with signal mask `mask`, polls and drains their pipes, reaps finished children into `results`,
 /// and appends newly reaped indices to `finished` — a command that could not start belongs there
 /// too, with an `Exit.Unknown` slot carrying its `spawn` error, so no window slot goes unreported.
+/// `EMFILE`/`ENFILE` while a child is active defers that slot until a pipe closes or child exits.
 /// A step that answered nothing sleeps, so a window whose children closed both pipes never spins
 /// `waitpid` at 100%: a millisecond while a stream is open or a budget is spent (the kill lands
 /// next step), and once every child closed both, a nap of `idle_us` that doubles up to
@@ -35656,6 +34183,7 @@ pub(crate) fn batch_step(
     mut launch: impl FnMut(&Command, SigSet) -> Result<Child, IoError>,
     mask: SigSet,
     stop_launching: bool,
+    fd_wait: &mut bool,
     next: &mut u64,
     idle_us: &mut i32,
     active: &mut Vec<BatchSlot>,
@@ -35680,8 +34208,15 @@ pub(crate) fn batch_step(
     // next queued command launches: a fail-fast callback therefore never pays for a command it
     // asked not to start, which is the one launch order a caller can rely on. A window fault (a
     // poller registration, a descriptor) is the window's, and still abandons it.
+    if active.is_empty() {
+        *fd_wait = false;
+    }
     let window_err: Option<IoError> = match 'try_1: {
-        while !stop_launching && (active.len() as u64) < limit && *next < cmds.len() as u64 {
+        while !stop_launching
+            && !*fd_wait
+            && (active.len() as u64) < limit
+            && *next < cmds.len() as u64
+        {
             let attempt = launch(&cmds[*next as usize], mask).clone();
             match &attempt {
                 Ok(child) => {
@@ -35698,6 +34233,12 @@ pub(crate) fn batch_step(
                     };
                 }
                 Err(error) => {
+                    if rt::is_fd_exhausted(error) && !active.is_empty() {
+                        // Defer until an active child closes a pipe or exits.
+                        // Defer until an active child closes a pipe or exits.
+                        *fd_wait = true;
+                        break;
+                    }
                     // Nothing to reap, so the slot is finished here: the window reports it to
                     // `progress` and `on_done` like a reaped child (an `Exit.Unknown` that
                     // did not exit zero). The refill breaks at once, so `batch_window` consults
@@ -35749,6 +34290,7 @@ pub(crate) fn batch_step(
         Some(ns) => ns == 0,
         None => false,
     };
+    let open_before: u64 = rt::open_streams(active);
     let mut moved: u64 = 0;
     let drain_err: Option<IoError> = match 'try_3: {
         moved = match rt::drain_window(poller, events, active, wait_ns) {
@@ -35778,6 +34320,9 @@ pub(crate) fn batch_step(
         return StepResult::Failed(value.clone());
     }
     let open: u64 = rt::open_streams(active);
+    if reaped > 0 || open < open_before || active.is_empty() {
+        *fd_wait = false;
+    }
     if moved == 0 && reaped == 0 && (spin || open == 0) {
         let nap_us: i32 = if spin || open > 0 {
             rt::BATCH_NAP_MIN_US
@@ -35833,329 +34378,517 @@ pub(crate) fn signal_pending(prior: SigSet) -> bool {
 }
 
 // std/sys/process/spawn.blood
-/// `F_DUPFD_CLOEXEC`'s number on each POSIX host, for [[lift_above_stdio]]'s relocation.
-pub const F_DUPFD_CLOEXEC: i32 = if cfg!(target_os = "linux") { 1030 } else { 67 };
-
-// std/sys/process/linux_chdir.blood
-pub(crate) fn fork_open_devnull(flags: i32) -> Result<i32, Errno> {
-    let opened: Fd = rt::os::open("/dev/null", flags | rt::os::O_CLOEXEC, 0)?;
-    let raw: i32 = rt::os::into_raw(opened);
-    Ok(match rt::lift_above_stdio(raw) {
-        Ok(v) => v,
-        Err(Errno { code }) => {
-            rt::sys::close_raw(raw);
-            return Err(Errno { code });
-        }
-    })
+pub(crate) fn inherited_env_without_profile_stats() -> Vec<Str> {
+    rt::read_inherited_env(true)
 }
 
-// std/sys/process/linux_chdir.blood
-/// Appends `s` followed by a NUL byte into `buf`, returning its starting byte offset.
-pub(crate) fn fork_push_cstr(buf: &mut Bytes, s: &str) -> u64 {
-    let s = &*rt::os_bytes(s);
-    let off: u64 = buf.len() as u64;
-    bytes_reserve(buf, s.len() as u64 + 1);
-    for i in 0u64..s.len() as u64 {
-        rt::push_byte(buf, s[i as usize]);
+// std/sys/process/capture/drain.blood
+pub(crate) fn is_file(s: &Stream) -> bool {
+    match s {
+        Stream::File { .. } => true,
+        _ => false,
     }
-    rt::push_byte(buf, 0);
-    off
 }
 
 // std/sys/process/linux_chdir.blood
-#[inline(always)]
-pub(crate) fn fork_raw_errno(fallback: i32) -> i32 {
-    if cfg!(target_os = "linux") {
-        match rt::raw::sys::linux_fork_sys::errno_location() {
-            Some(p) => {
-                if p.addr == 0 {
-                    return fallback;
-                }
-                let b0: u32 = rt::fork_load_u8(p.addr, 0) as u32;
-                let b1: u32 = rt::fork_load_u8(p.addr, 1) as u32;
-                let b2: u32 = rt::fork_load_u8(p.addr, 2) as u32;
-                let b3: u32 = rt::fork_load_u8(p.addr, 3) as u32;
-                let code: i32 = (b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)) as i32;
-                if code > 0 {
-                    return code;
-                }
-            }
-            None => {}
-        }
-    }
-    fallback
-}
-
-// std/sys/process/linux_chdir.blood
-pub(crate) fn fork_read_caller_path() -> Option<Bytes> {
-    rt::rt::env_live_var_bytes("PATH")
-}
-
-// std/sys/process/linux_chdir.blood
-pub(crate) fn fork_read_child_errno(err_read: i32, child_pid: i32) -> i32 {
+/// Runs the Linux `fork` + `chdir` + `execve` fallback with descriptors prepared by
+/// [[linux_prepare_fork_fds]]. Consumes `fds.error_pipe` once `fork` succeeds; the caller closes
+/// remaining descriptors via [[linux_fork_fds_close]]. Returns `0` (writing `pid`) or an errno.
+pub(crate) fn linux_fork_exec_prepared(
+    pid: &mut SpawnPid,
+    fds: &mut LinuxForkFds,
+    cmd: &Command,
+    group: SpawnGroup,
+    argv: &Vec<Str>,
+    envp: &Vec<Str>,
+) -> i32 {
     if !cfg!(target_os = "linux") {
         return libc::ENOSYS;
     }
-    let mut eb: [u8; 4] = [0u8; 4];
-    let mut got: u64 = 0;
-    let mut read_err: bool = false;
-    while got < 4 {
-        let base: u64 = rt::fork_u8_slice_mut_ptr(&mut eb);
-        let n: i64 =
-            rt::raw::sys::linux_fork_sys::read(err_read, ForkPtr { addr: base + got }, 4 - got);
-        if n == 0 {
-            break;
-        }
-        if n > 0 {
-            got += n as u64;
-        } else {
-            let e: i32 = rt::fork_raw_errno(libc::EIO);
-            if e != libc::EINTR {
-                read_err = true;
-                break;
-            }
-        }
+    let mut buf: Bytes = Bytes::with_capacity(cmd.cwd.len() + 1);
+    let cwd_off: u64 = rt::fork_push_cstr(&mut buf, &cmd.cwd);
+    let mut argv_offs: Vec<u64> = Vec::with_capacity(argv.len());
+    for i in 0u64..argv.len() as u64 {
+        argv_offs.push(rt::fork_push_cstr(&mut buf, &argv[i as usize]));
     }
-    rt::sys::close_raw(err_read);
-    if !read_err && got == 0 {
-        return 0;
+    let mut envp_offs: Vec<u64> = Vec::with_capacity(envp.len());
+    for i in 0u64..envp.len() as u64 {
+        envp_offs.push(rt::fork_push_cstr(&mut buf, &envp[i as usize]));
     }
-    let mut st: SpawnStatus = SpawnStatus { value: 0 };
-    {
-        if read_err || got != 4 {
-            let _ = rt::raw::sys::linux_fork_sys::kill(child_pid, rt::sys::SIGKILL);
-        }
-        loop {
-            if rt::raw::sys::linux_fork_sys::waitpid(child_pid, &mut st, 0) >= 0 {
-                break;
-            }
-            if rt::fork_raw_errno(libc::EIO) != libc::EINTR {
-                break;
-            }
-        }
-    }
-    if read_err || got != 4 {
-        return libc::EIO;
-    }
-    let code: i32 = (eb[0] as u32
-        | ((eb[1] as u32) << 8u32)
-        | ((eb[2] as u32) << 16u32)
-        | ((eb[3] as u32) << 24u32)) as i32;
-    if code > 0 { code } else { libc::EIO }
-}
-
-// std/sys/process/linux_chdir.blood
-/// Appends NUL-terminated candidate executable paths for `program` to `buf` and their offsets to
-/// `offs`, matching `posix_spawnp` `PATH` splitting (`/` disables search; unset `PATH` defaults to
-/// `/bin:/usr/bin`; empty segments resolve `program` against the child's working directory).
-/// Returns whether `PATH` search applies (true when `program` contains no `/`).
-pub(crate) fn linux_append_path_candidates(
-    buf: &mut Bytes,
-    offs: &mut Vec<u64>,
-    program: &str,
-    path_env: Option<&[u8]>,
-) -> bool {
-    if rt::text::find_byte_in(program, 0, program.len() as u64, 47) < program.len() as u64 {
-        offs.push(rt::fork_push_cstr(buf, program));
-        return false;
-    }
-    let program = &*rt::os_bytes(program);
-    let fallback: [u8; 13] = [47, 98, 105, 110, 58, 47, 117, 115, 114, 47, 98, 105, 110];
-    let raw = match path_env {
-        Some(bytes) => bytes,
-        None => &fallback[..],
-    };
-    let n: u64 = raw.len() as u64;
-    let mut start: u64 = 0;
-    loop {
-        let mut end: u64 = start;
-        while end < n && raw[end as usize] != 58 {
-            end += 1;
-        }
-        let seg_len: u64 = end - start;
-        let need_slash: bool = seg_len > 0 && raw[(end - 1) as usize] != 47;
-        let slash_len: u64 = if need_slash { 1 } else { 0 };
-        if (seg_len + slash_len + program.len() as u64) < rt::LINUX_PATH_MAX {
-            let off: u64 = buf.len() as u64;
-            bytes_reserve(buf, seg_len + slash_len + program.len() as u64 + 1);
-            for i in start..end {
-                rt::push_byte(buf, raw[i as usize]);
-            }
-            if need_slash {
-                rt::push_byte(buf, 47);
-            }
-            for i in 0u64..program.len() as u64 {
-                rt::push_byte(buf, program[i as usize]);
-            }
-            rt::push_byte(buf, 0);
-            offs.push(off);
-        }
-        if end >= n {
-            break;
-        }
-        start = end + 1;
-    }
-    true
-}
-
-// std/sys/process/linux_chdir.blood
-#[inline(never)]
-pub(crate) fn linux_fork_child_exec(plan: &ForkChildPlan) {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let _ = rt::raw::sys::linux_fork_sys::close(plan.err_read);
-    let r0: i32 = rt::fork_wire_fd(plan.in_fd, 0);
-    if r0 != 0 {
-        rt::fork_send_errno(plan.err_write, r0);
-        rt::raw::sys::linux_fork_sys::exit_now(127);
-    }
-    let r1: i32 = rt::fork_wire_fd(plan.out_fd, 1);
-    if r1 != 0 {
-        rt::fork_send_errno(plan.err_write, r1);
-        rt::raw::sys::linux_fork_sys::exit_now(127);
-    }
-    let err_src: i32 = if plan.err_fd == -2 { 1 } else { plan.err_fd };
-    let r2: i32 = rt::fork_wire_fd(err_src, 2);
-    if r2 != 0 {
-        rt::fork_send_errno(plan.err_write, r2);
-        rt::raw::sys::linux_fork_sys::exit_now(127);
-    }
-    if rt::raw::sys::linux_fork_sys::chdir(ForkPtr {
-        addr: plan.cwd_addr,
-    }) < 0
-    {
-        rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::ENOENT));
-        rt::raw::sys::linux_fork_sys::exit_now(127);
-    }
-    if plan.setsid {
-        if rt::raw::sys::linux_fork_sys::setsid() < 0 {
-            rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EPERM));
-            rt::raw::sys::linux_fork_sys::exit_now(127);
-        }
-    } else if plan.setpgid {
-        if rt::raw::sys::linux_fork_sys::setpgid(0, 0) < 0 {
-            rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EPERM));
-            rt::raw::sys::linux_fork_sys::exit_now(127);
-        }
-    }
-    // Reset every caught signal handler to SIG_DFL while all signals remain blocked so no parent
-    // handler can run between restoring `final_mask` and `execve` (deadlocking on inherited locks).
-    // Preserve unrequested SIG_IGN dispositions; skip SIGKILL (9), SIGSTOP (19), and glibc's
-    // internal NPTL signals (32, 33).
-    // Reset every caught signal handler to SIG_DFL while all signals remain blocked so no parent
-    // handler can run between restoring `final_mask` and `execve` (deadlocking on inherited locks).
-    // Preserve unrequested SIG_IGN dispositions; skip SIGKILL (9), SIGSTOP (19), and glibc's
-    // internal NPTL signals (32, 33).
-    let dfl: LinuxSigaction = LinuxSigaction {
-        handler: rt::os::SIG_DFL,
-        mask: [0u64; 16],
-        flags: 0,
-        pad: 0,
-        restorer: 0,
-    };
-    let mut old_act: LinuxSigaction = dfl;
-    let mut bit: u64 = 0;
-    while bit < 64 {
-        let sig: i32 = bit.wrapping_add(1) as i32;
-        if sig != 9 && sig != 19 && sig != 32 && sig != 33 {
-            let force_dfl: bool = (plan.sigdef_bits & 1u64.wrapping_shl(bit as u32)) != 0;
-            if force_dfl {
-                if rt::fork_sigaction(sig, Some(dfl), &mut old_act) < 0 {
-                    let e: i32 = rt::fork_raw_errno(libc::EINVAL);
-                    if e != libc::EINVAL {
-                        rt::fork_send_errno(plan.err_write, e);
-                        rt::raw::sys::linux_fork_sys::exit_now(127);
-                    }
-                }
-            } else if rt::fork_sigaction(sig, None, &mut old_act) == 0 {
-                if old_act.handler != rt::os::SIG_DFL && old_act.handler != rt::os::SIG_IGN {
-                    if rt::fork_sigaction(sig, Some(dfl), &mut old_act) < 0 {
-                        rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EINVAL));
-                        rt::raw::sys::linux_fork_sys::exit_now(127);
-                    }
-                }
-            }
-        }
-        bit = bit.wrapping_add(1);
-    }
-    let mut dummy_mask: SigSet = SigSet { words: [0u64; 16] };
-    if rt::raw::sys::linux_fork_sys::sigprocmask(
-        rt::sys::SIG_SETMASK,
-        plan.final_mask,
-        &mut dummy_mask,
-    ) < 0
-    {
-        rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EINVAL));
-        rt::raw::sys::linux_fork_sys::exit_now(127);
-    }
-    let argv: ForkPtr = ForkPtr {
-        addr: plan.argv_addr,
-    };
-    let envp: ForkPtr = ForkPtr {
-        addr: plan.envp_addr,
-    };
-    let mut saw_eacces: bool = false;
-    let mut fatal: i32 = 0;
-    let mut last_err: i32 = libc::ENOENT;
-    let mut i: u64 = 0;
-    while i < plan.cand_count {
-        let p: u64 = rt::fork_load_u64(plan.cand_addr, i.wrapping_mul(8));
-        let _ = rt::raw::sys::linux_fork_sys::execve(ForkPtr { addr: p }, argv, envp);
-        let e: i32 = rt::fork_raw_errno(libc::ENOENT);
-        last_err = e;
-        if !plan.search_path {
-            fatal = e;
-            break;
-        }
-        if e == libc::EACCES {
-            saw_eacces = true;
-        } else if e != libc::ENOENT
-            && e != libc::ENOTDIR
-            && e != rt::LINUX_ESTALE
-            && e != rt::LINUX_ENODEV
-            && e != libc::ETIMEDOUT
-            && e != libc::ENAMETOOLONG
+    let mut cand_offs: Vec<u64> = Vec::new();
+    let path_env_owned: Option<Bytes> =
+        if rt::text::find_byte_in(&cmd.program, 0, cmd.program.len() as u64, 47)
+            < cmd.program.len() as u64
         {
-            fatal = e;
-            break;
+            None
+        } else {
+            rt::fork_read_caller_path()
+        };
+    let search_path: bool = match &path_env_owned {
+        Some(pb) => {
+            rt::linux_append_path_candidates(&mut buf, &mut cand_offs, &cmd.program, Some(pb))
         }
-        i = i.wrapping_add(1);
-    }
-    let code: i32 = if fatal != 0 {
-        fatal
-    } else if saw_eacces {
-        libc::EACCES
-    } else {
-        last_err
+        None => rt::linux_append_path_candidates(&mut buf, &mut cand_offs, &cmd.program, None),
     };
-    rt::fork_send_errno(plan.err_write, code);
-    rt::raw::sys::linux_fork_sys::exit_now(127);
+    let base: u64 = rt::fork_u8_slice_ptr(&buf);
+    let mut argv_ptrs: Vec<u64> = Vec::with_capacity(argv_offs.len() + 1);
+    for i in 0u64..argv_offs.len() as u64 {
+        argv_ptrs.push(base + argv_offs[i as usize]);
+    }
+    argv_ptrs.push(0);
+    let mut envp_ptrs: Vec<u64> = Vec::with_capacity(envp_offs.len() + 1);
+    for i in 0u64..envp_offs.len() as u64 {
+        envp_ptrs.push(base + envp_offs[i as usize]);
+    }
+    envp_ptrs.push(0);
+    let mut cand_ptrs: Vec<u64> = Vec::with_capacity(cand_offs.len() + 1);
+    for i in 0u64..cand_offs.len() as u64 {
+        cand_ptrs.push(base + cand_offs[i as usize]);
+    }
+    cand_ptrs.push(0);
+    let held: WatchedSpawn = rt::WatchedSpawn::hold();
+    let extra_sigdef: u64 = if rt::spawn_group_reset_sigpipe(group) {
+        1u64 << (rt::sys::SIGPIPE - 1) as u64
+    } else {
+        0
+    };
+    let sigdef_bits: u64 = held.sigdef | extra_sigdef;
+    let setsid: bool = rt::spawn_group_is_detached(group);
+    let setpgid: bool = !setsid && rt::spawn_group_is_grouped(group);
+    let all_sigs: SigSet = SigSet {
+        words: [u64::MAX; 16],
+    };
+    let mut saved_mask: SigSet = SigSet { words: [0u64; 16] };
+    let mut plan: ForkChildPlan = ForkChildPlan {
+        err_read: fds.error_pipe.read,
+        err_write: fds.error_pipe.write,
+        in_fd: fds.in_fd,
+        out_fd: fds.out_fd,
+        err_fd: fds.err_fd,
+        cwd_addr: base + cwd_off,
+        argv_addr: rt::fork_u64_slice_ptr(&argv_ptrs[..argv_ptrs.len()]),
+        envp_addr: rt::fork_u64_slice_ptr(&envp_ptrs[..envp_ptrs.len()]),
+        cand_addr: rt::fork_u64_slice_ptr(&cand_ptrs[..cand_ptrs.len()]),
+        cand_count: cand_offs.len() as u64,
+        search_path,
+        setsid,
+        setpgid,
+        sigdef_bits,
+        final_mask: saved_mask,
+    };
+    let mut forked: i32 = -1;
+    let mut fork_err: i32 = 0;
+    if rt::raw::sys::linux_fork_sys::sigprocmask(rt::sys::SIG_SETMASK, all_sigs, &mut saved_mask)
+        < 0
+    {
+        fork_err = rt::fork_raw_errno(libc::EPERM);
+    } else {
+        let mut final_mask: SigSet = if let SpawnGroup::Masked(mask) = group {
+            mask
+        } else {
+            saved_mask
+        };
+        if held.unblock != 0 {
+            final_mask.words[0] = final_mask.words[0] & (!held.unblock);
+        }
+        plan.final_mask = final_mask;
+        forked = rt::raw::sys::linux_fork_sys::fork();
+        if forked == 0 {
+            rt::linux_fork_child_exec(&plan);
+        }
+        if forked < 0 {
+            fork_err = rt::fork_raw_errno(libc::ENOMEM);
+        }
+        let mut dummy: SigSet = SigSet { words: [0u64; 16] };
+        let _ =
+            rt::raw::sys::linux_fork_sys::sigprocmask(rt::sys::SIG_SETMASK, saved_mask, &mut dummy);
+    }
+    rt::WatchedSpawn::release(held);
+    // Keep pre-fork C buffers and pointer arrays live past `fork`.
+    // Keep pre-fork C buffers and pointer arrays live past `fork`.
+    let _keep: u64 =
+        buf.len() as u64 + argv_ptrs.len() as u64 + envp_ptrs.len() as u64 + cand_ptrs.len() as u64;
+    if forked < 0 {
+        return fork_err;
+    }
+    rt::sys::close_raw(fds.error_pipe.write);
+    fds.error_pipe.write = -1;
+    let err_read = fds.error_pipe.read;
+    fds.error_pipe.read = -1;
+    let child_rc: i32 = rt::fork_read_child_errno(err_read, forked);
+    if child_rc != 0 {
+        return child_rc;
+    }
+    *pid = SpawnPid { value: forked };
+    0
 }
 
-// std/sys/process.blood
-pub(crate) fn spawn_group_is_detached(group: SpawnGroup) -> bool {
-    match group {
-        SpawnGroup::Raw { detached, .. } => detached,
-        _ => false,
+// std/sys/process/linux_chdir.blood
+/// Closes every open descriptor owned by `fds` and consumes the handle.
+pub(crate) fn linux_fork_fds_close(mut fds: LinuxForkFds) {
+    rt::linux_fork_fds_reset(&mut fds);
+    let LinuxForkFds {
+        null_in: _,
+        null_out: _,
+        null_err: _,
+        error_pipe: _,
+        in_fd: _,
+        out_fd: _,
+        err_fd: _,
+    } = fds;
+}
+
+// std/sys/process/linux_chdir.blood
+/// Returns a `LinuxForkFds` holding no open descriptors.
+pub(crate) fn linux_fork_fds_closed() -> LinuxForkFds {
+    LinuxForkFds {
+        null_in: -1,
+        null_out: -1,
+        null_err: -1,
+        error_pipe: PipePair {
+            read: -1,
+            write: -1,
+        },
+        in_fd: -1,
+        out_fd: -1,
+        err_fd: -1,
     }
 }
 
-// std/sys/process.blood
-pub(crate) fn spawn_group_reset_sigpipe(group: SpawnGroup) -> bool {
-    match group {
-        SpawnGroup::Raw { reset_sigpipe, .. } => reset_sigpipe,
-        _ => false,
+// std/sys/process/linux_chdir.blood
+/// Opens and lifts above stdio every descriptor needed by the Linux `fork` + `chdir` + `execve`
+/// fallback (`/dev/null` stubs and the close-on-exec error pipe) before any `Stream.File` target is
+/// truncated. On failure, closes every descriptor it opened and resets `fds`.
+pub(crate) fn linux_prepare_fork_fds(
+    fds: &mut LinuxForkFds,
+    child: Child,
+    cmd: &Command,
+    stdin_mode: SpawnStdin,
+    stderr_mode: ForkStderr,
+) -> Result<(), Errno> {
+    if !cfg!(target_os = "linux") {
+        return Err(Errno { code: libc::ENOSYS });
+    }
+    if cmd.program.is_empty() {
+        return Err(Errno { code: libc::ENOENT });
+    }
+    if matches!(cmd.stdout, Stream::MergeStdout) {
+        return Err(Errno { code: libc::EINVAL });
+    }
+    let end_1__ = 'defer_1: {
+        let merge_err = matches!(stderr_mode, ForkStderr::MergeStdout);
+        if matches!(stdin_mode, SpawnStdin::Null) {
+            fds.null_in = match rt::fork_open_devnull(rt::os::O_RDONLY) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e),
+            };
+        }
+        if matches!(cmd.stdout, Stream::Null) {
+            fds.null_out = match rt::fork_open_devnull(rt::os::O_WRONLY) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e),
+            };
+        }
+        if !merge_err && matches!(cmd.stderr, Stream::Null) {
+            fds.null_err = match rt::fork_open_devnull(rt::os::O_WRONLY) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e),
+            };
+        }
+        fds.in_fd = match stdin_mode {
+            SpawnStdin::Inherit => -1,
+            SpawnStdin::Null => fds.null_in,
+            SpawnStdin::Pipe(raw) => raw,
+        };
+        fds.out_fd = match cmd.stdout {
+            Stream::Inherit => -1,
+            Stream::Null => fds.null_out,
+            Stream::Capture | Stream::File { .. } => rt::raw_of(child.out.write),
+            Stream::MergeStdout => break 'defer_1 Err(Errno { code: libc::EINVAL }),
+        };
+        fds.err_fd = if merge_err {
+            -2
+        } else {
+            match cmd.stderr {
+                Stream::Inherit => -1,
+                Stream::Null => fds.null_err,
+                Stream::Capture | Stream::File { .. } => rt::raw_of(child.err.write),
+                Stream::MergeStdout => -2,
+            }
+        };
+        let _ = match rt::raw::sys::proc_sys::pipe2(&mut fds.error_pipe, rt::os::O_CLOEXEC) {
+            Ok(v) => v,
+            Err(e) => break 'defer_1 Err(e),
+        };
+        fds.error_pipe.read = match rt::lift_above_stdio(fds.error_pipe.read) {
+            Ok(v) => v,
+            Err(e) => break 'defer_1 Err(e),
+        };
+        fds.error_pipe.write = match rt::lift_above_stdio(fds.error_pipe.write) {
+            Ok(v) => v,
+            Err(e) => break 'defer_1 Err(e),
+        };
+        Ok(())
+    };
+    if end_1__.is_err() {
+        rt::linux_fork_fds_reset(fds);
+    }
+    end_1__
+}
+
+// std/sys/process/capture/drain.blood
+/// The path `s` writes to, or `program` for a stream that isn't a file.
+/// hand: copy until a result can say it borrows the bytes it hands back (b3677)
+pub(crate) fn named_stream(s: &Stream, program: &str) -> Str {
+    match s {
+        Stream::File { path, .. } => rt::owned(&path),
+        _ => rt::owned(&program),
     }
 }
 
 // std/sys/process/spawn.blood
-/// This thread's signal mask, read without changing it (`SIG_BLOCK` of an empty set).
-pub(crate) fn thread_mask() -> SigSet {
-    let mut none: SigSet = SigSet { words: [0u64; 16] };
-    let mut now: SigSet = SigSet { words: [0u64; 16] };
-    let _ = rt::raw::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut none, &mut now);
-    now
+/// Opens a `Stream.File` destination once with `O_WRONLY | O_CREAT | O_CLOEXEC` (adding
+/// `O_APPEND` when `append` is `true`, and omitting `O_TRUNC` so a sibling stream or spawn-action
+/// failure never erases an existing file), relocates it above stdio (`>= 3`, preserving
+/// `FD_CLOEXEC`), and stores it in `ends.write` for `spawn_child` to truncate once setup succeeds
+/// (when `append` is `false`) and duplicate via `dup2`. Returns whether a new descriptor was
+/// opened.
+pub(crate) fn open_stream_file_notrunc(ends: &mut PipeEnds, s: &Stream) -> Result<bool, IoError> {
+    match s {
+        Stream::File { path, append } => {
+            let append_flag: i32 = if *append { rt::os::O_APPEND } else { 0 };
+            let flags: i32 = rt::os::O_WRONLY | rt::os::O_CREAT | rt::os::O_CLOEXEC | append_flag;
+            let raw: i32 = match 'try_1: {
+                let opened: Fd = match rt::os::open(path, flags, rt::sys::MODE_FILE as u32) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+                Ok(rt::os::into_raw(opened))
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
+            };
+            let lifted: i32 = match rt::lift_above_stdio(raw) {
+                Ok(v) => v,
+                Err(Errno { code }) => {
+                    rt::sys::close_raw(raw);
+                    return Err(rt::sys::io_of(code, path));
+                }
+            };
+            ends.write = rt::end_of(lifted);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+// std/sys/process.blood
+pub(crate) fn spawn_group_is_grouped(group: SpawnGroup) -> bool {
+    match group {
+        SpawnGroup::None => false,
+        SpawnGroup::OwnGroup => true,
+        SpawnGroup::Masked(..) => true,
+        SpawnGroup::Raw {
+            own_group,
+            detached,
+            ..
+        } => own_group || detached,
+    }
+}
+
+// std/sys/process/spawn.blood
+/// `posix_spawnp` with `actions`, optionally placing the child in a new session
+/// (`POSIX_SPAWN_SETSID` when `detached`, omitting `POSIX_SPAWN_SETPGROUP`) or its own process
+/// group (and setting its initial signal mask for `SpawnGroup.Masked`): returns `0` or the failing
+/// `errno`.
+///
+/// The child never inherits what an open `SignalWatcher` or owning `SigpipeGuard` did to this
+/// process ([[std.sys.WatchedSpawn]]): `POSIX_SPAWN_SETSIGDEF` resets the `SIG_IGN` they installed
+/// (Darwin watchers and Linux/Darwin owning `SigpipeGuard`), which `exec` keeps, and on Linux
+/// `POSIX_SPAWN_SETSIGMASK` clears the signals a watcher blocked from the child's mask. The signal
+/// table stays locked across the spawn, so no watcher or guard opens or closes in between.
+pub(crate) fn spawn_in(
+    pid: &mut SpawnPid,
+    path: &str,
+    actions: SpawnActions,
+    group: SpawnGroup,
+    argv: &Vec<Str>,
+    envp: &Vec<Str>,
+) -> i32 {
+    let acts: Option<SpawnActions> = Some(actions);
+    let held: WatchedSpawn = rt::WatchedSpawn::hold();
+    let mut held_scope = Scoped::new(held, rt::WatchedSpawn::release);
+    let held = &mut *held_scope;
+    let child_mask: Option<SigSet> = if let SpawnGroup::Masked(mask) = group {
+        Some(mask)
+    } else if held.unblock != 0 {
+        Some(rt::thread_mask())
+    } else {
+        None
+    };
+    let extra_sigdef: u64 = if rt::spawn_group_reset_sigpipe(group) {
+        1u64 << (rt::sys::SIGPIPE - 1) as u64
+    } else {
+        0
+    };
+    let sigdef_bits: u64 = held.sigdef | extra_sigdef;
+    let setsid_flag: i16 = if rt::spawn_group_is_detached(group) {
+        rt::sys::SPAWN_SETSID
+    } else {
+        0
+    };
+    let pgroup_flag: i16 = if setsid_flag == 0 && rt::spawn_group_is_grouped(group) {
+        rt::sys::SPAWN_SETPGROUP
+    } else {
+        0
+    };
+    let mask_flag: i16 = if matches!(child_mask, Some(..)) {
+        rt::sys::SPAWN_SETSIGMASK
+    } else {
+        0
+    };
+    let sigdef_flag: i16 = if sigdef_bits != 0 {
+        rt::sys::SPAWN_SETSIGDEF
+    } else {
+        0
+    };
+    let attr_flags: i16 = setsid_flag | pgroup_flag | mask_flag | sigdef_flag;
+    if attr_flags == 0 {
+        return match rt::raw::sys::proc_sys::spawn_attrs(pid, path, acts, None, argv, envp) {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        };
+    }
+    let mut attrs: SpawnAttrs = SpawnAttrs { words: [0u64; 48] };
+    let init: i32 = rt::raw::sys::proc_sys::attrs_init(&mut attrs);
+    if init != 0 {
+        return init;
+    }
+    let flags: i32 = rt::raw::sys::proc_sys::attrs_flags(&mut attrs, attr_flags);
+    let pgroup: i32 = if flags != 0 || pgroup_flag == 0 {
+        flags
+    } else {
+        rt::raw::sys::proc_sys::attrs_pgroup(&mut attrs, 0)
+    };
+    let masked: i32 = if pgroup != 0 {
+        pgroup
+    } else if let Some(mask) = child_mask {
+        let mut m: SigSet = mask;
+        m.words[0] = m.words[0] & (!held.unblock);
+        rt::raw::sys::proc_sys::attrs_sigmask(&mut attrs, &mut m)
+    } else {
+        0
+    };
+    let defaulted: i32 = if masked != 0 || sigdef_flag == 0 {
+        masked
+    } else {
+        let mut d: SigSet = SigSet { words: [0u64; 16] };
+        d.words[0] = sigdef_bits;
+        rt::raw::sys::proc_sys::attrs_sigdefault(&mut attrs, &mut d)
+    };
+    let set: SpawnAttrs = attrs;
+    let rc: i32 = if defaulted != 0 {
+        defaulted
+    } else {
+        match rt::raw::sys::proc_sys::spawn_attrs(pid, path, acts, Some(set), argv, envp) {
+            Ok(v) => v,
+            Err(Errno { code }) => code,
+        }
+    };
+    let _ = rt::raw::sys::proc_sys::attrs_destroy(&mut attrs);
+    rc
+}
+
+// std/sys/process/spawn.blood
+/// Adds `stream` to `child`'s actions as the child's descriptor `fd`: `Capture` duplicates this
+/// run's pipe, `Null` opens `/dev/null`, `File` opens its path, and `Inherit` leaves `fd` alone.
+pub(crate) fn stream_action(child: &mut Child, stream: &Stream, fd: i32) -> i32 {
+    match stream {
+        Stream::Capture => {
+            let end: PipeEnd = if fd == 1 {
+                child.out.write
+            } else {
+                child.err.write
+            };
+            let from: i32 = match end {
+                PipeEnd::Open(raw) => raw,
+                PipeEnd::Closed => -1,
+            };
+            rt::raw::sys::proc_sys::actions_dup(&mut child.actions, from, fd)
+        }
+        Stream::Null => rt::raw::sys::proc_sys::actions_open(
+            &mut child.actions,
+            fd,
+            "/dev/null",
+            rt::os::O_WRONLY,
+            0,
+        ),
+        Stream::File { path, append } => {
+            let end: PipeEnd = if fd == 1 {
+                child.out.write
+            } else {
+                child.err.write
+            };
+            match end {
+                PipeEnd::Open(raw) => {
+                    rt::raw::sys::proc_sys::actions_dup(&mut child.actions, raw, fd)
+                }
+                PipeEnd::Closed => {
+                    if rt::has_nul(path) {
+                        libc::EINVAL
+                    } else {
+                        let mode_flag: i32 = if *append {
+                            rt::os::O_APPEND
+                        } else {
+                            rt::os::O_TRUNC
+                        };
+                        rt::raw::sys::proc_sys::actions_open(
+                            &mut child.actions,
+                            fd,
+                            path,
+                            rt::os::O_WRONLY | rt::os::O_CREAT | mode_flag,
+                            rt::sys::MODE_FILE,
+                        )
+                    }
+                }
+            }
+        }
+        Stream::Inherit => 0,
+        Stream::MergeStdout => {
+            if fd == 2 {
+                rt::raw::sys::proc_sys::actions_dup(&mut child.actions, 1, 2)
+            } else {
+                libc::EINVAL
+            }
+        }
+    }
+}
+
+// std/sys/process/spawn.blood
+/// Truncates `ends.write` to zero bytes when `s` is a non-append `Stream.File` referring to a
+/// regular file, leaving append streams, FIFOs, character devices (such as `/dev/null`), and
+/// terminals untouched to match POSIX `O_TRUNC` / `O_APPEND` semantics.
+pub(crate) fn truncate_regular_stream(ends: PipeEnds, s: &Stream) -> Result<(), IoError> {
+    let raw: i32 = rt::raw_of(ends.write);
+    if raw < 0 {
+        return Ok(());
+    }
+    if let Stream::File { path, append } = s
+        && !*append
+    {
+        let mut st: CStat = rt::sys::zero_stat();
+        let code: i32 = rt::fstat_code(raw, &mut st);
+        if code != 0 {
+            return Err(rt::sys::io_of(code, path));
+        }
+        if matches!(rt::mode_kind(rt::sys::stat_mode(st)), FileKind::File) {
+            match rt::ftruncate_raw(raw, 0) {
+                Ok(()) => {}
+                Err(Errno { code: err }) => return Err(rt::sys::io_of(err, path)),
+            };
+        }
+    };
+    Ok(())
 }
 
 // std/sys/poll/backend.blood
@@ -36179,6 +34912,14 @@ pub(crate) fn keep_out_of_child(raw: i32) -> Result<i32, Errno> {
         },
     )
 }
+
+// std/tasks.blood
+/// [[std.rt.cancel_scope_state]]'s answers for the calling thread's innermost dynamic scope.
+pub const CANCEL_SCOPE_NONE: u8 = 0;
+
+// std/sys/process/spawn.blood
+/// `F_DUPFD_CLOEXEC`'s number on each POSIX host, for [[lift_above_stdio]]'s relocation.
+pub const F_DUPFD_CLOEXEC: i32 = if cfg!(target_os = "linux") { 1030 } else { 67 };
 
 // std/sys/win_process/spawn.blood
 pub(crate) fn winp_read_pipe_empty() -> WinReadPipe {
@@ -36337,12 +35078,36 @@ pub(crate) fn winp_env_key_len(entry: &str) -> u64 {
     }
 }
 
+// std/sys/fs/tree.blood
+/// Appends `value` in lowercase base36 (`0-9a-z`), keeping a full 64-bit value to at most 13 bytes
+/// and safe on case-insensitive filesystems.
+pub fn push_base36_u64(out: &mut Str, value: u64) {
+    let digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut buf = [0u8; 13];
+    let mut rem = value;
+    let mut count: u64 = 0;
+    loop {
+        buf[count as usize] = (rem % 36) as u8;
+        count += 1;
+        rem = rem / 36;
+        if rem == 0 {
+            break;
+        }
+    }
+    let mut i = count;
+    while i > 0 {
+        i -= 1;
+        let d = buf[i as usize] as u64;
+        out.push_str(&digits[d as usize..(d + 1) as usize]);
+    }
+}
+
 // std/unicode.blood
 /// Entry `i` of the two-stage grapheme table.
 pub const UNI_GRAPHEME_1: &str = "-Y^F-\x19\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06c^\x06\x06#\x06#\x06#\x06#_C\x06#\x06#\x06#_r`0.Y`e\x06#@?@pa%a?apb.b\\A0Af.\x19$ $` `B&Be/Y$\x1f%_! /\x190Y0\x19%\x1eC$1Y&^!`Cd1\x0fCsb\x15D._>DkE+cUc\x12&\x1e2C2\x01\x06#\x07#dRdr\x07c\x06#\x06#\x06#\x06#\x06#e2\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#Eke`F+3AFk\x06#e\x0d\x06#F\x0b\x06#\x06#\x06#3j']_SfM'\x1c\" \"`4*GG\x06#\x06#4^\x06#\x06#\x06#\x06c\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#(\\G\x7f\x06#f~g/\x06#gi\x06#\x06#\x06#\x06#\x06#4\x18\x06#\x06#H0\x06#\x06#\x06#h'\x06#\x06#h=Hj5XI*5\x13IjJ(JdJ\x0f\x06#\x06#\x06#\x06#\x06#h3\x06#\x06#\x06#\x06#\x06#\x06#\x06#KOht\x06#\x06#\x06#\x06#\x06#h\x0a\x06#i<\x06#_c\x06#\x06#i|i\x17\x08#\x08#\x08#j5(\x1cjdK\x0f\x08#k$\x08#i\x07kUk5k\x0dl6\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#lim\"\x06#\x06#\x06#\x06#\x06#m3etmq\x06#\x06#\x06#\x06#LO\x06#n1L\x0fnq)[6S6\x13MO7Rn\x1f)\x1a\x06#\x06#\x06#7\x10o_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocokoso_ogooowocok8PM\x0f\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#:#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#NOp7\x06#^Fjdl\x08pcN\x0f\x06#\x06#\x06#\x06#\x06#\x06#\x06#p\x03\x06#\x06#\x06#:!\x06#qA\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#8\x10\x06#\x06#q|\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#r#qN\x06#\x06#\x06#\x06#rKr\0\x06#`\x1fs@\x06#OOs\09PO\x0f*Z9\x0ePO*\x1a:Bt>\x06#P\x0f:\x02;B+Z# Q:Qz;wR:\x06#\x06#<7t~RJi;<w\x06#R\x0a\x06#\x06#\x06#S6\x06#\x06#\x06#  =7\x06#Sq+\x1a,Y#`\x06#u4S\x16\x06#\x06#T>\x06#T~\x06#uCU>UtU\x0c\x06#\x06#\x06#V>,\x19=w\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#u\x03vC\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#Vu\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#qGsP\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#v`\x06#\x06#\x06#\x06#\x06#\x06#\x06#W&W^=\x17\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#w l\x08\x06#\x08#i\x18\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#\x08#w_l\x16\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#w\x1f\x08#\x08#\x08#\x08#x_x\x12\x08#\x08#\x08#\x08#\x08#jh\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#W\x01\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#yRy\x0b\x06#\x06#\x06#\x06#\x06#\x06#z$>Nzd\x06#\x06#X?{$\x06#\x08#{d\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#|$|_|\x10\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#}P\x06#q1\x06#sP\x06#\x06#\x06#\x06#\x06#p\x12}{\x06#\x06#\x06#\x06#\x06#\x06#\x06#}{\x06#\x06#\x06#y\x1d\x06#\x06#\x06#~+\x06#\x06#\x06#\x06#\x06#\x06#\x06#_6\x06#_B\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#\x06#X{\x06#~aY;\x06#~\x12>\x0e\x7fPY{Z;\x08c\x08cZ{\x7f\x10[2?N\0N\0L\x09#[R\0\x0e[\x12\\M\\\x0b\x09#\x01<\x09#]F\x06#\x06#\x06#?\x0e\x01p\x02(\x02`\x02\x1a\x03Z\x03\x0f\x09#\x09#\x06#]\x06\x09#\x04H\x06#\x06#\x06#\x06#\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x08c\x04\x03\x05C\x06c\x09c\x09c\x06c\x06c\x06c\x05c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c\x09c";
 
 // std/unicode.blood
-pub const UNI_GRAPHEME_2: &str = "eeeeeee!!e!!eeeeeeee!ee!eeeeeeeeeeeeeeeeeeeeeeee5IIIII!II!!4458EI4444!!II!!II8!!!!!!!!!5!!!!ee!e!!44!!!!!!!!!!!!ee!!!!!!!!!!!!4!I4444!!II!!II8!!!!!44445!!!!ee!e!!44!!!!!!!!!!!!!e!!!!!!!!!!!!!!I4444!III!III8E!!!!!!!!5!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!II459eeeeeeee!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444!!!!!!!!!!!!44IeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeI4444II445844ee!!!!!!!!!!!eee!!4!5!!5!555I!II458E4!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeeEEEEEE4444444444444I48!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!I44444444IIII8II!4444444eeeeeeee!!44!!!!!!!!!!!!!!!!!!!!eeeeeeee!4II!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeee!e!!!eeee!!4!5I44444!44I!II8!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!e444444!4II!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeee!ee!eeeee!!4!54IIII!444!4448!!!!!!!44!eee!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!44II!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44!5Ieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee!!4444I444444!84II44eeeeeeeeeeeeeeeeeeeeeI4I4444444!8!4!!44444444IIIIII4444444444!!4444I!!!!!!ee!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4544444545II!!!!!!!!!!!,0<,,!!!!!!!!!!!!!!!!!!!!!!!!,,,,,,,!!!!!!!!!!!!!a!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"444466b\"\"\"\"\"\"\"\"\"\"\"\"b\"!!!!!!!44444444444I5!!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNN!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeeeeeeeeeI44II!!!!!I8!!!!!!!!!444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44444I44444484!!!!!!!!!!!5!EE!!!!!4444!I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeeeeeeee!e!!e!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee!!5II44444e4444444444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee444444Ii4444!!!!!!!8!!!!!!!!e444444II444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44EIeeeeeeeeeeeee!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeII44444!!!II,,,,,,,,,,(,,$,,,,,,,,,,,,,,,,,,!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,!!!!!!!!!a!!!-a!!!!!!!!!!!!!!!!!EEEEEE!!!!!!!!!!44444444444!,!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444I!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4I4!II!44I!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeee!ee!eeeee!!4!II!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!5I4II!!!III!III4!!!!!!!!!5!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4III4!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeeeeeeeeeeee!!4!445I5II!455!5544!!!!!!!55!!!!!!!!!!!44!!!!!!!!!!!!!!!I!!!!!!!!!!!!4!!!!5II444!4!IIIIIII5!!!!!!!!!!!!!!!!!!II!!!!!!!!!!!!!!!!eeeeeeII44eeee444e!!!ee!!!!!!!eee4444eeeeeeeeeee4!I44!!!!!!4e!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIIII4II44444444484!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44II4!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I44III4I44455!!!!!!!!!!!!!!!!444!4444444444444I4444444!!!!4!!!!!!4iiI44!!!!!!!!!!!!!!!!!!!!!!!!!!bb!!!!!!!!!!!!a\"\"!!!!!!!!!!!!!!!!!!!!!aaaaa!!!!!!!!!a!!a!!bb!!a!!!!a!!a!aa!!a!!!a!!!aa\"\"\"\"\"\"\"\"aaa!!!!!!!!!!\"\"\"\"\"\"!!abaaaa!a!aa!!!ab!!!!!a!!bb!!!!aa!!!!!!!!!!!bb!444I!!!!!eee!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4II4444II44II9!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeee4!eeeeeeeee!!!!!!!!!!eeeee!!!4!!!!!!!!4I!!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeee!eee!!!!!!e!4!eeeeeeeeeeeeeeeeeeeeeeeeeee!!!!!!!!II4II4II!I4!!!!!!!!!!!!!!!!!!^^^^^^^^Z^^^^^^^^^^^^^^^^^^^^^^^^^^^!!!!!!!!!!!!PPPPPPPPPPPPPPPPe444!44!!!!!4444eeee!eee!eeeeeeeeeeeeeeeeeeeeeeeeeeeee!!444!!!!844I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III4444II44!!E!!!!eIIe!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III444II4544!!!!!!4!44II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!5I4IIII!!II!!II5!!!!!!!!!5!!!!!!!!!!II!!4444444!!!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!5II444444I4II5I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!5II4444!!IIII44I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I4II44444454!!!!!!!!IEI4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!458!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"4!!!!!!!!!!!66\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!55444!!!555555,,,,,,,,44444!!!!!!!!!!!!!!b!!bbbbbbbbbb!!!!!!!!!!!!!!!!!!!\"aaaaaaaaaaaaaaaaabbbbbbbbbbbaaaabbbbbaaaaaaaaaaaabbbbbbbbbbbbbbbbb!!aba!abbb66666!!!!!!!!!!!!!!!!!!!!!!!!!!\"!aaaabbbbbbbbbbbbaaaab!!!!!!!!!!!!!!!!!!!!!!4444444E!444444!!44!4444!!!!!!!!!!!!!!!!!!E!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444444444444!!!!!!!!!!!!!!!!EE!!!!!444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444444444E44444444444444444444444444444!44I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!II44!!!!44!!444!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!4!!!!!!!!!!4II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!I4!4II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!I4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!I444444444!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!4!4!4!!!!II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444444444I!!!!!!!!!!!!!!!!!!4445!!!!!!!!!!!!!!!!!!!!!!!!!!!!445!!!!!!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44I4444444II!!!!!!!!!!!444,4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444IIII44III!!!!II4IIIIII444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIIIIII44444444II44!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!,,,,,,,,,,,,,,,,!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!!!!bbbbaaabaab!!!!aaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aabb!a!a!!!!!bbbbbbbbbbbb!!!!!!!!!!!aa!!a!aa!a!!!!!!!!!!!!!!!!!!a!!ab!!!!bb!!a!!!!!ba!a!ab!!!!!!!!!!!!!!!!!!!!ab!!!!!aabbab!aaab!!b!!a!!b!!aabbaa!a!!a!a!a!!!!!!a!!!a!!!!!!b!!!!!!!!!!aa!!!!!!!!!!!a!!a!!!!b!b!!!!bbb!b!!!!!!!!!!!aa!!!!!!!!!!!!!!!!!!!!!!!!!!!bbb!!!!!!!!!a!!!!!!!!!!!!!!b!!!!!!!!!!!!!!b!!!!!aaa!!!!!!!!!!!!!!!!!!!bb!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!44\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!4!!!4!!!!4!!!!!!!!!!!!!!!!!!!!!!!II44I!!!!4!!!!!!!!!!!!!!!!!!!IIII44!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444II44II44!!!!!!!!!PPPPPPP!!!!TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT!!!!4444444444444444\"\"\"\"\"\"\"\"\"\"!!!!!!4444444444444444\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"!!!!!!!!!,,,,,,,,,,,,!!!!I4I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444!!4!!!!!!!!!!E!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III444444444I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4III44444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III44444444II444I4!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III44444444II4I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I4!!4444I44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III444444444I44!!!!!!!!!!!!!!!!!III4444!!44IIII4!!!I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I444I4I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!I4444444!444444I4!!!!!!!!!!!!!!!!!!4444444444444444444444!I4444444I44I44!!!!!!!!!444444E4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIII!44!II4I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4e!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444III444!!!!!!!!!!!!!!!!4!IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII!!!!!!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!,,,,!!!!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!555!!!!!!!!44!!5!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!b!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaa!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!ba!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaaaa\"bbaaaaaaaaaaaaa\"\"\"\"\"\"\"\"\"\"b\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"b\"\"bbbbbbbbb\"aaaa\"\"\"\"\"\"\"\"\"aaaaaaabbaaaaaaaaaaaaaa\"\"\"\"\"\"aaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba!!aaaaaaaaabbbbbbbbbabbbbbbbbbbbbbbbbbbbb!!aa!aaa!!aabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba!b!!!!!!!!!aabbbb!bbbbbbbbbbbbbbbbbbbbbbbb!!!!!!!aa!!aaaaaaab!!!!!!!a!!aaaa!!a!!!!bb!!!!!!!!!!!!!ba!!a!!!!!!!!aa!!!!!!!!!a!!!aaa!!!!!!!!!!!!aaa!!!!!!!!aaa!!a!a!!!!a!!!!!!a!!!a!!!!!!abbbbbb!!!!!abaaabbb!!bbbbbaabbbbaaaaaa!!!a!bbaaaa!!abbbbbbbbbaaa!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaa!!!!!!!!!!!!!!aabbbbbbbbbbbbbaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!,444444444444444444444444444444444444444444444444!!!!!!!!!!!!!!!!4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444444444444444444444444444444!44!44!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444444!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!44444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!4444!444444444!444!44444!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444!44!!!!!44444444444!444444444444444444444444444444444444!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPTTTTTTTTTTTTTTTTTTTTTTTT!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!4444444444444444444444444444444444444444444444444!!!!!!!!!!!!!!!!444444444444444444444444444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!aaaaaa!!!!!!!!!!!!!!!aa!!!!!!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aa!!!!!!!!!!a!!!!!!!!!!!!!!!!b!!!!b!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"b\"b\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!4444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIIIIIIIIII!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!444!!44!!!!!44Z^^^^^^^^^^^^^^^^^^^^^^^^^^^Z^^^^^^^^^^^^^^^^^^^^^^^^^^^Z^^^^^^^^^^^^^^^^^^^^^^^^^^^Z^^^\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!55!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444444444444!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!44!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!e!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444!!!4!44!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!,,,,,,,,,,,,,,,,4!!!!!!444444444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!P!!!PPPP!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"!\"\"\"\"\"\"\"!\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!\"!!!!!!!!!!!!!!!!\"\"\"!!\"!!!!!!!!!!!!!!\"\"\"\"\"!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"4444444444444444444444444444444444444444444444!!4444444444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!444!!4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!!!!!!!!!!!!!!!!!!55!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!4444444444444444444444444444444444444444444444444444444!!!!444444444444444444444444444444444444444444444!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!44444!444444444444444!!!!!!!!!!!!!!!!4444444!44444444444444444!!4444444!44!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!4!!!!!!!44!!!!!4!!!!!!!!!!!!!!!!!!!!aaaaaaaaaaaa!!!!!!!!!!!!!!!aa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aa!!!!!!!!!!!!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaBBBBBBBBBBBBBBBBBBBBBBBBBBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaa!!!!!!!!!!aaaaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aa!!!!!!!!!!!!aaaaaaaaaaaaaa!!!!!!!!!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!!!!!!!!!!!!bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbabaaabbbbbbbbbbbbbbbbbbabbbbbbbbbbbbbaaabbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!!,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,444444444444444444444444444444444444444444444444,,,,,,,,,,,,,,,,!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444444444444444444444444444444444444444444444444444444444444NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,";
+pub const UNI_GRAPHEME_2: &str = "eeeeeee!!e!!eeeeeeee!ee!eeeeeeeeeeeeeeeeeeeeeeee5IIIII!II!!4458EI4444!!II!!II8!!!!!!!!!5!!!!ee!e!!44!!!!!!!!!!!!ee!!!!!!!!!!!!4!I4444!!II!!II8!!!!!44445!!!!ee!e!!44!!!!!!!!!!!!!e!!!!!!!!!!!!!!I4444!III!III8E!!!!!!!!5!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!II459eeeeeeee!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444!!!!!!!!!!!!44IeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeI4444II445844ee!!!!!!!!!!!eee!!4!5!!5!555I!II458E4!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeeEEEEEE4444444444444I48!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!I44444444IIII8II!4444444eeeeeeee!!44!!!!!!!!!!!!!!!!!!!!eeeeeeee!4II!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeee!e!!!eeee!!4!5I44444!44I!II8!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!e444444!4II!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeee!ee!eeeee!!4!54IIII!444!4448!!!!!!!44!eee!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!44II!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44!5Ieeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee!!4444I444444!84II44eeeeeeeeeeeeeeeeeeeeeI4I4444444!8!4!!44444444IIIIII4444444444!!4444I!!!!!!ee!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4544444545II!!!!!!!!!!!,0<,,!!!!!!!!!!!!!!!!!!!!!!!!,,,,,,,!!!!!!!!!!!!!a!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"444466b\"\"\"\"\"\"\"\"\"\"\"\"b\"!!!!!!!44444444444I5!!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNN!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeeeeeeeeeI44II!!!!!I8!!!!!!!!!444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44444I44444484!!!!!!!!!!!5!EE!!!!!4444!I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeeeeeeee!e!!e!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee!!5II44444e4444444444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee444444Ii4444!!!!!!!8!!!!!!!!e444444II444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44EIeeeeeeeeeeeee!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeII44444!!!II,,,,,,,,,,(,,$,,,,,,,,,,,,,,,,,,!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,!!!!!!!!!a!!!-a!!!!!!!!!!!!!!!!!EEEEEE!!!!!!!!!!44444444444!,!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444I!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4I4!II!44I!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeee!ee!eeeee!!4!II!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!5I4II!!!III!III4!!!!!!!!!5!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4III4!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeeeeeee!eeeeeeeeeeeeeeee!!4!445I5II!455!5544!!!!!!!55!!!!!!!!!!!44!!!!!!!!!!!!!!!I!!!!!!!!!!!!4!!!!5II444!4!IIIIIII5!!!!!!!!!!!!!!!!!!II!!!!!!!!!!!!!!!!eeeeeeII44eeee444e!!!ee!!!!!!!eee4444eeeeeeeeeee4!I44!!!!!!4e!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIIII4II44444444484!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44II4!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I44III4I44455!!!!!!!!!!!!!!!!444!4444444444444I4444444!!!!4!!!!!!4iiI44!!!!!!!!!!!!!!!!!!!!!!!!!!bb!!!!!!!!!!!!a\"\"!!!!!!!!!!!!!!!!!!!!!aaaaa!!!!!!!!!a!!a!!bb!!a!!!!a!!a!aa!!a!!!a!!!aa\"\"\"\"\"\"\"\"aaa!!!!!!!!!!\"\"\"\"\"\"!!abaaaa!a!aa!!!ab!!!!!a!!bb!!!!aa!!!!!!!!!!!bb!444I!!!!!eee!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4II4444II44II9!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!eeeee4!eeeeeeeee!!!!!!!!!!eeeee!!!4!!!!!!!!4I!!!!!!!!!!!!!!!!!!eeeeeeeeeeeeeeee!eee!!!!!!e!4!eeeeeeeeeeeeeeeeeeeeeeeeeee!!!!!!!!II4II4II!I4!!!!!!!!!!!!!!!!!!^^^^^^^^Z^^^^^^^^^^^^^^^^^^^^^^^^^^^!!!!!!!!!!!!PPPPPPPPPPPPPPPPe444!44!!!!!4444eeee!eee!eeeeeeeeeeeeeeeeeeeeeeeeeeeee!!444!!!!844I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III4444II44!!E!!!!eIIe!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III444II4544!!!!!!4!44II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!5I4IIII!!II!!II5!!!!!!!!!5!!!!!!!!!!II!!4444444!!!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!5II444444I4II5I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!5II4444!!IIII44I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I4II44444454!!!!!!!!IEI4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!458!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"4!!!!!!!!!!!66\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!55444!!!555555,,,,,,,,44444!!!!!!!!!!!!!!b!!bbbbbbbbbb!!!!!!!!!!!!!!!!!!!\"aaaaaaaaaaaaaaaaabbbbbbbbbbbaaaabbbbbaaaaaaaaaaaabbbbbbbbbbbbbbbbb!!aba!abbb66666!!!!!!!!!!!!!!!!!!!!!!!!!!\"!aaaabbbbbbbbbbbbaaaab!!!!!!!!!!!!!!!!!!!!!!4444444E!444444!!44!4444!!!!!!!!!!!!!!!!!!E!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444444444444!!!!!!!!!!!!!!!!EE!!!!!444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444444444E44444444444444444444444444444!44I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!II44!!!!44!!444!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!4!!!!!!!!!!4II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!I4!4II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!I4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!I444444444!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!4!4!4!!!!II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444444444I!!!!!!!!!!!!!!!!!!4445!!!!!!!!!!!!!!!!!!!!!!!!!!!!445!!!!!!!!!!!eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee44I4444444II!!!!!!!!!!!444,4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444IIII44III!!!!II4IIIIII444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIIIIII44444444II44!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!,,,,,,,,,,,,,,,,!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!!!!bbbbaaabaab!!!!aaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aabb!a!a!!!!!bbbbbbbbbbbb!!!!!!!!!!!aa!!a!aa!a!!!!!!!!!!!!!!!!!!a!!ab!!!!bb!!a!!!!!ba!a!ab!!!!!!!!!!!!!!!!!!!!ab!!!!!aabbab!aaab!!b!!a!!b!!aabbaa!a!!a!a!a!!!!!!a!!!a!!!!!!b!!!!!!!!!!aa!!!!!!!!!!!a!!a!!!!b!b!!!!bbb!b!!!!!!!!!!!aa!!!!!!!!!!!!!!!!!!!!!!!!!!!bbb!!!!!!!!!a!!!!!!!!!!!!!!b!!!!!!!!!!!!!!b!!!!!aaa!!!!!!!!!!!!!!!!!!!bb!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!44\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!4!!!4!!!!4!!!!!!!!!!!!!!!!!!!!!!!II44I!!!!4!!!!!!!!!!!!!!!!!!!IIII44!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444II44II44!!!!!!!!!PPPPPPP!!!!TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT!!!!4444444444444444\"\"\"\"\"\"\"\"\"\"!!!!!!4444444444444444\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"!!!!!!!!!,,,,,,,,,,,,!!!!I4I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444!!4!!!!!!!!!!E!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III444444444I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4III44444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III44444444II444I4!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III44444444II4I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I4!!4444I44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!III444444444I44!!!!!!!!!!!!!!!!!III4444!!44IIII4!!!I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4I444I4I!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!I4444444!444444I4!!!!!!!!!!!!!!!!!!4444444444444444444444!I4444444I44I44!!!!!!!!!444444E4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIII!44!II4I4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4e!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444III444!!!!!!!!!!!!!!!!4!IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII!!!!!!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!,,,,!!!!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!555!!!!!!!!44!!5!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!b!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaa!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!ba!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaaaa\"bbaaaaaaaaaaaaa\"\"\"\"\"\"\"\"\"\"b\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"b\"\"bbbbbbbbb\"aaaa\"\"\"\"\"\"\"\"\"aaaaaaabbaaaaaaaaaaaaaa\"\"\"\"\"\"aaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba!!aaaaaaaaabbbbbbbbbabbbbbbbbbbbbbbbbbbbb!!aa!aaa!!aabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbba!b!!!!!!!!!aabbbb!bbbbbbbbbbbbbbbbbbbbbbbb!!!!!!!aa!!aaaaaaab!!!!!!!a!!aaaa!!a!!!!bb!!!!!!!!!!!!!ba!!a!!!!!!!!aa!!!!!!!!!a!!!aaa!!!!!!!!!!!!aaa!!!!!!!!aaa!!a!a!!!!a!!!!!!a!!!a!!!!!!abbbbbb!!!!!abaaabbb!!bbbbbaabbbbaaaaaa!!!a!bbaaaa!!abbbbbbbbbaaa!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaa!!!!!!!!!!!!!!aabbbbbbbbbbbbbaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!,444444444444444444444444444444444444444444444444!!!!!!!!!!!!!!!!4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444444444444444444444444444444!44!44!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444444444444444!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!44444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444444!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!4444!444444444!444!44444!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444!44!!!!!44444444444!444444444444444444444444444444444444!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPTTTTTTTTTTTTTTTTTTTTTTTT!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!4444444444444444444444444444444444444444444444444!!!!!!!!!!!!!!!!444444444444444444444444444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!aaaaaa!!!!!!!!!!!!!!!aa!!!!!!!!!!!!!!!!!!!!!a!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aa!!!!!!!!!!a!!!!!!!!!!!!!!!!b!!!!b!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"b\"b\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!4444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!II!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!IIIIIIIIIIII!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!444!!44!!!!!44Z^^^^^^^^^^^^^^^^^^^^^^^^^^^Z^^^^^^^^^^^^^^^^^^^^^^^^^^^Z^^^^^^^^^^^^^^^^^^^^^^^^^^^Z^^^\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!55!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444444444444!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!44!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!e!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!444444!!!4!44!4!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!,,,,,,,,,,,,,,,,4!!!!!!444444444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!Q!!!QQQQ!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"!\"\"\"\"\"\"\"!\"\"!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!\"!!!!!!!!!!!!!!!!\"\"\"!!\"!!!!!!!!!!!!!!\"\"\"\"\"!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"4444444444444444444444444444444444444444444444!!4444444444444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!44!!!!!!!!!!!!!!!!!!!!!!!444!!4444444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!!!!!!!!!!!!!!!!!!55!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"!!!!!!!!!4444444444444444444444444444444444444444444444444444444!!!!444444444444444444444444444444444444444444444!!!!!!!!4!!!!!!!!!!!!!!!!!!!!!!44444!444444444444444!!!!!!!!!!!!!!!!4444444!44444444444444444!!4444444!44!44444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4!!4!!!!!!!44!!!!!4!!!!!!!!!!!!!!!!!!!!aaaaaaaaaaaa!!!!!!!!!!!!!!!aa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aa!!!!!!!!!!!!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaBBBBBBBBBBBBBBBBBBBBBBBBBBbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaa!!!!!!!!!!aaaaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aaaaaaaa!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!aa!!!!!!!!!!!!aaaaaaaaaaaaaa!!!!!!!!!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!!!!!!!!!!!!bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbabaaabbbbbbbbbbbbbbbbbbabbbbbbbbbbbbbaaabbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!!,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,444444444444444444444444444444444444444444444444,,,,,,,,,,,,,,,,!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!4444444444444444444444444444444444444444444444444444444444444444NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,";
 
 // std/unicode.blood
 /// The value of one 7-bit table digit stored as byte `b` (the generator writes `(d + 32) % 128`).
@@ -38190,12 +36955,6 @@ pub const ZMIJ64_POW5: Zmij64Pow5Tbl = Zmij64Pow5Tbl {
     ],
 };
 
-// std/text/ops.blood
-pub const HEX_ZEROS_16: &str = "0000000000000000";
-
-// std/text/ops.blood
-pub const HEX_ZEROS_16_BYTES: [u8; 16] = [48u8; 16];
-
 // std/bits.blood
 /// `0x01` and `0x80` repeated across every byte lane of a `u64` word, for 8-way SWAR scans.
 pub const SWAR_LO: u64 = 0x0101_0101_0101_0101;
@@ -38307,42 +37066,6 @@ pub(crate) fn scan_number_int_slow(bytes: &[u8], from: u64) -> ScanOutcome {
         return rt::scan_number_exp(bytes, i);
     }
     ScanOutcome::Complete(i)
-}
-
-// std/json/parse.blood
-/// Whether `i` sits at a legal top-level concatenated-JSON boundary after a scalar: EOF, RFC 8259
-/// whitespace, or the start of a self-delimiting document (`{`, `[`, `"`). Rejects container
-/// delimiters (`,`, `]`, `}`) and fused scalar tokens (`123true`, `truefalse`, `null0`).
-#[inline(always)]
-pub(crate) fn json_at_doc_end(bytes: &[u8], i: u64) -> bool {
-    if i >= bytes.len() as u64 {
-        return true;
-    }
-    let c: u8 = bytes[i as usize];
-    rt::json::is_ws(c) || c == b'{' || c == b'[' || c == b'"'
-}
-
-// std/json/parse.blood
-/// Offset past the closing `"` of a validated JSON string at `at`, or `at` on invalid/unclosed input.
-#[inline(always)]
-pub(crate) fn lex_str_end_with(bytes: &[u8], at: u64, surrogates: Surrogates) -> u64 {
-    let stop: u64 = rt::json::stop_at(bytes, at.wrapping_add(1));
-    if stop < bytes.len() as u64 && bytes[stop as usize] == b'"' {
-        stop.wrapping_add(1)
-    } else {
-        let mut _has: bool = false;
-        rt::valid_string_end_from(bytes, at, stop, surrogates, &mut _has)
-    }
-}
-
-// std/json/parse.blood
-pub(crate) fn scan_string_slow_as_end(
-    bytes: &[u8],
-    first_stop: u64,
-    surrogates: Surrogates,
-) -> ScanOutcome {
-    let mut _has = false;
-    rt::scan_string_core(bytes, first_stop, surrogates, TruncMode::AsEnd, &mut _has)
 }
 
 // std/json/dom.blood
@@ -38733,6 +37456,19 @@ pub const DBX_MAX_10_2: u64 = 0x028f5c28f5c28f5c;
 pub const DBX_MAX_10_4: u64 = 0x00068db8bac710cb;
 
 // std/json/parse.blood
+/// Whether `i` sits at a legal top-level concatenated-JSON boundary after a scalar: EOF, RFC 8259
+/// whitespace, or the start of a self-delimiting document (`{`, `[`, `"`). Rejects container
+/// delimiters (`,`, `]`, `}`) and fused scalar tokens (`123true`, `truefalse`, `null0`).
+#[inline(always)]
+pub(crate) fn json_at_doc_end(bytes: &[u8], i: u64) -> bool {
+    if i >= bytes.len() as u64 {
+        return true;
+    }
+    let c: u8 = bytes[i as usize];
+    rt::json::is_ws(c) || c == b'{' || c == b'[' || c == b'"'
+}
+
+// std/json/parse.blood
 /// Less than a vector left in the buffer, or extra digits after a full vector.
 #[cold]
 pub(crate) fn json_digits_tail(bytes: &[u8], from: u64, nd: u64, w0: u64) -> (u64, u64) {
@@ -38886,6 +37622,70 @@ pub(crate) fn fs_copy_bytes_fd(src_fd: Fd, dst_fd: Fd) -> Result<u64, IoError> {
     }
 }
 
+// std/sys/fs/stat.blood
+/// Appends the entries packed in `buf[0..n]` by `getdirentries` or `getdents64`, the target's
+/// `struct dirent` records at `std.sys.dirent_layout()`'s offsets, to `out`, skipping `.` and
+/// `..` and sending each name that is not valid UTF-8 to `invalid` as its raw bytes: `0`, or
+/// `EINVAL` for a malformed record.
+pub(crate) fn push_packed(
+    raw: i32,
+    buf: &[u8],
+    n: u64,
+    unknown: UnknownEntry,
+    out: &mut Vec<DirEntry>,
+    invalid: &mut Vec<Vec<u8>>,
+) -> i32 {
+    let layout: DirentLayout = rt::sys::dirent_layout();
+    {
+        let mut at: u64 = 0;
+        loop {
+            if at == n {
+                break 0;
+            }
+            if n > buf.len() as u64 || n - at < layout.name_at {
+                break libc::EINVAL;
+            }
+            let reclen: u64 = rt::dirent_len(
+                buf[(at + layout.rec_at) as usize],
+                buf[(at + layout.rec_at + 1) as usize],
+            );
+            if reclen < layout.name_at || reclen > n - at {
+                break libc::EINVAL;
+            }
+            let namlen: u64 = match layout.namlen_at {
+                None => rt::packed_namlen(buf, at, layout, reclen),
+                Some(len_at) => {
+                    rt::dirent_len(buf[(at + len_at) as usize], buf[(at + len_at + 1) as usize])
+                }
+            };
+            if namlen == 0 || layout.name_at + namlen > reclen {
+                break libc::EINVAL;
+            }
+            let start: u64 = at + layout.name_at;
+            let hidden: bool = false;
+            if !rt::dot_entry(
+                namlen,
+                buf[start as usize],
+                buf[(start + namlen - 1) as usize],
+            ) {
+                rt::push_entry(
+                    raw,
+                    &buf[start as usize..(start + namlen) as usize],
+                    buf[(at + layout.type_at) as usize],
+                    hidden,
+                    unknown,
+                    out,
+                    invalid,
+                );
+            }
+            {
+                at = at + reclen;
+                continue;
+            };
+        }
+    }
+}
+
 // std/sys/fs/os.blood
 /// `fcntl(cmd)` on `raw`, run again on `EINTR`: `0`, or the `errno` it failed with.
 pub(crate) fn fcntl_code(raw: i32, cmd: i32) -> i32 {
@@ -38906,6 +37706,102 @@ pub(crate) fn fcntl_code(raw: i32, cmd: i32) -> i32 {
             Attempt::Err(code) => break code,
         }
     }
+}
+
+// std/sys/fs/tree.blood
+/// The open root counts toward the path API's descriptor limit. Reopen each deferred
+/// branch beneath it, then revisit its parent once all the children have drained.
+pub(crate) fn drain_root_entry(
+    dir: &DirFd,
+    name: &[u8],
+    scratch: &mut Bytes,
+    pending: Vec<Vec<Vec<u8>>>,
+    failed_rel: &mut Vec<Vec<u8>>,
+) -> Result<(), Errno> {
+    let mut work = pending;
+    // Put the top-level child below all its deferred descendants on the stack.
+    // Put the top-level child below all its deferred descendants on the stack.
+    let last = work.len() as u64;
+    work.push(vec![name.to_vec()]);
+    work.swap(0, last as usize);
+    while !work.is_empty() {
+        let mut anchor = match work.pop().ok_or(NotFound {}) {
+            Ok(v) => v,
+            Err(_) => break,
+        };
+        let mut failed_len: u64 = 0;
+        let child =
+            match rt::open_dir_chain_bytes(dir, &anchor, anchor.len() as u64, &mut failed_len) {
+                Ok(v) => v,
+                Err(Errno { code }) => {
+                    if code == libc::ENOENT {
+                        continue;
+                    }
+                    anchor.truncate(failed_len as usize);
+                    *failed_rel = anchor;
+                    return Err(Errno { code });
+                }
+            };
+        let before = work.len() as u64;
+        work.push(rt::clone_byte_segs(&anchor));
+        let mut hit_emfile = false;
+        let more = match rt::rm_clear_dir_fd_bytes(
+            child,
+            2,
+            scratch,
+            &mut anchor,
+            &mut work,
+            &mut hit_emfile,
+        ) {
+            Ok(v) => v,
+            Err(Errno { code }) => {
+                *failed_rel = anchor;
+                return Err(Errno { code });
+            }
+        };
+        if !more {
+            work.truncate(before as usize);
+            match rt::rmdir_chain_bytes(dir, &anchor, &mut failed_len) {
+                Ok(()) => {}
+                Err(Errno { code }) => {
+                    anchor.truncate(failed_len as usize);
+                    *failed_rel = anchor;
+                    return Err(Errno { code });
+                }
+            };
+        }
+    }
+    Ok(())
+}
+
+// std/sys/fs/tree.blood
+/// Classifies `path` under `flavor` without touching disk: rejects empty paths (`Empty`),
+/// embedded NUL bytes, roots, incomplete Windows prefixes, exact `.`/`..` leaves, and on
+/// non-verbatim Windows paths any non-`.` / non-`..` component (intermediate or final) ending in
+/// ASCII `'.'` or `' '` (`Invalid`). Win32 strips trailing dots and spaces from final components
+/// and a single trailing dot after a non-dot from intermediate components; strict `\\?\` paths
+/// stay verbatim and exact intermediate `.` and `..` remain allowed.
+pub(crate) fn classify_remove_path_in(flavor: PathFlavor, path: &str) -> RemovePathKind {
+    if path.is_empty() {
+        return RemovePathKind::Empty;
+    }
+    if rt::text::find_byte_in(path, 0, path.len() as u64, 0) < path.len() as u64 {
+        return RemovePathKind::Invalid;
+    }
+    if matches!(rt::path::file_name_view_in(flavor, path), None) {
+        return RemovePathKind::Invalid;
+    }
+    if matches!(flavor, PathFlavor::Windows) {
+        let wp = rt::path::parse_win_prefix(path.as_bytes());
+        if !rt::path::win_prefix_is_complete(path.as_bytes(), wp) {
+            return RemovePathKind::Invalid;
+        }
+        if !rt::path::win_kind_seps_literal(wp.kind) && rt::win_has_trailing_dot_or_space(path, wp)
+        {
+            return RemovePathKind::Invalid;
+        }
+    }
+    RemovePathKind::Valid
 }
 
 // std/sys/process/spawn.blood
@@ -39466,6 +38362,18 @@ pub(crate) fn sort_read_radix_key(kp: u64, kind: u8) -> u64 {
 }
 
 // std/sort.blood
+/// Maximum extra scratch buffer for sequential-write gather on items up to 32 bytes.
+pub const SORT_GATHER_MAX_BYTES: u64 = 67_108_864;
+
+// std/sort.blood
+/// Concurrent open holes used by `sort_permute_lanes` to overlap independent DRAM misses.
+pub const SORT_PERM_LANES: u64 = 8;
+
+// std/sort.blood
+/// Above one 4 KiB page per item, a single copy already streams across 64 cache lines.
+pub const SORT_PERM_LANE_MAX_ITEM: u64 = 4096;
+
+// std/sort.blood
 #[inline(always)]
 pub(crate) fn sort_gather_copy(src_p: u64, done_p: u64, dst_p: u64, n: u64, sz: u64, is_p32: bool) {
     // Use constant-length `sort_memcpy` (never `u64` loads/stores) so padding bytes and pointer
@@ -39507,12 +38415,133 @@ pub(crate) fn sort_get_idx(p: u64, i: u64, p32: bool) -> u64 {
 }
 
 // std/sort.blood
+/// Permutes `n` items (`n <= std.u32.MAX_U64`) of `sz` bytes in place using up to
+/// `SORT_PERM_LANES` concurrent open holes backed by `SORT_PERM_LANES * sz` bytes at `tp`.
+/// Overlaps independent DRAM misses (even inside one long cycle) with no `n * sz` buffer.
 #[inline(always)]
-pub(crate) fn sort_set_idx(p: u64, i: u64, p32: bool) {
-    if p32 {
-        rt::sort_store_u64(p, i << 3u64, i);
-    } else {
-        rt::sort_store_u64(p, (i << 4u64).wrapping_add(8), i);
+pub(crate) fn sort_permute_lanes(
+    src_p: u64,
+    done_p: u64,
+    tp: u64,
+    n: u64,
+    sz: u64,
+    width: SortPairWidth,
+) {
+    let mut cur: [u64; 8] = [0u64; 8];
+    let mut nxt: [u64; 8] = [0u64; 8];
+    let mut ws: [u64; 8] = [0u64; 8];
+    let mut free_slots: [u64; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+    let mut free_len: u64 = rt::SORT_PERM_LANES;
+    let mut active: u64 = 0;
+    let mut scan: u64 = 0;
+    loop {
+        while active < rt::SORT_PERM_LANES && scan < n {
+            let off = rt::sort_idx_off(scan, width);
+            let lo = rt::sort_load_u64(done_p, off) & rt::SORT_PERM_SAVED;
+            if lo != rt::SORT_PERM_SAVED && lo != scan {
+                free_len = free_len.wrapping_sub(1);
+                let slot = free_slots[free_len as usize];
+                rt::sort_memcpy(tp, slot.wrapping_mul(sz), src_p, scan.wrapping_mul(sz), sz);
+                rt::sort_store_u64(done_p, off, (slot << 32) | rt::SORT_PERM_SAVED);
+                cur[active as usize] = scan;
+                nxt[active as usize] = lo;
+                active = active.wrapping_add(1);
+            }
+            scan = scan.wrapping_add(1);
+        }
+        if active == 0 {
+            break;
+        }
+        // Because the permutation is a bijection, `nxt[0..8]` are pairwise distinct; when none
+        // is marked `SORT_PERM_SAVED`, all 16 slots `{cur, nxt}` are disjoint and can advance
+        // together after issuing all 8 `done_p` loads with no intervening stores.
+        // Because the permutation is a bijection, `nxt[0..8]` are pairwise distinct; when none
+        // is marked `SORT_PERM_SAVED`, all 16 slots `{cur, nxt}` are disjoint and can advance
+        // together after issuing all 8 `done_p` loads with no intervening stores.
+        loop {
+            if !(active == rt::SORT_PERM_LANES) {
+                break;
+            }
+
+            let mut any_saved = false;
+            for k in 0..rt::SORT_PERM_LANES {
+                let w = rt::sort_load_u64(done_p, rt::sort_idx_off(nxt[k as usize], width));
+                ws[k as usize] = w;
+                if (w & rt::SORT_PERM_SAVED) == rt::SORT_PERM_SAVED {
+                    any_saved = true;
+                }
+            }
+            if any_saved {
+                break;
+            }
+            for k in 0..rt::SORT_PERM_LANES {
+                let c = cur[k as usize];
+                let nx = nxt[k as usize];
+                rt::sort_memcpy(src_p, c.wrapping_mul(sz), src_p, nx.wrapping_mul(sz), sz);
+                rt::sort_store_u64(done_p, rt::sort_idx_off(nx, width), nx);
+                cur[k as usize] = nx;
+                nxt[k as usize] = ws[k as usize] & rt::SORT_PERM_SAVED;
+            }
+        }
+        let mut k: u64 = 0;
+        while k < active {
+            let c = cur[k as usize];
+            let nx = nxt[k as usize];
+            let off = rt::sort_idx_off(nx, width);
+            let w = rt::sort_load_u64(done_p, off);
+            let lo = w & rt::SORT_PERM_SAVED;
+            if lo == rt::SORT_PERM_SAVED {
+                let slot = w >> 32;
+                rt::sort_memcpy(src_p, c.wrapping_mul(sz), tp, slot.wrapping_mul(sz), sz);
+                rt::sort_store_u64(done_p, off, nx);
+                free_slots[free_len as usize] = slot;
+                free_len = free_len.wrapping_add(1);
+                active = active.wrapping_sub(1);
+                cur[k as usize] = cur[active as usize];
+                nxt[k as usize] = nxt[active as usize];
+            } else {
+                rt::sort_memcpy(src_p, c.wrapping_mul(sz), src_p, nx.wrapping_mul(sz), sz);
+                rt::sort_store_u64(done_p, off, nx);
+                cur[k as usize] = nx;
+                nxt[k as usize] = lo;
+                k = k.wrapping_add(1);
+            }
+        }
+    }
+}
+
+// std/sort.blood
+/// Permutes `n` items of `sz` bytes in place with one saved-item hole at `tp` (one copy per move).
+#[inline(always)]
+pub(crate) fn sort_permute_single(
+    src_p: u64,
+    done_p: u64,
+    tp: u64,
+    n: u64,
+    sz: u64,
+    width: SortPairWidth,
+) {
+    for i in 0..n {
+        let mut next = rt::sort_load_u64(done_p, rt::sort_idx_off(i, width)) & rt::SORT_PERM_SAVED;
+        if next != i {
+            rt::sort_memcpy(tp, 0, src_p, i.wrapping_mul(sz), sz);
+            let mut cur = i;
+            while next != i {
+                rt::sort_memcpy(
+                    src_p,
+                    cur.wrapping_mul(sz),
+                    src_p,
+                    next.wrapping_mul(sz),
+                    sz,
+                );
+                rt::sort_store_u64(done_p, rt::sort_idx_off(cur, width), cur);
+                cur = next;
+                next =
+                    rt::sort_load_u64(done_p, rt::sort_idx_off(cur, width)) & rt::SORT_PERM_SAVED;
+            }
+            rt::sort_memcpy(src_p, cur.wrapping_mul(sz), tp, 0, sz);
+            rt::sort_store_u64(done_p, rt::sort_idx_off(cur, width), cur);
+        }
     }
 }
 
@@ -39530,6 +38559,59 @@ pub(crate) fn sort_store_scalar_raw(base: u64, i: u64, vbytes: u8, v: u64) {
     } else {
         rt::sort_store_u8(base, i, (v & 0xFF) as u8);
     }
+}
+
+// std/bytes/ops.blood
+/// Maximal suffix `(crit, period)` of non-empty `needle` under `order` (Crochemore-Perrin), where
+/// `needle[crit..]` is the maximal suffix and `period` (`1 <= period <= needle.len - crit`) is its
+/// smallest period. Stores `ip = ms + 1` so all indices stay unsigned without underflow.
+#[cold]
+pub(crate) fn max_suffix(needle: &[u8], order: SuffixOrder) -> (u64, u64) {
+    let m: u64 = needle.len() as u64;
+    let mut ip: u64 = 0;
+    let mut j: u64 = 0;
+    let mut k: u64 = 1;
+    let mut p: u64 = 1;
+    while j < m && k < m.wrapping_sub(j) {
+        let a: u8 = needle[j.wrapping_add(k) as usize];
+        let b: u8 = needle[ip.wrapping_add(k).wrapping_sub(1) as usize];
+        let less: bool = match order {
+            SuffixOrder::Asc => a < b,
+            SuffixOrder::Desc => a > b,
+        };
+        if less {
+            j = j.wrapping_add(k);
+            k = 1;
+            p = j.wrapping_sub(ip).wrapping_add(1);
+        } else if a == b {
+            if k != p {
+                k = k.wrapping_add(1);
+            } else {
+                j = j.wrapping_add(p);
+                k = 1;
+            }
+        } else {
+            ip = j.wrapping_add(1);
+            j = ip;
+            k = 1;
+            p = 1;
+        }
+    }
+    (ip, p)
+}
+
+// std/bytes/ops.blood
+/// Minimum needle length eligible for the [[find_two_way]] fallback. Needles up to 16 bytes are
+/// verified in O(1) by at most two overlapping word loads in [[holds_at]].
+pub const FIND_TWO_WAY_MIN_LEN: u64 = 17;
+
+// std/bytes/ops.blood
+/// Amortized fallback gate for [[find_pair_slice]]: true once deep rejections reach
+/// [[FIND_TWO_WAY_REJECTS]] and their worst-case work exceeds `FIND_TWO_WAY_WORK_RATIO * cand`.
+#[inline]
+pub(crate) fn should_use_two_way(rejects: u64, m: u64, cand: u64) -> bool {
+    rejects >= rt::FIND_TWO_WAY_REJECTS
+        && rejects.saturating_mul(m) > cand.saturating_mul(rt::FIND_TWO_WAY_WORK_RATIO)
 }
 
 // std/bytes/ops.blood
@@ -39579,22 +38661,6 @@ pub(crate) fn u16x16_to_u32x8(v: U16x16) -> U32x8 {
     let mut t: [u8; 32] = [0u8; 32];
     v.store_bytes(&mut t, 0);
     U32x8::load_bytes(&t, 0)
-}
-
-// std/enc.blood
-#[inline(always)]
-pub(crate) fn u8x32_to_u16x16(v: U8x32) -> U16x16 {
-    let mut t: [u8; 32] = [0u8; 32];
-    v.store(&mut t, 0);
-    U16x16::load_bytes(&t, 0)
-}
-
-// std/enc.blood
-#[inline(always)]
-pub(crate) fn u16x16_to_u8x32(v: U16x16) -> U8x32 {
-    let mut t: [u8; 32] = [0u8; 32];
-    v.store_bytes(&mut t, 0);
-    U8x32::load(&t, 0)
 }
 
 // std/enc/hex.blood
@@ -39893,6 +38959,19 @@ pub(crate) fn skip_stack_set(lo: &mut u64, hi: &mut u64, depth: u64, is_obj: boo
     } else {
         let bit: u64 = 1u64.wrapping_shl(depth.wrapping_sub(64) as u32);
         *hi = if is_obj { *hi | bit } else { *hi & !bit };
+    }
+}
+
+// std/json/parse.blood
+/// Offset past the closing `"` of a validated JSON string at `at`, or `at` on invalid/unclosed input.
+#[inline(always)]
+pub(crate) fn lex_str_end_with(bytes: &[u8], at: u64, surrogates: Surrogates) -> u64 {
+    let stop: u64 = rt::json::stop_at(bytes, at.wrapping_add(1));
+    if stop < bytes.len() as u64 && bytes[stop as usize] == b'"' {
+        stop.wrapping_add(1)
+    } else {
+        let mut _has: bool = false;
+        rt::valid_string_end_from(bytes, at, stop, surrogates, &mut _has)
     }
 }
 
@@ -40215,6 +39294,16 @@ pub(crate) fn unescape_into(
     Ok(out_at)
 }
 
+// std/json/parse.blood
+pub(crate) fn scan_string_slow_as_end(
+    bytes: &[u8],
+    first_stop: u64,
+    surrogates: Surrogates,
+) -> ScanOutcome {
+    let mut _has = false;
+    rt::scan_string_core(bytes, first_stop, surrogates, TruncMode::AsEnd, &mut _has)
+}
+
 // std/json/emit.blood
 #[inline]
 pub(crate) fn swar_esc_del(w: u64, non_ascii: bool) -> u64 {
@@ -40256,23 +39345,6 @@ pub(crate) fn copy_tiny_bytes(dst: &mut [u8], at: u64, src: &[u8], from: u64, co
 /// matching `validate_utf8_nonascii`'s 35-byte SIMD entry threshold in `std/bytes.blood`
 /// (a 32-byte Keiser-Lemire block plus 3-byte lookback; its guard also requires `n - at >= 16`).
 pub const JSON_UTF8_SIMD_MIN: u64 = 35;
-
-// std/json/derive_runtime.blood
-#[cold]
-pub(crate) fn json_derive_table_read_u64_slow(table: &[u8], pos: &mut u64, first: u8) -> u64 {
-    let mut value = (first & 63) as u64;
-    let mut shift: u64 = 6;
-    while *pos < table.len() as u64 {
-        let byte = table[*pos as usize];
-        *pos = (*pos).wrapping_add(1);
-        value = value | ((byte & 63) as u64).wrapping_shl(shift as u32);
-        if byte < 64 {
-            break;
-        }
-        shift = shift.wrapping_add(6);
-    }
-    value
-}
 
 // std/parse/float_exact.blood
 /// Returns the sign of `a * 2^e - b * 2^h`, shifting only the smaller-exponent side logically.
@@ -40488,94 +39560,6 @@ pub(crate) fn ep_fdinfo_number(line: &[u8], field: &[u8], radix: u8) -> Option<u
     rt::bytes::parse_u64(line, radix, &mut at).ok()
 }
 
-// std/sys/fs/stat.blood
-/// Called only for a nonempty, bounded name; its first and last bytes suffice.
-pub(crate) fn dot_entry(n: u64, first: u8, last: u8) -> bool {
-    first == 46 && (n == 1 || n == 2 && last == 46)
-}
-
-// std/sys/fs/stat.blood
-/// The byte length of the name in the packed record at `at`, whose `d_reclen` is `reclen`:
-/// a target that states no name length (`std.sys.dirent_layout`) ends it at the record's first NUL.
-pub(crate) fn packed_namlen(buf: &[u8], at: u64, layout: DirentLayout, reclen: u64) -> u64 {
-    let name_at: u64 = at + layout.name_at;
-    let stop: u64 = rt::bytes::find_byte(buf, name_at, at + reclen, 0);
-    stop - name_at
-}
-
-// std/sys/fs/stat.blood
-/// Appends one entry to `out`, or its raw bytes to `invalid` when no `str` can spell its
-/// name: a listing keeps what the caller reports instead of dropping it.
-pub(crate) fn push_entry(
-    raw: i32,
-    bytes: &[u8],
-    t: u8,
-    hidden: bool,
-    unknown: UnknownEntry,
-    out: &mut Vec<DirEntry>,
-    invalid: &mut Vec<Vec<u8>>,
-) {
-    match bytes_to_str(bytes) {
-        Ok(name) => {
-            let kind: FileKind = rt::entry_kind(raw, t, unknown, &name);
-            out.push(DirEntry { name, kind, hidden });
-        }
-        Err(..) => invalid.push(bytes.to_vec()),
-    }
-}
-
-// std/os/fd/dirent.blood
-pub(crate) fn open_dir_chain_bytes(
-    root: &DirFd,
-    segs: &Vec<Vec<u8>>,
-    count: u64,
-) -> Result<DirFd, Errno> {
-    rt::open_dir_chain_borrowed(root.borrow_dir(), segs, count)
-}
-
-// std/os/fd/dirent.blood
-pub(crate) fn rmdir_chain_bytes(root: &DirFd, segs: &Vec<Vec<u8>>) -> Result<(), Errno> {
-    rt::rmdir_chain_borrowed(root.borrow_dir(), segs)
-}
-
-// std/sys/fs/tree.blood
-/// Whether any non-`.` / non-`..` component of non-verbatim Windows `path` ends in ASCII `'.'`
-/// or `' '`. Starts at byte `4` for `.Device` paths (Win32 strips trailing dots in `\\.\C:.\b`
-/// and `\\.\UNC\srv\sh.\b`) and at `wp.root_end` otherwise (plain UNC `\\srv\sh.\b` preserves
-/// server/share dots). Rejects intermediate trailing dots, spaces, and multi-dot runs uniformly,
-/// even though Win32 itself preserves intermediate trailing spaces and `..`/`...` runs.
-pub(crate) fn win_has_trailing_dot_or_space(path: &str, wp: WinPrefix) -> bool {
-    let end = rt::path::win_trim_end(path.as_bytes(), wp);
-    let mut cur = if matches!(wp.kind, WinPrefixKind::Device) {
-        4
-    } else {
-        wp.root_end
-    };
-    while cur < end {
-        while cur < end && rt::path::is_sep_in(PathFlavor::Windows, path.as_bytes()[cur as usize]) {
-            cur += 1;
-        }
-        if cur >= end {
-            break;
-        }
-        let seg_end = rt::path::win_next_dir_end(path.as_bytes(), cur, end, false);
-        if seg_end <= cur {
-            break;
-        }
-        let last = path.as_bytes()[(seg_end - 1) as usize];
-        if last == b'.' || last == b' ' {
-            let seg_len = seg_end - cur;
-            let is_dot = seg_len == 1 && last == b'.';
-            let is_dotdot = seg_len == 2 && path.as_bytes()[cur as usize] == b'.' && last == b'.';
-            if !is_dot && !is_dotdot {
-                return true;
-            }
-        }
-        cur = seg_end;
-    }
-    false
-}
-
 // std/sys/fs/tree.blood
 /// Mode-probe seam for `replace_file_bytes_with_probe`, returning `0` on success or an `errno`.
 pub trait ReplaceModeProbe: Send + Sync {
@@ -40665,6 +39649,13 @@ pub(crate) fn slash_write_bytes_code(path: &[u8]) -> i32 {
         Ok(v) => v,
         Err(Errno { code }) => code,
     }
+}
+
+// std/sim/fs.blood
+/// Replaces `dst` bytes with `src`, reusing its allocation when possible.
+pub(crate) fn simfs_replace_bytes(dst: &mut Vec<u8>, src: &[u8]) {
+    dst.clear();
+    dst.extend_from_slice(src);
 }
 
 // std/sim/fs.blood
@@ -41592,6 +40583,11 @@ pub(crate) fn append_captured(
     Ok(())
 }
 
+// std/sys/process.blood
+/// Descriptors reserved beside 2 read-pipe ends per active child: 3 stdio, 1 poller, 1 Linux
+/// cancel-scope eventfd, 2 spawn write ends, 1 /dev/null stdin, and 2 fork-cwd error-pipe ends.
+pub const BATCH_FD_RESERVE: u64 = 10;
+
 // std/sys/process/spawn.blood
 /// Reads what every child in `active` has ready, waiting at most `wait_ns` (`None` with no
 /// deadline), and returns how many streams it read. The batch's one [[std.sys.Poll]] queue watches
@@ -41629,6 +40625,12 @@ pub(crate) fn drain_window(
         Some(value) => Err(value.clone()),
         None => Ok(moved),
     }
+}
+
+// std/sys/process.blood
+/// Whether `err` reports per-process or system-wide descriptor exhaustion (`EMFILE`/`ENFILE`).
+pub(crate) fn is_fd_exhausted(err: &IoError) -> bool {
+    matches!(err.kind, IoKind::Other(code) if (code == libc::EMFILE || code == libc::ENFILE))
 }
 
 // std/sys/process/spawn.blood
@@ -41773,90 +40775,353 @@ pub(crate) fn window_wait_ns(active: &Vec<BatchSlot>) -> Option<u64> {
 }
 
 // std/sys/process/linux_chdir.blood
-// Linux `PATH_MAX`: skip oversized PATH segments before allocating during PATH search.
-pub const LINUX_PATH_MAX: u64 = 4096;
-
-// std/sys/process/linux_chdir.blood
-// Linux-specific errno constants used to match glibc `execvpe` PATH fallback semantics.
-pub const LINUX_ENODEV: i32 = 19;
-
-// std/sys/process/linux_chdir.blood
-pub const LINUX_ESTALE: i32 = 116;
-
-// std/sys/process/linux_chdir.blood
-pub(crate) fn fork_send_errno(fd: i32, code: i32) {
-    if !cfg!(target_os = "linux") {
-        return;
+/// Appends `s` followed by a NUL byte into `buf`, returning its starting byte offset.
+pub(crate) fn fork_push_cstr(buf: &mut Bytes, s: &str) -> u64 {
+    let s = &*rt::os_bytes(s);
+    let off: u64 = buf.len() as u64;
+    bytes_reserve(buf, s.len() as u64 + 1);
+    for i in 0u64..s.len() as u64 {
+        rt::push_byte(buf, s[i as usize]);
     }
-    let u: u32 = code as u32;
-    let msg: ForkErrnoBuf = ForkErrnoBuf {
-        b0: (u & 255) as u8,
-        b1: ((u >> 8u32) & 255) as u8,
-        b2: ((u >> 16u32) & 255) as u8,
-        b3: ((u >> 24u32) & 255) as u8,
-    };
-    let base: u64 = rt::fork_errno_buf_addr(&msg);
-    let mut sent: u64 = 0;
-    while sent < 4 {
-        let n: i64 = rt::raw::sys::linux_fork_sys::write(
-            fd,
-            ForkPtr {
-                addr: base.wrapping_add(sent),
-            },
-            4u64.wrapping_sub(sent),
-        );
-        if n > 0 {
-            sent = sent.wrapping_add(n as u64);
-        } else if n < 0 && rt::fork_raw_errno(libc::EIO) == libc::EINTR {
-            continue;
-        } else {
-            break;
+    rt::push_byte(buf, 0);
+    off
+}
+
+// std/sys/process/linux_chdir.blood
+#[inline(always)]
+pub(crate) fn fork_raw_errno(fallback: i32) -> i32 {
+    if cfg!(target_os = "linux") {
+        match rt::raw::sys::linux_fork_sys::errno_location() {
+            Some(p) => {
+                if p.addr == 0 {
+                    return fallback;
+                }
+                let b0: u32 = rt::fork_load_u8(p.addr, 0) as u32;
+                let b1: u32 = rt::fork_load_u8(p.addr, 1) as u32;
+                let b2: u32 = rt::fork_load_u8(p.addr, 2) as u32;
+                let b3: u32 = rt::fork_load_u8(p.addr, 3) as u32;
+                let code: i32 = (b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)) as i32;
+                if code > 0 {
+                    return code;
+                }
+            }
+            None => {}
         }
     }
-}
-
-// std/rt/linux_sigaction.blood
-/// [[linux_sigaction]] for the `fork` child in `std/sys/process/linux_chdir.blood`.
-#[inline]
-pub(crate) fn fork_sigaction(
-    signo: i32,
-    act: Option<LinuxSigaction>,
-    old: &mut LinuxSigaction,
-) -> i32 {
-    if !cfg!(target_os = "linux") {
-        return -1;
-    }
-    rt::rt::linux_sigaction(signo, act, old)
+    fallback
 }
 
 // std/sys/process/linux_chdir.blood
-pub(crate) fn fork_wire_fd(src: i32, dst: i32) -> i32 {
+pub(crate) fn fork_read_caller_path() -> Option<Bytes> {
+    rt::rt::env_live_var_bytes("PATH")
+}
+
+// std/sys/process/linux_chdir.blood
+pub(crate) fn fork_read_child_errno(err_read: i32, child_pid: i32) -> i32 {
     if !cfg!(target_os = "linux") {
         return libc::ENOSYS;
     }
-    if src == -1 {
+    let mut eb: [u8; 4] = [0u8; 4];
+    let mut got: u64 = 0;
+    let mut read_err: bool = false;
+    while got < 4 {
+        let base: u64 = rt::fork_u8_slice_mut_ptr(&mut eb);
+        let n: i64 =
+            rt::raw::sys::linux_fork_sys::read(err_read, ForkPtr { addr: base + got }, 4 - got);
+        if n == 0 {
+            break;
+        }
+        if n > 0 {
+            got += n as u64;
+        } else {
+            let e: i32 = rt::fork_raw_errno(libc::EIO);
+            if e != libc::EINTR {
+                read_err = true;
+                break;
+            }
+        }
+    }
+    rt::sys::close_raw(err_read);
+    if !read_err && got == 0 {
         return 0;
     }
-    if src == dst {
+    let mut st: SpawnStatus = SpawnStatus { value: 0 };
+    {
+        if read_err || got != 4 {
+            let _ = rt::raw::sys::linux_fork_sys::kill(child_pid, rt::sys::SIGKILL);
+        }
         loop {
-            if rt::raw::sys::linux_fork_sys::fcntl(dst, rt::os::F_SETFD, 0) >= 0 {
-                return 0;
+            if rt::raw::sys::linux_fork_sys::waitpid(child_pid, &mut st, 0) >= 0 {
+                break;
             }
-            let e: i32 = rt::fork_raw_errno(libc::EBADF);
-            if e != libc::EINTR {
-                return e;
+            if rt::fork_raw_errno(libc::EIO) != libc::EINTR {
+                break;
             }
         }
     }
+    if read_err || got != 4 {
+        return libc::EIO;
+    }
+    let code: i32 = (eb[0] as u32
+        | ((eb[1] as u32) << 8u32)
+        | ((eb[2] as u32) << 16u32)
+        | ((eb[3] as u32) << 24u32)) as i32;
+    if code > 0 { code } else { libc::EIO }
+}
+
+// std/sys/process/linux_chdir.blood
+/// Appends NUL-terminated candidate executable paths for `program` to `buf` and their offsets to
+/// `offs`, matching `posix_spawnp` `PATH` splitting (`/` disables search; unset `PATH` defaults to
+/// `/bin:/usr/bin`; empty segments resolve `program` against the child's working directory).
+/// Returns whether `PATH` search applies (true when `program` contains no `/`).
+pub(crate) fn linux_append_path_candidates(
+    buf: &mut Bytes,
+    offs: &mut Vec<u64>,
+    program: &str,
+    path_env: Option<&[u8]>,
+) -> bool {
+    if rt::text::find_byte_in(program, 0, program.len() as u64, 47) < program.len() as u64 {
+        offs.push(rt::fork_push_cstr(buf, program));
+        return false;
+    }
+    let program = &*rt::os_bytes(program);
+    let fallback: [u8; 13] = [47, 98, 105, 110, 58, 47, 117, 115, 114, 47, 98, 105, 110];
+    let raw = match path_env {
+        Some(bytes) => bytes,
+        None => &fallback[..],
+    };
+    let n: u64 = raw.len() as u64;
+    let mut start: u64 = 0;
     loop {
-        if rt::raw::sys::linux_fork_sys::dup2(src, dst) >= 0 {
-            return 0;
+        let mut end: u64 = start;
+        while end < n && raw[end as usize] != 58 {
+            end += 1;
         }
-        let e: i32 = rt::fork_raw_errno(libc::EBADF);
-        if e != libc::EINTR {
-            return e;
+        let seg_len: u64 = end - start;
+        let need_slash: bool = seg_len > 0 && raw[(end - 1) as usize] != 47;
+        let slash_len: u64 = if need_slash { 1 } else { 0 };
+        if (seg_len + slash_len + program.len() as u64) < rt::LINUX_PATH_MAX {
+            let off: u64 = buf.len() as u64;
+            bytes_reserve(buf, seg_len + slash_len + program.len() as u64 + 1);
+            for i in start..end {
+                rt::push_byte(buf, raw[i as usize]);
+            }
+            if need_slash {
+                rt::push_byte(buf, 47);
+            }
+            for i in 0u64..program.len() as u64 {
+                rt::push_byte(buf, program[i as usize]);
+            }
+            rt::push_byte(buf, 0);
+            offs.push(off);
+        }
+        if end >= n {
+            break;
+        }
+        start = end + 1;
+    }
+    true
+}
+
+// std/sys/process/linux_chdir.blood
+#[inline(never)]
+pub(crate) fn linux_fork_child_exec(plan: &ForkChildPlan) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let _ = rt::raw::sys::linux_fork_sys::close(plan.err_read);
+    let r0: i32 = rt::fork_wire_fd(plan.in_fd, 0);
+    if r0 != 0 {
+        rt::fork_send_errno(plan.err_write, r0);
+        rt::raw::sys::linux_fork_sys::exit_now(127);
+    }
+    let r1: i32 = rt::fork_wire_fd(plan.out_fd, 1);
+    if r1 != 0 {
+        rt::fork_send_errno(plan.err_write, r1);
+        rt::raw::sys::linux_fork_sys::exit_now(127);
+    }
+    let err_src: i32 = if plan.err_fd == -2 { 1 } else { plan.err_fd };
+    let r2: i32 = rt::fork_wire_fd(err_src, 2);
+    if r2 != 0 {
+        rt::fork_send_errno(plan.err_write, r2);
+        rt::raw::sys::linux_fork_sys::exit_now(127);
+    }
+    if rt::raw::sys::linux_fork_sys::chdir(ForkPtr {
+        addr: plan.cwd_addr,
+    }) < 0
+    {
+        rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::ENOENT));
+        rt::raw::sys::linux_fork_sys::exit_now(127);
+    }
+    if plan.setsid {
+        if rt::raw::sys::linux_fork_sys::setsid() < 0 {
+            rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EPERM));
+            rt::raw::sys::linux_fork_sys::exit_now(127);
+        }
+    } else if plan.setpgid {
+        if rt::raw::sys::linux_fork_sys::setpgid(0, 0) < 0 {
+            rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EPERM));
+            rt::raw::sys::linux_fork_sys::exit_now(127);
         }
     }
+    // Reset every caught signal handler to SIG_DFL while all signals remain blocked so no parent
+    // handler can run between restoring `final_mask` and `execve` (deadlocking on inherited locks).
+    // Preserve unrequested SIG_IGN dispositions; skip SIGKILL (9), SIGSTOP (19), and glibc's
+    // internal NPTL signals (32, 33).
+    // Reset every caught signal handler to SIG_DFL while all signals remain blocked so no parent
+    // handler can run between restoring `final_mask` and `execve` (deadlocking on inherited locks).
+    // Preserve unrequested SIG_IGN dispositions; skip SIGKILL (9), SIGSTOP (19), and glibc's
+    // internal NPTL signals (32, 33).
+    let dfl: LinuxSigaction = LinuxSigaction {
+        handler: rt::os::SIG_DFL,
+        mask: [0u64; 16],
+        flags: 0,
+        pad: 0,
+        restorer: 0,
+    };
+    let mut old_act: LinuxSigaction = dfl;
+    let mut bit: u64 = 0;
+    while bit < 64 {
+        let sig: i32 = bit.wrapping_add(1) as i32;
+        if sig != 9 && sig != 19 && sig != 32 && sig != 33 {
+            let force_dfl: bool = (plan.sigdef_bits & 1u64.wrapping_shl(bit as u32)) != 0;
+            if force_dfl {
+                if rt::fork_sigaction(sig, Some(dfl), &mut old_act) < 0 {
+                    let e: i32 = rt::fork_raw_errno(libc::EINVAL);
+                    if e != libc::EINVAL {
+                        rt::fork_send_errno(plan.err_write, e);
+                        rt::raw::sys::linux_fork_sys::exit_now(127);
+                    }
+                }
+            } else if rt::fork_sigaction(sig, None, &mut old_act) == 0 {
+                if old_act.handler != rt::os::SIG_DFL && old_act.handler != rt::os::SIG_IGN {
+                    if rt::fork_sigaction(sig, Some(dfl), &mut old_act) < 0 {
+                        rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EINVAL));
+                        rt::raw::sys::linux_fork_sys::exit_now(127);
+                    }
+                }
+            }
+        }
+        bit = bit.wrapping_add(1);
+    }
+    let mut dummy_mask: SigSet = SigSet { words: [0u64; 16] };
+    if rt::raw::sys::linux_fork_sys::sigprocmask(
+        rt::sys::SIG_SETMASK,
+        plan.final_mask,
+        &mut dummy_mask,
+    ) < 0
+    {
+        rt::fork_send_errno(plan.err_write, rt::fork_raw_errno(libc::EINVAL));
+        rt::raw::sys::linux_fork_sys::exit_now(127);
+    }
+    let argv: ForkPtr = ForkPtr {
+        addr: plan.argv_addr,
+    };
+    let envp: ForkPtr = ForkPtr {
+        addr: plan.envp_addr,
+    };
+    let mut saw_eacces: bool = false;
+    let mut fatal: i32 = 0;
+    let mut last_err: i32 = libc::ENOENT;
+    let mut i: u64 = 0;
+    while i < plan.cand_count {
+        let p: u64 = rt::fork_load_u64(plan.cand_addr, i.wrapping_mul(8));
+        let _ = rt::raw::sys::linux_fork_sys::execve(ForkPtr { addr: p }, argv, envp);
+        let e: i32 = rt::fork_raw_errno(libc::ENOENT);
+        last_err = e;
+        if !plan.search_path {
+            fatal = e;
+            break;
+        }
+        if e == libc::EACCES {
+            saw_eacces = true;
+        } else if e != libc::ENOENT
+            && e != libc::ENOTDIR
+            && e != rt::LINUX_ESTALE
+            && e != rt::LINUX_ENODEV
+            && e != libc::ETIMEDOUT
+            && e != libc::ENAMETOOLONG
+        {
+            fatal = e;
+            break;
+        }
+        i = i.wrapping_add(1);
+    }
+    let code: i32 = if fatal != 0 {
+        fatal
+    } else if saw_eacces {
+        libc::EACCES
+    } else {
+        last_err
+    };
+    rt::fork_send_errno(plan.err_write, code);
+    rt::raw::sys::linux_fork_sys::exit_now(127);
+}
+
+// std/sys/process.blood
+pub(crate) fn spawn_group_is_detached(group: SpawnGroup) -> bool {
+    match group {
+        SpawnGroup::Raw { detached, .. } => detached,
+        _ => false,
+    }
+}
+
+// std/sys/process.blood
+pub(crate) fn spawn_group_reset_sigpipe(group: SpawnGroup) -> bool {
+    match group {
+        SpawnGroup::Raw { reset_sigpipe, .. } => reset_sigpipe,
+        _ => false,
+    }
+}
+
+// std/sys/process/linux_chdir.blood
+/// Closes every open descriptor owned by `fds` and resets each slot to `-1` (idempotent).
+pub(crate) fn linux_fork_fds_reset(fds: &mut LinuxForkFds) {
+    if fds.null_in >= 0 {
+        rt::sys::close_raw(fds.null_in);
+        fds.null_in = -1;
+    }
+    if fds.null_out >= 0 {
+        rt::sys::close_raw(fds.null_out);
+        fds.null_out = -1;
+    }
+    if fds.null_err >= 0 {
+        rt::sys::close_raw(fds.null_err);
+        fds.null_err = -1;
+    }
+    if fds.error_pipe.read >= 0 {
+        rt::sys::close_raw(fds.error_pipe.read);
+        fds.error_pipe.read = -1;
+    }
+    if fds.error_pipe.write >= 0 {
+        rt::sys::close_raw(fds.error_pipe.write);
+        fds.error_pipe.write = -1;
+    }
+    fds.in_fd = -1;
+    fds.out_fd = -1;
+    fds.err_fd = -1;
+}
+
+// std/sys/process/linux_chdir.blood
+pub(crate) fn fork_open_devnull(flags: i32) -> Result<i32, Errno> {
+    let opened: Fd = rt::os::open("/dev/null", flags | rt::os::O_CLOEXEC, 0)?;
+    let raw: i32 = rt::os::into_raw(opened);
+    Ok(match rt::lift_above_stdio(raw) {
+        Ok(v) => v,
+        Err(Errno { code }) => {
+            rt::sys::close_raw(raw);
+            return Err(Errno { code });
+        }
+    })
+}
+
+// std/sys/process/spawn.blood
+/// This thread's signal mask, read without changing it (`SIG_BLOCK` of an empty set).
+pub(crate) fn thread_mask() -> SigSet {
+    let mut none: SigSet = SigSet { words: [0u64; 16] };
+    let mut now: SigSet = SigSet { words: [0u64; 16] };
+    let _ = rt::raw::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut none, &mut now);
+    now
 }
 
 // std/sys/poll/backend.blood
@@ -41869,40 +41134,8 @@ pub(crate) fn linux_syscall_probeable_live(symbol: &str) -> bool {
     )
 }
 
-// std/sys/poll/backend.blood
-/// Applies a single `Kevent64` change via `kevent64_one` with `EV_ERROR` receipt; `0` or errno.
-pub(crate) fn darwin_kevent_one(kq: i32, change: Kevent64) -> i32 {
-    if !cfg!(target_os = "macos") {
-        return libc::ENOSYS;
-    }
-    let mut receipt: Kevent64 = rt::Kevent64::zero();
-    match 'try_1: {
-        let n: i32 = match rt::raw::os::kqueue_sys::kevent64_one(
-            kq,
-            change,
-            1,
-            &mut receipt,
-            1,
-            rt::os::KEVENT_FLAG_ERROR_EVENTS,
-            None,
-        ) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        Ok(if n > 0 && (receipt.flags & rt::os::EV_ERROR) != 0 {
-            receipt.data as i32
-        } else {
-            0
-        })
-    } {
-        Ok(v) => v,
-        Err(Errno { code }) => code,
-    }
-}
-
 // std/tasks.blood
-/// [[std.rt.cancel_scope_state]]'s answers for the calling thread's innermost dynamic scope.
-pub const CANCEL_SCOPE_NONE: u8 = 0;
+pub const CANCEL_SCOPE_LIVE: u8 = 1;
 
 // std/sys/win_process/argv_env.blood
 /// The trailing 3-byte ASCII-uppercased extension of `path` after stripping trailing ASCII spaces
@@ -42031,8 +41264,9 @@ pub const DBX_EXP_DIGITS: [u32; 512] = [
 pub(crate) fn dbx32_shorter(e: i64) -> (u64, i64) {
     let minus_k: i64 = e.wrapping_mul(631305).wrapping_sub(261663) >> 21i64;
     let k: i64 = 0i64.wrapping_sub(minus_k);
-    let beta: u64 = e.wrapping_add(rt::dbx_floor_log2_pow10(k)) as u64;
-    let cache: u64 = rt::dbx32_cache(k);
+    let log2_pow10: i64 = rt::dbx_floor_log2_pow10(k);
+    let beta: u64 = e.wrapping_add(log2_pow10) as u64;
+    let cache: u64 = rt::dbx32_cache(k, log2_pow10);
     let sh: u64 = 40u64.wrapping_sub(beta) & 63;
     let xi_floor: u64 = cache.wrapping_sub((cache >> 25u64)).wrapping_shr(sh as u32);
     let xi: u64 = if e >= 2 && e <= 3 {
@@ -42287,6 +41521,99 @@ pub(crate) fn fs_copy_stream_fd(src_fd: Fd, dst_fd: Fd) -> Result<u64, IoError> 
     })
 }
 
+// std/sys/fs/stat.blood
+/// Called only for a nonempty, bounded name; its first and last bytes suffice.
+pub(crate) fn dot_entry(n: u64, first: u8, last: u8) -> bool {
+    first == 46 && (n == 1 || n == 2 && last == 46)
+}
+
+// std/sys/fs/stat.blood
+/// The byte length of the name in the packed record at `at`, whose `d_reclen` is `reclen`:
+/// a target that states no name length (`std.sys.dirent_layout`) ends it at the record's first NUL.
+pub(crate) fn packed_namlen(buf: &[u8], at: u64, layout: DirentLayout, reclen: u64) -> u64 {
+    let name_at: u64 = at + layout.name_at;
+    let stop: u64 = rt::bytes::find_byte(buf, name_at, at + reclen, 0);
+    stop - name_at
+}
+
+// std/sys/fs/stat.blood
+/// Appends one entry to `out`, or its raw bytes to `invalid` when no `str` can spell its
+/// name: a listing keeps what the caller reports instead of dropping it.
+pub(crate) fn push_entry(
+    raw: i32,
+    bytes: &[u8],
+    t: u8,
+    hidden: bool,
+    unknown: UnknownEntry,
+    out: &mut Vec<DirEntry>,
+    invalid: &mut Vec<Vec<u8>>,
+) {
+    match bytes_to_str(bytes) {
+        Ok(name) => {
+            let kind: FileKind = rt::entry_kind(raw, t, unknown, &name);
+            out.push(DirEntry { name, kind, hidden });
+        }
+        Err(..) => invalid.push(bytes.to_vec()),
+    }
+}
+
+// std/os/fd/dirent.blood
+pub(crate) fn open_dir_chain_bytes(
+    root: &DirFd,
+    segs: &Vec<Vec<u8>>,
+    count: u64,
+    failed_len: &mut u64,
+) -> Result<DirFd, Errno> {
+    rt::open_dir_chain_borrowed(root.borrow_dir(), segs, count, failed_len)
+}
+
+// std/os/fd/dirent.blood
+pub(crate) fn rmdir_chain_bytes(
+    root: &DirFd,
+    segs: &Vec<Vec<u8>>,
+    failed_len: &mut u64,
+) -> Result<(), Errno> {
+    rt::rmdir_chain_borrowed(root.borrow_dir(), segs, failed_len)
+}
+
+// std/sys/fs/tree.blood
+/// Whether any non-`.` / non-`..` component of non-verbatim Windows `path` ends in ASCII `'.'`
+/// or `' '`. Starts at byte `4` for `.Device` paths (Win32 strips trailing dots in `\\.\C:.\b`
+/// and `\\.\UNC\srv\sh.\b`) and at `wp.root_end` otherwise (plain UNC `\\srv\sh.\b` preserves
+/// server/share dots). Rejects intermediate trailing dots, spaces, and multi-dot runs uniformly,
+/// even though Win32 itself preserves intermediate trailing spaces and `..`/`...` runs.
+pub(crate) fn win_has_trailing_dot_or_space(path: &str, wp: WinPrefix) -> bool {
+    let end = rt::path::win_trim_end(path.as_bytes(), wp);
+    let mut cur = if matches!(wp.kind, WinPrefixKind::Device) {
+        4
+    } else {
+        wp.root_end
+    };
+    while cur < end {
+        while cur < end && rt::path::is_sep_in(PathFlavor::Windows, path.as_bytes()[cur as usize]) {
+            cur += 1;
+        }
+        if cur >= end {
+            break;
+        }
+        let seg_end = rt::path::win_next_dir_end(path.as_bytes(), cur, end, false);
+        if seg_end <= cur {
+            break;
+        }
+        let last = path.as_bytes()[(seg_end - 1) as usize];
+        if last == b'.' || last == b' ' {
+            let seg_len = seg_end - cur;
+            let is_dot = seg_len == 1 && last == b'.';
+            let is_dotdot = seg_len == 2 && path.as_bytes()[cur as usize] == b'.' && last == b'.';
+            if !is_dot && !is_dotdot {
+                return true;
+            }
+        }
+        cur = seg_end;
+    }
+    false
+}
+
 // std/sort.blood
 #[inline]
 pub(crate) fn sort3_idx32<K: Ord>(ps: &mut [KeyIdx32<K>], a: u64, b: u64, c: u64) {
@@ -42501,6 +41828,21 @@ pub(crate) fn sort_f64_key_bits(b: u64) -> u64 {
 }
 
 // std/sort.blood
+/// Low-32-bit sentinel marking a `done_p` entry whose original item is saved in `tmp[w >> 32]`.
+/// Valid indices are strictly smaller because callers require `n <= std.u32.MAX_U64`.
+pub const SORT_PERM_SAVED: u64 = 0xFFFF_FFFF;
+
+// std/sort.blood
+/// Byte offset of the 64-bit word holding slot `i`'s index inside `done_p`.
+#[inline(always)]
+pub(crate) fn sort_idx_off(i: u64, width: SortPairWidth) -> u64 {
+    match width {
+        SortPairWidth::P32 => i << 3,
+        SortPairWidth::P64 => (i << 4).wrapping_add(8),
+    }
+}
+
+// std/sort.blood
 #[inline]
 pub(crate) fn sort_store_le_u32(base: u64, off: u64, v: u32) {
     rt::sort_store_u8(base, off, (v & 0xFF) as u8);
@@ -42508,6 +41850,18 @@ pub(crate) fn sort_store_le_u32(base: u64, off: u64, v: u32) {
     rt::sort_store_u8(base, off.wrapping_add(2), ((v >> 16u32) & 0xFF) as u8);
     rt::sort_store_u8(base, off.wrapping_add(3), ((v >> 24u32) & 0xFF) as u8);
 }
+
+// std/bytes/ops.blood
+/// Minimum deep false-positive rejections (both first and last 8 bytes matched) before
+/// [[find_pair_slice]] may switch to [[find_two_way]], matching [[std.text.rfind]]'s threshold.
+pub const FIND_TWO_WAY_REJECTS: u64 = 16;
+
+// std/bytes/ops.blood
+/// Rejected-needle bytes (`rejects * m`) must exceed this multiple of scanned bytes (`cand`) to
+/// switch to [[find_two_way]]. Any `k >= 16` non-overlapping near-misses satisfy
+/// `k * m <= 2 * (k - 1) * m <= 2 * cand` and stay on SIMD, while total pre-fallback interior
+/// comparisons stay bounded by `max(16 * m, 2 * n + m) = O(n + m)`.
+pub const FIND_TWO_WAY_WORK_RATIO: u64 = 2;
 
 // std/enc/percent.blood
 /// Packed little-endian encoding words for all 4 [[std.enc.PercentSet]] variants (256 entries
@@ -42799,34 +42153,6 @@ pub(crate) fn big64_mul_copy(dst: &mut [u64], src: &[u64], ns: u64, m: u64) -> u
         ns.wrapping_add(1)
     } else {
         ns
-    }
-}
-
-// std/sys/fs/stat.blood
-/// What the entry `name` under open directory `raw` with `d_type` `t` is; under `StatFd`,
-/// `DT_UNKNOWN` (`0`) calls `fstatat` with `AT_SYMLINK_NOFOLLOW` relative to `raw`; under
-/// `Defer`, it stays `Other` with zero syscalls.
-pub(crate) fn entry_kind(raw: i32, t: u8, unknown: UnknownEntry, name: &str) -> FileKind {
-    if t == 8 {
-        FileKind::File
-    } else if t == 4 {
-        FileKind::Dir
-    } else if t == 10 {
-        FileKind::Symlink
-    } else if t == 0 && matches!(unknown, UnknownEntry::StatFd) {
-        let mut st: CStat = rt::sys::zero_stat();
-        match 'try_1: {
-            match rt::fstatat_raw(raw, name, &mut st, rt::os::AT_SYMLINK_NOFOLLOW) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            Ok(rt::mode_kind(rt::sys::stat_mode(st)))
-        } {
-            Ok(v) => v,
-            Err(Errno { code: _ }) => FileKind::Other,
-        }
-    } else {
-        FileKind::Other
     }
 }
 
@@ -43230,6 +42556,93 @@ pub(crate) fn kill_if_spent(child: &mut Child) {
     }
 }
 
+// std/sys/process/linux_chdir.blood
+// Linux `PATH_MAX`: skip oversized PATH segments before allocating during PATH search.
+pub const LINUX_PATH_MAX: u64 = 4096;
+
+// std/sys/process/linux_chdir.blood
+// Linux-specific errno constants used to match glibc `execvpe` PATH fallback semantics.
+pub const LINUX_ENODEV: i32 = 19;
+
+// std/sys/process/linux_chdir.blood
+pub const LINUX_ESTALE: i32 = 116;
+
+// std/sys/process/linux_chdir.blood
+pub(crate) fn fork_send_errno(fd: i32, code: i32) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let u: u32 = code as u32;
+    let msg: ForkErrnoBuf = ForkErrnoBuf {
+        b0: (u & 255) as u8,
+        b1: ((u >> 8u32) & 255) as u8,
+        b2: ((u >> 16u32) & 255) as u8,
+        b3: ((u >> 24u32) & 255) as u8,
+    };
+    let base: u64 = rt::fork_errno_buf_addr(&msg);
+    let mut sent: u64 = 0;
+    while sent < 4 {
+        let n: i64 = rt::raw::sys::linux_fork_sys::write(
+            fd,
+            ForkPtr {
+                addr: base.wrapping_add(sent),
+            },
+            4u64.wrapping_sub(sent),
+        );
+        if n > 0 {
+            sent = sent.wrapping_add(n as u64);
+        } else if n < 0 && rt::fork_raw_errno(libc::EIO) == libc::EINTR {
+            continue;
+        } else {
+            break;
+        }
+    }
+}
+
+// std/rt/linux_sigaction.blood
+/// [[linux_sigaction]] for the `fork` child in `std/sys/process/linux_chdir.blood`.
+#[inline]
+pub(crate) fn fork_sigaction(
+    signo: i32,
+    act: Option<LinuxSigaction>,
+    old: &mut LinuxSigaction,
+) -> i32 {
+    if !cfg!(target_os = "linux") {
+        return -1;
+    }
+    rt::rt::linux_sigaction(signo, act, old)
+}
+
+// std/sys/process/linux_chdir.blood
+pub(crate) fn fork_wire_fd(src: i32, dst: i32) -> i32 {
+    if !cfg!(target_os = "linux") {
+        return libc::ENOSYS;
+    }
+    if src == -1 {
+        return 0;
+    }
+    if src == dst {
+        loop {
+            if rt::raw::sys::linux_fork_sys::fcntl(dst, rt::os::F_SETFD, 0) >= 0 {
+                return 0;
+            }
+            let e: i32 = rt::fork_raw_errno(libc::EBADF);
+            if e != libc::EINTR {
+                return e;
+            }
+        }
+    }
+    loop {
+        if rt::raw::sys::linux_fork_sys::dup2(src, dst) >= 0 {
+            return 0;
+        }
+        let e: i32 = rt::fork_raw_errno(libc::EBADF);
+        if e != libc::EINTR {
+            return e;
+        }
+    }
+}
+
 // std/sys/poll/backend.blood
 /// Whether a Linux syscall whose Bionic wrapper is `symbol` may be probed directly from the
 /// process's global symbol scope (`global_lookup`) and Bionic's own `libc.so` (`libc_lookup`,
@@ -43251,22 +42664,15 @@ pub(crate) fn linux_syscall_probeable(
     rt::sys::linux_libc_has_symbol(symbol, &mut libc_lookup)
 }
 
-// std/tasks.blood
-pub const CANCEL_SCOPE_LIVE: u8 = 1;
-
 // std/text/f32.blood
-/// Dragonbox's binary32 cache `ceil(10^k * 2^(63 - floor(k * log2(10))))`: the high word of the
-/// 128-bit [[POW5_HI]] entry, plus one unless its low word is zero (`10^k` exact in 64 bits).
+/// Dragonbox's binary32 cache `ceil(10^k * 2^(63 - floor(k * log2(10))))` for `k in -31..=45`,
+/// given `log2_pow10 = dbx_floor_log2_pow10(k)`. Reads `mul = POW5_HI[k + 342] + 1` from
+/// [[ZMIJ32_TBL]] (pair `0` holds `k = 45`; `149 - log2_pow10` lands in `3..=252` on a pair with
+/// `q = k` for `k in -31..=44`) and subtracts `1` when `5^k` is exact in 64 bits (`k in 0..=27`).
 #[inline]
-pub(crate) fn dbx32_cache(k: i64) -> u64 {
-    let idx: u64 = k.wrapping_add(342) as u64;
-    rt::POW5_HI[idx as usize].wrapping_add(
-        (if rt::POW5_LO_CEIL[idx as usize] != 0 {
-            1
-        } else {
-            0
-        }),
-    )
+pub(crate) fn dbx32_cache(k: i64, log2_pow10: i64) -> u64 {
+    let slot: u64 = (149i64.wrapping_sub(log2_pow10) as u64 & 255) << 1u64;
+    rt::ZMIJ32_TBL[slot as usize].wrapping_sub((if k >= 0 && k <= 27 { 1 } else { 0 }))
 }
 
 // std/json/dom.blood
@@ -43307,6 +42713,34 @@ pub(crate) fn rename_noreplace_unsupported(code: i32) -> bool {
         || (cfg!(target_os = "macos") && code == rt::rt::TH_EOPNOTSUPP)
 }
 
+// std/sys/fs/stat.blood
+/// What the entry `name` under open directory `raw` with `d_type` `t` is; under `StatFd`,
+/// `DT_UNKNOWN` (`0`) calls `fstatat` with `AT_SYMLINK_NOFOLLOW` relative to `raw`; under
+/// `Defer`, it stays `Other` with zero syscalls.
+pub(crate) fn entry_kind(raw: i32, t: u8, unknown: UnknownEntry, name: &str) -> FileKind {
+    if t == 8 {
+        FileKind::File
+    } else if t == 4 {
+        FileKind::Dir
+    } else if t == 10 {
+        FileKind::Symlink
+    } else if t == 0 && matches!(unknown, UnknownEntry::StatFd) {
+        let mut st: CStat = rt::sys::zero_stat();
+        match 'try_1: {
+            match rt::fstatat_raw(raw, name, &mut st, rt::os::AT_SYMLINK_NOFOLLOW) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(rt::mode_kind(rt::sys::stat_mode(st)))
+        } {
+            Ok(v) => v,
+            Err(Errno { code: _ }) => FileKind::Other,
+        }
+    } else {
+        FileKind::Other
+    }
+}
+
 // std/sort.blood
 // --- Shared 16-byte `(key: u64, val: u64)` & 8-byte `(key: u32) << 32 | val: u32` kernels ---
 #[inline(always)]
@@ -43342,6 +42776,12 @@ pub const DARWIN_EVFILT_PROC: i16 = -5;
 
 // std/sys/process/capture/exit_wait.blood
 pub const DARWIN_NOTE_EXIT: u32 = 2147483648;
+
+// std/sys/poll/backend.blood
+/// Applies a single `Kevent64` change via `kevent64_one` with `EV_ERROR` receipt; `0` or errno.
+pub(crate) fn darwin_kevent_one(kq: i32, change: Kevent64) -> i32 {
+    rt::sys::darwin_kevent_one(kq, change)
+}
 
 // std/sys/process/capture/exit_wait.blood
 /// Whether this process may invoke raw `SYS_pidfd_open`, cached once in `RtRoot` and latched off
@@ -43744,7 +43184,7 @@ if !v14 {
 let mut v15: bool = v12 == 0;
 let mut v16: u64 = 0;
 loop {
-let v17: u64 = match match rt::json_derive_next_field(v0, v1, v15, b"\x0e\0peak_rss_bytes\x0c\x01minor_faults\x0c\x02major_faults\r\x03voluntary_csw\x0f\x04involuntary_csw\x07\x05user_ns\x06\x06sys_ns", &mut v16) { Ok(v) => v, Err(e) => break 'try_1 Err(e) } {
+let v17: u64 = match match rt::json_derive_next_field(v0, v1, v15, b"\x04-\0\x01\0<\0\0\0\0\0\0\0\0\0\0\0\0\0M\0\x11\0\x1f\0\0\0\0\0V\0\0\0\x0e\0peak_rss_bytes\x0c\x01minor_faults\x0c\x02major_faults\r\x03voluntary_csw\x0f\x04involuntary_csw\x07\x05user_ns\x06\x06sys_ns", &mut v16) { Ok(v) => v, Err(e) => break 'try_1 Err(e) } {
 None => break,
 Some(v17) => {
 v15 = false;
@@ -43795,11 +43235,11 @@ v13 = 7;
 }
 if v12 & 30 != 30 {
 v13 = (30 ^ v12 & 30).trailing_zeros() as u64;
-break 'try_1 Err(rt::json_derive_bad_missing(v3, b"\x03\x01u64\x03\x02u64\x03\x03u64\x03\x04u64", v13));
+break 'try_1 Err(rt::json_derive_bad_missing(v3, b"\0\x03\x01u64\x03\x02u64\x03\x03u64\x03\x04u64", v13));
 }
 }
 Ok(())
-}.map_err(|v14| rt::json_derive_bad_in_slot(v14, b"\x0e\0peak_rss_bytes\x0c\x01minor_faults\x0c\x02major_faults\r\x03voluntary_csw\x0f\x04involuntary_csw\x07\x05user_ns\x06\x06sys_ns", v13))?;
+}.map_err(|v14| rt::json_derive_bad_in_slot(v14, b"\x04-\0\x01\0<\0\0\0\0\0\0\0\0\0\0\0\0\0M\0\x11\0\x1f\0\0\0\0\0V\0\0\0\x0e\0peak_rss_bytes\x0c\x01minor_faults\x0c\x02major_faults\r\x03voluntary_csw\x0f\x04involuntary_csw\x07\x05user_ns\x06\x06sys_ns", v13))?;
         Ok(RusageDelta {
             peak_rss_bytes: v5,
             minor_faults: v6,
@@ -43825,6 +43265,213 @@ Ok(())
         rt::Json::to_json(&self.user_ns, v1, v2);
         rt::json::put(v1, v2, ",\"sys_ns\":");
         rt::Json::to_json(&self.sys_ns, v1, v2);
+        rt::json::put(v1, v2, "}");
+    }
+}
+
+// std/expanded/perf.blood
+// Defined in std/perf.blood:888 as
+//     @derive(std.Eq, std.Show, std.Json, Copy)
+//     pub struct std.perf.HwSample {
+//         instructions: Option<u64>,
+//         cycles: Option<u64>,
+//         branch_misses: Option<u64>,
+//         cache_misses: Option<u64>,
+//         time_enabled: Option<u64> = Option.None,
+//         time_running: Option<u64> = Option.None,
+//     }
+impl rt::Json for HwSample {
+    fn absent() -> Result<HwSample, Bad> {
+        Ok(HwSample {
+            instructions: <Option<u64> as rt::Json>::absent()?,
+            cycles: <Option<u64> as rt::Json>::absent()?,
+            branch_misses: <Option<u64> as rt::Json>::absent()?,
+            cache_misses: <Option<u64> as rt::Json>::absent()?,
+            time_enabled: None,
+            time_running: None,
+        })
+    }
+    fn from_json(v0: &[u8], v1: &mut u64) -> Result<HwSample, Bad> {
+        <HwSample as rt::Json>::from_json_at(v0, v1, 0)
+    }
+    fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<HwSample, Bad> {
+        let v3: u64 = *v1;
+        let mut v4: Option<u64> = None;
+        let mut v5: Option<u64> = None;
+        let mut v6: Option<u64> = None;
+        let mut v7: Option<u64> = None;
+        let mut v8: Option<u64> = None;
+        let mut v9: Option<u64> = None;
+        {
+            rt::json_derive_open_object(v0, v1, v2, "HwSample")?;
+            let mut v10: bool = true;
+            let mut v11: u64 = 0;
+            loop {
+                let v12: u64 = match rt::json_derive_scan_next_field(v0, v1, v10, b"\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x17\0&\0\0\0B\0\x0f\x004\0\x01\0\x0c\0instructions\x06\x01cycles\r\x02branch_misses\x0c\x03cache_misses\x0c\x04time_enabled\x0c\x05time_running", &mut v11)? {
+None => break,
+Some(v12) => {
+v10 = false;
+match v12 {
+Some(v13) => v13,
+None => {
+rt::json::skip_value_at(v0, v1, v2 + 1)?;
+continue;
+},
+}
+},
+};
+                match v12 {
+                    0 => {
+                        if matches!(v4, None) {
+                            v4 = Some(*v1);
+                        } else {
+                            return Err(rt::json_derive_bad_field(
+                                v11,
+                                "instructions",
+                                "a unique field",
+                                rt::json::Token::Str,
+                            ));
+                        }
+                    }
+                    1 => {
+                        if matches!(v5, None) {
+                            v5 = Some(*v1);
+                        } else {
+                            return Err(rt::json_derive_bad_field(
+                                v11,
+                                "cycles",
+                                "a unique field",
+                                rt::json::Token::Str,
+                            ));
+                        }
+                    }
+                    2 => {
+                        if matches!(v6, None) {
+                            v6 = Some(*v1);
+                        } else {
+                            return Err(rt::json_derive_bad_field(
+                                v11,
+                                "branch_misses",
+                                "a unique field",
+                                rt::json::Token::Str,
+                            ));
+                        }
+                    }
+                    3 => {
+                        if matches!(v7, None) {
+                            v7 = Some(*v1);
+                        } else {
+                            return Err(rt::json_derive_bad_field(
+                                v11,
+                                "cache_misses",
+                                "a unique field",
+                                rt::json::Token::Str,
+                            ));
+                        }
+                    }
+                    4 => {
+                        if matches!(v8, None) {
+                            v8 = Some(*v1);
+                        } else {
+                            return Err(rt::json_derive_bad_field(
+                                v11,
+                                "time_enabled",
+                                "a unique field",
+                                rt::json::Token::Str,
+                            ));
+                        }
+                    }
+                    5 => {
+                        if matches!(v9, None) {
+                            v9 = Some(*v1);
+                        } else {
+                            return Err(rt::json_derive_bad_field(
+                                v11,
+                                "time_running",
+                                "a unique field",
+                                rt::json::Token::Str,
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+                rt::json::skip_value_at(v0, v1, v2 + 1)?;
+            }
+        }
+        let v10: u64 = *v1;
+        let v11: Option<u64> = match v4 {
+            Some(v11) => {
+                *v1 = v11;
+                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
+                    .map_err(|v12| rt::json_derive_bad_in_field(v12, "instructions"))?
+            }
+            _ => None,
+        };
+        let v12: Option<u64> = match v5 {
+            Some(v12) => {
+                *v1 = v12;
+                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
+                    .map_err(|v13| rt::json_derive_bad_in_field(v13, "cycles"))?
+            }
+            _ => None,
+        };
+        let v13: Option<u64> = match v6 {
+            Some(v13) => {
+                *v1 = v13;
+                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
+                    .map_err(|v14| rt::json_derive_bad_in_field(v14, "branch_misses"))?
+            }
+            _ => None,
+        };
+        let v14: Option<u64> = match v7 {
+            Some(v14) => {
+                *v1 = v14;
+                <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
+                    .map_err(|v15| rt::json_derive_bad_in_field(v15, "cache_misses"))?
+            }
+            _ => None,
+        };
+        *v1 = v10;
+        let mut v15: HwSample = HwSample {
+            instructions: v11,
+            cycles: v12,
+            branch_misses: v13,
+            cache_misses: v14,
+            time_enabled: None,
+            time_running: None,
+        };
+        match v8 {
+            Some(v16) => {
+                *v1 = v16;
+                v15.time_enabled = <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
+                    .map_err(|v17| rt::json_derive_bad_in_field(v17, "time_enabled"))?;
+            }
+            _ => {}
+        }
+        match v9 {
+            Some(v16) => {
+                *v1 = v16;
+                v15.time_running = <Option<u64> as rt::Json>::from_json_at(v0, v1, v2 + 1)
+                    .map_err(|v17| rt::json_derive_bad_in_field(v17, "time_running"))?;
+            }
+            _ => {}
+        }
+        *v1 = v10;
+        Ok(v15)
+    }
+    fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
+        rt::json::put(v1, v2, "{\"instructions\":");
+        rt::Json::to_json(&self.instructions, v1, v2);
+        rt::json::put(v1, v2, ",\"cycles\":");
+        rt::Json::to_json(&self.cycles, v1, v2);
+        rt::json::put(v1, v2, ",\"branch_misses\":");
+        rt::Json::to_json(&self.branch_misses, v1, v2);
+        rt::json::put(v1, v2, ",\"cache_misses\":");
+        rt::Json::to_json(&self.cache_misses, v1, v2);
+        rt::json::put(v1, v2, ",\"time_enabled\":");
+        rt::Json::to_json(&self.time_enabled, v1, v2);
+        rt::json::put(v1, v2, ",\"time_running\":");
+        rt::Json::to_json(&self.time_running, v1, v2);
         rt::json::put(v1, v2, "}");
     }
 }
@@ -43888,7 +43535,7 @@ impl rt::Json for HwExtended {
             let mut v17: bool = true;
             let mut v18: u64 = 0;
             loop {
-                let v19: u64 = match rt::json_derive_scan_next_field(v0, v1, v17, b"\x0c\0instructions\x06\x01cycles\r\x02branch_misses\x0c\x03cache_misses\n\x04l1d_misses\x0b\x05dtlb_misses\n\x06llc_misses\t\x07fe_stalls\x0e\x08be_stall_slots\x0b\tstlf_stalls\x11\nbe_dispatch_width\x0c\x0btime_enabled\x0c\x0ctime_running", &mut v18)? {
+                let v19: u64 = match rt::json_derive_scan_next_field(v0, v1, v17, b"\x05\0\0\0\0\0\0\0\0\0\0\0\0d\0\0\0\x01\x01\x17\0&\0\0\0\0\0\x0f\0t\0\x01\0\0\0\0\0\0\x004\0M\0\0\0\0\0\0\0\0\0\0\0\0\0Y\0\"\x01@\0\x14\x01\0\0\x0c\0instructions\x06\x01cycles\r\x02branch_misses\x0c\x03cache_misses\n\x04l1d_misses\x0b\x05dtlb_misses\n\x06llc_misses\t\x07fe_stalls\x0e\x08be_stall_slots\x0b\tstlf_stalls\x11\nbe_dispatch_width\x0c\x0btime_enabled\x0c\x0ctime_running", &mut v18)? {
 None => break,
 Some(v19) => {
 v17 = false;
@@ -44215,6 +43862,945 @@ continue;
         rt::json::put(v1, v2, ",\"time_running\":");
         rt::Json::to_json(&self.time_running, v1, v2);
         rt::json::put(v1, v2, "}");
+    }
+}
+
+// std/expanded/perf/stats.blood
+// Defined in std/perf/stats.blood:37 as
+//     @derive(std.Eq, std.Show, std.Json, Copy)
+//     pub enum InconclusiveReason {
+//         /// Fewer usable pairs than `VerdictConfig.min_samples`.
+//         InsufficientSamples
+//         /// A pair had a zero duration, so no honest ratio exists.
+//         InvalidSamples
+//         /// The confidence interval contains `1.0`: the two sides are indistinguishable.
+//         OverlappingCi
+//         /// The interval is one-sided but inside the `min_effect_permille` indifference band.
+//         BelowThreshold
+//         /// Paired ratios are too dispersed for a quiet-host verdict (MAD/IQR gate) and their
+//         /// confidence interval does not decisively clear `1.0`.
+//         Noisy
+//         /// Sorted ratios split into two separated clusters, not one population, and their confidence
+//         /// interval does not decisively clear `1.0`.
+//         Bimodal
+//     }
+impl rt::Json for InconclusiveReason {
+    fn absent() -> Result<InconclusiveReason, Bad> {
+        Err(rt::json_derive_bad(
+            0,
+            "InconclusiveReason",
+            rt::json::Token::Missing,
+        ))
+    }
+    fn from_json(v0: &[u8], v1: &mut u64) -> Result<InconclusiveReason, Bad> {
+        <InconclusiveReason as rt::Json>::from_json_at(v0, v1, 0)
+    }
+    fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<InconclusiveReason, Bad> {
+        let v3: u64 = *v1;
+        let v4: u64 = if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+            *v1
+        } else {
+            rt::json::skip_ws(v0, *v1)
+        };
+        if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
+            if v2 >= 128 {
+                return Err(rt::json_bad_depth(v4, true));
+            }
+        }
+        {
+            if v4 < v0.len() as u64 && v0[v4 as usize] == 34 {
+                if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 21
+                    && load_u64_le(v0, v4) == 7594870476240734498
+                    && load_u64_le(v0, v4 + 8) == 7881672582408530275
+                    && load_u64_le(v0, v4 + 13) == 2482439336028365139
+                {
+                    *v1 = v4 + 21;
+                    return Ok(InconclusiveReason::InsufficientSamples);
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 16
+                    && load_u64_le(v0, v4) ^ 7235433442201979170
+                        | load_u64_le(v0, v4 + 8) ^ 2482439336028365139
+                        == 0
+                {
+                    *v1 = v4 + 16;
+                    return Ok(InconclusiveReason::InvalidSamples);
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 15
+                    && load_u64_le(v0, v4) ^ 8097872843573186338
+                        | load_u64_le(v0, v4 + 7) ^ 2479587181357265008
+                        == 0
+                {
+                    *v1 = v4 + 15;
+                    return Ok(InconclusiveReason::OverlappingCi);
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 16
+                    && load_u64_le(v0, v4) ^ 7517764998431851042
+                        | load_u64_le(v0, v4 + 8) ^ 2478224920710178162
+                        == 0
+                {
+                    *v1 = v4 + 16;
+                    return Ok(InconclusiveReason::BelowThreshold);
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 7
+                    && load_u32_le(v0, v4) == 1768902178
+                    && load_u32_le(v0, v4 + 3) == 578384745
+                {
+                    *v1 = v4 + 7;
+                    return Ok(InconclusiveReason::Noisy);
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 9
+                    && load_u64_le(v0, v4) ^ 7809633658576912930
+                        | load_u64_le(v0, v4 + 1) ^ 2480464578768365890
+                        == 0
+                {
+                    *v1 = v4 + 9;
+                    return Ok(InconclusiveReason::Bimodal);
+                }
+            } else if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
+            }
+            *v1 = v3;
+        }
+        let v5: bool = {
+            let v5: rt::json::Token = <rt::json::Token as rt::Json>::from_json_at(v0, v1, 0)?;
+            match v5 {
+                rt::json::Token::Open => true,
+                rt::json::Token::Str => false,
+                v6 => return Err(rt::json_derive_bad(v3, "InconclusiveReason", v6)),
+            }
+        };
+        if v5 {
+        } else {
+            *v1 = v3;
+        }
+        let v6: Str = match <Str as rt::Json>::from_json_at(v0, v1, 0) {
+            Ok(v) => v,
+            Err(v6) => {
+                if v5
+                    && matches!(v6.found, rt::json::Token::End)
+                    && v6.at < v0.len() as u64
+                    && v0[v6.at as usize] != 34
+                {
+                    return Err(rt::json_derive_bad(
+                        v6.at,
+                        &v6.expected,
+                        rt::json::Token::Other,
+                    ));
+                } else {
+                    return Err(v6.clone());
+                }
+            }
+        };
+        if v5 {
+            rt::json_derive_expect_token(v0, v1, rt::json::Token::Colon, "`:`")?;
+        }
+        if v6 == "InsufficientSamples" {
+            if v5 {
+                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
+            }
+            Ok(InconclusiveReason::InsufficientSamples)
+        } else if v6 == "InvalidSamples" {
+            if v5 {
+                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
+            }
+            Ok(InconclusiveReason::InvalidSamples)
+        } else if v6 == "OverlappingCi" {
+            if v5 {
+                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
+            }
+            Ok(InconclusiveReason::OverlappingCi)
+        } else if v6 == "BelowThreshold" {
+            if v5 {
+                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
+            }
+            Ok(InconclusiveReason::BelowThreshold)
+        } else if v6 == "Noisy" {
+            if v5 {
+                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
+            }
+            Ok(InconclusiveReason::Noisy)
+        } else if v6 == "Bimodal" {
+            if v5 {
+                rt::json::skip_unit_variant(v0, v1, v2, "InconclusiveReason")?;
+            }
+            Ok(InconclusiveReason::Bimodal)
+        } else {
+            Err(rt::json_derive_bad(
+                v3,
+                "InconclusiveReason",
+                rt::json::Token::Str,
+            ))
+        }
+    }
+    fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
+        match *self {
+            InconclusiveReason::InsufficientSamples => {
+                rt::json::put(v1, v2, "\"InsufficientSamples\"")
+            }
+            InconclusiveReason::InvalidSamples => rt::json::put(v1, v2, "\"InvalidSamples\""),
+            InconclusiveReason::OverlappingCi => rt::json::put(v1, v2, "\"OverlappingCi\""),
+            InconclusiveReason::BelowThreshold => rt::json::put(v1, v2, "\"BelowThreshold\""),
+            InconclusiveReason::Noisy => rt::json::put(v1, v2, "\"Noisy\""),
+            InconclusiveReason::Bimodal => rt::json::put(v1, v2, "\"Bimodal\""),
+        }
+    }
+}
+
+// std/expanded/perf/stats.blood
+// Defined in std/perf/stats.blood:58 as
+//     @derive(std.Eq, std.Show, std.Json, Copy)
+//     pub enum PerfVerdict {
+//         Faster { ratio: f64, ci_lo: f64, ci_hi: f64 }
+//         Slower { ratio: f64, ci_lo: f64, ci_hi: f64 }
+//         Inconclusive { ratio: f64, ci_lo: f64, ci_hi: f64, reason: InconclusiveReason }
+//     }
+impl rt::Json for PerfVerdict {
+    fn absent() -> Result<PerfVerdict, Bad> {
+        Err(rt::json_derive_bad(
+            0,
+            "PerfVerdict",
+            rt::json::Token::Missing,
+        ))
+    }
+    fn from_json(v0: &[u8], v1: &mut u64) -> Result<PerfVerdict, Bad> {
+        <PerfVerdict as rt::Json>::from_json_at(v0, v1, 0)
+    }
+    fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<PerfVerdict, Bad> {
+        let v3: u64 = *v1;
+        let v4: u64 = if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+            *v1
+        } else {
+            rt::json::skip_ws(v0, *v1)
+        };
+        if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
+            if v2 >= 128 {
+                return Err(rt::json_bad_depth(v4, true));
+            }
+        }
+        if let Err(v5) = 'try_1: {
+            if v4 < v0.len() as u64 && v0[v4 as usize] == 34 {
+            } else if v4 < v0.len() as u64 && v0[v4 as usize] == 123 {
+                if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 11
+                    && load_u64_le(v0, v4) ^ 8243122731873608315
+                        | load_u64_le(v0, v4 + 3) ^ 8879447490038100833
+                        == 0
+                {
+                    if v2 + 1 >= 128 {
+                        break 'try_1 Err(rt::json_bad_depth(v4 + 10, true));
+                    }
+                    *v1 = v4 + 11;
+                    if *v1 <= v0.len() as u64
+                        && v0.len() as u64 - *v1 >= 8
+                        && load_u64_le(v0, *v1) == 4189033102122775074
+                    {
+                        *v1 = *v1 + 8;
+
+                        let v5: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
+                            Ok(v) => v,
+                            Err(v5) => break 'try_1 Err(rt::json_derive_bad_in_field(v5, "ratio")),
+                        };
+                        if *v1 <= v0.len() as u64
+                            && v0.len() as u64 - *v1 >= 9
+                            && load_u64_le(v0, *v1) ^ 2481321076750230060
+                                | load_u64_le(v0, *v1 + 1) ^ 4189033114655875874
+                                == 0
+                        {
+                            *v1 = *v1 + 9;
+
+                            let v6: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
+                                Ok(v) => v,
+                                Err(v6) => {
+                                    break 'try_1 Err(rt::json_derive_bad_in_field(v6, "ci_lo"));
+                                }
+                            };
+                            if *v1 <= v0.len() as u64
+                                && v0.len() as u64 - *v1 >= 9
+                                && load_u64_le(v0, *v1) ^ 2479627828843455020
+                                    | load_u64_le(v0, *v1 + 1) ^ 4189026500406240034
+                                    == 0
+                            {
+                                *v1 = *v1 + 9;
+
+                                let v7: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                                {
+                                    Ok(v) => v,
+                                    Err(v7) => {
+                                        break 'try_1 Err(rt::json_derive_bad_in_field(
+                                            v7, "ci_hi",
+                                        ));
+                                    }
+                                };
+                                if *v1 <= v0.len() as u64
+                                    && v0.len() as u64 - *v1 >= 2
+                                    && v0[*v1 as usize] == 125
+                                    && v0[(*v1 + 1) as usize] == 125
+                                {
+                                    *v1 = *v1 + 2;
+                                    return Ok(PerfVerdict::Faster {
+                                        ratio: v5,
+                                        ci_lo: v6,
+                                        ci_hi: v7,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 11
+                    && load_u64_le(v0, v4) ^ 8243126013414023803
+                        | load_u64_le(v0, v4 + 3) ^ 8879447490038296428
+                        == 0
+                {
+                    if v2 + 1 >= 128 {
+                        break 'try_1 Err(rt::json_bad_depth(v4 + 10, true));
+                    }
+                    *v1 = v4 + 11;
+                    if *v1 <= v0.len() as u64
+                        && v0.len() as u64 - *v1 >= 8
+                        && load_u64_le(v0, *v1) == 4189033102122775074
+                    {
+                        *v1 = *v1 + 8;
+
+                        let v5: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
+                            Ok(v) => v,
+                            Err(v5) => break 'try_1 Err(rt::json_derive_bad_in_field(v5, "ratio")),
+                        };
+                        if *v1 <= v0.len() as u64
+                            && v0.len() as u64 - *v1 >= 9
+                            && load_u64_le(v0, *v1) ^ 2481321076750230060
+                                | load_u64_le(v0, *v1 + 1) ^ 4189033114655875874
+                                == 0
+                        {
+                            *v1 = *v1 + 9;
+
+                            let v6: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
+                                Ok(v) => v,
+                                Err(v6) => {
+                                    break 'try_1 Err(rt::json_derive_bad_in_field(v6, "ci_lo"));
+                                }
+                            };
+                            if *v1 <= v0.len() as u64
+                                && v0.len() as u64 - *v1 >= 9
+                                && load_u64_le(v0, *v1) ^ 2479627828843455020
+                                    | load_u64_le(v0, *v1 + 1) ^ 4189026500406240034
+                                    == 0
+                            {
+                                *v1 = *v1 + 9;
+
+                                let v7: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                                {
+                                    Ok(v) => v,
+                                    Err(v7) => {
+                                        break 'try_1 Err(rt::json_derive_bad_in_field(
+                                            v7, "ci_hi",
+                                        ));
+                                    }
+                                };
+                                if *v1 <= v0.len() as u64
+                                    && v0.len() as u64 - *v1 >= 2
+                                    && v0[*v1 as usize] == 125
+                                    && v0[(*v1 + 1) as usize] == 125
+                                {
+                                    *v1 = *v1 + 2;
+                                    return Ok(PerfVerdict::Slower {
+                                        ratio: v5,
+                                        ci_lo: v6,
+                                        ci_hi: v7,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                } else if v4 <= v0.len() as u64
+                    && v0.len() as u64 - v4 >= 17
+                    && load_u64_le(v0, v4) == 7164786530035769979
+                    && load_u64_le(v0, v4 + 8) == 4189022162657703276
+                    && load_u64_le(v0, v4 + 9) == 8879447434488017781
+                {
+                    if v2 + 1 >= 128 {
+                        break 'try_1 Err(rt::json_bad_depth(v4 + 16, true));
+                    }
+                    *v1 = v4 + 17;
+                    if *v1 <= v0.len() as u64
+                        && v0.len() as u64 - *v1 >= 8
+                        && load_u64_le(v0, *v1) == 4189033102122775074
+                    {
+                        *v1 = *v1 + 8;
+
+                        let v5: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
+                            Ok(v) => v,
+                            Err(v5) => break 'try_1 Err(rt::json_derive_bad_in_field(v5, "ratio")),
+                        };
+                        if *v1 <= v0.len() as u64
+                            && v0.len() as u64 - *v1 >= 9
+                            && load_u64_le(v0, *v1) ^ 2481321076750230060
+                                | load_u64_le(v0, *v1 + 1) ^ 4189033114655875874
+                                == 0
+                        {
+                            *v1 = *v1 + 9;
+
+                            let v6: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2) {
+                                Ok(v) => v,
+                                Err(v6) => {
+                                    break 'try_1 Err(rt::json_derive_bad_in_field(v6, "ci_lo"));
+                                }
+                            };
+                            if *v1 <= v0.len() as u64
+                                && v0.len() as u64 - *v1 >= 9
+                                && load_u64_le(v0, *v1) ^ 2479627828843455020
+                                    | load_u64_le(v0, *v1 + 1) ^ 4189026500406240034
+                                    == 0
+                            {
+                                *v1 = *v1 + 9;
+
+                                let v7: f64 = match <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                                {
+                                    Ok(v) => v,
+                                    Err(v7) => {
+                                        break 'try_1 Err(rt::json_derive_bad_in_field(
+                                            v7, "ci_hi",
+                                        ));
+                                    }
+                                };
+                                if *v1 <= v0.len() as u64
+                                    && v0.len() as u64 - *v1 >= 10
+                                    && load_u64_le(v0, *v1) ^ 7957705928737956396
+                                        | load_u64_le(v0, *v1 + 2) ^ 4189032028364170610
+                                        == 0
+                                {
+                                    *v1 = *v1 + 10;
+
+                                    let v8: InconclusiveReason =
+                                        match <InconclusiveReason as rt::Json>::from_json_at(
+                                            v0,
+                                            v1,
+                                            v2 + 2,
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(v8) => {
+                                                break 'try_1 Err(rt::json_derive_bad_in_field(
+                                                    v8, "reason",
+                                                ));
+                                            }
+                                        };
+                                    if *v1 <= v0.len() as u64
+                                        && v0.len() as u64 - *v1 >= 2
+                                        && v0[*v1 as usize] == 125
+                                        && v0[(*v1 + 1) as usize] == 125
+                                    {
+                                        *v1 = *v1 + 2;
+                                        return Ok(PerfVerdict::Inconclusive {
+                                            ratio: v5,
+                                            ci_lo: v6,
+                                            ci_hi: v7,
+                                            reason: v8,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            *v1 = v3;
+            Ok(())
+        } {
+            if (matches!(v5.found, rt::json::Token::Open)
+                || matches!(v5.found, rt::json::Token::OpenList))
+                && v5.expected == "at most 128 levels of nesting"
+            {
+                return Err(v5.clone());
+            } else {
+                *v1 = v3;
+            };
+        }
+        let v5: bool = {
+            let v5: rt::json::Token = <rt::json::Token as rt::Json>::from_json_at(v0, v1, 0)?;
+            match v5 {
+                rt::json::Token::Open => true,
+                rt::json::Token::Str => false,
+                v6 => return Err(rt::json_derive_bad(v3, "PerfVerdict", v6)),
+            }
+        };
+        if v5 {
+        } else {
+            *v1 = v3;
+        }
+        let v6: Str = match <Str as rt::Json>::from_json_at(v0, v1, 0) {
+            Ok(v) => v,
+            Err(v6) => {
+                if v5
+                    && matches!(v6.found, rt::json::Token::End)
+                    && v6.at < v0.len() as u64
+                    && v0[v6.at as usize] != 34
+                {
+                    return Err(rt::json_derive_bad(
+                        v6.at,
+                        &v6.expected,
+                        rt::json::Token::Other,
+                    ));
+                } else {
+                    return Err(v6.clone());
+                }
+            }
+        };
+        if v5 {
+            rt::json_derive_expect_token(v0, v1, rt::json::Token::Colon, "`:`")?;
+        }
+        if v6 == "Faster" {
+            let mut v7: Option<u64> = None;
+            let mut v8: Option<u64> = None;
+            let mut v9: Option<u64> = None;
+            if v5 {
+                rt::json_derive_open_object(v0, v1, v2 + 1, "PerfVerdict")?;
+                let mut v10: bool = true;
+                let mut v11: u64 = 0;
+                loop {
+                    let v12: u64 = match rt::json_derive_scan_next_field(
+                        v0,
+                        v1,
+                        v10,
+                        b"\0\x05\0ratio\x05\x01ci_lo\x05\x02ci_hi",
+                        &mut v11,
+                    )? {
+                        None => break,
+                        Some(v12) => {
+                            v10 = false;
+                            match v12 {
+                                Some(v13) => v13,
+                                None => {
+                                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
+                                    continue;
+                                }
+                            }
+                        }
+                    };
+                    match v12 {
+                        0 => {
+                            if matches!(v7, None) {
+                                v7 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v11,
+                                    "ratio",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        1 => {
+                            if matches!(v8, None) {
+                                v8 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v11,
+                                    "ci_lo",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        2 => {
+                            if matches!(v9, None) {
+                                v9 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v11,
+                                    "ci_hi",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        _ => {}
+                    }
+                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
+                }
+            }
+            if v5 {
+                rt::json_derive_expect_token(v0, v1, rt::json::Token::Close, "`}`")?;
+            }
+            let v10: u64 = *v1;
+            let v11: f64 = match v7 {
+                Some(v11) => {
+                    *v1 = v11;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v12| rt::json_derive_bad_in_field(v12, "ratio"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ratio",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v12: f64 = match v8 {
+                Some(v12) => {
+                    *v1 = v12;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v13| rt::json_derive_bad_in_field(v13, "ci_lo"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ci_lo",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v13: f64 = match v9 {
+                Some(v13) => {
+                    *v1 = v13;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v14| rt::json_derive_bad_in_field(v14, "ci_hi"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ci_hi",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            *v1 = v10;
+            Ok(PerfVerdict::Faster {
+                ratio: v11,
+                ci_lo: v12,
+                ci_hi: v13,
+            })
+        } else if v6 == "Slower" {
+            let mut v7: Option<u64> = None;
+            let mut v8: Option<u64> = None;
+            let mut v9: Option<u64> = None;
+            if v5 {
+                rt::json_derive_open_object(v0, v1, v2 + 1, "PerfVerdict")?;
+                let mut v10: bool = true;
+                let mut v11: u64 = 0;
+                loop {
+                    let v12: u64 = match rt::json_derive_scan_next_field(
+                        v0,
+                        v1,
+                        v10,
+                        b"\0\x05\0ratio\x05\x01ci_lo\x05\x02ci_hi",
+                        &mut v11,
+                    )? {
+                        None => break,
+                        Some(v12) => {
+                            v10 = false;
+                            match v12 {
+                                Some(v13) => v13,
+                                None => {
+                                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
+                                    continue;
+                                }
+                            }
+                        }
+                    };
+                    match v12 {
+                        0 => {
+                            if matches!(v7, None) {
+                                v7 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v11,
+                                    "ratio",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        1 => {
+                            if matches!(v8, None) {
+                                v8 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v11,
+                                    "ci_lo",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        2 => {
+                            if matches!(v9, None) {
+                                v9 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v11,
+                                    "ci_hi",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        _ => {}
+                    }
+                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
+                }
+            }
+            if v5 {
+                rt::json_derive_expect_token(v0, v1, rt::json::Token::Close, "`}`")?;
+            }
+            let v10: u64 = *v1;
+            let v11: f64 = match v7 {
+                Some(v11) => {
+                    *v1 = v11;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v12| rt::json_derive_bad_in_field(v12, "ratio"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ratio",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v12: f64 = match v8 {
+                Some(v12) => {
+                    *v1 = v12;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v13| rt::json_derive_bad_in_field(v13, "ci_lo"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ci_lo",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v13: f64 = match v9 {
+                Some(v13) => {
+                    *v1 = v13;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v14| rt::json_derive_bad_in_field(v14, "ci_hi"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ci_hi",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            *v1 = v10;
+            Ok(PerfVerdict::Slower {
+                ratio: v11,
+                ci_lo: v12,
+                ci_hi: v13,
+            })
+        } else if v6 == "Inconclusive" {
+            let mut v7: Option<u64> = None;
+            let mut v8: Option<u64> = None;
+            let mut v9: Option<u64> = None;
+            let mut v10: Option<u64> = None;
+            if v5 {
+                rt::json_derive_open_object(v0, v1, v2 + 1, "PerfVerdict")?;
+                let mut v11: bool = true;
+                let mut v12: u64 = 0;
+                loop {
+                    let v13: u64 = match rt::json_derive_scan_next_field(
+                        v0,
+                        v1,
+                        v11,
+                        b"\0\x05\0ratio\x05\x01ci_lo\x05\x02ci_hi\x06\x03reason",
+                        &mut v12,
+                    )? {
+                        None => break,
+                        Some(v13) => {
+                            v11 = false;
+                            match v13 {
+                                Some(v14) => v14,
+                                None => {
+                                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
+                                    continue;
+                                }
+                            }
+                        }
+                    };
+                    match v13 {
+                        0 => {
+                            if matches!(v7, None) {
+                                v7 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v12,
+                                    "ratio",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        1 => {
+                            if matches!(v8, None) {
+                                v8 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v12,
+                                    "ci_lo",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        2 => {
+                            if matches!(v9, None) {
+                                v9 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v12,
+                                    "ci_hi",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        3 => {
+                            if matches!(v10, None) {
+                                v10 = Some(*v1);
+                            } else {
+                                return Err(rt::json_derive_bad_field(
+                                    v12,
+                                    "reason",
+                                    "a unique field",
+                                    rt::json::Token::Str,
+                                ));
+                            }
+                        }
+                        _ => {}
+                    }
+                    rt::json::skip_value_at(v0, v1, v2 + 2)?;
+                }
+            }
+            if v5 {
+                rt::json_derive_expect_token(v0, v1, rt::json::Token::Close, "`}`")?;
+            }
+            let v11: u64 = *v1;
+            let v12: f64 = match v7 {
+                Some(v12) => {
+                    *v1 = v12;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v13| rt::json_derive_bad_in_field(v13, "ratio"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ratio",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v13: f64 = match v8 {
+                Some(v13) => {
+                    *v1 = v13;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v14| rt::json_derive_bad_in_field(v14, "ci_lo"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ci_lo",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v14: f64 = match v9 {
+                Some(v14) => {
+                    *v1 = v14;
+                    <f64 as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v15| rt::json_derive_bad_in_field(v15, "ci_hi"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "ci_hi",
+                        "f64",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            let v15: InconclusiveReason = match v10 {
+                Some(v15) => {
+                    *v1 = v15;
+                    <InconclusiveReason as rt::Json>::from_json_at(v0, v1, v2 + 2)
+                        .map_err(|v16| rt::json_derive_bad_in_field(v16, "reason"))?
+                }
+                _ => {
+                    return Err(rt::json_derive_bad_field(
+                        v3,
+                        "reason",
+                        "InconclusiveReason",
+                        rt::json::Token::Missing,
+                    ));
+                }
+            };
+            *v1 = v11;
+            Ok(PerfVerdict::Inconclusive {
+                ratio: v12,
+                ci_lo: v13,
+                ci_hi: v14,
+                reason: v15,
+            })
+        } else {
+            Err(rt::json_derive_bad(v3, "PerfVerdict", rt::json::Token::Str))
+        }
+    }
+    fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
+        match *self {
+            PerfVerdict::Faster {
+                ratio: v3,
+                ci_lo: v4,
+                ci_hi: v5,
+            } => {
+                rt::json::put(v1, v2, "{\"Faster\":{\"ratio\":");
+                rt::Json::to_json(&v3, v1, v2);
+                rt::json::put(v1, v2, ",\"ci_lo\":");
+                rt::Json::to_json(&v4, v1, v2);
+                rt::json::put(v1, v2, ",\"ci_hi\":");
+                rt::Json::to_json(&v5, v1, v2);
+                rt::json::put(v1, v2, "}}");
+            }
+            PerfVerdict::Slower {
+                ratio: v3,
+                ci_lo: v4,
+                ci_hi: v5,
+            } => {
+                rt::json::put(v1, v2, "{\"Slower\":{\"ratio\":");
+                rt::Json::to_json(&v3, v1, v2);
+                rt::json::put(v1, v2, ",\"ci_lo\":");
+                rt::Json::to_json(&v4, v1, v2);
+                rt::json::put(v1, v2, ",\"ci_hi\":");
+                rt::Json::to_json(&v5, v1, v2);
+                rt::json::put(v1, v2, "}}");
+            }
+            PerfVerdict::Inconclusive {
+                ratio: v3,
+                ci_lo: v4,
+                ci_hi: v5,
+                reason: v6,
+            } => {
+                rt::json::put(v1, v2, "{\"Inconclusive\":{\"ratio\":");
+                rt::Json::to_json(&v3, v1, v2);
+                rt::json::put(v1, v2, ",\"ci_lo\":");
+                rt::Json::to_json(&v4, v1, v2);
+                rt::json::put(v1, v2, ",\"ci_hi\":");
+                rt::Json::to_json(&v5, v1, v2);
+                rt::json::put(v1, v2, ",\"reason\":");
+                rt::Json::to_json(&v6, v1, v2);
+                rt::json::put(v1, v2, "}}");
+            }
+        }
     }
 }
 
@@ -44833,6 +45419,43 @@ pub(crate) fn fill_bytes_parity_checksum() -> u64 {
     rt::vec_::resize_u8(&mut v, 6, 3);
     acc += rt::weighted_byte_sum(&v, 30);
     acc
+}
+
+// std/bytes/ops_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn naive_find_bytes(hay: &[u8], needle: &[u8]) -> u64 {
+    if needle.len() > hay.len() {
+        return hay.len() as u64;
+    }
+    for i in 0u64..=(hay.len() as u64 - needle.len() as u64) {
+        if rt::bytes::eq(&hay[i as usize..(i + needle.len() as u64) as usize], needle) {
+            return i;
+        }
+    }
+    hay.len() as u64
+}
+
+// std/bytes/ops_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn budget_find_periodic(hay: &[u8], needle: &[u8]) -> u64 {
+    let _steps = rt::steps::StepBudget::new(20_000_000);
+    let _budget = AllocBudget::new(0);
+    rt::bytes::find(hay, 0, hay.len() as u64, needle)
+}
+
+// std/bytes/ops_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn make_ab(len: u64) -> Vec<u8> {
+    let mut v: Vec<u8> = vec![0x61; len as usize];
+    for i in 0u64..len {
+        if (i & 1) == 1 {
+            v[i as usize] = 0x62;
+        }
+    }
+    v
 }
 
 // std/core_tests.blood
@@ -46776,6 +47399,22 @@ pub(crate) fn posix_ucontext_sigmask_layout(is_linux: bool, arch: CpuArch) -> (u
     }
 }
 
+// std/rand_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn rand_below_fails_eio(n: u64) -> bool {
+    match 'try_1: {
+        let _ = match rt::rand::below(n) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(false)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code == libc::EIO,
+    }
+}
+
 // std/sim/fs_tests.blood
 #[cfg(test)]
 /// What `/db/a` holds after a crash at `seed` that hit a save of `[1, 2, 3, 4]` over `[9]`
@@ -47749,6 +48388,15 @@ pub(crate) fn simfs_test_err_kind(fs: &mut SimFs, op: &SimOp) -> Option<IoKind> 
     }
 }
 
+// std/sim/fs_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn sync_stable_zero_alloc(fs: &mut SimFs, fd: i32) -> Result<(), IoError> {
+    let _budget = AllocBudget::new(0);
+    let _ = rt::sim::sim_fs_run(fs, &SimOp::Sync(fd))?;
+    Ok(())
+}
+
 // std/sys/pal/win/fs.blood
 #[cfg(test)]
 pub const WIN_ERR_ACCESS_DENIED: u32 = 5;
@@ -47841,11 +48489,11 @@ pub(crate) fn win_tty_winsize_from_info(info: WinConsoleScreenBufferInfo) -> Opt
 
 // std/sys_host_tests.blood
 #[cfg(test)]
-/// Calls `std.rt.win_tty_winsize(raw)` and returns `None` on success or `Some(code)` on error.
+/// Calls `std.win_tty_winsize(raw)` and returns `None` on success or `Some(code)` on error.
 #[cfg(test)]
 pub(crate) fn win_tty_test_winsize_errno(raw: i32) -> Option<i32> {
     match 'try_1: {
-        let _ = match rt::rt::win_tty_winsize(raw) {
+        let _ = match rt::win_tty_winsize(raw) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
@@ -48787,6 +49435,13 @@ pub(crate) fn win_console_spill_from_bytes(h: u64, bytes: &[u8]) -> WinConsoleSp
     }
 }
 
+// std/sys/pal/win/host.blood
+/// Draws 8 cryptographic random bytes via `BCryptGenRandom` into a `u64` without heap allocation.
+#[cfg(test)]
+pub(crate) fn win_random_u64() -> Result<u64, Errno> {
+    { Err(Errno { code: libc::ENOSYS }) }
+}
+
 // std/sys/pal/win/fs/convert.blood
 /// Normalizes a leading `prefix` (NT `\??\` or Win32 verbatim `\\?\`) on `raw`: drive-absolute
 /// `<prefix>X:\...` becomes `X:\...`, `<prefix>UNC\...` (ASCII case-insensitive, with a non-empty,
@@ -48819,47 +49474,6 @@ pub(crate) fn win_normalize_verbatim_prefix(raw: Str, prefix: &str) -> Str {
     } else {
         rt::str_concat("\\\\?\\", &raw[start as usize..len as usize])
     }
-}
-
-// std/sys/poll.blood
-/// Ends a [[std.sys.Poll.Live]] wait whose task scope was cancelled: `std.tasks` calls it from a
-/// native cancel for the wait node armed on that scope, while the waiting thread still holds the
-/// queue (its wait has not returned, so the cell is alive). Sets `WAKE_FLAG_CANCEL` and signals the
-/// kernel channel through the same in-flight barrier as [[std.sys.Waker.wake]], but never sets
-/// `WAKE_STATE_PENDING`, so the wait returns early and reports no event for it ([[wake_consume]]).
-#[cfg(test)]
-pub fn poll_cancel_wake(cell: u64) {
-    let _ = rt::rt::atomic_fetch_or_at::<u32>(
-        cell + rt::sys::WAKE_OFF_FLAGS,
-        rt::sys::WAKE_FLAG_CANCEL,
-        rt::sync::Ordering::SeqCst,
-    );
-    let kind: u32 = rt::sys::wake_cell_kind(cell);
-    if kind == rt::sys::WAKE_KIND_MOCK {
-        return;
-    }
-    let st_addr: u64 = cell + rt::sys::WAKE_OFF_STATE;
-    let live: bool = loop {
-        let cur: u64 = rt::rt::atomic_load_at::<u64>(st_addr, rt::sync::Ordering::Acquire);
-        if (cur & rt::sys::WAKE_STATE_CLOSED) != 0 {
-            break false;
-        }
-        let (_, ok) = rt::rt::atomic_cas_at::<u64>(
-            st_addr,
-            cur,
-            cur + rt::sys::WAKE_INFLIGHT_ONE,
-            rt::sync::Ordering::AcqRel,
-            rt::sync::Ordering::Acquire,
-        );
-        if ok {
-            break true;
-        }
-    };
-    if !live {
-        return;
-    }
-    let _ = rt::sys::wake_trigger(cell, kind);
-    rt::sys::wake_end_inflight(cell);
 }
 
 // std/sys/process_tests.blood
@@ -49706,10 +50320,6 @@ pub(crate) fn proc_test_worker_ok() -> bool {
 
 // std/sys/win_process.blood
 #[cfg(test)]
-pub const WINP_CREATE_ALWAYS: u32 = 2;
-
-// std/sys/win_process.blood
-#[cfg(test)]
 pub const WINP_CREATE_NEW_PROCESS_GROUP: u32 = 512;
 
 // std/sys/win_process.blood
@@ -49770,7 +50380,7 @@ pub(crate) fn win_open_output_mode(append: bool) -> (u32, u32) {
             rt::WINP_OPEN_ALWAYS,
         )
     } else {
-        (rt::WINP_GENERIC_WRITE, rt::WINP_CREATE_ALWAYS)
+        (rt::WINP_GENERIC_WRITE, rt::WINP_OPEN_ALWAYS)
     }
 }
 
@@ -50083,6 +50693,46 @@ pub(crate) fn linux_pidfd_probeable(
     rt::linux_syscall_probeable("pidfd_open", &mut global_lookup, &mut libc_lookup)
 }
 
+// std/sys/process.blood
+#[cfg(test)]
+pub(crate) fn blank_bytes_output(spawn: Option<IoError>) -> BytesOutput {
+    BytesOutput {
+        status: Exit::Unknown,
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        spawn,
+        truncated: false,
+        timed_out: false,
+        elapsed_ms: 0,
+    }
+}
+
+// std/sys/process/linux_chdir_tests.blood
+#[cfg(test)]
+/// Builds a fresh `Child` with closed pipe ends for direct `spawn_child_with_mode` tests.
+#[cfg(test)]
+pub(crate) fn fresh_test_child() -> Child {
+    Child {
+        actions: SpawnActions { words: [0u64; 12] },
+        out: PipeEnds {
+            read: PipeEnd::Closed,
+            write: PipeEnd::Closed,
+        },
+        err: PipeEnds {
+            read: PipeEnd::Closed,
+            write: PipeEnd::Closed,
+        },
+        phase: ChildPhase::Built,
+        budget: RunBudget {
+            started: rt::rt::monotonic_ns(),
+            limit_ns: 0,
+        },
+        actions_live: false,
+        spent: false,
+        grouped: false,
+    }
+}
+
 // std/sys/process/io_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -50102,6 +50752,71 @@ pub(crate) fn io_test_fd_count() -> Result<u64, IoError> {
     } else {
         Ok(0)
     }
+}
+
+// std/sys/process_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn launch_masked(cmd: &Command, mask: SigSet) -> Result<Child, IoError> {
+    rt::started_child_in(cmd, SpawnGroup::Masked(mask))
+}
+
+// std/sys/process_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn batch_nofile_child() -> i32 {
+    let _ = rt::raw::sys::tree_probe_sys::alarm(15);
+    // Fill 0..=slots[10] with 11 slots >= 3, cap RLIMIT_NOFILE there, then release them.
+    // Fill 0..=slots[10] with 11 slots >= 3, cap RLIMIT_NOFILE there, then release them.
+    let mut slots: Vec<i32> = Vec::with_capacity(11);
+    while slots.len() < 11 {
+        let raw = rt::open_devnull_raw();
+        if raw < 0 {
+            return 10;
+        }
+        if raw >= 3 {
+            slots.push(raw);
+        }
+    }
+    if !rt::set_nofile_soft_limit((slots[10] + 1) as u64) {
+        return 11;
+    }
+    {
+        for &fd in slots.iter() {
+            rt::sys::close_raw(fd);
+        }
+    }
+    let cmds = (0u64..6)
+        .map(|i| {
+            rt::raw_cmd(&vec![
+                Str::lit("/bin/sh"),
+                Str::lit("-c"),
+                rt::text(&[&"printf ", &i]),
+            ])
+        })
+        .collect::<Vec<_>>();
+    let Ok(outs) = ({
+        let _layer_3 = rt::sys::SystemProcess::provide();
+
+        rt::sys::run_bytes_batch(&cmds, 16)
+    }) else {
+        return 12;
+    };
+    if outs.len() != 6 {
+        return 13;
+    }
+    for i in 0u64..6 {
+        if matches!(outs[i as usize].spawn, Some(_)) {
+            return 20 + i as i32;
+        }
+        if !matches!(outs[i as usize].status, Exit::Code(0)) {
+            return 30 + i as i32;
+        }
+        if rt::text::from_utf8_lossy(&outs[i as usize].stdout) != rt::text(&[&i]) {
+            return 40 + i as i32;
+        }
+    }
+    0
 }
 
 // std/sys/process/io_tests.blood
@@ -50678,6 +51393,290 @@ pub(crate) fn lc_sigblk_has_bit(line: &str, bit: u64) -> bool {
     digits > 0 && (val & (1u64 << bit)) != 0
 }
 
+// std/sys/process/linux_chdir_tests.blood
+#[cfg(test)]
+/// Spawns `cmd` inside `cmd.cwd` on Linux using `fork` + `chdir` + `execve` when
+/// `posix_spawn_file_actions_addchdir_np` is unavailable. Returns `0` (writing `pid`) or an errno.
+#[cfg(test)]
+pub(crate) fn linux_fork_exec_in_dir(
+    pid: &mut SpawnPid,
+    child: Child,
+    cmd: &Command,
+    stdin_mode: SpawnStdin,
+    share_file: bool,
+    group: SpawnGroup,
+    argv: &Vec<Str>,
+    envp: &Vec<Str>,
+) -> i32 {
+    let fds = rt::linux_fork_fds_closed();
+    let mut fds_scope = Scoped::new(fds, rt::linux_fork_fds_close);
+    let fds = &mut *fds_scope;
+    let stderr_mode: ForkStderr = if share_file || matches!(cmd.stderr, Stream::MergeStdout) {
+        ForkStderr::MergeStdout
+    } else {
+        ForkStderr::Separate
+    };
+    match rt::linux_prepare_fork_fds(fds, child, cmd, stdin_mode, stderr_mode) {
+        Ok(()) => {}
+        Err(Errno { code }) => return code,
+    };
+    rt::linux_fork_exec_prepared(pid, fds, cmd, group, argv, envp)
+}
+
+// std/sys/process/linux_chdir_tests.blood
+#[cfg(test)]
+/// Exercises Linux `cwd` fallback descriptor exhaustion inside an isolated forked child across
+/// `pipe2`, `/dev/null` opening, and `lift_above_stdio` on both error-pipe ends.
+#[cfg(test)]
+pub(crate) fn linux_fork_emfile_child(
+    cwd: &str,
+    pipe_out: &str,
+    null_out: &str,
+    null_pipe_out: &str,
+    lift_read_out: &str,
+    lift_write_out: &str,
+) -> i32 {
+    if !cfg!(target_os = "linux") {
+        return 0;
+    }
+    let _ = rt::raw::sys::tree_probe_sys::alarm(15);
+    // Fill any closed stdio slots and claim the two lowest free descriptors >= 3 so every
+    // descriptor in 0..=slot2 is occupied before lowering RLIMIT_NOFILE to slot2 + 1.
+    // Fill any closed stdio slots and claim the two lowest free descriptors >= 3 so every
+    // descriptor in 0..=slot2 is occupied before lowering RLIMIT_NOFILE to slot2 + 1.
+    let mut slot1: i32 = -1;
+    loop {
+        let raw = rt::open_devnull_raw();
+        if raw < 0 {
+            break;
+        }
+        if raw >= 3 {
+            slot1 = raw;
+            break;
+        }
+    }
+    if slot1 < 3 {
+        return 10;
+    }
+    let slot2 = rt::open_devnull_raw();
+    if slot2 <= slot1 {
+        return 11;
+    }
+    if !rt::set_nofile_soft_limit((slot2 + 1) as u64) {
+        return 12;
+    }
+    // 1. Sole free slot: stdout open takes slot1, then error-pipe pipe2 hits EMFILE.
+    // 1. Sole free slot: stdout open takes slot1, then error-pipe pipe2 hits EMFILE.
+    rt::sys::close_raw(slot1);
+    if !rt::expect_linux_fork_emfile(cwd, pipe_out, SpawnStdin::Inherit) {
+        return 13;
+    }
+    if !rt::expect_free_fd_slots(&[slot1]) {
+        return 14;
+    }
+    // 2. Sole free slot with stdin .Null: stdout takes slot1, then /dev/null open hits EMFILE.
+    // 2. Sole free slot with stdin .Null: stdout takes slot1, then /dev/null open hits EMFILE.
+    if !rt::expect_linux_fork_emfile(cwd, null_out, SpawnStdin::Null) {
+        return 15;
+    }
+    if !rt::expect_free_fd_slots(&[slot1]) {
+        return 16;
+    }
+    // 3. Two free slots with stdin .Null: stdout and /dev/null succeed, then pipe2 hits EMFILE;
+    //    both opened descriptors must be closed.
+    // 3. Two free slots with stdin .Null: stdout and /dev/null succeed, then pipe2 hits EMFILE;
+    //    both opened descriptors must be closed.
+    rt::sys::close_raw(slot2);
+    if !rt::expect_linux_fork_emfile(cwd, null_pipe_out, SpawnStdin::Null) {
+        return 17;
+    }
+    if !rt::expect_free_fd_slots(&[slot1, slot2]) {
+        return 18;
+    }
+    // 4. Re-occupy slot2 while leaving slot1 free, then close fds 0 and 1 so free slots are
+    // {0, 1, slot1}. stdout opens at 0 and lifts to slot1; pipe2 gets (0, 1); lifting read (0)
+    // above stdio hits EMFILE and must close both pipe ends.
+    // 4. Re-occupy slot2 while leaving slot1 free, then close fds 0 and 1 so free slots are
+    // {0, 1, slot1}. stdout opens at 0 and lifts to slot1; pipe2 gets (0, 1); lifting read (0)
+    // above stdio hits EMFILE and must close both pipe ends.
+    let hold1 = rt::open_devnull_raw();
+    let hold2 = rt::open_devnull_raw();
+    if hold1 != slot1 || hold2 != slot2 {
+        return 19;
+    }
+    {
+        rt::sys::close_raw(slot1);
+        rt::sys::close_raw(0);
+        rt::sys::close_raw(1);
+    }
+    if !rt::expect_linux_fork_emfile(cwd, lift_read_out, SpawnStdin::Inherit) {
+        return 20;
+    }
+    if !rt::expect_free_fd_slots(&[0, 1, slot1]) {
+        return 21;
+    }
+    // 5. Release slot2 so free slots are {0, 1, slot1, slot2}. stdout lifts to slot1; pipe2 gets
+    //    (0, 1); lifting read (0) moves it to slot2; lifting write (1) hits EMFILE and must close
+    //    slot2 and 1 without leaking or double-closing.
+    // 5. Release slot2 so free slots are {0, 1, slot1, slot2}. stdout lifts to slot1; pipe2 gets
+    //    (0, 1); lifting read (0) moves it to slot2; lifting write (1) hits EMFILE and must close
+    //    slot2 and 1 without leaking or double-closing.
+    rt::sys::close_raw(slot2);
+    if !rt::expect_linux_fork_emfile(cwd, lift_write_out, SpawnStdin::Inherit) {
+        return 22;
+    }
+    if !rt::expect_free_fd_slots(&[0, 1, slot1, slot2]) {
+        return 23;
+    }
+    0
+}
+
+// std/sys/process/spawn_tests.blood
+#[cfg(test)]
+/// Returns a non-append `Stream.File` targeting `path`.
+#[cfg(test)]
+pub(crate) fn spawn_test_file(path: &str) -> Stream {
+    Stream::File {
+        path: rt::owned(&path),
+        append: false,
+    }
+}
+
+// std/sys/process/spawn_tests.blood
+#[cfg(test)]
+/// Builds `SpawnOptions` for raw-launcher stream tests.
+#[cfg(test)]
+pub(crate) fn spawn_test_options(stdin: StdinMode, stdout: Stream, stderr: Stream) -> SpawnOptions {
+    SpawnOptions {
+        stdin,
+        stdout,
+        stderr,
+        own_group: false,
+        reset_sigpipe: true,
+        detached: false,
+    }
+}
+
+// std/sys/process/spawn_tests.blood
+#[cfg(test)]
+/// Runs `spawn_stdout_raw` and `spawn_stdin_raw` inside a forked child with exactly one free
+/// descriptor slot (`>= 3`) so opening a single `Stream.File` succeeds while creating a pipe fails
+/// with `EMFILE`. Returns an exit code (`0` on success).
+#[cfg(test)]
+pub(crate) fn raw_stream_emfile_child(out_file: &str, err_file: &str) -> i32 {
+    let _ = rt::raw::sys::tree_probe_sys::alarm(15);
+    let mut slot: i32 = -1;
+    loop {
+        let raw = rt::open_devnull_raw();
+        if raw < 0 {
+            break;
+        }
+        if raw >= 3 {
+            slot = raw;
+            break;
+        }
+    }
+    if slot < 3 {
+        return 10;
+    }
+    if !rt::set_nofile_soft_limit((slot + 1) as u64) {
+        return 11;
+    }
+    // Release `slot` so it is the sole free descriptor below `rlim_cur`.
+    // Release `slot` so it is the sole free descriptor below `rlim_cur`.
+    rt::sys::close_raw(slot);
+    let stdout_emfile = {
+        let _layer_3 = rt::sys::SystemProcess::provide();
+
+        let opts = rt::spawn_test_options(
+            StdinMode::Null,
+            Stream::Inherit,
+            rt::spawn_test_file(err_file),
+        );
+        match 'try_2: {
+            let rc = match rt::sys::spawn_stdout_raw(
+                &rt::raw_cmd(&vec![
+                    Str::lit("/bin/sh"),
+                    Str::lit("-c"),
+                    Str::lit("exit 0"),
+                ]),
+                &opts,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            rt::ReadPipeChild::abort(rc);
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, path }) => kind == IoKind::Other(libc::EMFILE) && path == "/bin/sh",
+        }
+    };
+    if !stdout_emfile {
+        return 12;
+    }
+    // Confirm `spawn_stdout_raw` released the opened stderr descriptor on pipe failure.
+    // Confirm `spawn_stdout_raw` released the opened stderr descriptor on pipe failure.
+    if rt::probe_lowest_open_fd().unwrap_or_else(|_| -1) != slot {
+        return 13;
+    }
+    let stdin_emfile = {
+        let _layer_5 = rt::sys::SystemProcess::provide();
+
+        let opts =
+            rt::spawn_test_options(StdinMode::Pipe, rt::spawn_test_file(out_file), Stream::Null);
+        match 'try_4: {
+            let pc = match rt::sys::spawn_stdin_raw(
+                &rt::raw_cmd(&vec![
+                    Str::lit("/bin/sh"),
+                    Str::lit("-c"),
+                    Str::lit("exit 0"),
+                ]),
+                &opts,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_4 Err(e),
+            };
+            rt::PipeChild::abort(pc);
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, path }) => kind == IoKind::Other(libc::EMFILE) && path == "/bin/sh",
+        }
+    };
+    if !stdin_emfile {
+        return 14;
+    }
+    if rt::probe_lowest_open_fd().unwrap_or_else(|_| -1) != slot {
+        return 15;
+    }
+    0
+}
+
+// std/sys/process/spawn_tests.blood
+#[cfg(test)]
+/// Writes `bytes` to `pc` and waits for its exit status, aborting `pc` if the write fails.
+#[cfg(test)]
+pub(crate) fn write_and_close_pipe(mut pc: PipeChild, bytes: &[u8]) -> Result<Exit, IoError> {
+    let write_error: Option<IoError> = match 'try_1: {
+        match rt::PipeChild::write_all(&mut pc, bytes) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(e) => Some(e),
+    };
+    match write_error {
+        Some(value) => {
+            rt::PipeChild::abort(pc);
+            Err(value)
+        }
+        None => rt::PipeChild::close_exit(pc),
+    }
+}
+
 // std/sys/read_pipe_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -50960,6 +51959,20 @@ pub(crate) fn check_power_roundtrip(bits: u64, buf: &mut [u8; 32]) -> Result<(),
     rt::json::put_f64(buf, &mut at, x);
     let json = rt::bytes::to_str_ascii(&buf[..at as usize])?;
     assert_eq!(rt::num::parse_f64(&json)?.to_bits(), bits);
+    Ok(())
+}
+
+// std/text/f64_tests.blood
+#[cfg(test)]
+/// Checks one `f32` bit pattern round-trips through shortest and JSON formatting.
+#[cfg(test)]
+pub(crate) fn check_f32_power_roundtrip(bits: u32, buf: &mut [u8; 32]) -> Result<(), Malformed> {
+    let x = f32::from_bits(bits);
+    assert_eq!(rt::num::parse_f32(&rt::fmt_f32(x))?.to_bits(), bits);
+    let mut at: u64 = 0;
+    rt::json::put_f32(buf, &mut at, x);
+    let json = rt::bytes::to_str_ascii(&buf[..at as usize])?;
+    assert_eq!(rt::num::parse_f32(&json)?.to_bits(), bits);
     Ok(())
 }
 
@@ -51440,6 +52453,177 @@ pub(crate) fn core_slice_len(xs: &[u64]) -> u64 {
     xs.len() as u64
 }
 
+// std/math/trig.blood
+/// Cutoff (`2^26`) between 4-part Cody-Waite and 1216-bit integer Payne-Hanek reduction.
+#[cfg(test)]
+pub const CODY_WAITE_LIMIT64: f64 = 67_108_864.0;
+
+// std/math/trig.blood
+/// Upper bound (1 ulp below `PIO4_HI`, shared by `sin`, `cos`, `sin_cos`, and [[std.f64.tan]]) for
+/// skipping range reduction on the primary octant.
+#[cfg(test)]
+pub const PRIMARY_LIMIT64: f64 = 0.785_398_163_397_448_2;
+
+// std/math/trig.blood
+/// `cos(x + y)` for `|x| <= pi/4` and low tail `|y| <= 0.5 ulp(x)`: clean-room degree-14
+/// relative-minimax `1 - z / 2 + z^2 * S(z)` (max relative error `5.6e-20`), splitting `1 - z/2`
+/// into an exact FastTwoSum pair `(a, lo)` and subtracting `y * sin(x) ~ y * x` (error `< 0.04
+/// ulp`). `y = 0.0` folds out at primary call sites.
+#[inline]
+#[cfg(test)]
+pub(crate) fn cos_kernel64(x: f64, y: f64) -> f64 {
+    let z: f64 = x * x;
+    let w: f64 = z * z;
+    let s: f64 = (0.041_666_666_666_666_595 - z * 0.001_388_888_888_887_305_6)
+        + w * ((2.480_158_728_885_170_4e-5 - z * 2.755_731_417_929_674e-7)
+            + w * (2.087_570_084_197_473e-9 - z * 1.135_853_652_138_768_2e-11));
+    let poly: f64 = w * s;
+    let hz: f64 = 0.5 * z;
+    let a: f64 = 1.0 - hz;
+    let lo: f64 = (1.0 - a) - hz;
+    if y == 0.0 {
+        a + (lo + poly)
+    } else {
+        a + ((lo + poly) - y * x)
+    }
+}
+
+// std/math/trig.blood
+/// `q mod 4` for an exact whole `qf` from [[quadrant64]] (`|qf| < 2^26`, well inside `2^51` where
+/// `qf + 1.5 * 2^52` stays in `[2^52, 2^53)`): adding `1.5 * 2^52` encodes the integer in the low
+/// mantissa bits, so masking the bits gives two's-complement mod 4 without a saturating
+/// float-to-integer cast.
+#[inline]
+#[cfg(test)]
+pub(crate) fn qmod4(qf: f64) -> u64 {
+    (qf + 6_755_399_441_055_744.0).to_bits() & 3
+}
+
+// std/math/trig.blood
+/// Payne-Hanek reduction of finite `a = |x| >= 2^26` to `(q mod 4, r_hi, r_lo)` with
+/// `r_hi + r_lo` in `[-pi/4, pi/4]`. Uses 8 words of [[TWO_OVER_PI64]] (256 bits) yielding
+/// 128 fraction bits (>= 67 exact bits even after worst-case 61-bit cancellation near `k * pi/2`).
+#[cold]
+#[cfg(test)]
+pub(crate) fn reduce_large_hilo64(a: f64) -> (u64, f64, f64) {
+    let u: u64 = a.to_bits();
+    let p: i64 = (((u >> 52u64) & 0x7ff) as i64).wrapping_sub(1075);
+    let m: u64 = (u & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
+    let m_lo: u64 = m & 0xffff_ffff;
+    let m_hi: u64 = m >> 32u64;
+    let w0: u64 = if p >= 34 {
+        (p.wrapping_sub(2) / 32) as u64
+    } else {
+        0
+    };
+    let mut prod: [u32; 10] = [0u32; 10];
+    let mut carry: u64 = 0;
+    for r in 0u64..8 {
+        let j: u64 = 7u64.wrapping_sub(r);
+        let v: u64 = m_lo
+            .wrapping_mul(rt::TWO_OVER_PI64[w0.wrapping_add(j) as usize] as u64)
+            .wrapping_add(carry);
+        prod[j.wrapping_add(2) as usize] = (v & 0xffff_ffff) as u32;
+        carry = v >> 32u64;
+    }
+    prod[1] = carry as u32;
+    carry = 0;
+    for r in 0u64..8 {
+        let j: u64 = 7u64.wrapping_sub(r);
+        let v: u64 = (prod[j.wrapping_add(1) as usize] as u64)
+            .wrapping_add(m_hi.wrapping_mul(rt::TWO_OVER_PI64[w0.wrapping_add(j) as usize] as u64))
+            .wrapping_add(carry);
+        prod[j.wrapping_add(1) as usize] = (v & 0xffff_ffff) as u32;
+        carry = v >> 32u64;
+    }
+    prod[0] = carry as u32;
+    let bp: u64 = 32i64
+        .wrapping_mul((w0 as i64).wrapping_add(8))
+        .wrapping_sub(p) as u64;
+    let q0: u64 = rt::bits_at64(prod, bp) & 3;
+    let f_hi: u64 = rt::bits_at64(prod, bp.wrapping_sub(64));
+    let f_lo: u64 = rt::bits_at64(prod, bp.wrapping_sub(128));
+    if (f_hi >> 63u64) == 1 {
+        let new_lo: u64 = 0u64.wrapping_sub(f_lo);
+        let borrow: u64 = if f_lo == 0 { 0 } else { 1 };
+        let new_hi: u64 = 0u64.wrapping_sub(f_hi).wrapping_sub(borrow);
+        let (rh, rl) = rt::frac_to_rad_hilo64(new_hi, new_lo);
+        (q0.wrapping_add(1) & 3, -rh, -rl)
+    } else {
+        let (rh, rl) = rt::frac_to_rad_hilo64(f_hi, f_lo);
+        (q0, rh, rl)
+    }
+}
+
+// std/math/trig.blood
+/// Cold full-precision Cody-Waite fallback for `sin_cos` when `|h1| < CW_CANCEL_LIMIT64`.
+#[cold]
+#[cfg(test)]
+pub(crate) fn sin_cos_cancel64(x: f64, qf: f64) -> (f64, f64) {
+    let (r, rl) = rt::reduced_hilo64(x, qf);
+    rt::sin_cos_quadrant64(rt::qmod4(qf), r, rl)
+}
+
+// std/math/trig.blood
+/// Branchless `(sin, cos)` for finite reduced `r` and quarter-turn count `k` mod 4: `k` selects
+/// the swap and IEEE-754 sign-bit flips (`-x` is an exact sign-bit XOR for finite `f64`).
+#[inline]
+#[cfg(test)]
+pub(crate) fn sin_cos_quadrant64(k: u64, r: f64, rl: f64) -> (f64, f64) {
+    let sb: u64 = rt::sin_kernel64(r, rl).to_bits();
+    let cb: u64 = rt::cos_kernel64(r, rl).to_bits();
+    let swap: u64 = 0u64.wrapping_sub(k & 1);
+    let diff: u64 = (sb ^ cb) & swap;
+    let s_sign: u64 = (k & 2) << 62u64;
+    let c_sign: u64 = (k.wrapping_add(1) & 2) << 62u64;
+    (
+        f64::from_bits((sb ^ diff) ^ s_sign),
+        f64::from_bits((cb ^ diff) ^ c_sign),
+    )
+}
+
+// std/math/trig.blood
+/// `sin(x + y)` for `|x| <= pi/4` and low tail `|y| <= 0.5 ulp(x)`: clean-room degree-13
+/// relative-minimax odd polynomial `x + (x * z) * P(z)` (max relative error `3.7e-18`, ~0.03
+/// ulp) evaluated with Estrin's `w = z * z` split, plus the tail `y * cos(x) ~ y - 0.5 * z * y`
+/// (omitted `y * z^2 / 24` is `< 0.01 ulp`). Callers handle `±0.0` before calling so `-0.0` keeps
+/// its sign bit; `y = 0.0` folds out at primary call sites.
+#[inline]
+#[cfg(test)]
+pub(crate) fn sin_kernel64(x: f64, y: f64) -> f64 {
+    let z: f64 = x * x;
+    let w: f64 = z * z;
+    let q: f64 = (-0.166_666_666_666_666_3 + z * 0.008_333_333_333_322_118)
+        + w * ((-0.000_198_412_698_295_895_4 + z * 2.755_731_362_138_567_6e-6)
+            + w * (-2.505_074_776_285_035_5e-8 + z * 1.589_623_015_722_184_4e-10));
+    let corr: f64 = (x * z) * q;
+    if y == 0.0 {
+        x + corr
+    } else {
+        x + (corr + (y - (0.5 * z) * y))
+    }
+}
+
+// std/math/trig.blood
+/// Single-Two-Sum Cody-Waite reduction for `PRIMARY_LIMIT64 <= |x| < 2^26`. Returns
+/// `(qf, .Some((r, rl)))` when `|h1| >= CW_CANCEL_LIMIT64`, where FastTwoSum keeps the rounding
+/// tail `rl` alongside `r`, or `(qf, .None)` so the caller can tail-call its `@cold`
+/// [[reduced_hilo64]] fallback.
+#[inline]
+#[cfg(test)]
+pub(crate) fn try_reduce_small64(x: f64) -> (f64, Option<(f64, f64)>) {
+    let qf: f64 = rt::quadrant64(x);
+    let (h1, e1) = rt::two_sum64(x - qf * rt::HALF_PI_1, -qf * rt::HALF_PI_2);
+    if h1.abs() >= rt::CW_CANCEL_LIMIT64 {
+        let corr: f64 = (e1 - qf * rt::HALF_PI_3) - qf * rt::HALF_PI_4;
+        let r: f64 = h1 + corr;
+        let rl: f64 = corr - (r - h1);
+        (qf, Some((r, rl)))
+    } else {
+        (qf, None)
+    }
+}
+
 // std/os/errno_gen.blood
 /// Materializes `ERRNO_ROWS` from `ERRNO_SPECS`; a fixed array cannot repeat a non-Copy row, so
 /// each index is named once here.
@@ -51832,6 +53016,7 @@ pub(crate) fn posix_abi_probe_source() -> Str {
     rt::os::sys_abi_tests::row(&mut s, "SOCK_DGRAM", rt::os::SOCK_DGRAM as i64);
     rt::os::sys_abi_tests::row(&mut s, "SOL_SOCKET", rt::os::SOL_SOCKET as i64);
     rt::os::sys_abi_tests::row(&mut s, "SO_REUSEADDR", rt::os::SO_REUSEADDR as i64);
+    rt::os::sys_abi_tests::row(&mut s, "SO_BROADCAST", rt::os::SO_BROADCAST as i64);
     rt::os::sys_abi_tests::row(&mut s, "SO_ERROR", rt::os::SO_ERROR as i64);
     rt::os::sys_abi_tests::row(&mut s, "TIOCOUTQ", rt::os::TIOCOUTQ as i64);
     rt::os::sys_abi_tests::row(&mut s, "SO_SNDBUF", rt::os::SO_SNDBUF as i64);
@@ -53218,17 +54403,6 @@ pub(crate) fn host_xdg_dir(name: &str) -> Option<Str> {
     }
 }
 
-// std/sys/pal/win/host.blood
-/// Returns the visible console viewport size (`srWindow`) for Windows descriptor `raw`. Console
-/// output handles are queried directly; validated console input handles query `CONOUT$`. Fails
-/// `ENOSYS` on non-Windows targets, `EBADF` for invalid descriptors, `EACCES` for console handles
-/// without read access, `ENOTTY` for non-console descriptors, and `EIO` when
-/// `win_tty_winsize_from_info` returns `None` for negative or inverted `srWindow` coordinates.
-#[cfg(test)]
-pub fn win_tty_winsize(raw: i32) -> Result<Winsize, Errno> {
-    { Err(Errno { code: libc::ENOSYS }) }
-}
-
 // std/sys_host_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -53571,6 +54745,21 @@ pub(crate) fn win_console_spill_byte(packed: u32, idx: u64) -> u8 {
 }
 
 // std/sys/pal/win/fs/paths.blood
+/// Whether non-verbatim relative `units[0..len]` ends in a separator or a `.` segment, requiring
+/// its resolved target to be a directory.
+#[cfg(test)]
+pub(crate) fn win_rel_has_trailing_dir(units: &[u16], len: u64) -> bool {
+    if len == 0 {
+        return false;
+    }
+    let last = units[(len - 1) as usize];
+    if rt::win_u16_is_sep(last) {
+        return true;
+    }
+    last == 46 && (len == 1 || rt::win_u16_is_sep(units[(len - 2) as usize]))
+}
+
+// std/sys/pal/win/fs/paths.blood
 /// Whether `rel` carries a drive-absolute, UNC, device, verbatim, or double-separator root so
 /// [[std.sys.win_join_wide_path]] ignores `base_units` and encodes `rel` standalone.
 #[cfg(test)]
@@ -53605,52 +54794,72 @@ pub(crate) fn win_u16_is_sep(u: u16) -> bool {
 
 // std/sys/pal/win/fs/paths.blood
 /// Computes the immutable root prefix length (in UTF-16 code units) of `units[0..len]`, covering
-/// `\\?\UNC\srv\share\`, `\\?\C:\`, `\\.\C:\`, `\\?\Volume{...}\`, `\\srv\share\`, `C:\`, `C:`, and `\`.
+/// `\\?\UNC\srv\share\`, `\\.\UNC\srv\share\`, `\\?\C:\`, `\\.\C:\`, `\\?\Volume{...}\`,
+/// `\\srv\share\`, `C:\`, `C:`, and `\`. Strict verbatim `\\?\` treats only `\` as a separator;
+/// device-namespace prefixes (`\\.\`, `//./`, and non-verbatim `//?/` / `\\?/`) treat both `\`
+/// and `/` as separators.
 #[cfg(test)]
 pub(crate) fn win_wide_slice_root_len(units: &[u16], len: u64) -> u64 {
-    if len >= 8
-        && units[0] == 92
-        && units[1] == 92
-        && units[2] == 63
-        && units[3] == 92
-        && rt::win_u16_eq_ascii_upper(units[4], 85)
-        && rt::win_u16_eq_ascii_upper(units[5], 78)
-        && rt::win_u16_eq_ascii_upper(units[6], 67)
-        && units[7] == 92
-    {
-        let mut slashes: u64 = 0;
-        for i in 8u64..len {
-            if units[i as usize] == 92 {
-                slashes += 1;
-                if slashes == 2 {
-                    return i + 1;
+    let is_verbatim =
+        len >= 4 && units[0] == 92 && units[1] == 92 && units[2] == 63 && units[3] == 92;
+    let is_device = !is_verbatim
+        && len >= 4
+        && rt::win_u16_is_sep(units[0])
+        && rt::win_u16_is_sep(units[1])
+        && (units[2] == 46 || units[2] == 63)
+        && rt::win_u16_is_sep(units[3]);
+    if is_verbatim || is_device {
+        if len >= 8
+            && rt::win_u16_eq_ascii_upper(units[4], 85)
+            && rt::win_u16_eq_ascii_upper(units[5], 78)
+            && rt::win_u16_eq_ascii_upper(units[6], 67)
+            && (if is_verbatim {
+                units[7] == 92
+            } else {
+                rt::win_u16_is_sep(units[7])
+            })
+        {
+            if is_verbatim {
+                let mut slashes: u64 = 0;
+                for i in 8..len {
+                    if units[i as usize] == 92 {
+                        slashes += 1;
+                        if slashes == 2 {
+                            return i + 1;
+                        }
+                    }
                 }
+                return len;
             }
+            // Non-verbatim device paths collapse repeated separators between server and share.
+            // Non-verbatim device paths collapse repeated separators between server and share.
+            let mut i: u64 = 8;
+            while i < len && rt::win_u16_is_sep(units[i as usize]) {
+                i += 1;
+            }
+            while i < len && !rt::win_u16_is_sep(units[i as usize]) {
+                i += 1;
+            }
+            while i < len && rt::win_u16_is_sep(units[i as usize]) {
+                i += 1;
+            }
+            while i < len && !rt::win_u16_is_sep(units[i as usize]) {
+                i += 1;
+            }
+            return if i < len { i + 1 } else { len };
         }
-        len
-    } else if len >= 7
-        && units[0] == 92
-        && units[1] == 92
-        && (units[2] == 63 || units[2] == 46)
-        && units[3] == 92
-        && rt::win_u16_is_ascii_alpha(units[4])
-        && units[5] == 58
-        && units[6] == 92
-    {
-        7
-    } else if len >= 4
-        && units[0] == 92
-        && units[1] == 92
-        && (units[2] == 63 || units[2] == 46)
-        && units[3] == 92
-    {
-        for i in 4u64..len {
-            if units[i as usize] == 92 {
+        for i in 4..len {
+            if if is_verbatim {
+                units[i as usize] == 92
+            } else {
+                rt::win_u16_is_sep(units[i as usize])
+            } {
                 return i + 1;
             }
         }
-        len
-    } else if len >= 2 && rt::win_u16_is_sep(units[0]) && rt::win_u16_is_sep(units[1]) {
+        return len;
+    }
+    if len >= 2 && rt::win_u16_is_sep(units[0]) && rt::win_u16_is_sep(units[1]) {
         let mut slashes: u64 = 0;
         for i in 2u64..len {
             if rt::win_u16_is_sep(units[i as usize]) {
@@ -53833,6 +55042,8 @@ pub const CACHE_SCRUB_ON: u64 = 1073741824;
 /// `.`, or `..`). Fails `ENOSYS` on non-Windows targets or if `NtSetInformationFile` is absent.
 #[cfg(test)]
 pub fn win_rename_at_noreplace(raw_dir: i32, old_rel: &[u8], new_rel: &[u8]) -> Result<(), Errno> {
+    // NTFS unlinks the source entry even with ReplaceIfExists = FALSE when new_rel is another
+    // hardlink to the same file; reject an existing sibling before NtSetInformationFile.
     // `h` is opened with `SYNCHRONIZE | FILE_SYNCHRONOUS_IO_NONALERT`, so
     // `NtSetInformationFile` completes synchronously with the final `NTSTATUS`.
     { Err(Errno { code: libc::ENOSYS }) }
@@ -54007,13 +55218,6 @@ pub(crate) fn pipe_read_stream(
     )
 }
 
-// std/sys/pal/win/host.blood
-/// Draws 8 cryptographic random bytes via `BCryptGenRandom` into a `u64` without heap allocation.
-#[cfg(test)]
-pub(crate) fn win_random_u64() -> Result<u64, Errno> {
-    { Err(Errno { code: libc::ENOSYS }) }
-}
-
 // std/sys/win_process.blood
 #[cfg(test)]
 pub const WINP_ERROR_BAD_EXE_FORMAT: u32 = 193;
@@ -54084,20 +55288,6 @@ pub(crate) fn winp_encode_cwd(cwd: &str) -> Result<Vec<u16>, IoError> {
         }
     }
     Ok(out)
-}
-
-// std/sys/process.blood
-#[cfg(test)]
-pub(crate) fn blank_bytes_output(spawn: Option<IoError>) -> BytesOutput {
-    BytesOutput {
-        status: Exit::Unknown,
-        stdout: Vec::new(),
-        stderr: Vec::new(),
-        spawn,
-        truncated: false,
-        timed_out: false,
-        elapsed_ms: 0,
-    }
 }
 
 // std/sys/process_tests.blood
@@ -54234,123 +55424,100 @@ pub(crate) fn io_wait_within_posix(
     out_bytes: &mut Vec<u8>,
     err_bytes: &mut Vec<u8>,
     scratch: &mut Vec<u8>,
+    exit_waiter: &mut ProcExitWaitState,
     program: &str,
     deadline: Option<u64>,
     discard: bool,
 ) -> Result<Option<Exit>, IoError> {
     if let Some(value) = rt::io_try_wait_posix(child)? {
+        rt::proc_exit_waiter_close(exit_waiter);
         return Ok(Some(value));
     }
-    let mut exit_waiter: ProcExitWaitState = ProcExitWaitState::Unopened;
-    let end_1__ = 'defer_1: {
-        Ok(loop {
-            let now: u64 = rt::rt::monotonic_ns();
-            let budget_rem: Option<u64> = match rt::poll_wait_ns_at(child.budget, now, program) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e),
-            };
-            if rt::io_scope_cancelled() {
-                break None;
+    Ok(loop {
+        let now: u64 = rt::rt::monotonic_ns();
+        let budget_rem: Option<u64> = rt::poll_wait_ns_at(child.budget, now, program)?;
+        if rt::io_scope_cancelled() {
+            break None;
+        }
+        let call_rem: Option<u64> = match deadline {
+            None => None,
+            Some(end) => {
+                if now >= end {
+                    break None;
+                }
+                Some(end - now)
             }
-            let call_rem: Option<u64> = match deadline {
-                None => None,
-                Some(end) => {
-                    if now >= end {
-                        break None;
-                    }
-                    Some(end - now)
-                }
-            };
-            let out_fd: i32 = rt::raw_of(child.out.read);
-            let err_fd: i32 = rt::raw_of(child.err.read);
-            if out_fd >= 0 || err_fd >= 0 {
-                let step_ns: u64 = rt::io_wait_step_ns(budget_rem, call_rem, rt::RUN_EXIT_POLL_NS);
-                let target_fd: i32 = if out_fd >= 0 { out_fd } else { err_fd };
-                let sibling_fd: i32 = if out_fd >= 0 { err_fd } else { -1 };
-                let step_end: u64 = rt::pipe_deadline_from(now, step_ns);
-                let ms: i32 = rt::os::remaining_ms(step_end, now);
-                let (target_ready, sibling_ready): (bool, bool) =
-                    match rt::pipe_poll_read(target_fd, sibling_fd, ms, Some(step_end), program) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e),
-                    };
-                if target_ready {
-                    if out_fd >= 0 {
-                        match rt::io_step_read_stream(
-                            poller,
-                            &mut child.out,
-                            scratch,
-                            out_bytes,
-                            program,
-                            discard,
-                        ) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e),
-                        };
-                    } else {
-                        match rt::io_step_read_stream(
-                            poller,
-                            &mut child.err,
-                            scratch,
-                            err_bytes,
-                            program,
-                            discard,
-                        ) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 Err(e),
-                        };
-                    }
-                }
-                if sibling_ready {
-                    match rt::io_step_read_stream(
+        };
+        let out_fd: i32 = rt::raw_of(child.out.read);
+        let err_fd: i32 = rt::raw_of(child.err.read);
+        if out_fd >= 0 || err_fd >= 0 {
+            let step_ns: u64 = rt::io_wait_step_ns(budget_rem, call_rem, rt::RUN_EXIT_POLL_NS);
+            let target_fd: i32 = if out_fd >= 0 { out_fd } else { err_fd };
+            let sibling_fd: i32 = if out_fd >= 0 { err_fd } else { -1 };
+            let step_end: u64 = rt::pipe_deadline_from(now, step_ns);
+            let ms: i32 = rt::os::remaining_ms(step_end, now);
+            let (target_ready, sibling_ready): (bool, bool) =
+                rt::pipe_poll_read(target_fd, sibling_fd, ms, Some(step_end), program)?;
+            if target_ready {
+                if out_fd >= 0 {
+                    rt::io_step_read_stream(
+                        poller,
+                        &mut child.out,
+                        scratch,
+                        out_bytes,
+                        program,
+                        discard,
+                    )?;
+                } else {
+                    rt::io_step_read_stream(
                         poller,
                         &mut child.err,
                         scratch,
                         err_bytes,
                         program,
                         discard,
-                    ) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_1 Err(e),
-                    };
+                    )?;
                 }
-            } else {
-                let step_ns: u64 =
-                    rt::io_wait_step_ns(budget_rem, call_rem, rt::IO_CANCEL_SLICE_NS);
-                if matches!(exit_waiter, ProcExitWaitState::Unopened) {
-                    let child_pid: i32 = match child.phase {
-                        ChildPhase::Spawned(pid) => pid.value,
-                        ChildPhase::Reaped { .. } | ChildPhase::Built => -1,
-                    };
-                    match rt::proc_exit_waiter_open(child_pid) {
-                        ProcExitOpen::ProbeFirst(opened) => {
-                            exit_waiter = opened;
-                            if let Some(value) = match rt::io_try_wait_posix(child) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_1 Err(e),
-                            } {
-                                break Some(value);
-                            }
-                            continue;
+            }
+            if sibling_ready {
+                rt::io_step_read_stream(
+                    poller,
+                    &mut child.err,
+                    scratch,
+                    err_bytes,
+                    program,
+                    discard,
+                )?;
+            }
+        } else {
+            let step_ns: u64 = rt::io_wait_step_ns(budget_rem, call_rem, rt::IO_CANCEL_SLICE_NS);
+            if matches!(*exit_waiter, ProcExitWaitState::Unopened) {
+                let child_pid: i32 = match child.phase {
+                    ChildPhase::Spawned(pid) => pid.value,
+                    ChildPhase::Reaped { .. } | ChildPhase::Built => -1,
+                };
+                match rt::proc_exit_waiter_open(child_pid) {
+                    ProcExitOpen::ProbeFirst(opened) => {
+                        *exit_waiter = opened;
+                        if let Some(value) = rt::io_try_wait_posix(child)? {
+                            rt::proc_exit_waiter_close(exit_waiter);
+                            break Some(value);
                         }
-                        ProcExitOpen::Ready(opened) => {
-                            exit_waiter = opened;
-                        }
+                        continue;
+                    }
+                    ProcExitOpen::Ready(opened) => {
+                        *exit_waiter = opened;
                     }
                 }
-                rt::proc_exit_waiter_step(&mut exit_waiter, step_ns);
             }
-            if let Some(value) = match rt::io_try_wait_posix(child) {
-                Ok(v) => v,
-                Err(e) => break 'defer_1 Err(e),
-            } {
-                break Some(value);
-            }
-            continue;
-        })
-    };
-    rt::proc_exit_waiter_close(&mut exit_waiter);
-    end_1__
+            rt::proc_exit_waiter_step(exit_waiter, step_ns);
+        }
+        if let Some(value) = rt::io_try_wait_posix(child)? {
+            rt::proc_exit_waiter_close(exit_waiter);
+            break Some(value);
+        }
+        continue;
+    })
 }
 
 // std/sys/process/capture/pipe_io.blood
@@ -54533,6 +55700,31 @@ pub(crate) fn pipe_deadline_from(now: u64, timeout_ns: u64) -> u64 {
     }
 }
 
+// std/sys/process/linux_chdir_tests.blood
+#[cfg(test)]
+/// Opens `/dev/null` read-only and returns its raw descriptor, or `-1` on failure.
+#[cfg(test)]
+pub(crate) fn open_devnull_raw() -> i32 {
+    match 'try_1: {
+        let fd = match rt::os::open("/dev/null", rt::os::O_RDONLY, 0) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(rt::os::into_raw(fd))
+    } {
+        Ok(v) => v,
+        Err(Errno { .. }) => -1,
+    }
+}
+
+// std/sys/process/spawn_tests.blood
+#[cfg(test)]
+/// Shared `std-tests` wrapper around `std.os.set_nofile_soft_limit`.
+#[cfg(test)]
+pub(crate) fn set_nofile_soft_limit(cur: u64) -> bool {
+    rt::os::set_nofile_soft_limit(cur)
+}
+
 // std/sys/process/io_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -54586,6 +55778,70 @@ pub(crate) fn lc_hex_digit(b: u8) -> Option<u64> {
         return Some((b - 55) as u64);
     }
     None
+}
+
+// std/sys/process/linux_chdir_tests.blood
+#[cfg(test)]
+/// Opens `/dev/null` once per entry in `want`, verifies the exact lowest-free descriptors are
+/// returned in order (proving zero leaked descriptors), and closes every descriptor it opened.
+#[cfg(test)]
+pub(crate) fn expect_free_fd_slots(want: &[i32]) -> bool {
+    let mut opened: Vec<i32> = Vec::with_capacity(want.len());
+    let mut matched = true;
+    for &expected in want.iter() {
+        let got = rt::open_devnull_raw();
+        if got >= 0 {
+            opened.push(got);
+        }
+        if got != expected {
+            matched = false;
+            break;
+        }
+    }
+    {
+        for &fd in opened.iter() {
+            rt::sys::close_raw(fd);
+        }
+    }
+    matched
+}
+
+// std/sys/process/linux_chdir_tests.blood
+#[cfg(test)]
+/// Runs `spawn_child_with_mode(..., .LinuxFork)` redirecting stdout to `out_file` (non-append) and
+/// returns whether it failed with `EMFILE` naming `/bin/sh`. Always abandons `child`.
+#[cfg(test)]
+pub(crate) fn expect_linux_fork_emfile(cwd: &str, out_file: &str, stdin_mode: SpawnStdin) -> bool {
+    let mut cmd = rt::sys::command("/bin/sh");
+    rt::sys::in_dir(&mut cmd, cwd);
+    rt::sys::arg(&mut cmd, "-c");
+    rt::sys::arg(&mut cmd, "exit 0");
+    cmd.stdout = Stream::File {
+        path: rt::owned(&out_file),
+        append: false,
+    };
+    cmd.stderr = Stream::Inherit;
+    let mut child = rt::fresh_test_child();
+    {
+        let hit = match 'try_1: {
+            match rt::spawn_child_with_mode(
+                &mut child,
+                &cmd,
+                stdin_mode,
+                SpawnGroup::None,
+                SpawnCwdMode::LinuxFork,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(IoError { kind, path }) => kind == IoKind::Other(libc::EMFILE) && path == "/bin/sh",
+        };
+        let _ = rt::abandon(&mut child);
+        hit
+    }
 }
 
 // std/sys/read_pipe.blood
@@ -54794,6 +56050,176 @@ pub(crate) fn list_dir_fd_raw(raw: i32, out: &mut Vec<DirEntry>) -> i32 {
             }
         }
     }
+}
+
+// std/math/trig.blood
+/// First 1216 bits (38 big-endian `u32` words) of `2/pi` after the binary point, for exact
+/// Payne-Hanek range reduction of every finite `f64` with `|x| >= 2^26` up to `f64.MAX`.
+#[cfg(test)]
+pub const TWO_OVER_PI64: [u32; 38] = [
+    0xa2f9_836e,
+    0x4e44_1529,
+    0xfc27_57d1,
+    0xf534_ddc0,
+    0xdb62_9599,
+    0x3c43_9041,
+    0xfe51_63ab,
+    0xdebb_c561,
+    0xb724_6e3a,
+    0x424d_d2e0,
+    0x0649_2eea,
+    0x09d1_921c,
+    0xfe1d_eb1c,
+    0xb129_a73e,
+    0xe882_35f5,
+    0x2ebb_4484,
+    0xe99c_7026,
+    0xb45f_7e41,
+    0x3991_d639,
+    0x8353_39f4,
+    0x9c84_5f8b,
+    0xbdf9_283b,
+    0x1ff8_97ff,
+    0xde05_980f,
+    0xef2f_118b,
+    0x5a0a_6d1f,
+    0x6d36_7ecf,
+    0x27cb_09b7,
+    0x4f46_3f66,
+    0x9e5f_ea2d,
+    0x7527_bac7,
+    0xebe5_f17b,
+    0x3d07_39f7,
+    0x8a52_92ea,
+    0x6bfb_5fb1,
+    0x1f8d_5d08,
+    0x5603_3046,
+    0xfc7b_6bab,
+];
+
+// std/math/trig.blood
+/// 64 bits from big-endian 10-word product `prod` starting at bit `at` above LSB of `prod[9]`.
+#[cfg(test)]
+pub(crate) fn bits_at64(prod: [u32; 10], at: u64) -> u64 {
+    let wi: u64 = at >> 5u64;
+    let s: u64 = at & 31;
+    let lo: u64 = prod[9u64.wrapping_sub(wi) as usize] as u64;
+    let mid: u64 = prod[8u64.wrapping_sub(wi) as usize] as u64;
+    if s == 0 {
+        lo | (mid << 32u64)
+    } else {
+        let hi: u64 = if wi < 8 {
+            prod[7u64.wrapping_sub(wi) as usize] as u64
+        } else {
+            0
+        };
+        lo.wrapping_shr(s as u32)
+            | mid.wrapping_shl(32u64.wrapping_sub(s) as u32)
+            | hi.wrapping_shl(64u64.wrapping_sub(s) as u32)
+    }
+}
+
+// std/math/trig.blood
+/// Converts a 128-bit unsigned fraction `(f_hi * 2^-64 + f_lo * 2^-128)` in `[0, 0.5]` to `(hi, lo)`
+/// radians by multiplying its top 78 normalized bits by `pi/2` in exact 26-bit chunks.
+#[cfg(test)]
+pub(crate) fn frac_to_rad_hilo64(f_hi: u64, f_lo: u64) -> (f64, f64) {
+    if f_hi == 0 && f_lo == 0 {
+        return (0.0, 0.0);
+    }
+    let (lz, nhi, nlo): (u64, u64, u64) = if f_hi != 0 {
+        let z: u64 = f_hi.leading_zeros() as u64;
+        if z == 0 {
+            (0, f_hi, f_lo)
+        } else {
+            (
+                z,
+                f_hi.wrapping_shl(z as u32) | f_lo.wrapping_shr(64u64.wrapping_sub(z) as u32),
+                f_lo.wrapping_shl(z as u32),
+            )
+        }
+    } else {
+        let z2: u64 = f_lo.leading_zeros() as u64;
+        (64u64.wrapping_add(z2), f_lo.wrapping_shl(z2 as u32), 0)
+    };
+    let a: f64 = (nhi >> 38u64) as f64 * rt::pow2_64_fast(-26);
+    let b: f64 = ((nhi >> 12u64) & 0x3ff_ffff) as f64 * rt::pow2_64_fast(-52);
+    let c: f64 = (((nhi & 0xfff) << 14u64) | (nlo >> 50u64)) as f64 * rt::pow2_64_fast(-78);
+    let hi: f64 = a * rt::HALF_PI_1;
+    let (m_hi, m_lo) = rt::two_sum64(a * rt::HALF_PI_2, b * rt::HALF_PI_1);
+    let tail: f64 = m_lo + ((a * rt::HALF_PI_3 + b * rt::HALF_PI_2) + c * rt::HALF_PI_1);
+    let (s_hi, s_lo) = rt::two_sum64(hi, m_hi);
+    let (r_hi, r_lo) = rt::two_sum64(s_hi, s_lo + tail);
+    let scale: f64 = rt::pow2_64_fast((lz as i64).wrapping_neg());
+    (r_hi * scale, r_lo * scale)
+}
+
+// std/math/trig.blood
+/// Error-free `(hi, lo)` form of `x - qf pi/2` for `|x| < 2^26`: keeps 106-bit precision across
+/// both high-cancellation poles and `|r|` near `pi/4`.
+#[cfg(test)]
+pub(crate) fn reduced_hilo64(x: f64, qf: f64) -> (f64, f64) {
+    let hi0: f64 = x - qf * rt::HALF_PI_1;
+    let (h1, e1) = rt::two_sum64(hi0, -qf * rt::HALF_PI_2);
+    let (h2, e2) = rt::two_sum64(h1, -qf * rt::HALF_PI_3);
+    let (h3, e3) = rt::two_sum64(h2, -qf * rt::HALF_PI_4_HI);
+    let (h4, e4) = rt::two_sum64(h3, -qf * rt::HALF_PI_4_LO);
+    rt::two_sum64(h4, ((e1 + e2) + e3) + e4)
+}
+
+// std/math/trig.blood
+/// Single-Two-Sum threshold (`2^-15`) for `h1` in `x - q * (HALF_PI_1 + HALF_PI_2)`.
+/// For `PRIMARY_LIMIT64 <= |x| < 2^26`, `1 <= |q| <= 42_722_830 < 2^26` and `x - q * HALF_PI_1` is
+/// exact by Sterbenz's lemma (`0.5 <= x / (q * HALF_PI_1) <= 2`). The remaining terms satisfy
+/// `|q * HALF_PI_3| < 2^-31`, `|q * HALF_PI_4| < 2^-60` (product rounding `< 2^-113`),
+/// `|e1| <= 2^-54`, and neglected tail `|q| * (pi/2 - sum(HALF_PI_1..4)) < 2^-115`. Hence
+/// `corr = (e1 - q * HALF_PI_3) - q * HALF_PI_4` has total error `< 2 * 2^-84 + 2^-112 < 2^-82`
+/// and `|corr| < 2^-31`. Whenever `|h1| >= 2^-15`, `|h1 + corr| > 2^-16` (`ulp(r) >= 2^-68`), so
+/// `corr`'s error is `< 2^-14 ulp(r)` and `|r + rl - r_true| < 2^-82`, where FastTwoSum's
+/// `(r, rl)` preserves the rounding tail alongside `r`. Below `2^-15`, the `@cold` helpers
+/// defer to [[reduced_hilo64]] so cancellation keeps 106-bit precision.
+#[cfg(test)]
+pub const CW_CANCEL_LIMIT64: f64 = 3.051_757_812_5e-5;
+
+// std/math/trig.blood
+/// `pi/2` in pieces: the first three carry 27/25/25 significant bits so `q * piece` is exact
+/// for every `|q| < 2^26`, `HALF_PI_4` holds the full 53-bit residual (`0x3a94_5c06_e0e6_8948`),
+/// and `HALF_PI_4_HI` + `HALF_PI_4_LO` split that residual into an exact 25-bit high word plus tail
+/// for `(hi, lo)` Two-Sum reduction in [[reduced_hilo64]].
+#[cfg(test)]
+pub const HALF_PI_1: f64 = 1.570_796_325_802_803;
+
+// std/math/trig.blood
+#[cfg(test)]
+pub const HALF_PI_2: f64 = 9.920_935_739_593_517e-10;
+
+// std/math/trig.blood
+#[cfg(test)]
+pub const HALF_PI_3: f64 = 5.721_188_709_663_575e-18;
+
+// std/math/trig.blood
+#[cfg(test)]
+pub const HALF_PI_4: f64 = 1.644_625_693_632_425_8e-26;
+
+// std/math/trig.blood
+/// The nearest whole number of quarter turns to `x` (halves away from zero), as an exact whole
+/// `f64` far inside `2^52` for `|x| < 2^26`.
+#[inline]
+#[cfg(test)]
+pub(crate) fn quadrant64(x: f64) -> f64 {
+    let y: f64 = x * rt::INV_HALF_PI;
+    (if y < 0.0 { y - 0.5 } else { y + 0.5 }).trunc()
+}
+
+// std/math.blood
+// Error-free arithmetic and bit primitives every family here builds on.
+/// Error-free Knuth Two-Sum: `a + b == s + e` with `s = fl(a + b)` for all finite `a, b`.
+#[inline]
+#[cfg(test)]
+pub(crate) fn two_sum64(a: f64, b: f64) -> (f64, f64) {
+    let s: f64 = a + b;
+    let v: f64 = s - a;
+    (s, (a - (s - v)) + (b - v))
 }
 
 // std/os/errno_gen.blood
@@ -55081,6 +56507,7 @@ pub(crate) fn physical_path_io_errno(kind: IoKind) -> i32 {
     match kind {
         IoKind::NotFound => libc::ENOENT,
         IoKind::Denied => libc::EACCES,
+        IoKind::NotPermitted => libc::EPERM,
         IoKind::Exists => libc::EEXIST,
         IoKind::NotDir => libc::ENOTDIR,
         IoKind::IsDir => libc::EISDIR,
@@ -55325,6 +56752,27 @@ pub(crate) fn push_packed_at(raw: i32, buf: &[u8], n: u64, out: &mut Vec<DirEntr
         }
     }
 }
+
+// std/math/exp.blood
+/// Wrapping, always-inlined `2^k` for callers that have already clamped `-1022 <= k <= 1023`.
+#[inline(always)]
+#[cfg(test)]
+pub(crate) fn pow2_64_fast(k: i64) -> f64 {
+    f64::from_bits((k.wrapping_add(1023) as u64) << 52u64)
+}
+
+// std/math/trig.blood
+#[cfg(test)]
+pub const HALF_PI_4_HI: f64 = f64::from_bits(0x3a94_5c06_e000_0000);
+
+// std/math/trig.blood
+#[cfg(test)]
+pub const HALF_PI_4_LO: f64 = f64::from_bits(0x38cc_d129_024e_088a);
+
+// std/math/trig.blood
+/// `2 / pi` nearest `f64`, shared by `quadrant64` and `reduce_small32`.
+#[cfg(test)]
+pub const INV_HALF_PI: f64 = 0.636_619_772_367_581_4;
 
 // std/os/errno_gen.blood
 /// The target's `strerror` text for one `ErrnoSpec`.

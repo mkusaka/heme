@@ -49,8 +49,6 @@ pub present: [bool; 10],
 pub struct RegexScratch {
 pub pike_work: Vec<heme_regex::PikeWork>,
 pub pike_map: Vec<Option<u32>>,
-pub pike_end_work: Vec<heme_regex::PikeWork>,
-pub pike_end_map: Vec<Option<u32>>,
 pub matcher_scratch: heme_regex::Scratch,
 pub pcre_scratch: Vec<heme_regex::PcreScratch>,
 pub pcre_map: Vec<Option<u32>>,
@@ -135,27 +133,21 @@ pub(crate) right_group: u8,
 /// for every `Pcre` regex, indexed by regex id so `regex_find_at` never scans or allocates.
 /// An unallocated scratch placeholder populated lazily once a chunk invokes a regex engine.
 pub(crate) fn regex_scratch_empty() -> RegexScratch {
-RegexScratch { pike_work: Vec::new(), pike_map: Vec::new(), pike_end_work: Vec::new(), pike_end_map: Vec::new(), matcher_scratch: heme_regex::Scratch::new(), pcre_scratch: Vec::new(), pcre_map: Vec::new() }
+RegexScratch { pike_work: Vec::new(), pike_map: Vec::new(), matcher_scratch: heme_regex::Scratch::new(), pcre_scratch: Vec::new(), pcre_map: Vec::new() }
 }
 
 impl RegexScratch {
 pub fn for_program(prog: &Program) -> RegexScratch {
 let n: u64 = prog.regexes.len() as u64;
 let mut pike_map: Vec<Option<u32>> = vec![None; n as usize];
-let mut pike_end_map: Vec<Option<u32>> = vec![None; n as usize];
 let mut pcre_map: Vec<Option<u32>> = vec![None; n as usize];
 let mut pike_work: Vec<heme_regex::PikeWork> = Vec::new();
-let mut pike_end_work: Vec<heme_regex::PikeWork> = Vec::new();
 let mut pcre_scratch: Vec<heme_regex::PcreScratch> = Vec::new();
 for i in 0..n {
 match &prog.regexes[i as usize].engine {
-RegexEngine::Dfa { pike, pike_end, .. } => {
+RegexEngine::Dfa { pike, .. } => {
 pike_map[i as usize] = Some(pike_work.len() as u64 as u32);
 pike_work.push(pike.work());
-if let Some(pe) = pike_end {
-pike_end_map[i as usize] = Some(pike_end_work.len() as u64 as u32);
-pike_end_work.push(pe.work());
-}
 },
 RegexEngine::ByteClassPlus { pike, .. } => {
 pike_map[i as usize] = Some(pike_work.len() as u64 as u32);
@@ -174,7 +166,7 @@ RegexEngine::AnchorStart => {},
 RegexEngine::AnchorEnd => {},
 }
 }
-RegexScratch { pike_work, pike_map, pike_end_work, pike_end_map, matcher_scratch: heme_regex::Scratch::new(), pcre_scratch, pcre_map }
+RegexScratch { pike_work, pike_map, matcher_scratch: heme_regex::Scratch::new(), pcre_scratch, pcre_map }
 }
 }
 

@@ -293,7 +293,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "2\n6\n19\n1 2\n222\n20\n17\n1 1 2\n"
+      "text": "3\n6\n19\n1 2\n222\n20\n0\n1 1 2\n"
     },
     "stderr": {
       "text": ""

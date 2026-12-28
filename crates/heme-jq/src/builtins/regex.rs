@@ -811,12 +811,22 @@ pub(crate) fn re_failure(pattern: &str, why: &str) -> Fault {
     runtime(&rt::text(&[&"Regex failure: ", &detail]))
 }
 
+/// Oniguruma reads `{start}`, `{end}`, `{start-half}`, and `{end-half}` after `\b` as literals,
+/// whereas `regex.Matcher` parses them as extended word-boundary assertions.
+pub(crate) fn has_named_word_bound(pattern: &str) -> bool {
+    pattern.contains("\\b{")
+        && (pattern.contains("\\b{start}")
+            || pattern.contains("\\b{end}")
+            || pattern.contains("\\b{start-half}")
+            || pattern.contains("\\b{end-half}"))
+}
+
 pub(crate) fn compile_re(pattern: &str) -> Result<CompiledRe, Fault> {
-    // The bounded backtracking engine handles lookaround, backreferences
-    // and \Z. Ordinary patterns use the linear engine with Unicode classes.
+    // The bounded backtracking engine handles lookaround, backreferences,
+    // \Z, and Oniguruma literal \b{...} braces. Ordinary patterns use the linear engine.
     Ok(
         match 'try_16: {
-            if heme_regex::needs_pcre(pattern) {
+            if has_named_word_bound(pattern) || heme_regex::needs_pcre(pattern) {
                 return Ok(CompiledRe::Pcre(match heme_regex::compile_pcre(pattern) {
                     Ok(v) => v,
                     Err(e) => break 'try_16 Err(e),

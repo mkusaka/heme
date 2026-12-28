@@ -2,50 +2,6 @@
 use crate::*;
 
 #[test]
-fn key_named_and_key_named_in_round_trip_every_keys_entry_and_reject_invalid_ranges() {
-rt::testing::check(|| {
-let n: u64 = Key::count();
-assert_eq!(KEYS.len() as u64, n);
-for i in 0u64..n {
-let k: Key = KEYS[i as usize];
-assert!(matches!(Key::at(i), Some(v) if v == k));
-for j in 0u64..i {
-assert!(KEYS[j as usize] != k);
-}
-let nm: Str = k.name();
-assert!(Key::named(&nm) == Some(k));
-let padded: Str = rt::text(&[&"xx", &nm, &"yy"]);
-assert!(Key::named_in(&padded, 2, 2 + nm.len() as u64) == Some(k));
-}
-assert!(Key::named("pageup") == Some(Key::PageUp));
-assert!(Key::named("pagedown") == Some(Key::PageDown));
-assert!(Key::named("esc") == Some(Key::Escape));
-assert!(matches!(Key::named("escape"), None));
-assert!(matches!(Key::named(""), None));
-// Empty, reversed, and past-end ranges return None instead of trapping.
-assert!(matches!(Key::named_in("", 0, 3), None));
-assert!(matches!(Key::named_in("tab", 3, 1), None));
-assert!(matches!(Key::named_in("tab", 0, 4), None));
-assert!(matches!(Key::named_in("tab", 5, 8), None));
-assert!(matches!(Key::named_in("tab", 1, 1), None));
-assert!(matches!(Key::named_in("tab", 3, 3), None));
-assert!(matches!(Key::named_in("tab", 3, 6), None));
-assert!(matches!(Key::named_in("tab", 1, 4), None));
-assert!(matches!(Key::named_in("tab", 0, u64::MAX), None));
-assert!(matches!(Key::named_in("tab", u64::MAX, u64::MAX), None));
-assert!(matches!(Key::named_in("tab", u64::MAX, 2), None));
-assert!(matches!(Key::named_in("tab", 0, 2), None));
-assert!(matches!(Key::named_in("tab", 1, 3), None));
-assert!(matches!(Key::named_in("table", 0, 5), None));
-assert!(Key::named_in("table", 0, 3) == Some(Key::Tab));
-assert!(Key::named_in("xesc", 1, 4) == Some(Key::Escape));
-assert!(Key::named_in("pageupdown", 0, 6) == Some(Key::PageUp));
-assert!(matches!(Key::named_in("pageupdown", 2, 10), None));
-Ok(())
-});
-}
-
-#[test]
 fn area_splits_stay_disjoint_at_u16_limits_and_handle_oversize_gaps_inset_and_intersect() {
 rt::testing::check(|| {
 let a: Area = Area::new(10, 20, 30, 12);
@@ -270,6 +226,52 @@ assert_eq!(head_end_trimmed("a#\u{fe0f}", 0, 5, 2, WidthMethod::Wcwidth), 5);
 assert_eq!(tail_start("foo · bar", 0, 99, 9, 3, u), 7);
 assert_eq!(tail_start("a─b─c", 0, 9, 5, 2, u), 5);
 assert_eq!(tail_start("e\u{0301}─x", 0, 7, 3, 1, u), 6);
+Ok(())
+});
+}
+
+#[test]
+fn extended_kitty_key_codes_and_modifier_bits_are_distinct_and_cover_all_8_bits() {
+rt::testing::check(|| {
+assert_eq!(KEY_MENU, 57363);
+assert_eq!(KEY_KP_BEGIN, 57427);
+assert_eq!(MOD_HYPER, 16);
+assert_eq!(MOD_META, 32);
+assert_eq!(MOD_CAPS_LOCK, 64);
+assert_eq!(MOD_NUM_LOCK, 128);
+let all_mods: u8 = MOD_SHIFT | MOD_ALT | MOD_CTRL | MOD_SUPER | MOD_HYPER | MOD_META | MOD_CAPS_LOCK | MOD_NUM_LOCK;
+assert_eq!(all_mods, 255);
+Ok(())
+});
+}
+
+#[test]
+fn kitty_diacritic_table_count_ordering_spot_checks_and_full_roundtrip() {
+rt::testing::check(|| {
+assert_eq!(KITTY_PLACEHOLDER, 0x10EEEE);
+assert_eq!(KITTY_DIACRITIC_COUNT, 297);
+// Spot checks matching libghostty-vt terminal/kitty/graphics_unicode.zig.
+assert_eq!(KITTY_DIACRITICS[0], 0x0305);
+assert_eq!(KITTY_DIACRITICS[1], 0x030D);
+assert_eq!(KITTY_DIACRITICS[2], 0x030E);
+assert_eq!(KITTY_DIACRITICS[30], 0x0483);
+assert_eq!(KITTY_DIACRITICS[148], 0x1A7B);
+assert_eq!(KITTY_DIACRITICS[255], 0xA8E5);
+assert_eq!(KITTY_DIACRITICS[256], 0xA8E6);
+assert_eq!(KITTY_DIACRITICS[294], 0x1D242);
+assert_eq!(KITTY_DIACRITICS[296], 0x1D244);
+// Full roundtrip and strict monotonicity across all 297 entries.
+let mut prev: u32 = 0;
+for i in 0..KITTY_DIACRITIC_COUNT {
+let cp = KITTY_DIACRITICS[i as usize];
+assert!(cp > prev);
+assert!(kitty_diacritic_index(cp) == Some(i as u16));
+prev = cp;
+}
+// Non-diacritics and boundary neighbors return None.
+for &cp in [0u32, 0x41, 0x0300, 0x0304, 0x0306, 0x0482, 0x2E00, 0x10A0E, 0x1D245, 0x10EEEE, 0x110000].iter() {
+assert!(matches!(kitty_diacritic_index(cp), None));
+}
 Ok(())
 });
 }

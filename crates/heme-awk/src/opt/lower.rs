@@ -264,8 +264,7 @@ LogicEnd { res_i: u32, done_lbl: u32, line: u32, need_val: bool },
 TernMid { then_e: u32, else_e: u32, res_v: u32, else_lbl: u32, done_lbl: u32, line: u32 },
 TernStoreThen { res_v: u32, done_lbl: u32, line: u32 },
 TernEnd { res_v: u32, done_lbl: u32, line: u32, need_val: bool },
-LvalLoadPeek(u32),
-AssignDone { op: AssignOp, line: u32, need_val: bool, has_cur: bool },
+AssignDone { op: AssignOp, line: u32, need_val: bool },
 IncrDone { kind: IncrKind, line: u32, need_val: bool },
 BuiltinDone { eid: u32, func: BuiltinFn, argc: u32, line: u32, need_val: bool, sep_is_regex: bool },
 SubDone { mode: SubMode, has_const_re: bool, re_idx: u32, has_target: bool, line: u32, need_val: bool },
@@ -610,13 +609,8 @@ stack.push(Task::TernMid { then_e: then_e.raw, else_e: else_e.raw, res_v, else_l
 stack.push(Task::Expr { eid: cond.raw, need_val: true });
 },
 ExprNode::Assign { op, target, rhs } => {
-let is_arr_add_stmt: bool = !need_val && matches!(*op, AssignOp::Add) && matches!(ast.exprs[unwrap_group(ast, *target).raw as u64 as usize], ExprNode::Index { .. });
-let load_before: bool = !matches!(*op, AssignOp::Set) && !is_arr_add_stmt;
-stack.push(Task::AssignDone { op: *op, line, need_val, has_cur: load_before });
+stack.push(Task::AssignDone { op: *op, line, need_val });
 stack.push(Task::Expr { eid: rhs.raw, need_val: true });
-if load_before {
-stack.push(Task::LvalLoadPeek(line));
-}
 stack.push(Task::Lval(target.raw));
 },
 ExprNode::Incr { kind, target } => {
@@ -998,12 +992,7 @@ if need_val {
 vals.push(ValRef { bank: BANK_V, reg: res_v });
 }
 },
-Task::LvalLoadPeek(line) => {
-let lv: LvalInfo = lvals[lvals.len() - 1];
-let cur: ValRef = emit_lval_load(ctx, fi, lv, line);
-vals.push(cur);
-},
-Task::AssignDone { op, line, need_val, has_cur } => {
+Task::AssignDone { op, line, need_val } => {
 let rhs: ValRef = pop_val(&mut vals);
 let lv: LvalInfo = pop_lval(&mut lvals);
 if matches!(op, AssignOp::Set) {
@@ -1011,16 +1000,12 @@ emit_lval_store(ctx, fi, lv, rhs, line);
 if need_val {
 vals.push(rhs);
 }
-} else if lv.kind == TGT_ARR_ELEM && matches!(op, AssignOp::Add) && !need_val && !has_cur {
+} else if lv.kind == TGT_ARR_ELEM && matches!(op, AssignOp::Add) && !need_val {
 let df: u32 = coerce_to_f(ctx, fi, rhs, line);
 ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::ArrAdd, lv.arr_kind, lv.slot, lv.key_vreg, df, line));
 } else {
-let cur: ValRef = if has_cur {
-let c: ValRef = pop_val(&mut vals);
-c
-} else {
-emit_lval_load(ctx, fi, lv, line)
-};
+// Load after lowering rhs so mutations to the target in rhs are preserved.
+let cur = emit_lval_load(ctx, fi, lv, line);
 let out: ValRef = emit_arith_assign(ctx, fi, op, lv, cur, rhs, line);
 if need_val {
 vals.push(out);

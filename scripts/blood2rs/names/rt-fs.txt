@@ -6,7 +6,7 @@ std.os.BorrowedFd.pread
 std.os.BorrowedFd.pwrite
 std.os.Fd.lseek
 std.os.open
-std.rt.temp_nonce_bytes
+std.temp_nonce_bytes
 std.sys.open_flags
 std.os.nofile_soft_limit
 layer std.sys.SystemEnv

@@ -95,22 +95,58 @@ std.sys.EnvMap.entries_bytes
 std.sys.EnvMap.from_in
 std.sys.EnvMap.get
 std.sys.EnvMap.get_bytes
+std.sys.Fs.allow_native_child_mutations
 std.sys.Fs.close
+std.sys.Fs.copy_file_with
 std.sys.Fs.create_dir
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
 std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
 std.sys.Fs.list
+std.sys.Fs.list_lossless
+std.sys.Fs.lock
 std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.native_fd
+std.sys.Fs.native_watch_token
 std.sys.Fs.open
+std.sys.Fs.open_mode_os
+std.sys.Fs.read
+std.sys.Fs.read_at
 std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
 std.sys.Fs.read_some
+std.sys.Fs.read_some_max
 std.sys.Fs.read_text
 std.sys.Fs.remove
+std.sys.Fs.remove_os
 std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
 std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
+std.sys.Fs.size
 std.sys.Fs.stat
 std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.symlink
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
 std.sys.Fs.truncate
 std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.Fs.write_at
+std.sys.Fs.write_os
 std.sys.Process.run
 std.sys.arg
 std.sys.command
@@ -150,6 +186,7 @@ type CopyOptions
 type DirCursor
 type DirEntry
 type DirFd
+type DirListing
 type DirPin
 type DirPinPool
 type EnvCase
@@ -158,6 +195,7 @@ type EnvMap
 type Errno
 type Fd
 type FileKind
+type FileTime
 type FlockMode
 type IoError
 type IoKind
@@ -166,6 +204,7 @@ type Map
 type MemFs
 type Mutex
 type NativeFileFd
+type NativeWatchToken
 type NotFound
 type OpenHow
 type Option

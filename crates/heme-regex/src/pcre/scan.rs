@@ -38,6 +38,20 @@ at += 1;
 (at, v)
 }
 
+/// Decode a PCRE2 `\cX` operand byte: uppercase ASCII letters and invert bit 6 (`0x40`).
+/// Returns `.None` outside printable ASCII (`0x20..=0x7E`).
+pub(crate) fn pcre_control_byte(b: u8) -> Option<u8> {
+if b < 0x20 || b > 0x7E {
+return None;
+}
+let up = if b >= b'a' && b <= b'z' {
+b - 32
+} else {
+b
+};
+Some(up ^ 0x40)
+}
+
 /// Saved group frame while scanning a PCRE pattern for literal line breaks.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PcreScanFrame {
@@ -94,6 +108,18 @@ return (bs + 2, Some(11));
 }
 if e == b'a' {
 return (bs + 2, Some(7));
+}
+if e == b'e' {
+return (bs + 2, Some(27));
+}
+if in_class && e == b'b' {
+return (bs + 2, Some(8));
+}
+if e == b'c' && bs + 2 < pat.len() as u64 {
+if let Some(ctrl) = pcre_control_byte(pat.as_bytes()[(bs + 2) as usize]) {
+return (bs + 3, Some(ctrl as u32));
+}
+return (bs + 2, None);
 }
 if e == b'x' || e == b'u' || e == b'U' {
 if bs + 2 < pat.len() as u64 && pat.as_bytes()[(bs + 2) as usize] == b'{' {
@@ -590,9 +616,9 @@ false
 
 /// Whether `pattern` uses PCRE-only syntax: lookahead (`(?=...)`, `(?!...)`), lookbehind
 /// (`(?<=...)`, `(?<!...)`), atomic groups (`(?>...)`), backreferences (`\1`..`\99`, `\g<10>`,
-/// `\g{-1}`, `\g{name}`, `\k<name>`, `\k'name'`, `\k{name}`, `(?P=name)`), `\K`, `\Z`, or group possessive
-/// quantifiers (`(?:ab)++`), ignoring escapes, nested `[...]` character classes, `(?#...)`
-/// comments, and `(?x)` `#` comments.
+/// `\g{-1}`, `\g{name}`, `\k<name>`, `\k'name'`, `\k{name}`, `(?P=name)`), `\K`, `\Z`, `\e`,
+/// `\cX`, `[\b]`, or group possessive quantifiers (`(?:ab)++`), ignoring escapes, nested `[...]`
+/// character classes, `(?#...)` comments, and `(?x)` `#` comments.
 pub fn needs_pcre(pattern: &str) -> bool {
 needs_pcre_scan(pattern, false)
 }
@@ -656,7 +682,7 @@ if depth > 0 {
 let first: bool = cls_first[(depth - 1) as usize];
 if b == b'\\' && i + 1 < n {
 let esc: u8 = pattern.as_bytes()[(i + 1) as usize];
-if esc == b'Q' || esc == b'E' || esc == b'h' || esc == b'H' {
+if esc == b'Q' || esc == b'E' || esc == b'h' || esc == b'H' || esc == b'e' || esc == b'c' || esc == b'b' {
 return (true, saw_nested);
 }
 if explicit_pcre && (esc == b'v' || esc == b'V' || esc == b'<' || esc == b'>' || esc == b'p' || esc == b'P' || esc == b'w' || esc == b'W' || (esc >= b'0' && esc <= b'9')) {
@@ -723,7 +749,7 @@ return (true, saw_nested);
 if b == b'\\' {
 if i + 1 < n {
 let nb: u8 = pattern.as_bytes()[(i + 1) as usize];
-if (nb >= b'1' && nb <= b'9') || nb == b'K' || nb == b'Z' || nb == b'Q' || nb == b'E' || nb == b'h' || nb == b'H' || nb == b'R' || nb == b'X' || nb == b'G' {
+if (nb >= b'1' && nb <= b'9') || nb == b'K' || nb == b'Z' || nb == b'Q' || nb == b'E' || nb == b'h' || nb == b'H' || nb == b'R' || nb == b'X' || nb == b'G' || nb == b'e' || nb == b'c' {
 return (true, saw_nested);
 }
 if explicit_pcre && (nb == b'v' || nb == b'V' || nb == b'<' || nb == b'>' || nb == b'p' || nb == b'P' || nb == b'w' || nb == b'W' || nb == b'b' || nb == b'B') {
@@ -745,6 +771,12 @@ if explicit_pcre && nb == b'0' && i + 2 < n {
 let d: u8 = pattern.as_bytes()[(i + 2) as usize];
 if d >= b'0' && d <= b'7' {
 return (true, saw_nested);
+}
+}
+if !flat && nb == b'b' && i + 2 < n && pattern.as_bytes()[(i + 2) as usize] == b'{' {
+if let Some((_, next)) = pat_named_word_bound(pattern, i + 2) {
+i = next;
+continue;
 }
 }
 i += 2;

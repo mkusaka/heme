@@ -3162,7 +3162,7 @@ fn a_cancellation_signal_on_a_waker_s_channel_is_drained_without_reporting_the_w
                     let mut out: Vec<PollEvent> = Vec::with_capacity(4);
                     // A zero-timeout probe drains a cancellation signal and reports nothing.
                     // A zero-timeout probe drains a cancellation signal and reports nothing.
-                    rt::rt::poll_cancel_wake(p.wake_cell);
+                    rt::sys::poll_cancel_wake(p.wake_cell);
                     assert_eq!(
                         match rt::sys::poll::wait(&mut p, &mut out, Some(0)) {
                             Ok(v) => v,
@@ -3174,7 +3174,7 @@ fn a_cancellation_signal_on_a_waker_s_channel_is_drained_without_reporting_the_w
                     // drained without cutting the wait short.
                     // Outside any scope a queued cancellation signal (one an earlier scope's wait left) is
                     // drained without cutting the wait short.
-                    rt::rt::poll_cancel_wake(p.wake_cell);
+                    rt::sys::poll_cancel_wake(p.wake_cell);
                     let t0: u64 = now_ns();
                     assert_eq!(
                         match rt::sys::poll::wait(&mut p, &mut out, Some(200000000)) {
@@ -3208,7 +3208,7 @@ fn a_cancellation_signal_on_a_waker_s_channel_is_drained_without_reporting_the_w
                     assert!(out[0].token == rt::sys::WAKE_TOKEN);
                     // A Waker wake that coincides with a cancellation is still reported, once.
                     // A Waker wake that coincides with a cancellation is still reported, once.
-                    rt::rt::poll_cancel_wake(p.wake_cell);
+                    rt::sys::poll_cancel_wake(p.wake_cell);
                     w.wake();
                     assert_eq!(
                         match rt::sys::poll::wait(&mut p, &mut out, Some(1000000000)) {
@@ -3228,7 +3228,7 @@ fn a_cancellation_signal_on_a_waker_s_channel_is_drained_without_reporting_the_w
                         },
                         1
                     );
-                    rt::rt::poll_cancel_wake(p.wake_cell);
+                    rt::sys::poll_cancel_wake(p.wake_cell);
                     assert_eq!(
                         match rt::sys::poll::wait(&mut p, &mut out, Some(50000000)) {
                             Ok(v) => v,
@@ -3838,6 +3838,7 @@ fn poll_wait_clears_out_before_validation_on_poll_test_and_poll_live() {
             }
             {
                 out.push(stale);
+                sp.timed_out_ns = Some(1);
                 let nosys: bool = match 'try_12: {
                     let _ = match rt::sys::win_poll_wait(&mut sp, &mut out, Some(0)) {
                         Ok(v) => v,
@@ -3851,6 +3852,7 @@ fn poll_wait_clears_out_before_validation_on_poll_test_and_poll_live() {
                     }
                 };
                 assert!(nosys && out.is_empty() && out.capacity() as u64 == cap0);
+                assert!(matches!(sp.timed_out_ns, None));
                 Ok(())
             }
         }

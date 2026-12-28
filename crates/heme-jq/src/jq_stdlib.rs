@@ -295,6 +295,69 @@ pub(crate) fn flatten_depth(input: &Value, arg: &Value) -> Result<f64, Fault> {
 }
 
 // ---------------------------------------------------------------- with_entries
+pub(crate) fn with_entries_value_assign(ast: &Ast, arg: NodeId) -> Option<(AssignOp, NodeId)> {
+    let Node::Assign { path, op, rhs } = &ast.nodes[arg.raw as usize] else {
+        return None;
+    };
+    let Node::Field {
+        name,
+        optional: false,
+    } = &ast.nodes[path.raw as usize]
+    else {
+        return None;
+    };
+    if name != "value" || multiple(&ast.flow, *rhs) {
+        return None;
+    }
+    // Match eval_assign_owned_into: only hoist pure atom RHS nodes (has_effects omits FreshLabel).
+    if !matches!(*op, AssignOp::Update)
+        && !matches!(
+            ast.nodes[rhs.raw as usize],
+            Node::Literal(_) | Node::Var(_) | Node::EnvVar { .. }
+        )
+    {
+        return None;
+    }
+    Some((*op, *rhs))
+}
+
+pub(crate) fn with_entries_push_mapped(
+    ast: &mut Ast,
+    acc: &mut ObjAccum,
+    depth_err: &mut Option<Fault>,
+    defer_err: &mut Option<Fault>,
+    scratch: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    let m = scratch.len() as u64;
+    if m == 0 {
+        return Ok(());
+    }
+    for j in 0..m {
+        let raw = std::mem::replace(&mut scratch[j as usize], Value::Null);
+        let entry = check_virtual_elem_depth(raw, 0, &mut ast.max_depth_ub, depth_err)?;
+        if matches!(depth_err, Some(_)) || matches!(defer_err, Some(_)) {
+            drop_value_iter(entry);
+            continue;
+        }
+        let res: Option<Fault> = match 'try_11: {
+            match push_from_entry(acc, &entry) {
+                Ok(v) => v,
+                Err(e) => break 'try_11 Err(e),
+            };
+            Ok(None)
+        } {
+            Ok(v) => v,
+            Err(err) => Some(err.clone()),
+        };
+        drop_value_iter(entry);
+        if let Some(err) = &res {
+            *defer_err = Some(err.clone());
+        }
+    }
+    scratch.truncate(0);
+    Ok(())
+}
+
 /// `with_entries(f)` is `to_entries | map(f) | from_entries`: every entry `f` makes is joined
 /// into one object by the same rules `from_entries` follows.
 pub(crate) fn with_entries_into(
@@ -303,10 +366,159 @@ pub(crate) fn with_entries_into(
     input: &Value,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
+    if !ast.effects
+        && ast.max_depth_ub + 2 <= MAX_TREE_DEPTH
+        && let Value::Object(obj) = input
+    {
+        if let Some((op, rhs)) = with_entries_value_assign(ast, arg) {
+            let n = obj.keys.len() as u64;
+            if n == 0 {
+                out.push_grown(object_of(Vec::new(), Vec::new()));
+                return Ok(());
+            }
+            let mut scratch = Vec::new();
+            let end_12__: rt::Flow<
+                std::convert::Infallible,
+                _,
+                std::convert::Infallible,
+                std::convert::Infallible,
+            > = 'defer_12: {
+                let rv: Value = if matches!(op, AssignOp::Update) {
+                    Value::Null
+                } else {
+                    match eval_into(ast, rhs, &Value::Null, &mut scratch) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_12 rt::Flow::Return(Err(e)),
+                    };
+                    scratch.pop().expect("pop of an empty buffer")
+                };
+                let mut rv_scope = Scoped::new(rv, drop_value_iter);
+                let rv = &mut *rv_scope;
+                let mut ks = Vec::new();
+                let mut vs = Vec::new();
+                buf_reserve(&mut ks, n);
+                buf_reserve(&mut vs, n);
+                let end_13__: rt::Flow<
+                    std::convert::Infallible,
+                    _,
+                    std::convert::Infallible,
+                    std::convert::Infallible,
+                > = 'defer_13: {
+                    let mut depth_err: Option<Fault> = None;
+                    for i in 0..n {
+                        let nv: Value = if matches!(op, AssignOp::Update) {
+                            match eval_into(ast, rhs, &obj.values[i as usize], &mut scratch) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
+                            };
+                            if scratch.is_empty() {
+                                Value::Null
+                            } else {
+                                scratch.pop().expect("pop of an empty buffer")
+                            }
+                        } else if matches!(op, AssignOp::Set) {
+                            clone_value(rv)
+                        } else if matches!(op, AssignOp::Alt) {
+                            let cur = &obj.values[i as usize];
+                            if truthy(cur) {
+                                clone_value(cur)
+                            } else {
+                                clone_value(rv)
+                            }
+                        } else {
+                            match binary(assign_binop(op), &obj.values[i as usize], rv) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
+                            }
+                        };
+                        let checked = match check_virtual_elem_depth(
+                            nv,
+                            1,
+                            &mut ast.max_depth_ub,
+                            &mut depth_err,
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
+                        };
+                        ks.push_grown(obj.keys[i as usize].clone());
+                        vs.push_grown(checked);
+                    }
+                    if let Some(err) = &depth_err {
+                        break 'defer_13 rt::Flow::Return(Err(err.clone()));
+                    }
+                    let done_vs = std::mem::replace(&mut vs, Vec::new());
+                    out.push_grown(object_of_parts(ks, done_vs, rt::clone_vec(&obj.index)));
+                    break 'defer_13 rt::Flow::Return(Ok(()));
+                };
+                drain_buf_iter(&mut vs);
+                match end_13__ {
+                    rt::Flow::Return(v) => break 'defer_12 rt::Flow::Return(v),
+                }
+            };
+            drain_buf_iter(&mut scratch);
+            match end_12__ {
+                rt::Flow::Return(v) => return v,
+            }
+        }
+        let n = obj.keys.len() as u64;
+        let mut acc = ObjAccum::new();
+        buf_reserve(&mut acc.keys, n);
+        buf_reserve(&mut acc.values, n);
+        let mut scratch = Vec::new();
+        let end_15__: rt::Flow<
+            std::convert::Infallible,
+            _,
+            std::convert::Infallible,
+            std::convert::Infallible,
+        > = 'defer_15: {
+            let mut depth_err: Option<Fault> = None;
+            let mut defer_err: Option<Fault> = None;
+            for i in 0..n {
+                let e = entry_obj(
+                    Value::Str(obj.keys[i as usize].clone()),
+                    clone_value(&obj.values[i as usize]),
+                );
+                if let Err(err) = 'try_17: {
+                    match eval_owned_into(ast, arg, e, &mut scratch) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_17 Err(e),
+                    };
+                    match with_entries_push_mapped(
+                        ast,
+                        &mut acc,
+                        &mut depth_err,
+                        &mut defer_err,
+                        &mut scratch,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_17 Err(e),
+                    }
+                    Ok(())
+                } {
+                    drop_value_iter(std::mem::replace(&mut acc, ObjAccum::new()).into_value());
+                    break 'defer_15 rt::Flow::Return(Err(err));
+                }
+            }
+            if let Some(err) = &depth_err {
+                drop_value_iter(acc.into_value());
+                break 'defer_15 rt::Flow::Return(Err(err.clone()));
+            }
+            if let Some(err) = &defer_err {
+                drop_value_iter(acc.into_value());
+                break 'defer_15 rt::Flow::Return(Err(err.clone()));
+            }
+            out.push_grown(acc.into_value());
+            break 'defer_15 rt::Flow::Return(Ok(()));
+        };
+        drain_buf_iter(&mut scratch);
+        match end_15__ {
+            rt::Flow::Return(v) => return v,
+        }
+    }
     let mut encoded = Vec::new();
     entries_into(ast, input, &mut encoded)?;
     let mut mapped = Vec::new();
-    let end_10__ = 'defer_10: {
+    let end_18__ = 'defer_18: {
         match map_by_owned_into(
             ast,
             arg,
@@ -314,12 +526,12 @@ pub(crate) fn with_entries_into(
             &mut mapped,
         ) {
             Ok(v) => v,
-            Err(e) => break 'defer_10 Err(e),
+            Err(e) => break 'defer_18 Err(e),
         };
         from_entries_into(&mapped[0], out)
     };
     drain_buf_iter(&mut mapped);
-    end_10__
+    end_18__
 }
 
 // ---------------------------------------------------------------- type selectors
@@ -475,18 +687,18 @@ pub(crate) fn join_index_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let mut indexes: Vec<Value> = Vec::new();
-    let end_14__ = {
+    let end_22__ = {
         let mut held = eval_held(ast, a, input, &mut indexes);
-        let end_15__ = 'defer_15: {
+        let end_23__ = 'defer_23: {
             // jq evaluates the index filter first: an index stream with no value makes the whole call
             // empty, so `5 | JOIN(empty; .id)` never iterates `5`.
             if !indexes.is_empty() {
                 let mut rows = Vec::new();
-                let end_16__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_16: {
+                let end_24__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_24: {
                     rt::Flow::Value({
                         match iterate_into(input, false, 0, &mut rows) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_16 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
                         };
                         for i in 0..indexes.len() as u64 {
                             let mut pairs: Vec<Value> = Vec::new();
@@ -499,29 +711,29 @@ pub(crate) fn join_index_into(
                                     &mut pairs,
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_16 rt::Flow::Return(Err(e)),
+                                    Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
                                 };
                             }
                             out.push_grown(match guard_container_depth(ast, list_of(pairs), 1) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_16 rt::Flow::Return(Err(e)),
+                                Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
                             });
                         }
                     })
                 };
                 drain_buf_iter(&mut rows);
-                match end_16__ {
+                match end_24__ {
                     rt::Flow::Value(()) => {}
-                    rt::Flow::Return(v) => break 'defer_15 v,
+                    rt::Flow::Return(v) => break 'defer_23 v,
                 }
             }
             raise_held(ast, &mut held)
         };
         drop_held_fault(&mut held);
-        end_15__
+        end_23__
     };
     drain_buf_iter(&mut indexes);
-    end_14__
+    end_22__
 }
 
 /// The three- and four-argument `JOIN` outside a pipe: [[join_stream_limited]] into `out`.
@@ -538,12 +750,12 @@ pub(crate) fn join_stream_into(
     *out = Vec::new();
     let mut sink = sink_buf(taken);
     let failed: Option<Fault> = {
-        let _layer_20 = DiscardStdio::provide();
+        let _layer_28 = DiscardStdio::provide();
 
-        match 'try_19: {
+        match 'try_27: {
             match join_stream_limited(ast, a, b, c, d, input, &no_conts(), 0, None, &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_19 Err(e),
+                Err(e) => break 'try_27 Err(e),
             };
             Ok(None)
         } {
@@ -613,7 +825,7 @@ pub(crate) fn skip_count(
     }
     let slot = ast.counters.len() as u64;
     ast.counters.push_grown(0);
-    let end_23__ = {
+    let end_31__ = {
         let inner = conts_prefix(
             Cont {
                 id: expr,
@@ -626,7 +838,7 @@ pub(crate) fn skip_count(
         eval_stage_limited(ast, expr, &inner, 0, v, stop, sink)
     };
     ast.counters.truncate(slot as usize);
-    end_23__
+    end_31__
 }
 
 /// `skip(n; f)` streamed: drops the first `n` outputs of `f` without materializing them and forwards
@@ -664,12 +876,12 @@ pub(crate) fn skip_by_into(
     *out = Vec::new();
     let mut sink = sink_buf(taken);
     let failed: Option<Fault> = {
-        let _layer_26 = DiscardStdio::provide();
+        let _layer_34 = DiscardStdio::provide();
 
-        match 'try_25: {
+        match 'try_33: {
             match skip_by_limited(ast, count, expr, input, &empty, 0, None, &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_25 Err(e),
+                Err(e) => break 'try_33 Err(e),
             };
             Ok(None)
         } {

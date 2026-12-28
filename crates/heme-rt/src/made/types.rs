@@ -1421,6 +1421,7 @@ impl std::fmt::Display for IoError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IoKind {
     NotFound,
+    /// Permission denied (`EACCES`).
     Denied,
     Exists,
     NotDir,
@@ -1434,6 +1435,8 @@ pub enum IoKind {
     UnexpectedEof,
     /// Nothing was ready and the descriptor or lock asked not to wait; retry once it is.
     WouldBlock,
+    /// Operation not permitted (`EPERM`), distinct from `Denied` (`EACCES`).
+    NotPermitted,
 }
 
 rt::shown_piece!(IoKind);
@@ -2343,6 +2346,33 @@ impl std::fmt::Display for RusageDelta {
     }
 }
 
+// std/tasks.blood
+#[derive(Debug)]
+pub struct ScopeFrame {
+    pub on_exit: ScopeExit,
+    /// The mask word it was opened under in a native `defer`, else `0`. The shield begins once `hub` is
+    /// on the unwind list and ends before `hub` leaves it, so a trap that skips the exit still ends it.
+    pub outer_mask: u64,
+    pub parent_cancel_addr: u64,
+    pub max_concurrency: Option<u64>,
+    /// `live` counts every child not yet reaped: at most max_concurrency of the owner's forks run at
+    /// once, an owner fork past it parks until one ends, and a scope's exit waits for them all
+    /// ([[det_scope_exit]]), so no child or reaper outlives the frame whose cells it writes.
+    pub cancel_cell: ScopeCell,
+    pub task_seq: ScopeCell,
+    pub rng_cell: ScopeCell,
+    pub live: ScopeCell,
+    /// The fiber (thread natively) that entered the scope: the one fiber that may wait for a slot
+    /// ([[det_take_slot]]) and the one that exits it, so no fork is ever waiting while the scope exits.
+    pub owner: u64,
+    /// The scope's node on its thread's open-scope list ([[std.rt.pool_scope_link]]), linked at its
+    /// first tracked (`TLS_EXPORT_DEPTH != 0`) pool fork: `SCOPE_UNLINKED` until then.
+    pub node: ScopeNode,
+    /// Stack-inline waker hub and thread-pinning marker (`!Portable && !Shareable`, `0 B` heap).
+    pub hub: CancelHubSlot,
+    pub _pin: Pinned,
+}
+
 // std/crypto/sha1.blood
 /// A running FIPS 180-4 SHA-1 digest keeping native 32-bit chaining words and a 64-byte partial
 /// block. Legacy formats only: SHA-1 is broken for collision resistance; use [[Sha256]] for
@@ -2461,7 +2491,9 @@ pub struct SigpipeGuard {
 // std/sim/fs.blood
 /// The two tiers: `live` is what reads see and `disk` what a crash keeps. `ino` and `disk_ino`
 /// name the file id each path reaches in each tier; `synced` holds each id's last flushed bytes,
-/// so a name that lands later lands with what its file had flushed.
+/// so a name that lands later lands with what its file had flushed. Construct with `sim_fs` and
+/// mutate through `sim_fs_run`, `sim_fs_crash`, or `sim_fs_crash_from` so `dirty_sync` stays
+/// aligned with `files_by_id`, `synced`, and `disk.files`.
 #[derive(Clone, Debug)]
 pub struct SimFs {
     pub live: MemTree,
@@ -2482,6 +2514,7 @@ pub struct SimFs {
     pub fds: Vec<Option<SimFd>>,
     pub free_fds: Vec<u64>,
     pub diverged_inodes: Set<u64>,
+    pub dirty_sync: Map<u64, SimSyncDirty>,
     pub has_unlinked_open: bool,
     pub ranges: Vec<SimRangeLock>,
     pub next_id: u64,
@@ -2949,6 +2982,14 @@ impl std::fmt::Display for Surrogates {
 pub enum SyncMode {
     Ordered,
     Stable,
+}
+
+// std/tasks.blood
+/// Sealed outcome-box handle: only `std.tasks` constructs a `TaskCell`, so no caller outside
+/// `std.tasks` can forge a raw heap address into `Tasks.join`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskCell {
+    pub addr: u64,
 }
 
 // std/test/temp_dir.blood
@@ -4233,33 +4274,6 @@ impl std::fmt::Display for AbbaSlot {
     }
 }
 
-// std/btree/btree.blood
-/// One endpoint of an ordered range query on [[std.BTreeMap]] or [[std.BTreeSet]].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Bound<T> {
-    /// No limit on this side of the range.
-    Unbounded,
-    /// Includes the endpoint key `value`.
-    Included(T),
-    /// Excludes the endpoint key `value`.
-    Excluded(T),
-}
-impl<T: rt::Hash> rt::Hash for Bound<T> {
-    fn hash(&self) -> u64 {
-        match self {
-            Bound::Unbounded => (0xcbf2_9ce4_8422_2325u64 ^ 0).wrapping_mul(0x0000_0100_0000_01b3),
-            Bound::Included(v0) => ((0xcbf2_9ce4_8422_2325u64 ^ 1)
-                .wrapping_mul(0x0000_0100_0000_01b3)
-                ^ rt::Hash::hash(v0))
-            .wrapping_mul(0x0000_0100_0000_01b3),
-            Bound::Excluded(v0) => ((0xcbf2_9ce4_8422_2325u64 ^ 2)
-                .wrapping_mul(0x0000_0100_0000_01b3)
-                ^ rt::Hash::hash(v0))
-            .wrapping_mul(0x0000_0100_0000_01b3),
-        }
-    }
-}
-
 // std/sim/fs.blood
 /// What one [[std.sim.sim_fs_cut_sweep]] learned: how many mutating edges the baseline run
 /// produced, how many crash checks ran (`CUT_CRASH_SEEDS * (1 + 2 * edges)` for a passing
@@ -4575,10 +4589,11 @@ pub struct Poller {
     pub win_cursor: u64,
     /// Whether the last kernel wait was cut short by a signal (`EINTR` / `WSAEINTR`).
     pub interrupted: bool,
-    /// Total nanoseconds of finite kernel-wait slices (or a Windows empty-set sleep) in the last
-    /// `Poll.Live.wait` that timed out in the OS, retained only when the wait finishes cleanly with
-    /// no events. Suppressed wakes and closed sockets add no credit; `.None` when no slice timed
-    /// out or the wait ended with events, `EINTR`, an error, or a cancelled blocking wait.
+    /// Total nanoseconds of finite kernel-wait slices (or a Windows empty-set sleep) and completed
+    /// bounded stalled-clock naps in the last `Poll.Live.wait`, clamped to a finite `timeout_ns`
+    /// and retained only when the wait finishes cleanly with no events. Suppressed wakes and closed
+    /// sockets add no credit; `.None` when no slice or nap completed or the wait ended with events,
+    /// `EINTR`, an error, or a cancelled blocking wait.
     pub timed_out_ns: Option<u64>,
 }
 
@@ -4762,6 +4777,40 @@ pub struct WinReadPipeChild {
     pub pending_err: u32,
 }
 
+// std/tasks.blood
+#[derive(Debug)]
+pub struct CancelHubSlot {
+    pub inner: CancelHub,
+}
+
+// std/tasks.blood
+/// A scope frame's seq/PRNG/live word. `@interior_mut`: every fiber in the scope writes it through
+/// the atomic intrinsics below, so a `read` parameter of the frame is emitted mutable, never
+/// `ptr noalias readonly`.
+#[derive(Clone, Debug)]
+pub struct ScopeCell {
+    pub cell: u64,
+}
+
+// std/tasks.blood
+#[derive(Clone, Copy, Debug)]
+pub enum ScopeExit {
+    Cancel,
+    /// A parallel dispatch joins without cancelling at submission's end. Its
+    /// subtree still inherits caller cancellation and can be woken on a trap.
+    Drain,
+}
+
+// std/tasks.blood
+/// `{ prev, cancel cell, live cell }`, written only through its address; `@interior_mut` so a
+/// `read` parameter of one is never emitted `readonly`.
+#[derive(Clone, Debug)]
+pub struct ScopeNode {
+    pub prev: ScopeCell,
+    pub cancel_at: u64,
+    pub live_at: u64,
+}
+
 // std/sim/fs.blood
 /// One volatile write-order barrier recorded by `SyncAs(_, Ordered)` when `ordered_volatile` is
 /// enabled: the global monotonic epoch, the live namespace snapshot at the barrier (upper bound if
@@ -4793,6 +4842,19 @@ pub struct SimRangeLock {
     pub start: u64,
     pub len: u64,
     pub exclusive: bool,
+}
+
+// std/sim/fs.blood
+/// Byte span where `files_by_id[id]` may differ from `synced[id]` and every durable alias of
+/// `id` in `disk.files`. Inodes absent from `SimFs.dirty_sync` copy in full on the next sync.
+#[derive(Clone, Copy, Debug)]
+pub enum SimSyncDirty {
+    /// `synced[id]` and every durable alias match `files_by_id[id]` in length and bytes.
+    Clean,
+    /// Same length as `files_by_id[id]`; only `lo..hi` may differ (`lo <= hi <= len`).
+    Range { lo: u64, hi: u64 },
+    /// Prefix `0..lo` matches (`lo <= min(synced, live)`); `lo..` and length may differ.
+    From(u64),
 }
 
 // std/cli/spec.blood
@@ -4834,16 +4896,6 @@ pub struct Cmd {
     pub aliases: Vec<Str>,
     /// Omitted from `-h` and `--help`, shown by `--help-all` and `man` (`@cli.Command(hidden: true)`).
     pub hidden: bool,
-}
-
-// std/json/parse.blood
-/// How scanners report a valid RFC 8259 token prefix interrupted by end of input.
-#[derive(Clone, Copy, Debug)]
-pub enum TruncMode {
-    /// Treat both malformed and incomplete tokens as invalid (public `std.json.lex` contract).
-    Raw,
-    /// Distinguish valid truncated prefixes from malformed input for value/key error reporting.
-    AsEnd,
 }
 
 // std/json/dom.blood
@@ -5018,6 +5070,16 @@ pub enum EscapeOutcome {
 }
 
 // std/json/parse.blood
+/// How scanners report a valid RFC 8259 token prefix interrupted by end of input.
+#[derive(Clone, Copy, Debug)]
+pub enum TruncMode {
+    /// Treat both malformed and incomplete tokens as invalid (public `std.json.lex` contract).
+    Raw,
+    /// Distinguish valid truncated prefixes from malformed input for value/key error reporting.
+    AsEnd,
+}
+
+// std/json/parse.blood
 /// Outcome of scanning one JSON string or number token.
 #[derive(Clone, Copy, Debug)]
 pub enum ScanOutcome {
@@ -5054,14 +5116,6 @@ pub struct OsNames {
     pub dll_prefix: &'static str,
     pub dll_suffix: &'static str,
     pub null_device: &'static str,
-}
-
-// std/sys/fs/stat.blood
-/// How `read_dir_bulk_raw` classifies `DT_UNKNOWN` (`0`) dirents.
-#[derive(Clone, Copy, Debug)]
-pub enum UnknownEntry {
-    StatFd,
-    Defer,
 }
 
 // std/path.blood
@@ -5243,6 +5297,13 @@ pub struct WaitSigInfo {
     pub tail: [u64; 12],
 }
 
+// std/sys/process/linux_chdir.blood
+#[derive(Clone, Copy, Debug)]
+pub enum SpawnCwdMode {
+    PosixSpawn,
+    LinuxFork,
+}
+
 // std/sys/poll.blood
 /// Which readiness a registration asks for: `std.sys.Interest.of(.Readable).with(.Edge)`.
 ///
@@ -5373,6 +5434,7 @@ pub struct WinChild {
     pub spent: bool,
     pub grouped: bool,
     pub process_exited: bool,
+    pub exit_pending: bool,
     pub reaped: bool,
     pub exit: Exit,
 }
@@ -5385,6 +5447,34 @@ pub struct WinWritePipe {
     pub block: u64,
     pub cap: u64,
     pub in_flight: bool,
+}
+
+// std/tasks.blood
+/// Inline cancellation waker hub embedded in `ScopeFrame` (`0 B` heap).
+/// Lock hierarchy is strictly top-down (`parent_hub.lock -> child_hub.lock`), and waiter link/unlink
+/// acquires only its own `hub.lock`. `sibling_next` / `sibling_prev` doubly link it on its parent's
+/// `children`, so a retiring scope unlinks in O(1).
+#[derive(Debug)]
+pub struct CancelHub {
+    pub lock: ScopeCell32,
+    pub owner: ScopeCell,
+    pub linked: ScopeCell32,
+    pub fired: ScopeCell32,
+    pub cancel_at: ScopeCell,
+    pub parent_hub_addr: u64,
+    pub sibling_next: ScopeCell,
+    pub sibling_prev: ScopeCell,
+    pub children: ScopeCell,
+    pub waiters: ScopeCell,
+    /// Separate head for cooperative continuation waiters so they never mix with stack-intrusive
+    /// `CancelWaitCore` nodes on `waiters` or require pointer tagging.
+    pub coop_waiters: ScopeCell,
+    pub recovery: ScopeNode,
+    pub saved_cell: ScopeCell,
+    pub saved_hub: ScopeCell,
+    pub saved_mask: ScopeCell,
+    pub meta: ScopeMeta,
+    pub _pin: Pinned,
 }
 
 // std/cli/spec.blood
@@ -5437,6 +5527,14 @@ pub enum MemTreeCopyStage {
 #[repr(transparent)]
 pub struct EnvKeyPtr {
     pub addr: u64,
+}
+
+// std/sys/fs/stat.blood
+/// How `read_dir_bulk_raw` classifies `DT_UNKNOWN` (`0`) dirents.
+#[derive(Clone, Copy, Debug)]
+pub enum UnknownEntry {
+    StatFd,
+    Defer,
 }
 
 // std/sort.blood
@@ -5512,15 +5610,6 @@ pub struct EpollEntry {
     pub words: [u32; 4],
 }
 
-// std/sys/fs/tree.blood
-/// Classification of a removal path without touching disk.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RemovePathKind {
-    Valid,
-    Empty,
-    Invalid,
-}
-
 // std/sys/process.blood
 /// One child in a `run_batch` window: its place in the batch's answer, the child, and what it
 /// has written to its captured streams so far.
@@ -5542,23 +5631,24 @@ pub enum StepResult {
 }
 
 // std/sys/process/linux_chdir.blood
-#[derive(Clone, Debug)]
-pub struct ForkChildPlan {
-    pub err_read: i32,
-    pub err_write: i32,
-    pub in_fd: i32,
-    pub out_fd: i32,
-    pub err_fd: i32,
-    pub cwd_addr: u64,
-    pub argv_addr: u64,
-    pub envp_addr: u64,
-    pub cand_addr: u64,
-    pub cand_count: u64,
-    pub search_path: bool,
-    pub setsid: bool,
-    pub setpgid: bool,
-    pub sigdef_bits: u64,
-    pub final_mask: SigSet,
+#[derive(Clone, Copy, Debug)]
+pub enum ForkStderr {
+    Separate,
+    MergeStdout,
+}
+
+// std/sys/poll/backend.blood
+/// Re-wait and cancellation policy for [[system_wait_loop]].
+#[derive(Clone, Copy, Debug)]
+pub enum PollMode {
+    /// Outside any task scope with no wake channel: slice only while a pool rescue slice is active;
+    /// once it drops to `0`, finish with one direct [[system_wait]].
+    Plain,
+    /// Outside any task scope with a wake channel: re-wait after a drained stale cancellation
+    /// signal, a suppressed concurrently closed socket, or a capped or early kernel timeout.
+    Unscoped,
+    /// Inside a live task scope: cap each kernel wait at `slice_ns` and stop once no longer live.
+    Live(u64),
 }
 
 // std/sys/poll.blood
@@ -5582,6 +5672,29 @@ pub struct WinReadPipe {
     pub closed_eof: bool,
 }
 
+// std/tasks.blood
+#[derive(Clone, Debug)]
+pub struct ScopeCell32 {
+    pub cell: u32,
+}
+
+// std/tasks.blood
+/// Stack-inline record registered on the pool page while a native scope is active (matches
+/// `std.rt.SMETA_*` offsets; `0 B` heap per scope).
+#[derive(Clone, Debug)]
+#[repr(C)]
+pub struct ScopeMeta {
+    pub next: ScopeCell,
+    pub live: ScopeCell,
+    pub cancel: ScopeCell,
+    pub hub: ScopeCell,
+    pub boxes: ScopeCell,
+    pub parent: ScopeCell,
+    pub flags: ScopeCell,
+    pub refs: ScopeCell,
+    pub depth: ScopeCell,
+}
+
 // std/json/parse.blood
 /// Whether a fractional-digit scan must consume at least one digit.
 #[derive(Clone, Copy, Debug)]
@@ -5603,6 +5716,15 @@ pub struct KeyTmpl {
     pub state: u8,
 }
 
+// std/sys/fs/tree.blood
+/// Classification of a removal path without touching disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovePathKind {
+    Valid,
+    Empty,
+    Invalid,
+}
+
 // std/sys/signals/sigpipe.blood
 /// Pure refcount state for `std.darwin_stdio_nosigpipe_enter` / `exit`, shared privately inside
 /// `std` so unit tests can exercise all transition paths on any OS without touching fd `1` or `2`.
@@ -5610,6 +5732,24 @@ pub struct KeyTmpl {
 pub struct StdioNosigpipeState {
     pub depth: u32,
     pub owned: bool,
+}
+
+// std/sort.blood
+/// Layout of the sorted `(key, index)` slots in `done_p`.
+#[derive(Clone, Copy, Debug)]
+pub enum SortPairWidth {
+    /// 8-byte slot holding `(key32 << 32) | idx32`.
+    P32,
+    /// 16-byte slot holding `key64` at `+0` and `idx32` at `+8`.
+    P64,
+}
+
+// std/bytes/ops.blood
+/// Byte order used by [[max_suffix]] when computing a critical factorization.
+#[derive(Clone, Copy, Debug)]
+pub enum SuffixOrder {
+    Asc,
+    Desc,
 }
 
 // std/json/parse.blood
@@ -5680,10 +5820,35 @@ pub enum ProcExitWaitState {
 }
 
 // std/sys/process/linux_chdir.blood
-#[derive(Clone, Copy, Debug)]
-#[repr(transparent)]
-pub struct ForkPtr {
-    pub addr: u64,
+#[derive(Clone, Debug)]
+pub struct ForkChildPlan {
+    pub err_read: i32,
+    pub err_write: i32,
+    pub in_fd: i32,
+    pub out_fd: i32,
+    pub err_fd: i32,
+    pub cwd_addr: u64,
+    pub argv_addr: u64,
+    pub envp_addr: u64,
+    pub cand_addr: u64,
+    pub cand_count: u64,
+    pub search_path: bool,
+    pub setsid: bool,
+    pub setpgid: bool,
+    pub sigdef_bits: u64,
+    pub final_mask: SigSet,
+}
+
+// std/sys/process/linux_chdir.blood
+#[derive(Debug)]
+pub struct LinuxForkFds {
+    pub null_in: i32,
+    pub null_out: i32,
+    pub null_err: i32,
+    pub error_pipe: PipePair,
+    pub in_fd: i32,
+    pub out_fd: i32,
+    pub err_fd: i32,
 }
 
 // std/os/poll.blood
@@ -5710,6 +5875,17 @@ pub struct KeventBatch64 {
 #[repr(C)]
 pub struct EpollEvents512 {
     pub words: [u32; 2048],
+}
+
+// std/sys/poll/backend.blood
+/// Remaining deadline and OS-timed sleep credit for one `Poll.Live` re-wait loop. `inner` is
+/// `.None` for an unbounded wait (skipping clock reads and stalled-clock naps even during pool
+/// rescue slicing). `served` sums genuine OS kernel timeouts and completed bounded stalled-clock
+/// naps so outer callers such as `wait_any` do not multiply inner naps on a frozen clock.
+#[derive(Clone, Copy, Debug)]
+pub struct PollBudget {
+    pub inner: Option<WaitBudget>,
+    pub served: Option<u64>,
 }
 
 // std/sys/poll.blood
@@ -5767,12 +5943,9 @@ pub enum ProcExitStep {
 
 // std/sys/process/linux_chdir.blood
 #[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct ForkErrnoBuf {
-    pub b0: u8,
-    pub b1: u8,
-    pub b2: u8,
-    pub b3: u8,
+#[repr(transparent)]
+pub struct ForkPtr {
+    pub addr: u64,
 }
 
 // std/os/poll.blood
@@ -5781,6 +5954,27 @@ pub struct ForkErrnoBuf {
 #[repr(C)]
 pub struct EventFdBuf {
     pub value: u64,
+}
+
+// std/rt/futex.blood
+/// What is left of one native timed wait. `last_now` is the latest time already charged: the
+/// last clock reading, plus any sleep charged while the clock stood still, so a coarse clock that
+/// ticks later never charges the same sleep twice.
+#[derive(Clone, Copy, Debug)]
+pub struct WaitBudget {
+    pub rem: u64,
+    pub last_now: u64,
+    pub stalled_retries: u32,
+}
+
+// std/sys/process/linux_chdir.blood
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct ForkErrnoBuf {
+    pub b0: u8,
+    pub b1: u8,
+    pub b2: u8,
+    pub b3: u8,
 }
 
 // std/arena_tests.blood
@@ -7307,15 +7501,6 @@ pub struct Lock {
 // std/sys/fs/lock_tests.blood
 #[derive(Clone, Copy, Debug)]
 #[cfg(test)]
-pub enum LockFault {
-    PassThrough,
-    ContendTimes(u64),
-    Fail(IoKind),
-}
-
-// std/sys/fs/lock_tests.blood
-#[derive(Clone, Copy, Debug)]
-#[cfg(test)]
 pub enum StatFault {
     PassThrough,
     Kind(FileKind),
@@ -7448,6 +7633,7 @@ pub struct IoChild {
     pub err_bytes: Vec<u8>,
     pub win: WinPipeChild,
     pub sigpipe: Option<SigpipeGuard>,
+    pub exit_waiter: ProcExitWaitState,
 }
 
 // std/sys/process/capture.blood
@@ -7655,6 +7841,13 @@ pub struct CopyTrap {
     pub at: u64,
     pub from: u64,
     pub count: u64,
+}
+
+// std/vec_tests.blood
+#[derive(Clone, Debug)]
+#[cfg(test)]
+pub struct SliceWrap {
+    pub v: Vec<u8>,
 }
 
 // std/vec/try_push_tests.blood
@@ -7968,14 +8161,12 @@ pub enum Utf16Pack {
 }
 
 // std/sys/fs/lock_tests.blood
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 #[cfg(test)]
-pub struct Calls {
-    pub now_ns: u64,
-    pub now_calls: u64,
-    pub sleeps: Vec<i64>,
-    pub jump_after_now: Option<u64>,
-    pub jump_on_sleep: Option<u64>,
+pub enum LockFault {
+    PassThrough,
+    ContendTimes(u64),
+    Fail(IoKind),
 }
 
 // std/sys/fs/lock_tests.blood
@@ -8073,6 +8264,7 @@ pub struct NetConsts {
     pub af_inet6: i32,
     pub sol_socket: i32,
     pub so_reuseaddr: i32,
+    pub so_broadcast: i32,
     pub so_error: i32,
     pub so_sndbuf: i32,
     pub so_rcvbuf: i32,

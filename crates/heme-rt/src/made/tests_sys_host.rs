@@ -693,8 +693,19 @@ fn std_sys_shell_command_for_builds_bin_sh_on_posix_and_cmd_exe_d_s_c_on_windows
 
             let pcmd: Command = rt::sys::shell_command_for(p, "echo \"hi world\"");
             assert_eq!(&*pcmd.program, "/bin/sh");
-            assert!(pcmd.args == vec![Str::lit("-c"), Str::lit("echo \"hi world\"")]);
+            assert!(
+                pcmd.args
+                    == vec![
+                        Str::lit("-c"),
+                        Str::lit("--"),
+                        Str::lit("echo \"hi world\"")
+                    ]
+            );
             assert!(matches!(pcmd.raw_win_args, None));
+            assert!(
+                rt::sys::shell_command_for(p, "-x").args
+                    == vec![Str::lit("-c"), Str::lit("--"), Str::lit("-x")]
+            );
             // Windows default fallback without ComSpec/SystemRoot.
             // Windows default fallback without ComSpec/SystemRoot.
             let wdef: Command = rt::sys::shell_command_for(w, "echo \"hi world\"");
@@ -747,6 +758,25 @@ fn std_sys_shell_command_for_builds_bin_sh_on_posix_and_cmd_exe_d_s_c_on_windows
             );
             Ok(())
         }
+    });
+}
+
+// std/sys_host_tests.blood
+#[test]
+#[cfg(test)]
+fn std_sys_shell_command_runs_a_posix_script_starting_with_a_dash() {
+    rt::testing::check(|| {
+        let _layer_1 = rt::sys::SystemEnv::provide();
+        let _layer_2 = rt::sys::SystemProcess::provide();
+
+        let mut dash_cmd = rt::sys::shell_command("-x");
+        dash_cmd.env = Some(vec![Str::lit("PATH=/nonexistent")]);
+        let dash_out = rt::sys::run_bytes(&dash_cmd, 0)?;
+        assert!(matches!(dash_out.status, Exit::Code(127)));
+        let ok_out = rt::sys::run_bytes(&rt::sys::shell_command("echo hi"), 0)?;
+        assert!(matches!(ok_out.status, Exit::Code(0)));
+        assert_eq!(&*rt::sys::decode_utf8_lossy(&ok_out.stdout), "hi\n");
+        Ok(())
     });
 }
 

@@ -24,54 +24,35 @@ fn sh_with(tail: &str, trace: &str) -> Output {
         .unwrap()
 }
 
+/// As Blood does since v0.0.25: `/dev/null` stands in the place of a closed stream.
 #[test]
-fn closed_standard_streams_are_errors() {
-    assert_eq!(sh("in <&-").stderr, b"<stdin>:Other(9)\n");
-    assert_eq!(sh("out >&-").stderr, b"<stdout>:Other(9)\n");
+fn closed_standard_streams_are_dev_null() {
+    assert_eq!(sh("in <&-").stderr, b"0\n");
     assert_eq!(sh("in </dev/null").stderr, b"0\n");
-    // Nothing that was opened in the place of a closed stream takes the output.
-    assert_eq!(sh("out <&- >&-").stderr, b"<stdout>:Other(9)\n");
-    assert!(sh("out 2>&-").status.success());
+    for tail in ["out >&-", "out <&- >&-", "out 2>&-", "out <&- >&- 2>&-"] {
+        let out = sh(tail);
+        assert!(out.status.success(), "{tail}");
+        let said: &[u8] = if tail.contains("2>&-") { b"" } else { b"1\n" };
+        assert_eq!(out.stderr, said, "{tail}");
+    }
 }
 
-/// The name of a closed stream is no way around that. An empty answer would make a failure look like a success.
+/// The input is only readable, and an output is only writable: `/dev/fd/N` of macOS asks for the rights of the descriptor. On
+/// Linux the name leads to `/dev/null`, which is opened anew.
 #[test]
-fn a_closed_stream_cannot_be_read_by_its_name() {
-    for tail in [
-        "read /dev/stdin <&-",
-        "read /dev/fd/0 <&-",
-        "read /dev/stdout >&-",
-        "read /dev/fd/1 >&-",
-        "read /dev/fd/1 <&- >&-",
-        "read /dev/stderr 2>&-",
-        "read /dev/fd/2 2>&-",
-        "read /dev/fd/2 >&- 2>&-",
-        "read /dev/fd/2 <&- 2>&-",
-        "read /dev/fd/1 <&- >&- 2>&-",
-        "read /dev/fd/2 <&- >&- 2>&-",
+fn the_name_of_a_closed_stream_is_dev_null_too() {
+    let opened_anew = cfg!(target_os = "linux");
+    for (tail, ok) in [
+        ("read /dev/fd/0 <&-", true),
+        ("read /dev/fd/1 >&-", opened_anew),
+        ("read /dev/fd/1 <&- >&-", opened_anew),
+        ("read /dev/fd/2 2>&-", opened_anew),
+        ("read /dev/fd/2 <&- >&- 2>&-", opened_anew),
     ] {
-        assert_eq!(sh(tail).status.code(), Some(4), "{tail}");
+        let want = if ok { 0 } else { 4 };
+        assert_eq!(sh(tail).status.code(), Some(want), "{tail}");
     }
     assert_eq!(sh("read /dev/fd/0 </dev/null").status.code(), Some(0));
-}
-
-/// It is not there for a program that lists directories or writes files either. What stands in its place must not be found: a
-/// search of `/dev/fd/2` would otherwise go through the whole file system.
-#[test]
-fn a_closed_output_has_no_name_that_can_be_used() {
-    for name in ["/dev/fd/1", "/dev/stdout"] {
-        for closed in [">&-", "<&- >&-", ">&- 2>&-", "<&- >&- 2>&-"] {
-            let tail = format!("use {name} {closed}");
-            assert_eq!(sh(&tail).status.code(), Some(4), "{tail}");
-        }
-    }
-    for name in ["/dev/fd/2", "/dev/stderr"] {
-        for closed in ["2>&-", "<&- 2>&-", ">&- 2>&-", "<&- >&- 2>&-"] {
-            let tail = format!("use {name} {closed}");
-            assert_eq!(sh(&tail).status.code(), Some(4), "{tail}");
-        }
-    }
-    assert_eq!(sh("use / </dev/null").status.code(), Some(5));
 }
 
 /// A file that the program opens does not take the number of a closed output, and so not the output.

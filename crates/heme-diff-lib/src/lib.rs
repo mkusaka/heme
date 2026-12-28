@@ -108,6 +108,10 @@ mod patch;
 #[allow(non_snake_case)]
 #[path = "tests/merge3.rs"]
 mod tests_merge3;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/merge3_slide.rs"]
+mod tests_merge3_slide;
 #[allow(unused_imports)]
 pub use patch::*;
 #[path = "render.rs"]

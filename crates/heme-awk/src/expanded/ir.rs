@@ -1,7 +1,7 @@
 //! `apps/bawk2/expanded/ir.blood`.
 use crate::*;
 
-// Defined in apps/bawk2/ir.blood:25 as
+// Defined in apps/bawk2/ir.blood:26 as
 //     @derive(Copy, std.Eq, std.Show, BytecodeTag)
 //     pub enum Op {
 //         // Moves & constants (10)
@@ -231,7 +231,7 @@ _ => None,
 }
 }
 
-// Defined in apps/bawk2/ir.blood:156 as
+// Defined in apps/bawk2/ir.blood:157 as
 //     @derive(Copy, std.Eq, std.Show, BytecodeTag)
 //     pub enum NumOp {
 //         AddI,

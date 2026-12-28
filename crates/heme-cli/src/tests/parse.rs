@@ -5816,3 +5816,92 @@ fn an_id_past_the_u32_capacity_traps_instead_of_wrapping() {
         Ok(())
     });
 }
+
+#[test]
+fn count_hits_clears_negated_count_flags_without_allocating_on_indexed_and_unindexed_matches() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("tool"), Str::new());
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("v"),
+                    long: Str::new(),
+                    aliases: Vec::new(),
+                },
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--quiet")],
+                    prescan: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let m = matches(
+            s.clone(),
+            &vec![Str::lit("-vv"), Str::lit("--quiet"), Str::lit("-v")],
+        )?;
+        let b0 = heap_allocs();
+        let c0 = count_hits(&m, ROOT_CMD, "verbose");
+        let a0 = heap_allocs() - b0;
+        assert_eq!(c0, 1);
+        assert_eq!(a0, 0);
+        let hits0 = prescan(&s, &[Str::lit("-vv"), Str::lit("--quiet")]);
+        assert_eq!(hits0.len() as u64, 3);
+        assert!(matches!(hits0[0].text, None));
+        assert!(!hits0[0].reset);
+        assert!(hits0[2].text == Some(Str::lit("false")));
+        assert!(hits0[2].reset);
+        let raw0 = Matches {
+            spec: s.clone(),
+            hits: hits0,
+            path: vec![0],
+            index: HitIndex {
+                start: Vec::new(),
+                order: Vec::new(),
+            },
+            env_vals: Vec::new(),
+        };
+        let b1 = heap_allocs();
+        let c1 = count_hits(&raw0, ROOT_CMD, "verbose");
+        let a1 = heap_allocs() - b1;
+        assert_eq!(c1, 0);
+        assert_eq!(a1, 0);
+        let hits1 = prescan(&s, &[Str::lit("-vv"), Str::lit("--quiet"), Str::lit("-v")]);
+        let raw1 = Matches {
+            spec: s,
+            hits: hits1,
+            path: vec![0],
+            index: HitIndex {
+                start: Vec::new(),
+                order: Vec::new(),
+            },
+            env_vals: Vec::new(),
+        };
+        let b2 = heap_allocs();
+        let c2 = count_hits(&raw1, ROOT_CMD, "verbose");
+        let a2 = heap_allocs() - b2;
+        assert_eq!(c2, 1);
+        assert_eq!(a2, 0);
+        Ok(())
+    });
+}

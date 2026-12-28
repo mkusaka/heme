@@ -305,7 +305,7 @@ at
 }
 
 #[inline]
-pub(crate) fn flush_buf<P: Pending, S: FieldSink>(p: &mut P, sink: &mut S, data: &[u8], o: Options, scratch: &mut [u8], overflow: &mut Bytes) {
+pub(crate) fn flush_buf<P: Pending, S: FieldSink>(p: &mut P, sink: &mut S, data: &[u8], o: Options, unesc: Unescape, scratch: &mut [u8], overflow: &mut Bytes) {
 let n = Pending::len(p);
 if n == 0 {
 return;
@@ -318,7 +318,7 @@ emit_raw(sink, data, o, sp.start, sp.end, Quoting::Plain);
 } else {
 for i in 0..n {
 let sp = p.span(i);
-emit_quoted(sink, data, o, sp.start, sp.end, sp.quoting, scratch, overflow);
+emit_quoted(sink, data, o, sp.start, sp.end, sp.quoting, unesc, scratch, overflow);
 }
 }
 Pending::clear(p);
@@ -326,24 +326,24 @@ Pending::clear(p);
 
 /// Pick line tracking once per pass. Direct scans never allocate a pending row.
 #[inline]
-pub(crate) fn scan_direct<S: FieldSink, B: BatchSpan>(data: &[u8], sink: &mut S, plan: &mut ScanPlan, o: Options, ubuf: &mut UnescBuf, batch: &B) -> Result<PrefixResult, Error> {
+pub(crate) fn scan_direct<S: FieldSink, B: BatchSpan>(data: &[u8], sink: &mut S, plan: &mut ScanPlan, o: Options, unesc: Unescape, ubuf: &mut UnescBuf, batch: &B) -> Result<PrefixResult, Error> {
 let mut pending = NoopSink {  };
 if o.track_lines {
-scan_core(data, sink, plan, o, ubuf, &EagerLinePolicy {  }, batch, &mut pending)
+scan_core(data, sink, plan, o, unesc, ubuf, &EagerLinePolicy {  }, batch, &mut pending)
 } else {
-scan_core(data, sink, plan, o, ubuf, &LazyLinePolicy {  }, batch, &mut pending)
+scan_core(data, sink, plan, o, unesc, ubuf, &LazyLinePolicy {  }, batch, &mut pending)
 }
 }
 
 /// A borrowed prefix can end in the middle of any field. Stream positions
 /// are always absolute, including when the caller opts out of row lines.
-pub(crate) fn scan_stream<S: FieldSink>(data: &[u8], sink: &mut S, line: u64, base_offset: u64, o: Options, ubuf: &mut UnescBuf, pending: &mut StreamState, eof: bool) -> Result<PrefixResult, Error> {
+pub(crate) fn scan_stream<S: FieldSink>(data: &[u8], sink: &mut S, line: u64, base_offset: u64, o: Options, unesc: Unescape, ubuf: &mut UnescBuf, pending: &mut StreamState, eof: bool) -> Result<PrefixResult, Error> {
 let mut plan = scan_plan(line, base_offset);
 if eof {
 let mut direct = NoopSink {  };
-scan_core(data, sink, &mut plan, o, ubuf, &EagerLinePolicy {  }, &AllRows {  }, &mut direct)
+scan_core(data, sink, &mut plan, o, unesc, ubuf, &EagerLinePolicy {  }, &AllRows {  }, &mut direct)
 } else {
-scan_core(data, sink, &mut plan, o, ubuf, &EagerLinePolicy {  }, &AllRows {  }, pending)
+scan_core(data, sink, &mut plan, o, unesc, ubuf, &EagerLinePolicy {  }, &AllRows {  }, pending)
 }
 }
 

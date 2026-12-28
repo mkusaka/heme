@@ -1,6 +1,9 @@
 layer std.sys.Clock.Live
+layer std.sys.Env.Empty
+layer std.sys.Env.Fixed
 layer std.sys.Env.Overlay
 layer std.sys.Env.Test
+layer std.sys.MemFs
 layer std.sys.Process.Test
 layer std.sys.Signals.Live
 layer std.sys.Signals.Test
@@ -83,28 +86,64 @@ std.sys.Env.Test.set
 std.sys.Env.Test.unset
 std.sys.Env.var
 std.sys.Env.var_bytes
-std.sys.EnvMap.empty_in
-std.sys.EnvMap.entries_bytes
 std.sys.EnvMap.from_in
-std.sys.EnvMap.get
-std.sys.EnvMap.get_bytes
 std.sys.EnvPatch.new
 std.sys.EnvPatch.set
+std.sys.Fs.allow_native_child_mutations
+std.sys.Fs.close
 std.sys.Fs.close_quiet
+std.sys.Fs.copy_file_with
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
 std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
+std.sys.Fs.list
+std.sys.Fs.list_lossless
+std.sys.Fs.lock
 std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
 std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.native_fd
+std.sys.Fs.native_watch_token
 std.sys.Fs.open
+std.sys.Fs.open_mode_os
 std.sys.Fs.open_os
+std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
 std.sys.Fs.read_some
+std.sys.Fs.read_some_max
 std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
 std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
+std.sys.Fs.size
+std.sys.Fs.stat
 std.sys.Fs.stat_fd
 std.sys.Fs.stat_follow_os
 std.sys.Fs.stat_os
+std.sys.Fs.symlink
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
+std.sys.Fs.truncate
 std.sys.Fs.write
+std.sys.Fs.write_all
+std.sys.Fs.write_at
 std.sys.Fs.write_atomic
 std.sys.Fs.write_atomic_os
+std.sys.Fs.write_os
 std.sys.PipeChild.abort
 std.sys.PipeChild.close_exit
 std.sys.PipeChild.pid
@@ -179,16 +218,19 @@ type CStr
 type CmdId
 type ColorMode
 type Command
+type CopyOptions
 type DarwinSigaction
 type Decoded
+type DirEntry
+type DirListing
 type EnvCase
-type EnvEntryBytes
-type EnvMap
 type EnvPatch
 type Errno
 type Exit
 type Fd
 type FileKind
+type FileTime
+type FlockMode
 type Header
 type HelpLevel
 type IoError
@@ -197,6 +239,8 @@ type Kind
 type LinuxSigaction
 type Malformed
 type Matches
+type NativeFileFd
+type NativeWatchToken
 type Nonzero
 type NotFound
 type OpenHow
@@ -211,6 +255,7 @@ type RawCommand
 type RawOperand
 type ReadMap
 type Result
+type SharedReadMap
 type SigSet
 type Signal
 type SignalWatcher
@@ -220,7 +265,9 @@ type Spec
 type Stat
 type StdinMode
 type Stream
+type SyncMode
 type TempDir
+type Timestamp
 type Usage
 type ValueError
 type Vec

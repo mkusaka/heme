@@ -837,12 +837,7 @@ pub(crate) fn combine_value(
         } => {
             let res = set_path_value(&ast.binds[slot as usize], left, &ast.binds[rhs as usize])?;
             // SAFETY: nothing here changes `binds`.
-            observe_setpath_depth(
-                ast,
-                unsafe { rt::held(&ast.binds[slot as usize]) },
-                left,
-                unsafe { rt::held(&ast.binds[rhs as usize]) },
-            );
+            observe_setpath_depth(ast, left, unsafe { rt::held(&ast.binds[rhs as usize]) });
             Ok(res)
         }
         Node::Call2 { op, .. } => math_value(op, left, &ast.binds[rhs as usize]),

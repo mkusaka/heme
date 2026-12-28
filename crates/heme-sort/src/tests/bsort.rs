@@ -2902,8 +2902,16 @@ let other = match td.join("other.txt") { Ok(v) => v, Err(e) => break 'defer_219 
 match rt::sys::write_text(&same, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
 match rt::sys::write_text(&other, "c\nd\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
 let empty_paths: Vec<OsPath> = Vec::new();
-assert!(!io_same_id((1, 0), (1, 0)));
-assert!(io_same_id((1, 42), (1, 42)));
+let ts0 = Timestamp { ns: 0 };
+let zero_dir = Stat { kind: FileKind::Dir, len: 0, modified: ts0, inode: 0, dev: 1, inode_hi: 0, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 };
+let zero_file = Stat { kind: FileKind::File, len: 0, modified: ts0, inode: 0, dev: 1, inode_hi: 0, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 };
+let id42 = Stat { kind: FileKind::File, len: 0, modified: ts0, inode: 42, dev: 1, inode_hi: 0, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 };
+assert!(!io_stats_may_alias(zero_dir, zero_dir));
+assert!(io_stats_may_alias(zero_file, zero_file));
+assert!(io_stats_may_alias(id42, id42));
+assert!(!io_stats_may_alias(id42, Stat { dev: 2, ..id42 }));
+assert!(!io_stats_may_alias(Stat { inode_hi: 1, ..id42 }, Stat { inode_hi: 2, ..id42 }));
+assert!(io_stats_may_alias(Stat { inode_hi: 7, ..zero_file }, Stat { inode_hi: 7, ..zero_file }));
 assert!(io_output_overlaps_inputs_os(&os_path(&same), &vec![os_path(&same)]));
 assert!(!io_output_overlaps_inputs_os(&os_path(&same), &vec![os_path(&other)]));
 assert!(!io_output_overlaps_inputs_os(&os_path(&same), &empty_paths));
@@ -3127,7 +3135,8 @@ let staged = match td.join("staged.tmp") { Ok(v) => v, Err(e) => break 'defer_24
 let target = match td.join("target.txt") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
 match rt::sys::write_text(&staged, "a\nb\n") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
 match rt::sys::write_text(&target, "orig\n") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-let orig_ino = (match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).inode;
+let orig_id = (match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).file_id();
+assert!(matches!(orig_id, Some(_)));
 rt::sys::signals::Test::inject(Signal::Int);
 assert!((match {
 let end_249__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_249: {
@@ -3143,7 +3152,7 @@ rt::Flow::Fail(e) => Err(e),
 }
 } { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Int, Err(fault) => break 'defer_244 Err(fault.into()), }));
 assert!(!(match rt::sys::fs::exists(&staged) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }));
-assert_eq!((match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).inode, orig_ino);
+assert!((match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).file_id() == orig_id);
 assert_eq!(&*(match rt::sys::fs::read_text(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }), "orig\n");
 Ok(())
 };
@@ -3243,19 +3252,19 @@ Ok(())
 fn mapped_passthrough_handles_sparse_and_oversized_z_records_and_declines_before_touching_output() {
 rt::testing::check(|| {
 {
-let _layer_267 = rt::sys::SystemFs::provide();
-let _layer_268 = rt::sys::SystemEnv::provide();
-let _layer_269 = rt::sys::SystemStdio::provide();
-let _layer_270 = rt::sys::SystemProcess::provide();
-let _layer_271 = rt::sys::signals::Live::provide();
-let _layer_272 = FallbackDarwinHostMem::provide();
+let _layer_268 = rt::sys::SystemFs::provide();
+let _layer_269 = rt::sys::SystemEnv::provide();
+let _layer_270 = rt::sys::SystemStdio::provide();
+let _layer_271 = rt::sys::SystemProcess::provide();
+let _layer_272 = rt::sys::signals::Live::provide();
+let _layer_273 = FallbackDarwinHostMem::provide();
 
 let td = rt::TempDir::with_prefix("bsort-map")?;
 let end_265__ = 'defer_265: {
 let input = match td.join("input") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 let output = match td.join("output") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 let opts = match parse_args(&vec![Str::lit("-z"), Str::lit("-o"), output.clone(), input.clone()]) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-let limits = RunLimits { work: 1024, per_line: 32, workers: 1, delim: 0 };
+let limits = RunLimits { work: 1024, per_line: 32, delim: 0 };
 let payload = rt::text::repeat("middle\n", 300);
 match rt::sys::write_text(&input, &rt::text(&[&"z\0", &payload, &"\0a"])) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 assert!((match main_mapped(&opts, limits) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
@@ -3290,9 +3299,28 @@ rt::push_byte(&mut body, b'a');
 match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 match rt::sys::write_text(&f_out, "untouched\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 let opts_two = match cli_parse_args("hsort", &vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-o"), f_out.clone(), f_in.clone()], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-assert!(!(match main_mapped(&opts_two, ext_limits(&opts_two, eng_effective_workers(&opts_two))) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
+assert!(!(match main_mapped(&opts_two, ext_limits(&opts_two)) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
 let untouched = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 assert!(eq_bytes(&untouched, "untouched\n"));
+// Tiny -S with small --batch-size keeps work >= per_line + 1 (no u64 underflow in main_mapped).
+let lim_cases: Vec<(Str, Str, u64, u64)> = vec![(Str::lit("--batch-size=2"), Str::lit("--parallel=1"), 48, 49), (Str::lit("--batch-size=4"), Str::lit("--parallel=8"), 128, 129), (Str::lit("--batch-size=7"), Str::lit("--parallel=8"), 128, 129), (Str::lit("--batch-size=8"), Str::lit("--parallel=8"), 128, 158)];
+for (batch_flag, par_flag, want_per_line, want_work) in lim_cases.iter() {
+let lo = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), rt::owned(&batch_flag), rt::owned(&par_flag)], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let got_lim = ext_limits(&lo);
+assert!(got_lim.per_line == *want_per_line && got_lim.work == *want_work);
+}
+let mut opts_huge = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), Str::lit("--parallel=8")], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+opts_huge.batch_size = u64::MAX;
+assert_eq!(ext_limits(&opts_huge).work, EXT_MAX_CHUNK);
+let opts_tiny = match cli_parse_args("hsort", &vec![Str::lit("-z"), Str::lit("-S"), Str::lit("1b"), Str::lit("--batch-size=4"), Str::lit("--parallel=8"), Str::lit("-o"), f_out.clone(), f_in.clone()], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+assert!(!(match main_mapped(&opts_tiny, ext_limits(&opts_tiny)) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
+assert!(!(match main_mapped(&opts_tiny, RunLimits { work: 30, per_line: 128, delim: 0 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
+assert!(eq_bytes(&match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }, "untouched\n"));
+assert_eq!(exec_words(&vec![Str::lit("-z"), Str::lit("-S"), Str::lit("1b"), Str::lit("--batch-size=4"), Str::lit("--parallel=8"), Str::lit("-T"), td.path(), Str::lit("-o"), f_out.clone(), f_in.clone()]), 0);
+let got_tiny = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+assert!(got_tiny.len() as u64 == body_len + 3 && got_tiny[0] == b'a' && got_tiny[1] == 0);
+assert!(&(&got_tiny)[2..(body_len + 2) as usize] == &(&body)[..body_len as usize] && got_tiny[(body_len + 2) as usize] == 0);
+match rt::sys::write_text(&f_out, "untouched\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-T"), td.path(), Str::lit("-o"), f_out.clone(), f_in]), 0);
 let got3 = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 assert_eq!(got3.len() as u64, body_len + 3);
@@ -3312,13 +3340,13 @@ end_265__
 fn presorted_and_reversed_fast_paths_cover_1t_parallel_boundary_inversions_and_4_mib_reverse_emit() {
 rt::testing::check(|| {
 {
-let _layer_278 = rt::sys::SystemFs::provide();
-let _layer_279 = rt::sys::SystemEnv::provide();
-let _layer_280 = rt::sys::SystemProcess::provide();
+let _layer_279 = rt::sys::SystemFs::provide();
+let _layer_280 = rt::sys::SystemEnv::provide();
+let _layer_281 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-fast")?;
-let end_273__ = 'defer_273: {
-let fs = match td.join("rows") { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+let end_274__ = 'defer_274: {
+let fs = match td.join("rows") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let mut left = rt::text::repeat("000000000\n", 16_384);
 let right = rt::text::repeat("zzzzzzzzz\n", 16_383);
 let mut want_s = left.clone();
@@ -3326,16 +3354,16 @@ want_s.push_str("aaaaaaaa1\naaaaaaaa2\n");
 want_s.push_str(&right);
 left.push_str("aaaaaaaa2\naaaaaaaa1\n");
 left.push_str(&right);
-match rt::sys::write_text(&fs, &left) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match rt::sys::write_text(&fs, &left) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("--parallel=2"), fs.clone()], "", &want_s);
-match rt::sys::write_text(&fs, &want_s) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match rt::sys::write_text(&fs, &want_s) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("--parallel=2"), fs.clone()], "", &want_s);
 assert_cap_ok(&vec![Str::lit("--parallel=2"), Str::lit("-u"), fs], "", "000000000\naaaaaaaa1\naaaaaaaa2\nzzzzzzzzz\n");
 let asc = "00000001\n00000002\n00000003\n00000004";
 let desc = "00000004\n00000003\n00000002\n00000001";
-let o_plain = match parse_args(&Vec::new()) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-let o_rev = match parse_args(&vec![Str::lit("-r")]) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-let o_uniq = match parse_args(&vec![Str::lit("-u")]) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+let o_plain = match parse_args(&Vec::new()) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let o_rev = match parse_args(&vec![Str::lit("-r")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let o_uniq = match parse_args(&vec![Str::lit("-u")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let ba_b = *b"00000001\n00000002\n00000003\n00000004";
 let bd_b = *b"00000004\n00000003\n00000002\n00000001";
 assert!(matches!(rdx_sort(&ba_b, &o_plain, 1), SortedRun::Input));
@@ -3346,10 +3374,10 @@ assert!(matches!(rdx_sort(&ba_b, &o_rev, 1), SortedRun::Reversed(..)));
 assert!(matches!(rdx_sort(&bd_b, &o_rev, 1), SortedRun::Input));
 assert!(!matches!(rdx_sort(b"a\na\nb\n", &o_uniq, 1), SortedRun::Input));
 assert!(!matches!(rdx_sort(b"b\na\na\n", &o_uniq, 1), SortedRun::Reversed(..)));
-match assert_radix_str(asc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match assert_radix_str(desc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match assert_radix_str(asc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match assert_radix_str(desc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_radix_str(asc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_radix_str(desc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_radix_str(asc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_radix_str(desc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let suf5 = "_0123456789abcdef0123456789abcde";
 let big_asc = make_key_rows(30_000, "k_", 5, suf5, RowOrder::Asc, LineEnd::Bare);
 let big_desc = make_key_rows(30_000, "k_", 5, suf5, RowOrder::Desc, LineEnd::Final);
@@ -3358,24 +3386,25 @@ assert!(big_asc.len() as u64 >= MAIN_MMAP_MIN);
 assert!(matches!(rdx_sort(&big_asc, &o_plain, 4), SortedRun::Input));
 assert_reversed_workers(&rdx_sort(&big_desc, &o_plain, 1), 1);
 assert_reversed_workers(&rdx_sort(&big_desc, &o_plain, 4), 4);
-let f_asc = match td.join("asc") { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-let f_out = match td.join("out") { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-let f_in = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match write_raw(&f_asc, &big_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match assert_par_sort_eq(&f_in, &f_out, &big_desc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match assert_par_ok(&vec![Str::lit("--parallel=1"), Str::lit("-r"), Str::lit("-o"), f_out.clone(), f_asc.clone()], &f_out, &big_desc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-assert!(matches!(rdx_sort_bounded(&big_asc, &(match parse_args(&vec![Str::lit("-S"), Str::lit("64K")]) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) }), 4, 100), None));
-assert!(matches!(rdx_sort(b"only-one-line", &(match parse_args(&vec![Str::lit("-n")]) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) }), 4), SortedRun::Input));
+let f_asc = match td.join("asc") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let f_out = match td.join("out") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let f_in = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match write_raw(&f_asc, &big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &big_desc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_ok(&vec![Str::lit("--parallel=1"), Str::lit("-r"), Str::lit("-o"), f_out.clone(), f_asc.clone()], &f_out, &big_desc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+assert!(matches!(rdx_sort_bounded(&big_asc, &(match parse_args(&vec![Str::lit("-S"), Str::lit("64K")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }), 4, 100), None));
+assert!(matches!(rdx_sort(b"only-one-line", &(match parse_args(&vec![Str::lit("-n")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }), 4), SortedRun::Input));
 assert_cap_ok(&vec![Str::lit("--parallel=1"), Str::lit("-z")], "b\0a", "a\0b\0");
-let orig_ino = (match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) }).inode;
+let orig_id = (match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }).file_id();
+assert!(matches!(orig_id, Some(_)));
 {
-let link = match td.join("asc.link") { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+let link = match td.join("asc.link") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 assert!(run_tool("ln", &[Str::lit("-s"), f_asc.clone(), link.clone()]));
-match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), link, f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-assert_eq!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) }).inode, orig_ino);
+match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), link, f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+assert!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }).file_id() == orig_id);
 }
-match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), f_asc.clone(), f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-assert_eq!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) }).inode, orig_ino);
+match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), f_asc.clone(), f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+assert!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }).file_id() == orig_id);
 let cuts = rdx_split(&want_big_asc, b'\n', 4, 39);
 let cut_row = assert_four_cuts(&cuts);
 let lo = (cut_row - 1) * 40;
@@ -3402,12 +3431,12 @@ assert!(matches!(rdx_sort(&desc_dup, &o_plain, 4), SortedRun::Reversed(..)));
 for &d in [&asc_dup[..], &desc_dup[..]].iter() {
 assert!(matches!(rdx_sort(d, &o_uniq, 4), SortedRun::Indexed(..)));
 }
-match assert_par_sort_eq(&f_in, &f_out, &asc_inv, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &asc_inv, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let mut want_dup = Bytes::with_capacity(want_big_asc.len() - 40);
 rt::push_bytes(&mut want_dup, &want_big_asc[..ro as usize]);
 rt::push_bytes(&mut want_dup, &want_big_asc[(ro + 40) as usize..]);
-match write_raw(&f_in, &asc_dup) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
-match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-u"), Str::lit("-o"), f_out.clone(), f_in.clone()], &f_out, &want_dup) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match write_raw(&f_in, &asc_dup) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-u"), Str::lit("-o"), f_out.clone(), f_in.clone()], &f_out, &want_dup) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let mut span_ok = make_par_span(b'm', "z_0123456789abcdef0123456789abcdef01234\n");
 let scuts = rdx_split(&span_ok, b'\n', 4, 600_000);
 assert_eq!(scuts[0], 0);
@@ -3426,9 +3455,9 @@ let want4m = make_key_rows(120_000, "r_", 6, suf6, RowOrder::Asc, LineEnd::Final
 let mut desc4m = make_key_rows(120_000, "r_", 6, suf6, RowOrder::Desc, LineEnd::Bare);
 assert_eq!(desc4m.len() as u64, 4_799_999);
 assert_reversed_workers(&rdx_sort(&desc4m, &o_plain, 4), 4);
-match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 rt::push_byte(&mut desc4m, b'\n');
-match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let mut mix_in = Bytes::with_capacity(4_800_000);
 push_rep_line(b'd', 1_200_000, &mut mix_in);
 let mid_desc = make_key_rows(30_000, "c_", 5, suf5, RowOrder::Desc, LineEnd::Final);
@@ -3443,9 +3472,9 @@ push_rep_line(b'b', 1_200_000, &mut mix_want);
 let mid_asc = make_key_rows(30_000, "c_", 5, suf5, RowOrder::Asc, LineEnd::Final);
 rt::push_bytes(&mut mix_want, &mid_asc);
 push_rep_line(b'd', 1_200_000, &mut mix_want);
-match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 rt::push_byte(&mut mix_in, b'\n');
-match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 let mut huge_in = Bytes::with_capacity(4_400_010);
 let mut huge_want = Bytes::with_capacity(4_400_010);
 let pairs: [(u8, u8); 4] = [(b'd', b'a'), (b'c', b'b'), (b'b', b'c'), (b'a', b'd')];
@@ -3457,11 +3486,11 @@ rt::push_byte(&mut huge_in, b'\n');
 push_rep_line(pairs[i as usize].1, 1_100_000, &mut huge_want);
 }
 assert!(matches!(rdx_sort(&huge_in, &o_plain, 4), SortedRun::Reversed(..)));
-match assert_par_sort_eq(&f_in, &f_out, &huge_in, &huge_want) { Ok(v) => v, Err(e) => break 'defer_273 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &huge_in, &huge_want) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
 Ok(())
 };
 td.close_quiet();
-end_273__
+end_274__
 }
 });
 }
@@ -3470,19 +3499,19 @@ end_273__
 fn parallel_check_reports_earliest_disorder_line_across_stripes_and_parallel_search_finds_earliest_delimiter() {
 rt::testing::check(|| {
 {
-let _layer_283 = rt::sys::SystemFs::provide();
-let _layer_284 = rt::sys::SystemEnv::provide();
-let _layer_285 = rt::sys::SystemProcess::provide();
+let _layer_284 = rt::sys::SystemFs::provide();
+let _layer_285 = rt::sys::SystemEnv::provide();
+let _layer_286 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-parchk")?;
-let end_281__ = 'defer_281: {
+let end_282__ = 'defer_282: {
 let buf = make_key_rows(27_000, "k_", 5, "_0123456789abcdef0123456789abcde", RowOrder::Asc, LineEnd::Final);
 assert_eq!(buf.len() as u64, 1_080_000);
 assert!(buf.len() as u64 / (ENG_CHECK_PAR_MIN / 2) >= 4);
 let cuts = rdx_split(&buf, b'\n', 4, 39);
 let cut_row = assert_four_cuts(&cuts);
-let f_ok = match td.join("ok") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
-match write_raw(&f_ok, &buf) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+let f_ok = match td.join("ok") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
+match write_raw(&f_ok, &buf) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
 let empty_fl: [Str; 0] = [];
 let num_fl: [Str; 2] = [Str::lit("-t_"), Str::lit("-k2,2n")];
 assert_par_check_pair(&f_ok, &empty_fl, CheckExpect::Sorted, "");
@@ -3496,9 +3525,9 @@ assert!(bv[pos as usize] != b'9');
 }
 assert_eq!(bv[(cut_row * 40 + 2) as usize], b'0');
 assert_eq!(bv[(later_row * 40 + 2) as usize], b'0');
-match assert_mutated_check(&(match td.join("bad") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), bv, 5000 * 40 + 6, 18_000 * 40 + 6, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, ":5002:") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
-match assert_mutated_check(&(match td.join("bnd") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), bv, (cut_row - 1) * 40 + 2, later_row * 40 + 2, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, &want_tag) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
-match assert_mutated_check(&(match td.join("num") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), bv, cut_row * 40 + 2, later_row * 40 + 2, b' ', &num_fl, CheckExpect::Disorder, CheckExpect::Sorted, &want_tag) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_mutated_check(&(match td.join("bad") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) }), bv, 5000 * 40 + 6, 18_000 * 40 + 6, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, ":5002:") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
+match assert_mutated_check(&(match td.join("bnd") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) }), bv, (cut_row - 1) * 40 + 2, later_row * 40 + 2, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, &want_tag) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
+match assert_mutated_check(&(match td.join("num") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) }), bv, cut_row * 40 + 2, later_row * 40 + 2, b' ', &num_fl, CheckExpect::Disorder, CheckExpect::Sorted, &want_tag) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
 let mut sbuf: Vec<u8> = vec![b'x'; 5_000_000];
 assert_eq!(rdx_find_byte_par(&sbuf, 0, 4), 5_000_000);
 sbuf[4_999_999] = 0;
@@ -3511,7 +3540,7 @@ assert_eq!(rdx_find_byte_par(&sbuf, 0, 4), 123);
 Ok(())
 };
 td.close_quiet();
-end_281__
+end_282__
 }
 });
 }
@@ -3668,7 +3697,7 @@ let mut doc = Bytes::with_capacity(1024);
 let mut dup = Bytes::with_capacity(128);
 let mut opts = parse_args(&Vec::new())?;
 {
-let _layer_292 = rt::tasks::deterministic();
+let _layer_293 = rt::tasks::deterministic();
 
 for _ in 0u64..48 {
 opts.global = pick_valid_flags(&mut t);
@@ -3701,7 +3730,7 @@ let mut opts = parse_args(&Vec::new())?;
 let sep_pool: [u8; 4] = [0, b':', b',', b'\t'];
 let toks: [Str; 12] = [Str::lit("a"), Str::lit("A"), Str::lit("b"), Str::lit("02"), Str::lit("2"), Str::lit("10"), Str::lit("-1"), Str::lit("abcdefgh1"), Str::lit("abcdefgh2"), Str::lit("  x"), Str::lit("JAN"), Str::new()];
 {
-let _layer_298 = rt::tasks::deterministic();
+let _layer_299 = rt::tasks::deterministic();
 
 for _ in 0u64..48 {
 let sep_ch = sep_pool[t.pick(sep_pool.len() as u64) as usize];
@@ -3786,7 +3815,7 @@ let mut dup = Bytes::with_capacity(128);
 let mut opts = parse_args(&Vec::new())?;
 let mut disorders: u64 = 0;
 {
-let _layer_300 = rt::tasks::deterministic();
+let _layer_301 = rt::tasks::deterministic();
 
 for _ in 0u64..48 {
 opts.global = pick_valid_flags(&mut t);
@@ -3861,21 +3890,21 @@ fn run(seed: u64) -> TestResult {
 let mut t = Tape::fresh(seed);
 let modes: [SortMode; 4] = [SortMode::Byte, SortMode::Numeric, SortMode::Month, SortMode::Version];
 {
-let _layer_305 = rt::tasks::deterministic();
-let _layer_306 = rt::sys::SystemFs::provide();
-let _layer_307 = rt::sys::SystemEnv::provide();
+let _layer_306 = rt::tasks::deterministic();
+let _layer_307 = rt::sys::SystemFs::provide();
+let _layer_308 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("bsort-smerge")?;
-let end_301__ = 'defer_301: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_301 Err(e.into()) };
+let end_302__ = 'defer_302: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) };
 let mut paths: Vec<Str> = Vec::with_capacity(6);
 for i in 0u64..6 {
-paths.push(match td.join(&rt::text(&[&"c", &i])) { Ok(v) => v, Err(e) => break 'defer_301 Err(e.into()) });
+paths.push(match td.join(&rt::text(&[&"c", &i])) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) });
 }
 let mut chunk = Bytes::with_capacity(512);
 let mut combined = Bytes::with_capacity(2048);
 let mut dup = Bytes::with_capacity(128);
-let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_301 Err(e.into()) };
+let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) };
 opts.merge = true;
 for _ in 0u64..32 {
 opts.global = KeyFlags { mode: modes[t.pick(modes.len() as u64) as usize], reverse: t.bool(), ignore_case: false, ignore_blanks_start: false, ignore_blanks_end: false, dictionary: false, ignore_nonprinting: false, has_local_opts: false };
@@ -3899,18 +3928,18 @@ sv.len() as u64 - 1
 } else {
 sv.len() as u64
 };
-match write_raw(&paths[i as usize], &sv[..write_len as usize]) { Ok(v) => v, Err(e) => break 'defer_301 Err(e.into()) };
+match write_raw(&paths[i as usize], &sv[..write_len as usize]) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) };
 opts.files.push(os_path(&paths[i as usize]));
 }
-let merged = &(match capture_ext(ExtOp::MergeFiles, &opts) { Ok(v) => v, Err(e) => break 'defer_301 Err(e.into()) }).0;
+let merged = &(match capture_ext(ExtOp::MergeFiles, &opts) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) }).0;
 let want = radix_raw(&combined, &opts);
 assert!(merged == &want);
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_301 Err(e.into()) }).len() as u64, 0);
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) }).len() as u64, 0);
 }
 Ok(())
 };
 td.close_quiet();
-end_301__
+end_302__
 }
 }
 rt::testing::check(|| (0..8).try_for_each(run));
@@ -3923,17 +3952,17 @@ let mut t = Tape::fresh(seed);
 let modes: [SortMode; 4] = [SortMode::Byte, SortMode::Numeric, SortMode::Version, SortMode::Random];
 let bufs: [u64; 3] = [256, 512, 1024];
 {
-let _layer_310 = rt::tasks::deterministic();
-let _layer_311 = rt::sys::SystemFs::provide();
-let _layer_312 = rt::sys::SystemEnv::provide();
+let _layer_311 = rt::tasks::deterministic();
+let _layer_312 = rt::sys::SystemFs::provide();
+let _layer_313 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("bsort-sspill")?;
-let end_308__ = 'defer_308: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_308 Err(e.into()) };
-let in_p = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_308 Err(e.into()) };
+let end_309__ = 'defer_309: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
+let in_p = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
 let mut doc = Bytes::with_capacity(2048);
 let mut dup = Bytes::with_capacity(128);
-let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_308 Err(e.into()) };
+let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
 opts.files = vec![os_path(&in_p)];
 for _ in 0u64..32 {
 opts.global = KeyFlags { mode: modes[t.pick(modes.len() as u64) as usize], reverse: t.bool(), ignore_case: false, ignore_blanks_start: false, ignore_blanks_end: false, dictionary: false, ignore_nonprinting: false, has_local_opts: false };
@@ -3955,16 +3984,16 @@ LineEnd::Bare
 };
 doc.clear();
 push_rand_doc(opts.global.mode, types_delim(&opts), CheckAlphabet::Raw, count, end, &mut t, &mut dup, &mut doc);
-match write_raw(&in_p, &doc) { Ok(v) => v, Err(e) => break 'defer_308 Err(e.into()) };
-let spilled = &(match capture_ext(ExtOp::SortExternal, &opts) { Ok(v) => v, Err(e) => break 'defer_308 Err(e.into()) }).0;
+match write_raw(&in_p, &doc) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
+let spilled = &(match capture_ext(ExtOp::SortExternal, &opts) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) }).0;
 let want = radix_raw(&doc, &opts);
 assert!(spilled == &want);
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_308 Err(e.into()) }).len() as u64, 0);
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) }).len() as u64, 0);
 }
 Ok(())
 };
 td.close_quiet();
-end_308__
+end_309__
 }
 }
 rt::testing::check(|| (0..8).try_for_each(run));
@@ -4038,4 +4067,585 @@ assert_eq!(rdx_human_key(av, flags.ignore_case), rdx_human_key_slow(av, flags.ig
 Ok(())
 }
 rt::testing::check(|| (0..8).try_for_each(run));
+}
+
+pub struct OverrideFileIdFs {
+target_a: Str,
+lo_a: u64,
+hi_a: u64,
+lo_b: u64,
+hi_b: u64,
+stdin_kind: FileKind,
+}
+impl OverrideFileIdFs {
+pub fn provide(target_a: Str, lo_a: u64, hi_a: u64, lo_b: u64, hi_b: u64, stdin_kind: FileKind) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { target_a, lo_a, hi_a, lo_b, hi_b, stdin_kind });
+rt::sys::FS.provide(layer)
+}
+}
+impl rt::sys::Fs for OverrideFileIdFs {
+fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+rt::sys::fs::read(path)
+}
+/// Appends the whole file at `path` to `into`, so a caller reading many files reuses one
+/// buffer. A failure leaves the bytes and length of `into` as they were; its capacity may
+/// have grown.
+fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into(path, into)
+}
+fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+rt::sys::fs::read_text(path)
+}
+/// Replaces `path` with `bytes`. Under [[std.sys.SystemFs]], delegates to
+/// [[std.os.save_atomic]]: writes a sibling temporary file, flushes file data to stable
+/// storage (`fsync` or its platform equivalent), atomically renames it over `path`, and syncs
+/// the parent directory. On POSIX, replacing an existing regular file preserves its `0777`
+/// mode bits; creating a new file uses mode `0600` masked by `umask`.
+///
+/// [[std.sys.Fs.write_atomic]] also uses a sibling temporary file and atomic rename, but omits
+/// `fsync`, so use it for fast atomic replacement when power-loss durability is not required.
+/// [[std.sys.Fs.open]] (or [[std.sys.Fs.open_mode_os]]) with [[std.sys.Fs.write_all]] streams
+/// directly without temporary files or `fsync`. Use [[std.sys.Fs.write_durable]] for explicit
+/// [[std.os.SyncMode]] control.
+fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write(path, bytes)
+}
+/// What `dir` holds, without `.`, `..` or names that aren't UTF-8. [[std.sys.SystemFs]] sorts it
+/// by name.
+fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+rt::sys::fs::list(dir)
+}
+/// Lists `dir` as [[std.sys.Fs.list]] does, plus the raw bytes of any entry name that is not
+/// valid UTF-8 (`invalid`). UTF-8-only virtual layers inherit empty `invalid` via `list`.
+fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+rt::sys::fs::list_lossless(dir)
+}
+/// Metadata for `path` itself, the entry a symbolic link is rather than its target (`lstat`):
+/// a link answers `kind = FileKind.Symlink`, so a caller tells the two apart. [[std.sys.Fs.lstat]]
+/// spells the same guarantee for code where the `lstat` answer is the point.
+fn stat(&self, path: &str) -> Result<Stat, IoError> {
+rt::sys::fs::stat(path)
+}
+fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+let _ = fd;
+Ok(Stat { kind: self.stdin_kind, len: 0, modified: Timestamp { ns: 0 }, inode: self.lo_b, inode_hi: self.hi_b, dev: 9, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 })
+}
+fn remove(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove(path)
+}
+fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+rt::sys::fs::rename(from, to)
+}
+/// Creates `path` atomically with permission bits `mode` (masked by umask; e.g. `0o700` = `448`
+/// for private scratch directories). In-memory/simulated layers ignore POSIX mode bits.
+fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode(path, mode)
+}
+fn read_link(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::read_link(path)
+}
+/// Resolves `path` against the working directory, expanding symbolic links and folding `.`
+/// and `..`. Missing trailing components stay folded after their resolved prefix; an empty
+/// path or a missing component before `..` fails `NotFound`, a non-directory parent
+/// (including before `..`) fails `NotDir`, and a symlink cycle fails `ELOOP`. If the path
+/// or a link in its final component ends in a separator or a `.` component, resolving
+/// an existing non-directory fails `NotDir`.
+fn resolve(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::resolve(path)
+}
+/// Whether anything stands at `path` (`lstat`, so a dangling symlink counts). A missing
+/// entry, or a parent that is no directory, answers `false`; any other failure fails.
+fn exists(&self, path: &str) -> Result<bool, IoError> {
+rt::sys::fs::exists(path)
+}
+/// Makes the directory `path` and every missing one above it, like `mkdir -p`. A directory
+/// or symlink already standing at a step is fine; anything else in the way fails `Exists`.
+fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(path)
+}
+/// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
+/// symlink and never following it. A `path` that is already gone is done, not a failure.
+/// When removing an entry inside a directory fails, `IoError.path` names that entry.
+fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove_tree(path)
+}
+/// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+/// descriptor is close-on-exec, and `close` is the only way to give it back.
+fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+rt::sys::fs::open(path, how)
+}
+/// Reads once from `fd` onto the end of `into` (`std.bytes.Bytes.read_from_fd`): how many
+/// bytes landed, `0` at end of file.
+fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_some(fd, into)
+}
+/// Writes all of `bytes` to `fd`.
+fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+rt::sys::fs::write_all(fd, bytes)
+}
+/// Flushes `fd`'s written bytes as `how` asks (`std.os.sync_as`).
+fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+rt::sys::fs::sync(fd, how)
+}
+/// Takes the advisory lock `how` names on `fd`, or releases it (`Unlock`). A whole-file lock
+/// request replaces the previous whole-file mode for the same open file description; repeating
+/// a held mode does not stack another lock. Conversion between shared and exclusive need not be
+/// atomic: on Linux and Windows the previous lock may be released before the new mode is
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
+/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
+/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
+/// test a whole-file lock without waiting, open the file again and lock that descriptor with
+/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+rt::sys::fs::lock(fd, how)
+}
+/// The size in bytes of the file open as `fd` (`fstat`).
+fn size(&self, fd: Fd) -> Result<u64, IoError> {
+rt::sys::fs::size(fd)
+}
+/// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+/// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+/// fewer than `len` only at end of file. A failure leaves `into` as it was.
+fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_at(fd, at, len, into)
+}
+/// Writes all of `bytes` to the file open as `fd` starting at file offset `at` (`pwrite`, so
+/// the descriptor's own offset is neither read nor moved), returning `bytes.len` once all bytes
+/// have landed. Rejects `at > MAX_FILE_LEN`, `at + bytes.len > MAX_FILE_LEN`, `OpenHow.Append`
+/// (`Invalid` / `EINVAL`), and read-only descriptors (`io_of(EBADF)`).
+fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+rt::sys::fs::write_at(fd, at, bytes)
+}
+/// Cuts or extends the file open as `fd` to exactly `len` bytes (`ftruncate`); an
+/// extension reads back as zeros.
+fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+rt::sys::fs::truncate(fd, len)
+}
+/// Returns `(pid, nonce)` to seed exclusive sibling temp filenames beside `leaf` in
+/// [[std.sys.Fs.write_atomic]]: real `(getpid, temp_nonce)` on host filesystems and
+/// deterministic `(0, 0)` on virtual or simulated filesystems.
+fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+rt::sys::fs::temp_seed(leaf)
+}
+/// Copies the regular file at `from` to `to` under `opts`, answering the bytes copied.
+/// Never follows symlinks at either end, rejects self-copy/hardlinks, and publishes atomically.
+fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+rt::sys::fs::copy_file_with(from, to, opts)
+}
+/// Opaque [[std.sys.NativeFileFd]] witness carrying a non-owning borrow of `fd` when it names
+/// a real OS descriptor handled by [[std.sys.SystemFs]] (`Some`), or `None` for virtual,
+/// in-memory or simulated layers whose descriptors are not kernel file descriptors.
+fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+rt::sys::fs::native_fd(fd)
+}
+/// Whether the caller may create, write, rename and remove entries directly beneath
+/// this directory and its pinned subdirectories using native descriptor-relative calls.
+/// A reopened directory must match the still-open `dir` by file identity. Forwarding
+/// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+rt::sys::fs::allow_native_child_mutations(_dir)
+}
+/// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
+/// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
+/// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
+/// `std.sys.Fs` turns them off; only [[std.sys.SystemFs]] returns `Some`.
+fn native_watch_token(&self) -> Option<NativeWatchToken> {
+rt::sys::fs::native_watch_token()
+}
+fn close(&self, fd: Fd) -> Result<(), IoError> {
+rt::sys::fs::close(fd)
+}
+/// Opens lossless `OsPath` `path` as `how` asks with explicit POSIX permission bits `mode`
+/// when creating a new file (ignored on virtual/in-memory layers).
+fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+rt::sys::fs::open_mode_os(path, how, mode)
+}
+/// Appends the whole file at lossless `OsPath` `path` to `into`.
+fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into_os(path, into)
+}
+/// Durably writes `bytes` to lossless `OsPath` `path` (`save_atomic`).
+fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write_os(path, bytes)
+}
+/// Metadata for lossless `OsPath` `path` itself without following a final symbolic link (`lstat`).
+fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_os(path)
+}
+fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+let st = rt::sys::fs::stat_follow_os(path)?;
+if !matches!(st.kind, FileKind::File) {
+return Ok(st);
+}
+if path.view_of() == &self.target_a.as_bytes().to_vec() {
+Ok(Stat { dev: 9, inode: self.lo_a, inode_hi: self.hi_a, ..st })
+} else {
+Ok(Stat { dev: 9, inode: self.lo_b, inode_hi: self.hi_b, ..st })
+}
+}
+/// Whether anything stands at lossless `OsPath` `path` (`lstat`, so a dangling symlink counts).
+fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+rt::sys::fs::exists_os(path)
+}
+/// Removes the file, symlink, or empty directory at lossless `OsPath` `path`.
+fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::remove_os(path)
+}
+/// Atomically renames lossless `OsPath` `from` over `to`.
+fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::rename_os(from, to)
+}
+/// Hard-links lossless `OsPath` `from` to `to`, failing `Exists` if `to` already exists.
+fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::link_os(from, to)
+}
+/// Creates a symbolic link at `link` pointing to `target` (`symlinkat(2)` on POSIX). Fails
+/// `ENOSYS` on Windows, WASM, and virtual layers unless overridden (implemented by
+/// [[std.sys.MemFs]] and [[std.sys.SimFs]]).
+fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+rt::sys::fs::symlink(_target, link)
+}
+/// Creates directory at lossless `OsPath` `path` with permission bits `mode`.
+fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode_os(path, mode)
+}
+/// Flushes directory metadata at lossless `OsPath` `dir` (`""` means working directory `"."`).
+fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::sync_dir_os(dir)
+}
+/// Maps regular file at lossless `OsPath` `path` read-only as a linear `std.ReadMap`.
+fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_os(path)
+}
+/// Maps the regular file already open as `fd` read-only over that descriptor, without
+/// re-resolving any path (no TOCTOU): `SystemFs` maps it directly with one `fstat`, while
+/// `MemFs`/`SimFs` answer an owned point-in-time snapshot of the open descriptor's bytes.
+fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_fd(fd)
+}
+/// Maps the shared-memory regular file already open as `fd` read-only as an aliasing-safe
+/// `std.SharedReadMap`: another process may write the pages concurrently, so reads go only
+/// through bounds-checked atomic loads (`load_u32_le`, `load_u64_le`, `copy_out`).
+fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+rt::sys::fs::mmap_shm_ro_fd(fd)
+}
+/// Reads once from `fd` onto the end of `into`, appending at most `max_bytes` bytes even when
+/// `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately without
+/// reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap from
+/// EOF). On [[std.sys.SystemFs]], the single read requests
+/// `min(max_bytes, max(spare, std.sys.READ_SPARE), std.os.IO_MAX)` bytes (never reserving an
+/// unbounded `max_bytes` upfront and never consuming more than `max_bytes` from a non-seekable
+/// stream), reusing existing spare capacity without allocating when it already covers the
+/// request, retrying `EINTR`, and leaving `into`'s length and existing bytes unchanged on EOF
+/// or error (capacity may have grown). [[std.sys.SimFs]] and [[std.sys.MemFs]] read at most
+/// `min(max_bytes, std.sys.READ_SPARE)` bytes and advance the descriptor cursor by the exact
+/// count returned. Layers that do not override this op fail `std.os.ENOTSUP` (even when
+/// `max_bytes == 0`) rather than calling [[std.sys.Fs.read_some]] and truncating, which would
+/// discard unread bytes from a non-seekable stream.
+fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+}
+/// Atomically exchanges the directory entries at `from` and `to` without following a trailing
+/// symbolic link on either path (`renameat2(RENAME_EXCHANGE)` on Linux,
+/// `renameatx_np(RENAME_SWAP)` on macOS). Both paths must already exist on the same filesystem
+/// and may differ in kind (for example a regular file and a directory, or a file and a
+/// symbolic link). Exchanging an existing path with itself is a no-op; a missing path leaves
+/// the other untouched and fails `NotFound`. Never simulates exchange with a non-atomic
+/// multi-step rename: [[std.sys.SystemFs]] fails `std.os.ENOTSUP` on Windows, `std.os.ENOSYS`
+/// on WASM, and propagates unsupported-filesystem errors unchanged. Layers that do not
+/// override this op fail `std.os.ENOTSUP`.
+fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+rt::sys::fs::exchange(_from, _to)
+}
+/// Sets access and modification timestamps on `path`, following a trailing symbolic link
+/// (`utimensat(AT_FDCWD, path, times, 0)` on POSIX; `SetFileInformationByHandle(FileBasicInfo)`
+/// on Windows). Because [[std.sys.Stat]] exposes only `modified`, [[std.sys.MemFs]] and
+/// [[std.sys.SimFs]] accept `atime` and store only `mtime`. Both virtual layers use a
+/// deterministic counter updated only by `set_times*`, not wall-clock writes or truncates.
+/// Fails `ENOSYS` on WASM and on layers that do not override this op.
+fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times(path, _atime, _mtime)
+}
+/// Sets access and modification timestamps on `path` without following a trailing symbolic link
+/// (`utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW)` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`
+/// on Windows), so dangling symbolic links succeed. Fails `ENOSYS` on WASM and on layers that
+/// do not override this op.
+fn set_times_nofollow(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+}
+/// Sets access and modification timestamps on open descriptor `fd` (`futimens(2)` on POSIX;
+/// `SetFileInformationByHandle(FileBasicInfo)` with a `ReOpenFile` fallback on Windows). Works
+/// on read-only and directory descriptors on POSIX, Windows, [[std.sys.MemFs]], and
+/// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
+fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+}
+}
+
+#[test]
+fn overlap_detection_compares_full_128_bit_fileid_and_stages_conservatively_on_missing_fileid() {
+rt::testing::check(|| {
+{
+let _layer_330 = rt::sys::MemFs::provide();
+
+let a = "/a.txt";
+let b = "/b.txt";
+let missing = "/new.txt";
+rt::sys::fs::write(a, &b"2\n1\n".to_vec())?;
+rt::sys::fs::write(b, &b"4\n3\n".to_vec())?;
+let empty_paths: Vec<OsPath> = Vec::new();
+// ReFS-style zero low word with matching non-zero inode_hi aliases (and matches stdin).
+{
+let _layer_326 = OverrideFileIdFs::provide(Str::from(a), 0, 7, 0, 7, FileKind::File);
+
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+assert!(io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+}
+// Same low word with distinct inode_hi does not alias.
+{
+let _layer_327 = OverrideFileIdFs::provide(Str::from(a), 42, 1, 42, 2, FileKind::File);
+
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path("/./a.txt")]));
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+}
+// Missing FileId (0, 0) treats two existing regular files (or regular-file stdin) as
+// overlapping, while leaving missing outputs and non-file stdin (pipe/tty) non-overlapping.
+{
+let _layer_328 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::File);
+
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path("-")]));
+assert!(!io_output_overlaps_inputs_os(&os_path(missing), &vec![os_path(b)]));
+}
+{
+let _layer_329 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::Other);
+
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+Ok(())
+}
+}
+});
+}
+
+pub struct FailStatFollowFs {
+fail_a: Str,
+fail_b: Str,
+err_kind: IoKind,
+stdin_kind: FileKind,
+}
+impl FailStatFollowFs {
+pub fn provide(fail_a: Str, fail_b: Str, err_kind: IoKind, stdin_kind: FileKind) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { fail_a, fail_b, err_kind, stdin_kind });
+rt::sys::FS.provide(layer)
+}
+}
+impl rt::sys::Fs for FailStatFollowFs {
+fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+rt::sys::fs::read(path)
+}
+fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into(path, into)
+}
+fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+rt::sys::fs::read_text(path)
+}
+fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write(path, bytes)
+}
+fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+rt::sys::fs::list(dir)
+}
+fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+rt::sys::fs::list_lossless(dir)
+}
+fn stat(&self, path: &str) -> Result<Stat, IoError> {
+rt::sys::fs::stat(path)
+}
+fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+let _ = fd;
+Ok(Stat { kind: self.stdin_kind, len: 0, modified: Timestamp { ns: 0 }, inode: 77, inode_hi: 0, dev: 9, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 })
+}
+fn remove(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove(path)
+}
+fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+rt::sys::fs::rename(from, to)
+}
+fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode(path, mode)
+}
+fn read_link(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::read_link(path)
+}
+fn resolve(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::resolve(path)
+}
+fn exists(&self, path: &str) -> Result<bool, IoError> {
+rt::sys::fs::exists(path)
+}
+fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(path)
+}
+fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove_tree(path)
+}
+fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+rt::sys::fs::open(path, how)
+}
+fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_some(fd, into)
+}
+fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+rt::sys::fs::write_all(fd, bytes)
+}
+fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+rt::sys::fs::sync(fd, how)
+}
+fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+rt::sys::fs::lock(fd, how)
+}
+fn size(&self, fd: Fd) -> Result<u64, IoError> {
+rt::sys::fs::size(fd)
+}
+fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_at(fd, at, len, into)
+}
+fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+rt::sys::fs::write_at(fd, at, bytes)
+}
+fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+rt::sys::fs::truncate(fd, len)
+}
+fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+rt::sys::fs::temp_seed(leaf)
+}
+fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+rt::sys::fs::copy_file_with(from, to, opts)
+}
+fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+rt::sys::fs::native_fd(fd)
+}
+fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+rt::sys::fs::allow_native_child_mutations(_dir)
+}
+fn native_watch_token(&self) -> Option<NativeWatchToken> {
+rt::sys::fs::native_watch_token()
+}
+fn close(&self, fd: Fd) -> Result<(), IoError> {
+rt::sys::fs::close(fd)
+}
+fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+rt::sys::fs::open_mode_os(path, how, mode)
+}
+fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into_os(path, into)
+}
+fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write_os(path, bytes)
+}
+fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_os(path)
+}
+fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+let raw = path.view_of();
+if (!self.fail_a.is_empty() && raw == &self.fail_a.as_bytes().to_vec()) || (!self.fail_b.is_empty() && raw == &self.fail_b.as_bytes().to_vec()) {
+return Err(rt::sys::io(self.err_kind, &self.fail_a));
+}
+rt::sys::fs::stat_follow_os(path)
+}
+fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+rt::sys::fs::exists_os(path)
+}
+fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::remove_os(path)
+}
+fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::rename_os(from, to)
+}
+fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::link_os(from, to)
+}
+fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+rt::sys::fs::symlink(_target, link)
+}
+fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode_os(path, mode)
+}
+fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::sync_dir_os(dir)
+}
+fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_os(path)
+}
+fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_fd(fd)
+}
+fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+rt::sys::fs::mmap_shm_ro_fd(fd)
+}
+fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+}
+fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+rt::sys::fs::exchange(_from, _to)
+}
+fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times(path, _atime, _mtime)
+}
+fn set_times_nofollow(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+}
+fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+}
+}
+
+#[test]
+fn overlap_detection_fails_closed_on_non_absence_stat_follow_os_errors() {
+rt::testing::check(|| {
+{
+let _layer_337 = rt::sys::MemFs::provide();
+
+let a = "/a.txt";
+let b = "/b.txt";
+let missing = "/new.txt";
+rt::sys::fs::write(a, &b"2\n1\n".to_vec())?;
+rt::sys::fs::write(b, &b"4\n3\n".to_vec())?;
+let empty_paths: Vec<OsPath> = Vec::new();
+// Non-absence error on output, input, or both fails closed against regular files and Unknown.
+for &kind in [IoKind::Denied, IoKind::Other(libc::EIO)].iter() {
+{
+let _layer_332 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+assert!(io_output_overlaps_inputs_os(&os_path(b), &vec![os_path(a)]));
+assert!(io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path("-")]));
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(missing)]));
+assert!(!io_output_overlaps_inputs_os(&os_path(missing), &vec![os_path(a)]));
+}
+{
+let _layer_333 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::Other);
+
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+}
+{
+let _layer_334 = FailStatFollowFs::provide(Str::from(a), Str::from(b), kind, FileKind::Other);
+
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+}
+}
+// Confirmed absence (NotFound / NotDir) stays non-overlapping.
+for &kind in [IoKind::NotFound, IoKind::NotDir].iter() {
+{
+let _layer_336 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+}
+}
+Ok(())
+}
+});
 }

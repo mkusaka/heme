@@ -13,6 +13,7 @@ impl IoKind {
         match self {
             IoKind::NotFound => Str::lit("No such file or directory"),
             IoKind::Denied => Str::lit("Permission denied"),
+            IoKind::NotPermitted => Str::lit("Operation not permitted"),
             IoKind::Exists => Str::lit("File exists"),
             IoKind::NotDir => Str::lit("Not a directory"),
             IoKind::IsDir => Str::lit("Is a directory"),

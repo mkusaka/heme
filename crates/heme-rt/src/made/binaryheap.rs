@@ -29,8 +29,7 @@ impl<T> BinaryHeap<T> {
         if n == 1 {
             return Some(last);
         }
-        let s = &mut self.data[..n.wrapping_sub(1) as usize];
-        Some(rt::BinaryHeap::sift_down_floyd4(s, 0, last))
+        Some(rt::BinaryHeap::sift_down_floyd4(&mut self.data, 0, last))
     }
 }
 
@@ -77,12 +76,13 @@ impl<T> BinaryHeap<T> {
 
 // std/heap/binary_heap.blood
 impl<T: Ord> BinaryHeap<T> {
-    /// Replaces `s[0]` by sifting `x` down from `start` (either `0` or the already-selected greatest
-    /// child of `0` with `x < s[start]`) using Floyd's bottom-up descent, a short upward scan, and a
-    /// one-store-per-level shift back to `0`. Returns the displaced `s[0]`. Caller ensures `start < s.len`.
+    /// Replaces `items[0]` by sifting `x` down from `start` (`0` or the selected greatest child of
+    /// `0` with `x < items[start]`), using Floyd's bottom-up descent, upward scan and shift back to
+    /// `0`; returns the displaced `items[0]`. Caller ensures `start < items.len()`.
     #[inline(always)]
-    pub(crate) fn sift_down_floyd4(s: &mut [T], start: u64, x: T) -> T {
-        let n: u64 = s.len() as u64;
+    pub(crate) fn sift_down_floyd4(items: &mut Vec<T>, start: u64, x: T) -> T {
+        let n: u64 = items.len() as u64;
+        let s = &mut items[..n as usize];
         let mut pos: u64 = rt::BinaryHeap::descend_leaf4(s, start);
         while pos > start && pos < n && rt::BinaryHeap::lt(&s[pos as usize], &x) {
             pos = pos.wrapping_sub(1) >> 2;

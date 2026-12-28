@@ -325,15 +325,23 @@ fn files_are_interchangeable_with_blood() {
     );
 }
 
-/// Every combination of closed standard descriptors.
+/// Every combination of standard descriptors.
 const CLOSED: [&str; 7] = ["0", "1", "2", "01", "02", "12", "012"];
 
 /// Runs the tool with the descriptors in `closed` closed from the start.
 fn run_closed(dir: &Path, closed: &str, args: &[&str]) -> Output {
+    run_redirected(dir, closed.chars().map(|fd| format!(" {fd}>&-")), args)
+}
+
+/// Runs the tool with the descriptors in `fds` open in the wrong direction only.
+fn run_unusable(dir: &Path, fds: &str, args: &[&str]) -> Output {
+    let wrong = |fd| format!(" {fd}{}/dev/null", if fd == '0' { '>' } else { '<' });
+    run_redirected(dir, fds.chars().map(wrong), args)
+}
+
+fn run_redirected(dir: &Path, redirects: impl Iterator<Item = String>, args: &[&str]) -> Output {
     let mut script = String::from("exec \"$0\" \"$@\"");
-    for fd in closed.chars() {
-        script += &format!(" {fd}>&-");
-    }
+    script.extend(redirects);
     Command::new("/bin/sh")
         .args(["-c", &script, env!("CARGO_BIN_EXE_hsqlite")])
         .args(args)
@@ -344,12 +352,12 @@ fn run_closed(dir: &Path, closed: &str, args: &[&str]) -> Output {
 }
 
 #[test]
-fn closed_descriptors_fail_only_when_needed() {
+fn unusable_descriptors_fail_only_when_needed() {
     let d = tmp();
     let m = ":memory:";
     for c in CLOSED {
         let check = |args: &[&str], code: i32, out: &str, err: &str| {
-            let o = parts(run_closed(d.path(), c, args));
+            let o = parts(run_unusable(d.path(), c, args));
             let shown = |fd: char, s: &str| {
                 if c.contains(fd) {
                     "".into()
@@ -372,7 +380,7 @@ fn closed_descriptors_fail_only_when_needed() {
         check(&[m, "SELECT x"], 1, "", "hsqlite: not found\n");
         let usage = "error: use help, version or completions on its own\n";
         check(&["--help", "x"], 2, "", usage);
-        let help = run_closed(d.path(), c, &["--help"]);
+        let help = run_unusable(d.path(), c, &["--help"]);
         assert_eq!(help.status.code(), Some(lost.into()));
         // Without an SQL operand the script is standard input.
         let gone = c.contains('0');
@@ -394,7 +402,7 @@ fn closed_descriptors_never_damage_a_database() {
             let ok =
                 format!("INSERT INTO t VALUES({i}); SELECT 'OUTPUT', printf('%*s', 70000, 'x')");
             let o = run_closed(d, c, &["--plan", &db, &ok]);
-            assert_eq!(o.status.code(), Some(c.contains('1').into()), "closed {c}");
+            assert_eq!(o.status.code(), Some(0), "closed {c}");
             let o = run_closed(d, c, &[&db, "INSERT INTO t VALUES(0)"]);
             assert_eq!(o.status.code(), Some(1), "closed {c}");
             let before = std::fs::read(d.join(&db)).unwrap();

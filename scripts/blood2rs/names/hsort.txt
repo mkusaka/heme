@@ -1,3 +1,14 @@
+Tasks.cancel
+Tasks.carrier_limit
+Tasks.fork
+Tasks.is_cancelled
+Tasks.join
+Tasks.join_raw
+Tasks.scope_context
+Tasks.scope_enter
+Tasks.scope_exit
+Tasks.token
+Tasks.yield_now
 const std.u64.to_u8
 layer std.sys.Env.Test
 layer std.sys.MemFs
@@ -41,8 +52,6 @@ std.os.SIGHUP
 std.os.SIGINT
 std.os.SIGTERM
 std.os.args_bytes
-std.os.from_raw
-std.os.into_raw
 std.os.link
 std.os.nofile_soft_limit
 std.os.preallocate
@@ -63,36 +72,65 @@ std.path.host_flavor
 std.path.join
 std.slice.copy_from
 std.sync.Atomic.compare_exchange
+std.sync.Atomic.fetch_add
 std.sync.Atomic.into_inner
 std.sync.Atomic.load
 std.sync.Atomic.new
+std.sync.Atomic.store
+std.sys.Fs.allow_native_child_mutations
 std.sys.Fs.close
+std.sys.Fs.copy_file_with
 std.sys.Fs.create_dir
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
 std.sys.Fs.exists
+std.sys.Fs.exists_os
 std.sys.Fs.link_os
 std.sys.Fs.list
+std.sys.Fs.list_lossless
+std.sys.Fs.lock
 std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
 std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
 std.sys.Fs.native_fd
+std.sys.Fs.native_watch_token
 std.sys.Fs.open
 std.sys.Fs.open_mode_os
 std.sys.Fs.open_os
 std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
 std.sys.Fs.read_into_os
+std.sys.Fs.read_link
 std.sys.Fs.read_os
 std.sys.Fs.read_some
+std.sys.Fs.read_some_max
 std.sys.Fs.read_text
 std.sys.Fs.remove
 std.sys.Fs.remove_os
+std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
 std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
+std.sys.Fs.size
 std.sys.Fs.stat
-std.sys.Fs.stat_fd
 std.sys.Fs.stat_follow_os
 std.sys.Fs.stat_os
+std.sys.Fs.symlink
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
 std.sys.Fs.temp_seed
+std.sys.Fs.truncate
 std.sys.Fs.write
 std.sys.Fs.write_all
+std.sys.Fs.write_at
 std.sys.Fs.write_atomic_os
+std.sys.Fs.write_os
 std.sys.Process.kill
 std.sys.Process.pid
 std.sys.Process.run_status
@@ -116,6 +154,8 @@ std.sys.arg
 std.sys.close_quiet
 std.sys.command
 std.sys.ignore_sigpipe_scoped
+std.sys.io
+std.sys.stdin_stat
 std.sys.temp_dir
 std.sys.write_text
 std.tasks.par_for_chunks_mut
@@ -134,13 +174,21 @@ std.text.repeat
 std.u64.mul_wide
 type Atomic
 type BigInt
+type CancelToken
+type CopyOptions
+type DirEntry
+type DirListing
 type Errno
 type Exit
 type Fd
 type FileKind
+type FileTime
+type FlockMode
 type IoError
 type IoKind
 type Malformed
+type NativeFileFd
+type NativeWatchToken
 type OpenHow
 type Option
 type Ordering
@@ -148,13 +196,18 @@ type Os
 type OsPath
 type PathFlavor
 type ReadMap
+type ScopeFrame
+type SharedReadMap
 type Signal
 type SignalWatcher
 type SigpipeGuard
 type SpareWriter
 type Stat
+type SyncMode
 type Tape
+type TaskCell
 type TempDir
+type Timestamp
 type Utf8Error
 type Vec
 type WyHash

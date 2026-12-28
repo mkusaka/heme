@@ -2,34 +2,47 @@
 use crate::*;
 
 /// Whether `id` never reads the input value `.`: literals, variables, and operators over them.
+/// Walks iteratively (checking `right` before `left` so left-nested chains stay O(1) stack/heap).
 pub(crate) fn input_free(ast: &Ast, id: NodeId) -> bool {
-    match &ast.nodes[id.raw as usize] {
-        Node::Literal(..) | Node::Var(..) | Node::EnvVar { .. } => true,
-        Node::Pipe { left, .. } => input_free(ast, *left),
-        Node::Comma { left, right } | Node::Binary { left, right, .. } => {
-            input_free(ast, *left) && input_free(ast, *right)
-        }
-        Node::If { cond, then, els } => {
-            input_free(ast, *cond) && input_free(ast, *then) && input_free(ast, *els)
-        }
-        Node::Object(entries) => {
-            for i in 0..entries.len() as u64 {
-                if let Key::Expr(node) = &entries[i as usize].key
-                    && !input_free(ast, *node)
-                {
-                    return false;
-                }
-                if !input_free(ast, entries[i as usize].value) {
-                    return false;
+    let mut todo: Vec<NodeId> = Vec::new();
+    let mut cur = id;
+    loop {
+        match &ast.nodes[cur.raw as usize] {
+            Node::Literal(_) | Node::Var(_) | Node::EnvVar { .. } => {}
+            Node::Pipe { left, .. } => {
+                cur = *left;
+                continue;
+            }
+            Node::Comma { left, right } | Node::Binary { left, right, .. } => {
+                todo.push_grown(*left);
+                cur = *right;
+                continue;
+            }
+            Node::If { cond, then, els } => {
+                todo.push_grown(*els);
+                todo.push_grown(*then);
+                cur = *cond;
+                continue;
+            }
+            Node::Object(entries) => {
+                for i in 0..entries.len() as u64 {
+                    if let Key::Expr(node) = &entries[i as usize].key {
+                        todo.push_grown(*node);
+                    }
+                    todo.push_grown(entries[i as usize].value);
                 }
             }
-            true
+            Node::Array(Some(value)) => {
+                cur = *value;
+                continue;
+            }
+            Node::Array(None) => {}
+            _ => return false,
         }
-        Node::Array(body) => match *body {
-            Some(value) => input_free(ast, value),
-            None => true,
-        },
-        _ => false,
+        if todo.is_empty() {
+            return true;
+        }
+        cur = todo.pop().expect("pop of an empty buffer");
     }
 }
 
@@ -204,10 +217,10 @@ pub(crate) fn eval_borrowed_drop_owned(
     input: Value,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    let err_opt: Option<Fault> = match 'try_8: {
+    let err_opt: Option<Fault> = match 'try_9: {
         match eval_into(ast, id, &input, out) {
             Ok(v) => v,
-            Err(e) => break 'try_8 Err(e),
+            Err(e) => break 'try_9 Err(e),
         };
         Ok(None)
     } {
@@ -228,9 +241,9 @@ pub(crate) fn eval_limited_drop_owned(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let mut holder = vec![input];
-    let end_9__ = { eval_limited_buf(ast, id, &holder[0], None, out) };
+    let end_10__ = { eval_limited_buf(ast, id, &holder[0], None, out) };
     drain_buf_iter(&mut holder);
-    end_9__
+    end_10__
 }
 
 pub(crate) fn eval_owned_into(
@@ -286,58 +299,23 @@ pub(crate) fn eval_owned_into(
         Node::Binary {
             op: BinOp::Add,
             left,
-            right,
+            ..
         } => {
-            if !input_free(ast, *right) {
+            let keep_borrowed = match ast.nodes[left.raw as usize] {
+                Node::Identity => {
+                    !matches!(input, Value::List(_) | Value::Object(_) | Value::Str(_))
+                }
+                Node::Literal(_) | Node::Var(_) | Node::EnvVar { .. } => true,
+                Node::Field { .. } | Node::Index { .. } => {
+                    !matches!(input, Value::List(_) | Value::Object(_))
+                }
+                _ => false,
+            };
+            if keep_borrowed {
                 eval_borrowed_drop_owned(ast, id, input, out)?;
                 return Ok(());
             }
-            let mut rights: Vec<Value> = Vec::new();
-            let end_10__ = 'defer_10: {
-                if let Err(err) = eval_into(ast, *right, &Value::Null, &mut rights) {
-                    drop_value_iter(input);
-                    break 'defer_10 Err(err);
-                }
-                if rights.is_empty() {
-                    drop_value_iter(input);
-                    break 'defer_10 Ok(());
-                }
-                let mut lefts: Vec<Value> = Vec::new();
-                let end_11__ = 'defer_11: {
-                    match eval_owned_into(ast, *left, input, &mut lefts) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_11 Err(e),
-                    };
-                    if lefts.len() == 1 && rights.len() == 1 {
-                        let one: Value = lefts.pop().expect("pop of an empty buffer");
-                        out.push_grown(
-                            match value_add_owned(
-                                one,
-                                rights.pop().expect("pop of an empty buffer"),
-                            ) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_11 Err(e),
-                            },
-                        );
-                        break 'defer_11 Ok(());
-                    }
-                    for r in 0..rights.len() as u64 {
-                        for l in 0..lefts.len() as u64 {
-                            out.push_grown(
-                                match value_add(&lefts[l as usize], &rights[r as usize]) {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_11 Err(e),
-                                },
-                            );
-                        }
-                    }
-                    Ok(())
-                };
-                drain_buf_iter(&mut lefts);
-                end_11__
-            };
-            drain_buf_iter(&mut rights);
-            end_10__
+            eval_add_owned_into(ast, id, input, out)
         }
         Node::Pipe { left, right } => {
             if multiple(&ast.flow, id) {
@@ -352,19 +330,17 @@ pub(crate) fn eval_owned_into(
                     return Ok(());
                 }
                 if wants_owned_step(ast, *left)
-                    && !(!ast.effects
-                        && is_fused_count_step(ast, *left)
-                        && is_length_call(ast, *right))
+                    && !(!ast.effects && is_fused_pipe_pair(ast, *left, *right))
                 {
                     let mut firsts: Vec<Value> = Vec::new();
                     eval_owned_into(ast, *left, input, &mut firsts)?;
                     drain_step(ast, *right, firsts, out)?;
                     return Ok(());
                 }
-                let err_opt: Option<Fault> = match 'try_14: {
+                let err_opt: Option<Fault> = match 'try_11: {
                     match eval_pipe_pair(ast, *left, *right, &input, out) {
                         Ok(v) => v,
-                        Err(e) => break 'try_14 Err(e),
+                        Err(e) => break 'try_11 Err(e),
                     };
                     Ok(None)
                 } {
@@ -384,6 +360,129 @@ pub(crate) fn eval_owned_into(
     }
 }
 
+/// Evaluates a left-nested `.Add` chain against an owned `input` in O(1) call stack.
+/// Right operands run outer-to-inner against borrowed `input` (matching jq's RHS-outer order and
+/// returning early on `empty`); `input` then moves into the base `left` once, and `value_add_owned`
+/// folds inner-to-outer so container appends (including `bjq -n` chains) reuse their buffer.
+pub(crate) fn eval_add_owned_into(
+    ast: &mut Ast,
+    start: NodeId,
+    input: Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    let mut r_pool = Vec::new();
+    let end_12__ = 'defer_12: {
+        let mut r_spans: Vec<Span> = Vec::new();
+        let mut all_single = true;
+        let mut cur = start;
+        loop {
+            let Node::Binary {
+                op: BinOp::Add,
+                left,
+                right,
+            } = ast.nodes[cur.raw as usize]
+            else {
+                break;
+            };
+            if matches!(ast.flow[cur.raw as usize], Flow::Product) {
+                break;
+            }
+            let s = r_pool.len() as u64;
+            if let Err(err) = eval_into(ast, right, &input, &mut r_pool) {
+                drop_value_iter(input);
+                break 'defer_12 Err(err);
+            }
+            let e = r_pool.len() as u64;
+            if e == s {
+                drop_value_iter(input);
+                break 'defer_12 Ok(());
+            }
+            if e - s != 1 {
+                if all_single {
+                    for i in 0..s {
+                        r_spans.push_grown(Span {
+                            start: i,
+                            end: i + 1,
+                        });
+                    }
+                    all_single = false;
+                }
+                r_spans.push_grown(Span { start: s, end: e });
+            } else if !all_single {
+                r_spans.push_grown(Span { start: s, end: e });
+            }
+            cur = left;
+        }
+        if all_single && matches!(ast.nodes[cur.raw as usize], Node::Identity) {
+            let mut acc = input;
+            while !r_pool.is_empty() {
+                acc = match value_add_owned(acc, r_pool.pop().expect("pop of an empty buffer")) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_12 Err(e),
+                };
+            }
+            out.push_grown(acc);
+            break 'defer_12 Ok(());
+        }
+        let mut lefts = Vec::new();
+        let end_16__ = 'defer_16: {
+            match eval_owned_into(ast, cur, input, &mut lefts) {
+                Ok(v) => v,
+                Err(e) => break 'defer_16 Err(e),
+            };
+            if lefts.is_empty() {
+                break 'defer_16 Ok(());
+            }
+            if all_single && lefts.len() == 1 {
+                let mut acc = lefts.pop().expect("pop of an empty buffer");
+                while !r_pool.is_empty() {
+                    acc = match value_add_owned(acc, r_pool.pop().expect("pop of an empty buffer"))
+                    {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_16 Err(e),
+                    };
+                }
+                out.push_grown(acc);
+                break 'defer_16 Ok(());
+            }
+            // Defensive fallback matching eval_strict_chain_into if a non-.Product node yields >1 value.
+            if all_single {
+                for i in 0..r_pool.len() as u64 {
+                    r_spans.push_grown(Span {
+                        start: i,
+                        end: i + 1,
+                    });
+                }
+            }
+            let mut k = r_spans.len() as u64;
+            while k > 0 {
+                k -= 1;
+                let sp = r_spans[k as usize];
+                if k == 0 {
+                    match apply_strict_span_into(BinOp::Add, &lefts, &r_pool, sp, out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_16 Err(e),
+                    };
+                    break 'defer_16 Ok(());
+                }
+                let mut next = Vec::new();
+                if let Err(err) = apply_strict_span_into(BinOp::Add, &lefts, &r_pool, sp, &mut next)
+                {
+                    drain_buf_iter(&mut next);
+                    break 'defer_16 Err(err);
+                }
+                drain_buf_iter(&mut lefts);
+                lefts = next;
+            }
+            Ok(())
+        };
+        drain_buf_iter(&mut lefts);
+        end_16__
+    };
+    drain_buf_iter(&mut r_pool);
+    end_12__
+}
+
 pub(crate) fn eval_if_owned_into(
     ast: &mut Ast,
     start: NodeId,
@@ -397,19 +496,19 @@ pub(crate) fn eval_if_owned_into(
                 if !matches!(ast.flow[cur.raw as usize], Flow::Product) =>
             {
                 let mut conds: Vec<Value> = Vec::new();
-                let end_16__: rt::Flow<_, _, std::convert::Infallible, rt::Jump> = 'defer_16: {
+                let end_21__: rt::Flow<_, _, std::convert::Infallible, rt::Jump> = 'defer_21: {
                     rt::Flow::Value({
                         if let Err(err) = eval_into(ast, cond, &input, &mut conds) {
                             drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                            break 'defer_16 rt::Flow::Return(Err(err.clone()));
+                            break 'defer_21 rt::Flow::Return(Err(err.clone()));
                         }
                         if conds.is_empty() {
                             drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                            break 'defer_16 rt::Flow::Return(Ok(()));
+                            break 'defer_21 rt::Flow::Return(Ok(()));
                         }
                         if conds.len() == 1 {
                             cur = if truthy(&conds[0]) { then } else { els };
-                            break 'defer_16 rt::Flow::Loop(rt::Jump::Continue);
+                            break 'defer_21 rt::Flow::Loop(rt::Jump::Continue);
                         }
                         let last: u64 = conds.len() as u64 - 1;
                         for i in 0..last {
@@ -420,7 +519,7 @@ pub(crate) fn eval_if_owned_into(
                             };
                             if let Err(err) = eval_into(ast, branch, &input, out) {
                                 drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                                break 'defer_16 rt::Flow::Return(Err(err));
+                                break 'defer_21 rt::Flow::Return(Err(err));
                             }
                         }
                         cur = if truthy(&conds[last as usize]) {
@@ -431,7 +530,7 @@ pub(crate) fn eval_if_owned_into(
                     })
                 };
                 drain_buf_iter(&mut conds);
-                match end_16__ {
+                match end_21__ {
                     rt::Flow::Value(()) => {}
                     rt::Flow::Return(v) => return v,
                     rt::Flow::Loop(rt::Jump::Break) => unreachable!(),
@@ -461,51 +560,51 @@ pub(crate) fn eval_bind_owned_into(
         let prev = ast.cur;
         if !reads_dot_at(ast, body) {
             let frame = push_frame(ast, prev, single_var_frame_owned(*slot, input), Vec::new());
-            let end_18__: rt::Flow<
+            let end_23__: rt::Flow<
                 std::convert::Infallible,
                 _,
                 std::convert::Infallible,
                 std::convert::Infallible,
-            > = 'defer_18: {
+            > = 'defer_23: {
                 match eval_owned_into(ast, body, Value::Null, out) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_18 rt::Flow::Return(Err(e)),
+                    Err(e) => break 'defer_23 rt::Flow::Return(Err(e)),
                 };
-                break 'defer_18 rt::Flow::Return(Ok(()));
+                break 'defer_23 rt::Flow::Return(Ok(()));
             };
             pop_frame(ast, frame, prev);
-            match end_18__ {
+            match end_23__ {
                 rt::Flow::Return(v) => return v,
             }
         }
         let memo_mark: u64 = ast.bind_memo.len() as u64;
-        let end_19__: rt::Flow<
+        let end_24__: rt::Flow<
             std::convert::Infallible,
             _,
             std::convert::Infallible,
             std::convert::Infallible,
-        > = 'defer_19: {
+        > = 'defer_24: {
             let vars = bind_id_vars(ast, *slot, body, &input);
             let frame = push_frame(ast, prev, vars, Vec::new());
-            let end_20__: rt::Flow<
+            let end_25__: rt::Flow<
                 std::convert::Infallible,
                 _,
                 std::convert::Infallible,
                 std::convert::Infallible,
-            > = 'defer_20: {
+            > = 'defer_25: {
                 match eval_owned_into(ast, body, input, out) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
+                    Err(e) => break 'defer_25 rt::Flow::Return(Err(e)),
                 };
-                break 'defer_20 rt::Flow::Return(Ok(()));
+                break 'defer_25 rt::Flow::Return(Ok(()));
             };
             pop_frame(ast, frame, prev);
-            match end_20__ {
-                rt::Flow::Return(v) => break 'defer_19 rt::Flow::Return(v),
+            match end_25__ {
+                rt::Flow::Return(v) => break 'defer_24 rt::Flow::Return(v),
             }
         };
         ast.bind_memo.truncate(memo_mark as usize);
-        match end_19__ {
+        match end_24__ {
             rt::Flow::Return(v) => return v,
         }
     }
@@ -518,14 +617,14 @@ pub(crate) fn eval_bind_owned_into(
         return Ok(());
     }
     let mut vals: Vec<Value> = Vec::new();
-    let end_21__ = 'defer_21: {
+    let end_26__ = 'defer_26: {
         if let Err(err) = eval_into(ast, expr, &input, &mut vals) {
             drop_value_iter(input);
-            break 'defer_21 Err(err);
+            break 'defer_26 Err(err);
         }
         if vals.is_empty() {
             drop_value_iter(input);
-            break 'defer_21 Ok(());
+            break 'defer_26 Ok(());
         }
         let prev = ast.cur;
         let frame = push_frame(
@@ -534,12 +633,12 @@ pub(crate) fn eval_bind_owned_into(
             single_var_frame_owned(*slot, vals.pop().expect("pop of an empty buffer")),
             Vec::new(),
         );
-        let end_22__ = { eval_owned_into(ast, body, input, out) };
+        let end_27__ = { eval_owned_into(ast, body, input, out) };
         pop_frame(ast, frame, prev);
-        end_22__
+        end_27__
     };
     drain_buf_iter(&mut vals);
-    end_21__
+    end_26__
 }
 
 pub(crate) fn eval_try_owned_into(
@@ -554,10 +653,10 @@ pub(crate) fn eval_try_owned_into(
         eval_limited_drop_owned(ast, id, input, out)?;
         return Ok(());
     }
-    let caught: Option<Str> = match 'try_23: {
+    let caught: Option<Str> = match 'try_28: {
         match eval_owned_into(ast, body, input, out) {
             Ok(v) => v,
-            Err(e) => break 'try_23 Err(e),
+            Err(e) => break 'try_28 Err(e),
         };
         Ok(None)
     } {
@@ -593,6 +692,12 @@ pub(crate) fn is_fused_count_step(ast: &Ast, id: NodeId) -> bool {
         Node::Array(..) => true,
         _ => false,
     }
+}
+
+#[inline]
+pub(crate) fn is_fused_pipe_pair(ast: &Ast, left: NodeId, right: NodeId) -> bool {
+    (is_fused_count_step(ast, left) && is_length_call(ast, right))
+        || is_fused_array_add(ast, left, right)
 }
 
 pub(crate) fn wants_owned_step(ast: &mut Ast, id: NodeId) -> bool {
@@ -638,18 +743,17 @@ pub(crate) fn eval_pipe_steps_owned_into(
     let top: u64 = steps.len() as u64 - 1;
     if wants_owned_step(ast, steps[top as usize])
         && !(!ast.effects
-            && is_fused_count_step(ast, steps[top as usize])
-            && is_length_call(ast, steps[(top - 1) as usize]))
+            && is_fused_pipe_pair(ast, steps[top as usize], steps[(top - 1) as usize]))
     {
         let mut current: Vec<Value> = Vec::new();
         eval_owned_into(ast, steps[top as usize], input, &mut current)?;
         eval_pipe_tail(ast, steps, top - 1, current, out)?;
         return Ok(());
     }
-    let err_opt: Option<Fault> = match 'try_24: {
+    let err_opt: Option<Fault> = match 'try_29: {
         match eval_pipe_slice(ast, steps, top, 0, &input, out) {
             Ok(v) => v,
-            Err(e) => break 'try_24 Err(e),
+            Err(e) => break 'try_29 Err(e),
         };
         Ok(None)
     } {

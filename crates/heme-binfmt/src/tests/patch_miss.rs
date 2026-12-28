@@ -12,6 +12,8 @@ use crate::tests_elf64::*;
 use crate::tests_patch::*;
 #[allow(unused_imports)]
 use crate::tests_pe_rva::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 pub(crate) const PMISS_OBJ: u8 = 0x11;
 

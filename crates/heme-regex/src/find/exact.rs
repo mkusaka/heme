@@ -1213,7 +1213,7 @@ return (d.len() as u64).wrapping_add(1);
 }
 un_jump_direct(m, d, hit, two_starts, &mut s, &mut i, &mut win_lo);
 } else if mode == 2 && i >= scan_lim {
-let hit: u64 = inner_find_hit(m.inner, d, i);
+let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, i);
 if hit >= d.len() as u64 {
 return (d.len() as u64).wrapping_add(1);
 }
@@ -1224,7 +1224,6 @@ hit.wrapping_sub(min_b).wrapping_add(1)
 } else {
 d.len() as u64
 };
-let floor: u64 = inner_start_floor(m.inner, d, i, hit);
 if floor > i {
 un_jump_direct(m, d, floor, two_starts, &mut s, &mut i, &mut win_lo);
 }

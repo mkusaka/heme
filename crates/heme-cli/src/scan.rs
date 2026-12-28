@@ -916,7 +916,19 @@ pub(crate) fn arg_owns_positive(s: &Spec, path: &Vec<u64>, ai: u64, tok: &str) -
 pub(crate) fn arg_owns_negate(s: &Spec, path: &Vec<u64>, ai: u64, tok: &str) -> bool {
     match resolve_option_token(s, path, tok) {
         OptionToken::Negated(owner) => owner == ai,
-        OptionToken::Positive(..) | OptionToken::None => false,
+        OptionToken::Positive(_) | OptionToken::None => false,
+    }
+}
+
+/// Whether inline `--<name>=value` resolves directly to argument `ai` on `path` via
+/// [[lookup_long]], so whole-token exact aliases do not mask an unshadowed inline long option.
+pub(crate) fn arg_owns_inline(s: &Spec, path: &Vec<u64>, ai: u64, name: &str) -> bool {
+    if name.is_empty() || name.contains("=") {
+        return false;
+    }
+    match lookup_long(s, path, name) {
+        LongMatch::Direct(owner) => owner == ai,
+        LongMatch::Negated(_) | LongMatch::None => false,
     }
 }
 

@@ -120,7 +120,7 @@ AnchorStart,
 AnchorEnd,
 ByteClassPlus { table: [u8; 256], is_range: bool, range_lo: u8, range_hi: u8, matcher: heme_regex::Matcher, pike: heme_regex::Pike },
 PivotPair { pivot: u8, left_table: [u8; 256], right_table: [u8; 256], left_group: u8, right_group: u8, matcher: heme_regex::Matcher, pike: heme_regex::Pike },
-Dfa { matcher: heme_regex::Matcher, pike: heme_regex::Pike, pike_end: Option<heme_regex::Pike>, anchored_start: bool, icase: bool, multiline: bool },
+Dfa { matcher: heme_regex::Matcher, pike: heme_regex::Pike, anchored_start: bool, icase: bool, multiline: bool },
 Pcre { matcher: heme_regex::PcreMatcher, icase: bool, multiline: bool },
 }
 
@@ -316,7 +316,6 @@ pub read_files: Vec<Str>,
 pub read_line_files: Vec<Str>,
 pub num_range_slots: u32,
 pub quiet: bool,
-pub uses_last_addr: bool,
 pub fast_plan: FastPlan,
 }
 
@@ -349,5 +348,5 @@ SedError { msg: rt::owned(&msg), code }
 }
 
 pub(crate) fn empty_program(quiet: bool) -> Program {
-Program { instrs: Vec::new(), regexes: Vec::new(), substs: Vec::new(), luts: Vec::new(), texts: Vec::new(), write_files: Vec::new(), read_files: Vec::new(), read_line_files: Vec::new(), num_range_slots: 0, quiet, uses_last_addr: false, fast_plan: FastPlan::None }
+Program { instrs: Vec::new(), regexes: Vec::new(), substs: Vec::new(), luts: Vec::new(), texts: Vec::new(), write_files: Vec::new(), read_files: Vec::new(), read_line_files: Vec::new(), num_range_slots: 0, quiet, fast_plan: FastPlan::None }
 }

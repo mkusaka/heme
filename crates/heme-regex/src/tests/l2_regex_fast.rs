@@ -3,15 +3,21 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_literal::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_pcre_regex::*;
 use crate::tests_v017_issue250::*;
 #[allow(unused_imports)]
 use crate::tests_v018_regex_fix::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 pub(crate) fn l2_rfind_nl_scalar(d: &[u8], floor: u64, hit: u64) -> u64 {
 assert!(floor <= hit && hit <= d.len() as u64);
@@ -1992,23 +2000,26 @@ rt::push_bytes(&mut bf, "b fOoxc".as_bytes());
 out.clear();
 m_fb.find_all_bytes_into(&bf, &mut out);
 assert!(out.len() == 2 && out[0].lo == 0 && out[0].hi == 4 && out[1].lo == 610 && out[1].hi == 615);
-// 5. Slow 2-thread shifted ftrans path: 70-arm (?i) alternation (younger-only accept, 3-thread break, !use_ft).
-let mut pat: Str = Str::lit("(?i)abcd|bcd|cd|ab");
-for k in 0u64..68 {
+// 5. Slow 2-thread shifted ftrans path: 72-arm (?i) alternation with one class arm so it
+// stays off the wide Aho-Corasick path (younger-only accept, 3-thread break, !use_ft).
+let mut pat = Str::lit("(?i)abcd|bcd|cd|ab|zz[0-9]q");
+for k in 0u64..67 {
 pat.push_str(&rt::text(&[&"|zz", &k, &"q"]));
 }
 let m_slow = Matcher::compile(&pat, opts_a)?;
+assert!(matches!(m_slow.wide, None));
 let ss: Str = Str::lit("................................................................ xx AB abcd BCD cD xx");
 out.clear();
 m_slow.find_all_bytes_into(ss.as_bytes(), &mut out);
 assert!(out.len() == 4 && (out[0].lo == 68 && out[0].hi == 70) && (out[1].lo == 71 && out[1].hi == 75));
 assert!((out[2].lo == 76 && out[2].hi == 79) && (out[3].lo == 80 && out[3].hi == 82));
 // Younger-only match (pqrx|qr on PQRz vs PQRX) and 3-thread break (abcdz|bcdy|cd on ABCD/ABCDZ/ABCDY).
-let mut pat2: Str = Str::lit("(?i)pqrx|qr|abcdz|bcdy|cd");
-for k in 0u64..68 {
+let mut pat2 = Str::lit("(?i)pqrx|qr|abcdz|bcdy|cd|zz[0-9]q");
+for k in 0u64..67 {
 pat2.push_str(&rt::text(&[&"|zz", &k, &"q"]));
 }
 let m_ov = Matcher::compile(&pat2, opts_a)?;
+assert!(matches!(m_ov.wide, None));
 assert!(m_ov.accepts.len() > 64 && m_ov.un.trans.is_empty() && !m_ov.fwd.trans.is_empty() && matches!(m_ov.lead, LeadSkip::None) && matches!(m_ov.inner, InnerSkip::None) && matches!(m_ov.teddy, None));
 let s_ov: Str = Str::lit("................................................................ PQRz PQRX ABCD ABCDZ ABCDY xxxx");
 out.clear();

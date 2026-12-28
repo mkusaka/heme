@@ -35,7 +35,7 @@ Three packages of Blood at the pinned commit, translated by `blood2rs`, file by 
 | `paint_tests.blood` | `tests/paint.rs` | 43 |
 | `r10_tests.blood` | `tests/r10.rs` | 21 |
 | `r11_tests.blood` | `tests/r11.rs` | 9 |
-| `runtime_tests.blood` | `tests/runtime.rs` | 45 |
+| `runtime_tests.blood` | `tests/runtime.rs` | 46 |
 | `spine_tests.blood` | `tests/spine.rs` | 15 |
 | `table_tests.blood` | `tests/table.rs` | 7 |
 | `vlist_tests.blood` | `tests/vlist.rs` | 11 |
@@ -45,13 +45,12 @@ Three packages of Blood at the pinned commit, translated by `blood2rs`, file by 
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `dtcg_tests.blood` | `tests/dtcg.rs` | 14 |
 | `rich_text_tests.blood` | `tests/rich_text.rs` | 19 |
-| `spec_tests.blood` | `tests/spec.rs` | 9 |
+| `spec_tests.blood` | `tests/spec.rs` | 4 |
 | `text_tests.blood` | `tests/text.rs` | 31 |
-| `theme_table_tests.blood` | `tests/theme_table.rs` | 11 |
 | `theme_tests.blood` | `tests/theme.rs` | 8 |
-| `tokens_tests.blood` | `tests/tokens.rs` | 6 |
+| `tokens_tests.blood` | `tests/tokens.rs` | 7 |
+| `pt64_tests.blood` | `tests/pt64.rs` | 1 |
 
 `heme-ui-doc`:
 
@@ -59,7 +58,7 @@ Three packages of Blood at the pinned commit, translated by `blood2rs`, file by 
 | --- | --- | --- |
 | `doc_tests.blood` | `tests/doc.rs` | 31 |
 
-369 upstream tests, 0 without a Rust test.
+342 upstream tests, 0 without a Rust test.
 
 ## Checks
 

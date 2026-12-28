@@ -347,3 +347,61 @@ assert_eq!(linux_cstr_end(b"abcdef", 0, 6), 6);
 Ok(())
 });
 }
+
+#[test]
+fn exec_setup_clamps_huge_j_without_overflow_and_exec_streams_multiple_windows_in_order() {
+rt::testing::check(|| {
+assert_eq!(heme_walk::compute_fd_plan_for_reserved(u64::MAX, 16, 16, EXEC_FD_RESERVE).workers, 3);
+assert_eq!(heme_walk::compute_fd_plan_for_reserved(u64::MAX, 16, 17, EXEC_FD_RESERVE).workers, 4);
+{
+let _layer_23 = rt::sys::SystemProcess::provide();
+let _layer_24 = rt::sys::stdio::Capture::provide();
+
+assert!(matches!(exec_setup(b"", u64::MAX, &None), None));
+let want_max = heme_walk::compute_fd_plan_reserved(u64::MAX, EXEC_FD_RESERVE).workers;
+for &req in [0u64, 1u64, heme_walk::MAX_WORKERS + 100, u64::MAX / 4, u64::MAX].iter() {
+let Some((_, _, width, window)) = exec_setup(b"a\0b", req, &None) else {
+assert!(false);
+return Ok(());
+};
+assert!(width >= 1 && width <= heme_walk::MAX_WORKERS);
+assert_eq!(window, width * EXEC_WINDOW_WAVES);
+if req == 1 {
+assert!(width == 1 && window == EXEC_WINDOW_WAVES);
+}
+if req > heme_walk::MAX_WORKERS {
+assert_eq!(width, want_max);
+}
+}
+let one = unwrap_exec(&Exec::parse(&vec![Str::lit("echo"), Str::lit("{}")], false));
+let batch = unwrap_exec(&Exec::parse(&vec![Str::lit("echo"), Str::lit("{}")], true));
+let stacked: [Exec; 2] = [unwrap_exec(&Exec::parse(&vec![Str::lit("echo"), Str::lit("a:{}")], false)), unwrap_exec(&Exec::parse(&vec![Str::lit("echo"), Str::lit("b:{}")], false))];
+// Huge -j runs cleanly across -x, -X, and stacked -x without overflowing width * 8 or start + window.
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run(&one, b"alpha\0beta", u64::MAX, &None, 0), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), "alpha\nbeta\n");
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run(&batch, b"alpha\0beta", u64::MAX, &None, 0), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), "alpha beta\n");
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run_many(&stacked, b"alpha\0beta", u64::MAX, &None, 0), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), "a:alpha\nb:alpha\na:beta\nb:beta\n");
+// 10 paths with threads = 1 (window = 8) cross a window boundary (8 + 2) in exact order.
+let ten = *b"p0\0p1\0p2\0p3\0p4\0p5\0p6\0p7\0p8\0p9";
+let want_lines = "p0\np1\np2\np3\np4\np5\np6\np7\np8\np9\n";
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run(&one, &ten, 1, &None, 0), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), AsRef::<str>::as_ref(&want_lines));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run(&batch, &ten, 1, &None, 1), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), AsRef::<str>::as_ref(&want_lines));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run(&batch, &ten, 1, &None, 2), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), "p0 p1\np2 p3\np4 p5\np6 p7\np8 p9\n");
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(Exec::run_many(&stacked, &ten, 1, &None, 0), 0);
+assert_eq!(&*rt::sys::stdio::Capture::stdout_text().unwrap_or_default(), "a:p0\nb:p0\na:p1\nb:p1\na:p2\nb:p2\na:p3\nb:p3\na:p4\nb:p4\na:p5\nb:p5\na:p6\nb:p6\na:p7\nb:p7\na:p8\nb:p8\na:p9\nb:p9\n");
+Ok(())
+}
+});
+}

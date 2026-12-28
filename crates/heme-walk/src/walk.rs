@@ -767,6 +767,11 @@ IgnoreRead::Ok(buf)
 }
 }
 
+/// Whether an optional ignore file read failure should be skipped silently.
+pub(crate) fn ignore_io_skippable(kind: IoKind) -> bool {
+matches!(kind, IoKind::NotFound | IoKind::NotDir | IoKind::Denied | IoKind::NotPermitted)
+}
+
 /// Reads one ignore file at `tier`. `quiet_dir` is the tool's `EISDIR` policy: `ripgrep` walks a
 /// *directory* named `.ignore`/`.gitignore`/`.rgignore` without a word, while `fd` reports it.
 pub(crate) fn fs_load_file_tier(ig: &mut Ignore, base: &[u8], bkind: BaseKind, path: &[u8], tier: Tier, optional: bool, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
@@ -783,8 +788,7 @@ let res: ReadFileRes = match read_ignore_file_fs(&s) {
 IgnoreRead::Ok(data) => ReadFileRes::Ok(data),
 IgnoreRead::Skipped => ReadFileRes::Skip,
 IgnoreRead::Io(kind) => {
-let quiet: bool = (quiet_dir && matches!(kind, IoKind::IsDir)) || (optional && (matches!(kind, IoKind::NotFound) || matches!(kind, IoKind::NotDir) || matches!(kind, IoKind::Denied)));
-if quiet {
+if (quiet_dir && matches!(kind, IoKind::IsDir)) || (optional && ignore_io_skippable(kind)) {
 ReadFileRes::Skip
 } else {
 ReadFileRes::Err

@@ -84,12 +84,12 @@ fn a_reader_that_goes_away_is_not_an_error() {
 }
 
 #[test]
-fn a_closed_stdout_is_an_error() {
+fn an_unwritable_stdout_is_an_error() {
     let mut c = hfzf(&["--help"]);
-    // SAFETY: close is async-signal-safe.
+    // SAFETY: the calls are async-signal-safe.
     unsafe {
         c.pre_exec(|| {
-            libc::close(1);
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY), 1);
             Ok(())
         })
     };
@@ -98,12 +98,12 @@ fn a_closed_stdout_is_an_error() {
 }
 
 #[test]
-fn a_closed_stdin_is_an_error() {
+fn an_unreadable_stdin_is_an_error() {
     let mut c = hfzf(&["a"]);
-    // SAFETY: close is async-signal-safe.
+    // SAFETY: the calls are async-signal-safe.
     unsafe {
         c.pre_exec(|| {
-            libc::close(0);
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY), 0);
             Ok(())
         })
     };

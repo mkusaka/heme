@@ -1,5 +1,5 @@
 """Lexer and parser for Blood."""
-import re
+import os,re
 
 class Tok:
     __slots__=('k','v','line','nl','sp','com','trail','i')
@@ -605,7 +605,7 @@ class Parser:
         s.eat('(');a=[];sv=s.nostruct;s.nostruct=False
         while not s.isp(')'):
             m=''
-            if s.c.k=='id' and s.c.v in('mut','move') and not(s.pk().k=='p' and s.pk().v in(',',')','.')): m=s.adv().v
+            if s.c.k=='id' and s.c.v in('mut','move') and not(s.pk().k=='p' and (s.pk().v in(',',')') or s.pk().v=='.' and not s.pk().sp)): m=s.adv().v   # `move .None`
             nm=None
             if s.c.k in('id','rid') and s.pk().k=='p' and s.pk().v==':' : nm=s.ident();s.adv()
             if s.c.k=='id' and s.c.v in('mut','move') and nm: m=s.adv().v
@@ -916,12 +916,41 @@ class Parser:
             i+=1
         nx=s.t[i+1]
         if s.pk(2).k=='p' and s.pk(2).v==':': return True
-        if nx.nl: return False
+        if nx.nl: return nx.k=='p' and nx.v in('&&','||')   # a condition over several lines
         # body blocks are followed by a new line / else; patterns by => , ) && { | if =
         return nx.k=='p' and nx.v in('=>',',',')','&&','{','|','=') or nx.k=='id' and nx.v in('if',)
 
+RTFN=r'(?ms)^((?:(?:///[^\n]*|@[\w(,: ")]+)\n)*)((?:pub |priv )?fn )%s((?:<[^\n(]*>)?\([^{]*?)(\{[^\n]*\}|\{\n.*?^\})\n?'
+def homes(std):
+    """`std.rt.X` of a file outside of `std/rt` -> the name that it has here. Blood's runtime keeps its own functions out of the counts of steps by their
+    namespace, so some functions of std stand in `std.rt` with a thin one of the old name in front. Here the old name stands for both."""
+    import glob
+    o={};gone={}
+    for f in sorted(glob.glob(std+'**/*.blood',recursive=True)):
+        r=f[len(std):]
+        if '_tests' in f or r.startswith(('rt/','sync','tasks','tape')) : continue
+        t=open(f).read()
+        if 'fn std.rt.' not in t: continue
+        ns=re.search(r'(?m)^namespace ([\w.]+)',t)[1]
+        for x in dict.fromkeys(re.findall(r'(?m)^(?:pub |priv )?fn std\.rt\.(\w+)[<(]',t)):
+            def thin(m):
+                a=re.fullmatch(r'\{\s*std\.rt\.%s\(([\w, ]*)\)\s*\}'%x,m[5]);c=lambda l:[re.sub(r'^(mut|move) ','',q.strip()) for q in l if q.strip()]
+                return a and not m[3].startswith('std.rt.') and c(a[1].split(','))==c([p.split(':')[0] for p in re.search(r'\((.*?)\)',m[4],re.S)[1].split(',')])
+            w=next((m for m in re.finditer(RTFN%r'([\w.]+)',t) if thin(m)),None)
+            n=(w[3] if w and w[3].startswith('std.') else ns+'.'+(w[3] if w else x));o[x]=n
+            if w: gone.setdefault(f,set()).add(w[3])
+    return o,gone
+HOMES={}
 def parse_file(path,sig=False):
-    return parse_src(open(path).read(),sig)
+    t=open(path).read();i=path.find('/std/')
+    if i>=0 and 'std.rt.' in t:
+        std=path[:i+5]
+        if not os.path.exists(std+'rt/buf.blood'): import paths;std=paths.PINNED+'std/'   # a changed copy of a test file
+        if os.path.exists(std+'rt/buf.blood') and std not in HOMES: HOMES[std]=homes(std)
+        o,gone=HOMES.get(std,({},{}))
+        for w in gone.get(path,()): t=re.sub(RTFN%re.escape(w),lambda m:'\n'*m[0].count('\n') if 'std.rt.' in m[4] else m[0],t,count=1)   # the lines keep their numbers
+        t=re.sub(r'\bstd\.rt\.(\w+)\b(?=[(<])',lambda m:o.get(m[1],m[0]),t)
+    return parse_src(t,sig)
 def without_derivers(src):
     """The functions that `@deriver(NAME)` names run in the compiler. Their lines are blanked; what they write comes from
     `blood show --expanded` (derive.py)."""

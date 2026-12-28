@@ -121,6 +121,33 @@ pub(crate) fn eval_pipe_tail(
                 continue;
             }
         }
+        if !ast.effects
+            && at >= 1
+            && is_fused_array_add(ast, steps[at as usize], steps[(at - 1) as usize])
+        {
+            let body = array_body_of(ast, steps[at as usize]);
+            let mut next = Vec::new();
+            buf_reserve(&mut next, current.len() as u64);
+            for j in 0..current.len() as u64 {
+                let summed = match eval_array_add(ast, body, &current[j as usize]) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        drain_buf_iter(&mut next);
+                        drain_buf_iter(&mut current);
+                        return Err(err);
+                    }
+                };
+                next.push_grown(summed);
+            }
+            drain_buf_iter(&mut current);
+            if at == 1 {
+                move_buf_into(next, out);
+                return Ok(());
+            }
+            current = next;
+            at -= 2;
+            continue;
+        }
         let step: NodeId = steps[at as usize];
         if at == 0 {
             drain_step(ast, step, current, out)?;
@@ -210,6 +237,22 @@ pub(crate) fn eval_pipe_pair(
 }
 
 #[inline]
+pub(crate) fn emit_fused_value(
+    ast: &mut Ast,
+    steps: &[NodeId],
+    cur_at: u64,
+    v: Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    if cur_at == 1 {
+        out.push_grown(v);
+        Ok(())
+    } else {
+        eval_pipe_tail(ast, steps, cur_at - 2, vec![v], out)
+    }
+}
+
+#[inline]
 pub(crate) fn emit_fused_count(
     ast: &mut Ast,
     steps: &[NodeId],
@@ -217,15 +260,15 @@ pub(crate) fn emit_fused_count(
     total: u64,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    let v: Value = Value::Number(Number {
-        text: u64_text(total),
-    });
-    if cur_at == 1 {
-        out.push_grown(v);
-        Ok(())
-    } else {
-        eval_pipe_tail(ast, steps, cur_at - 2, vec![v], out)
-    }
+    emit_fused_value(
+        ast,
+        steps,
+        cur_at,
+        Value::Number(Number {
+            text: u64_text(total),
+        }),
+        out,
+    )
 }
 
 #[derive(Debug)]
@@ -251,10 +294,14 @@ pub(crate) fn pure_var_builtin(op: Builtin, v: &Value) -> Result<PureVal, Fault>
         Builtin::Type => Ok(PureVal::Emit(Value::Str(type_name(v)))),
         Builtin::Empty => Ok(PureVal::Empty),
         Builtin::Not => Ok(PureVal::Emit(Value::Bool(!truthy(v)))),
+        Builtin::Tostring => Ok(PureVal::Emit(Value::Str(match v {
+            Value::Str(value) => rt::owned(&value),
+            other => to_json_text(other),
+        }))),
+        Builtin::Tojson => Ok(PureVal::Emit(Value::Str(to_json_text(v)))),
         Builtin::Keys
         | Builtin::KeysUnsorted
         | Builtin::Tonumber
-        | Builtin::Tostring
         | Builtin::Toboolean
         | Builtin::AsciiUpcase
         | Builtin::AsciiDowncase => {
@@ -263,7 +310,6 @@ pub(crate) fn pure_var_builtin(op: Builtin, v: &Value) -> Result<PureVal, Fault>
                 Builtin::Keys => keys_into(v, true, &mut tmp)?,
                 Builtin::KeysUnsorted => keys_into(v, false, &mut tmp)?,
                 Builtin::Tonumber => tonumber_into(v, &mut tmp)?,
-                Builtin::Tostring => tostring_into(v, &mut tmp),
                 Builtin::Toboolean => toboolean_into(v, &mut tmp)?,
                 Builtin::AsciiUpcase => ascii_case_into(v, false, &mut tmp)?,
                 Builtin::AsciiDowncase => ascii_case_into(v, true, &mut tmp)?,
@@ -428,11 +474,11 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
         let mark: u64 = ast.bind_memo.len() as u64;
         let fr: u64 = ast.frames.len() as u64;
         let ok: bool = mask == 0
-            || (match 'try_8: {
+            || (match 'try_9: {
                 if (mask & 1) != 0
                     && let PureVal::Emit(value) = match pure_var_builtin(Builtin::Length, v) {
                         Ok(v) => v,
-                        Err(e) => break 'try_8 Err(e),
+                        Err(e) => break 'try_9 Err(e),
                     }
                 {
                     ast.bind_memo.push_grown(BindMemo {
@@ -445,7 +491,7 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
                     && let PureVal::Emit(value) = match pure_var_builtin(Builtin::Utf8bytelength, v)
                     {
                         Ok(v) => v,
-                        Err(e) => break 'try_8 Err(e),
+                        Err(e) => break 'try_9 Err(e),
                     }
                 {
                     ast.bind_memo.push_grown(BindMemo {
@@ -457,7 +503,7 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
                 if (mask & 4) != 0
                     && let PureVal::Emit(value) = match pure_var_builtin(Builtin::Type, v) {
                         Ok(v) => v,
-                        Err(e) => break 'try_8 Err(e),
+                        Err(e) => break 'try_9 Err(e),
                     }
                 {
                     ast.bind_memo.push_grown(BindMemo {
@@ -786,6 +832,11 @@ pub(crate) fn eval_pipe_slice_inner(
                     emit_fused_count(ast, steps, cur_at, total, out)?;
                     return Ok(());
                 }
+                if !ast.effects && is_add_call(ast, next_step) {
+                    let summed = eval_array_add(ast, *body, input)?;
+                    emit_fused_value(ast, steps, cur_at, summed, out)?;
+                    return Ok(());
+                }
                 let mut current: Vec<Value> = Vec::new();
                 eval_array_into(ast, *body, input, &mut current)?;
                 eval_pipe_tail_or_last(ast, steps, pair_end, cur_at - 1, current, out)?;
@@ -1023,39 +1074,384 @@ pub(crate) fn eval_comma_into(
     Ok(())
 }
 
-/// Evaluates `if`/`elif`/`else` chains iteratively in O(1) call stack without cloning `input`.
+/// Result of [[eval_one_fast]]: either a finished single-value answer or the remaining node (after
+/// stepping through `if` / `. | right`) to hand straight to [[eval_into_general]] without
+/// re-evaluating earlier conditions.
+#[derive(Debug)]
+pub(crate) enum OneStep {
+    Emit(Value),
+    Empty,
+    General(NodeId),
+}
+
+#[inline]
+pub(crate) fn one_step_of(v: Option<Value>) -> OneStep {
+    match v {
+        Some(x) => OneStep::Emit(x),
+        None => OneStep::Empty,
+    }
+}
+
+/// Evaluates a `Flow.Single` `target[key]` (key before target, matching jq) while borrowing
+/// `target` (and `key` when it is also a pure atom).
+pub(crate) fn dyn_index_atom_target(
+    ast: &Ast,
+    target: NodeId,
+    kv: &Value,
+    optional: bool,
+    input: &Value,
+) -> Result<Option<Value>, Fault> {
+    Ok(
+        with_borrowed_atom(ast, target, input, |base| -> Result<_, Fault> {
+            Ok(dyn_index_one(base, kv, optional)?)
+        })
+        .map_err(|e| match e {
+            rt::OneOf2::A(e) => e,
+            rt::OneOf2::B(e) => e,
+        })?,
+    )
+}
+
+pub(crate) fn eval_dyn_index_one(
+    ast: &mut Ast,
+    target: NodeId,
+    key: NodeId,
+    optional: bool,
+    input: &Value,
+) -> Result<Option<Value>, Fault> {
+    if lhs_atom_frame_pure(ast, key) {
+        return Ok(
+            with_borrowed_atom(ast, key, input, |kv| -> Result<_, Fault> {
+                Ok(dyn_index_atom_target(ast, target, kv, optional, input)?)
+            })
+            .map_err(|e| match e {
+                rt::OneOf2::A(e) => e,
+                rt::OneOf2::B(e) => e,
+            })?,
+        );
+    }
+    let Some(kv) = eval_one(ast, key, input)? else {
+        return Ok(None);
+    };
+    let mut kv_scope = Scoped::new(kv, drop_value_iter);
+    let kv = &mut *kv_scope;
+    dyn_index_atom_target(ast, target, kv, optional, input)
+}
+
+pub(crate) fn apply_dyn_slice_val(
+    base: &Value,
+    sv: &Value,
+    ev: &Value,
+    optional: bool,
+) -> Result<Option<Value>, Fault> {
+    if matches!(sv, Value::Null | Value::Number(_))
+        && matches!(ev, Value::Null | Value::Number(_))
+        && matches!(base, Value::Str(_) | Value::List(_) | Value::Null)
+    {
+        let fb = slice_bound_step(sv)?;
+        let tb = slice_bound_step(ev)?;
+        return slice_one_raw(base, fb, tb, &None, optional);
+    }
+    let Projection::At { step, .. } = slice_projection(clone_value(sv), clone_value(ev), optional)
+    else {
+        return Ok(None);
+    };
+    read_child_borrowed(base, &step, optional)
+}
+
+/// Evaluates a `Flow.Single` `target[from:to]` (`from`, then `to`, then `target`, matching jq)
+/// directly on the borrowed `target` without building a `{start, end}` object on valid slices.
+pub(crate) fn eval_dyn_slice_one(
+    ast: &mut Ast,
+    target: NodeId,
+    from: Option<NodeId>,
+    to: Option<NodeId>,
+    optional: bool,
+    input: &Value,
+) -> Result<Option<Value>, Fault> {
+    let sv: Value = match from {
+        Some(f) => match eval_one(ast, f, input)? {
+            Some(v) => v,
+            None => return Ok(None),
+        },
+        None => Value::Null,
+    };
+    let mut sv_scope = Scoped::new(sv, drop_value_iter);
+    let sv = &mut *sv_scope;
+    let ev: Value = match to {
+        Some(t) => match eval_one(ast, t, input)? {
+            Some(v) => v,
+            None => return Ok(None),
+        },
+        None => Value::Null,
+    };
+    let mut ev_scope = Scoped::new(ev, drop_value_iter);
+    let ev = &mut *ev_scope;
+    Ok(
+        with_borrowed_atom(ast, target, input, |base| -> Result<_, Fault> {
+            Ok(apply_dyn_slice_val(base, sv, ev, optional)?)
+        })
+        .map_err(|e| match e {
+            rt::OneOf2::A(e) => e,
+            rt::OneOf2::B(e) => e,
+        })?,
+    )
+}
+
+pub(crate) fn eval_try_one(
+    ast: &mut Ast,
+    body: NodeId,
+    handler: Option<NodeId>,
+    input: &Value,
+) -> Result<Option<Value>, Fault> {
+    let caught: Option<Str> = match 'try_20: {
+        return Ok(match eval_one(ast, body, input) {
+            Ok(v) => v,
+            Err(e) => break 'try_20 Err(e),
+        });
+    } {
+        Ok(v) => v,
+        Err(Fault {
+            kind: FaultKind::Runtime,
+            msg,
+            ..
+        }) => Some(msg.clone()),
+        Err(other) => return Err(other),
+    };
+    let Some(err_msg) = caught else {
+        return Ok(None);
+    };
+    let Some(h) = handler else {
+        drop_opt_value_iter(take_error_value(ast));
+        return Ok(None);
+    };
+    let arg = take_caught_arg(ast, err_msg);
+    if matches!(ast.nodes[h.raw as usize], Node::Identity) {
+        return Ok(Some(arg));
+    }
+    let mut arg_scope = Scoped::new(arg, drop_value_iter);
+    let arg = &mut *arg_scope;
+    eval_one(ast, h, arg)
+}
+
+/// Single owner for buffer-free `Flow.Single` evaluation, shared by [[eval_one]],
+/// [[eval_single_scratch]], and [[eval_into]]. Caller guarantees `ast.flow[start.raw] is .Single`.
+pub(crate) fn eval_one_fast(ast: &mut Ast, start: NodeId, input: &Value) -> Result<OneStep, Fault> {
+    let mut id = start;
+    loop {
+        match ast.nodes[id.raw as usize] {
+            Node::Identity => return Ok(OneStep::Emit(clone_value(input))),
+            Node::Literal(ref value) => return Ok(OneStep::Emit(clone_value(value))),
+            Node::Var(index) => {
+                return Ok(OneStep::Emit(clone_value(&ast.vars[index as usize].value)));
+            }
+            Node::EnvVar { levels, slot } => {
+                let fr = frame_at(ast, levels);
+                if slot >= ast.frames[fr as usize].vars.len() as u64 {
+                    return Err(runtime("internal: unbound variable"));
+                }
+                return Ok(OneStep::Emit(clone_value(
+                    &ast.frames[fr as usize].vars[slot as usize],
+                )));
+            }
+            Node::Field { ref name, optional } => {
+                return Ok(one_step_of(field_one(input, name, optional)?));
+            }
+            Node::Index { index, optional } => {
+                return Ok(one_step_of(index_one(input, index, optional)?));
+            }
+            Node::Slice { from, to, optional } => {
+                return Ok(one_step_of(slice_one_raw(
+                    input, from, to, &None, optional,
+                )?));
+            }
+            Node::Negate(operand) => {
+                if matches!(ast.nodes[operand.raw as usize], Node::Identity) {
+                    return Ok(OneStep::Emit(negate(input)?));
+                }
+                let Some(v) = eval_one(ast, operand, input)? else {
+                    return Ok(OneStep::Empty);
+                };
+                let mut v_scope = Scoped::new(v, drop_value_iter);
+                let v = &mut *v_scope;
+                return Ok(OneStep::Emit(negate(v)?));
+            }
+            Node::Binary { op, left, right } => {
+                if let Node::Binary { left: ll, .. } = &ast.nodes[left.raw as usize]
+                    && matches!(ast.nodes[ll.raw as usize], Node::Binary { .. })
+                {
+                    return Ok(OneStep::General(id));
+                }
+                return Ok(one_step_of(eval_binary_node_one(
+                    ast, id, op, left, right, input,
+                )?));
+            }
+            Node::If { cond, then, els } => {
+                let Some(cv) = eval_one(ast, cond, input)? else {
+                    return Ok(OneStep::Empty);
+                };
+                let ok = truthy(&cv);
+                drop_value_iter(cv);
+                id = if ok { then } else { els };
+            }
+            Node::CallUser { func, holder, .. } => {
+                return Ok(one_step_of(eval_user_call_one(
+                    ast, id, func, holder, input,
+                )?));
+            }
+            Node::Call {
+                op: Builtin::Error,
+                arg: None,
+            } => return Err(raise_error_value(ast, clone_value(input))),
+            Node::Call { op, arg: None }
+                if matches!(
+                    op,
+                    Builtin::Length
+                        | Builtin::Utf8bytelength
+                        | Builtin::Type
+                        | Builtin::Empty
+                        | Builtin::Not
+                        | Builtin::Tostring
+                        | Builtin::Tojson
+                ) =>
+            {
+                return Ok(match pure_var_builtin(op, input)? {
+                    PureVal::Emit(value) => OneStep::Emit(value),
+                    PureVal::Empty => OneStep::Empty,
+                    PureVal::Unhandled => OneStep::General(id),
+                });
+            }
+            Node::Try { body, handler } => {
+                return Ok(one_step_of(eval_try_one(ast, body, handler, input)?));
+            }
+            Node::DynIndex {
+                target,
+                key,
+                optional,
+            } if lhs_atom_frame_pure(ast, target) => {
+                return Ok(one_step_of(eval_dyn_index_one(
+                    ast, target, key, optional, input,
+                )?));
+            }
+            Node::DynSlice {
+                target,
+                from,
+                to,
+                optional,
+            } if lhs_atom_frame_pure(ast, target) => {
+                return Ok(one_step_of(eval_dyn_slice_one(
+                    ast, target, from, to, optional, input,
+                )?));
+            }
+            Node::Pipe { left, right }
+                if !ast.effects
+                    && !matches!(ast.nodes[left.raw as usize], Node::Pipe { .. })
+                    && !matches!(ast.nodes[right.raw as usize], Node::Pipe { .. }) =>
+            {
+                // SAFETY: nothing here changes `nodes`.
+                match unsafe { rt::held(&ast.nodes[left.raw as usize]) } {
+                    Node::Identity => {
+                        id = right;
+                    }
+                    Node::Field { name, optional } => {
+                        return Ok(match input {
+                            Value::Object(obj) => match json_obj_find_idx(obj, name) {
+                                Some(i) => {
+                                    one_step_of(eval_one(ast, right, &obj.values[i as usize])?)
+                                }
+                                None => one_step_of(eval_one(ast, right, &Value::Null)?),
+                            },
+                            Value::Null => one_step_of(eval_one(ast, right, &Value::Null)?),
+                            _ => {
+                                if !*optional {
+                                    fail_field(input, name)?;
+                                }
+                                OneStep::Empty
+                            }
+                        });
+                    }
+                    Node::Index { index, optional } => {
+                        return Ok(match input {
+                            Value::List(items) => match resolve_index(items.len() as u64, *index) {
+                                Some(i) => one_step_of(eval_one(ast, right, &items[i as usize])?),
+                                None => one_step_of(eval_one(ast, right, &Value::Null)?),
+                            },
+                            Value::Null => one_step_of(eval_one(ast, right, &Value::Null)?),
+                            _ => {
+                                if !*optional {
+                                    fail_index_i64(input, *index)?;
+                                }
+                                OneStep::Empty
+                            }
+                        });
+                    }
+                    Node::Array(body) if is_length_call(ast, right) => {
+                        let n = match *body {
+                            Some(b) => eval_count(ast, b, input)?,
+                            None => 0,
+                        };
+                        return Ok(OneStep::Emit(Value::Number(Number { text: u64_text(n) })));
+                    }
+                    _ => return Ok(OneStep::General(id)),
+                }
+            }
+            _ => return Ok(OneStep::General(id)),
+        }
+    }
+}
+
+/// Evaluates a `Flow.Single` node against a borrowed `input`, allocating a temporary buffer only
+/// when [[eval_one_fast]] returns `.General`.
+pub(crate) fn eval_one(ast: &mut Ast, id: NodeId, input: &Value) -> Result<Option<Value>, Fault> {
+    match eval_one_fast(ast, id, input)? {
+        OneStep::Emit(v) => Ok(Some(v)),
+        OneStep::Empty => Ok(None),
+        OneStep::General(rem) => {
+            let mut tmp = Vec::new();
+            let end_22__ = 'defer_22: {
+                match eval_into_general(ast, rem, input, &mut tmp) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_22 Err(e),
+                };
+                if tmp.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(tmp.pop().expect("pop of an empty buffer")))
+                }
+            };
+            drain_buf_iter(&mut tmp);
+            end_22__
+        }
+    }
+}
+
+/// Evaluates `if`/`elif`/`else` chains iteratively in O(1) call stack without cloning `input`
+/// or allocating per-branch condition buffers (a non-`Product` `If` has a `Flow.Single` cond).
 pub(crate) fn eval_if_into(
     ast: &mut Ast,
     start: NodeId,
     input: &Value,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    let mut stack: Vec<NodeId> = Vec::new();
-    stack.push_grown(start);
-    while !stack.is_empty() {
-        let last: u64 = stack.len() as u64 - 1;
-        let cur: NodeId = stack[last as usize];
-        stack.truncate(last as usize);
+    let mut cur = start;
+    loop {
         match ast.nodes[cur.raw as usize] {
             Node::If { cond, then, els }
                 if !matches!(ast.flow[cur.raw as usize], Flow::Product) =>
             {
-                let mut conds: Vec<Value> = Vec::new();
-                eval_into(ast, cond, input, &mut conds)?;
-                let mut i: u64 = conds.len() as u64;
-                while i > 0 {
-                    i = i - 1;
-                    stack.push_grown(if truthy(&conds[i as usize]) {
-                        then
-                    } else {
-                        els
-                    });
-                }
+                let Some(cv) = eval_one(ast, cond, input)? else {
+                    return Ok(());
+                };
+                let ok = truthy(&cv);
+                drop_value_iter(cv);
+                cur = if ok { then } else { els };
             }
-            _ => eval_into(ast, cur, input, out)?,
+            _ => {
+                eval_into(ast, cur, input, out)?;
+                return Ok(());
+            }
         }
     }
-    Ok(())
 }
 
 /// Evaluates `id` against a borrowed `input`, pushing every produced value onto `out` in order.
@@ -1068,65 +1464,41 @@ pub(crate) fn eval_into(
     input: &Value,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    if matches!(ast.flow[id.raw as usize], Flow::Product) {
-        eval_limited_buf(ast, id, input, None, out)?;
-        return Ok(());
+    match ast.flow[id.raw as usize] {
+        Flow::Product => eval_limited_buf(ast, id, input, None, out),
+        Flow::Single => match eval_one_fast(ast, id, input)? {
+            OneStep::Emit(v) => {
+                out.push_grown(v);
+                Ok(())
+            }
+            OneStep::Empty => Ok(()),
+            OneStep::General(rem) => eval_into_general(ast, rem, input, out),
+        },
+        Flow::Generator => eval_into_general(ast, id, input, out),
     }
+}
+
+/// Evaluates `Flow.Generator` nodes and `Flow.Single` nodes returned as `.General` by
+/// [[eval_one_fast]].
+pub(crate) fn eval_into_general(
+    ast: &mut Ast,
+    id: NodeId,
+    input: &Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
     // SAFETY: nothing here changes `nodes`.
     match unsafe { rt::held(&ast.nodes[id.raw as usize]) } {
-        Node::Identity => {
-            out.push_grown(clone_value(input));
-            Ok(())
-        }
+        Node::Identity
+        | Node::Field { .. }
+        | Node::Index { .. }
+        | Node::Slice { .. }
+        | Node::Literal(_)
+        | Node::Var(_)
+        | Node::EnvVar { .. }
+        | Node::Negate(_) => Err(runtime("internal: scalar node in eval_into_general")),
         Node::Recurse => {
             eval_recurse_into(input, out);
             Ok(())
-        }
-        Node::Field { name, optional } => field_into(input, name, *optional, out),
-        Node::Index { index, optional } => index_into(input, *index, *optional, out),
-        Node::Slice { from, to, optional } => slice_into(input, *from, *to, *optional, out),
-        Node::DynIndex {
-            target,
-            key,
-            optional,
-        } if matches!(ast.nodes[target.raw as usize], Node::Identity) => {
-            if let Node::EnvVar { levels, slot } = &ast.nodes[key.raw as usize] {
-                let fr = frame_at(ast, *levels);
-                if *slot >= ast.frames[fr as usize].vars.len() as u64 {
-                    return Err(runtime("internal: unbound variable"));
-                }
-                if let Err(err) = 'try_21: {
-                    out.push_grown(
-                        match subscript(input, &ast.frames[fr as usize].vars[*slot as usize]) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_21 Err(e),
-                        },
-                    );
-                    Ok(())
-                } {
-                    if !*optional {
-                        return Err(err);
-                    };
-                };
-                Ok(())
-            } else {
-                let mut keys = Vec::new();
-                eval_into(ast, *key, input, &mut keys)?;
-                for ki in 0..keys.len() as u64 {
-                    if let Err(err) = 'try_23: {
-                        out.push_grown(match subscript(input, &keys[ki as usize]) {
-                            Ok(v) => v,
-                            Err(e) => break 'try_23 Err(e),
-                        });
-                        Ok(())
-                    } {
-                        if !*optional {
-                            return Err(err);
-                        };
-                    }
-                }
-                Ok(())
-            }
         }
         Node::DynIndex {
             target,
@@ -1141,68 +1513,31 @@ pub(crate) fn eval_into(
                 return Err(runtime("internal: unreachable non-EnvVar"));
             };
             let tfr = frame_at(ast, tl);
-            if let Node::EnvVar {
-                levels: kl,
-                slot: ks,
-            } = &ast.nodes[key.raw as usize]
-            {
-                let kfr = frame_at(ast, *kl);
-                if *ks >= ast.frames[kfr as usize].vars.len() as u64
-                    || ts >= ast.frames[tfr as usize].vars.len() as u64
-                {
-                    return Err(runtime("internal: unbound variable"));
-                }
-                if let Err(err) = 'try_24: {
-                    out.push_grown(
-                        match subscript(
+            let mut keys = Vec::new();
+            let end_24__ = {
+                let mut held = eval_held(ast, *key, input, &mut keys);
+                let end_25__ = 'defer_25: {
+                    if ts >= ast.frames[tfr as usize].vars.len() as u64 {
+                        break 'defer_25 Err(runtime("internal: unbound variable"));
+                    }
+                    for ki in 0..keys.len() as u64 {
+                        match dyn_index_into(
                             &ast.frames[tfr as usize].vars[ts as usize],
-                            &ast.frames[kfr as usize].vars[*ks as usize],
+                            &keys[ki as usize],
+                            *optional,
+                            out,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_24 Err(e),
-                        },
-                    );
-                    Ok(())
-                } {
-                    if !*optional {
-                        return Err(err);
-                    };
+                            Err(e) => break 'defer_25 Err(e),
+                        };
+                    }
+                    raise_held(ast, &mut held)
                 };
-                Ok(())
-            } else {
-                let mut keys = Vec::new();
-                let end_25__ = {
-                    let mut held = eval_held(ast, *key, input, &mut keys);
-                    let end_26__ = 'defer_26: {
-                        if ts >= ast.frames[tfr as usize].vars.len() as u64 {
-                            break 'defer_26 Err(runtime("internal: unbound variable"));
-                        }
-                        for ki in 0..keys.len() as u64 {
-                            if let Err(err) = 'try_28: {
-                                out.push_grown(
-                                    match subscript(
-                                        &ast.frames[tfr as usize].vars[ts as usize],
-                                        &keys[ki as usize],
-                                    ) {
-                                        Ok(v) => v,
-                                        Err(e) => break 'try_28 Err(e),
-                                    },
-                                );
-                                Ok(())
-                            } {
-                                if !*optional {
-                                    break 'defer_26 Err(err);
-                                };
-                            }
-                        }
-                        raise_held(ast, &mut held)
-                    };
-                    drop_held_fault(&mut held);
-                    end_26__
-                };
-                drain_buf_iter(&mut keys);
+                drop_held_fault(&mut held);
                 end_25__
-            }
+            };
+            drain_buf_iter(&mut keys);
+            end_24__
         }
         Node::DynIndex { .. } | Node::DynSlice { .. } => dynamic_into(ast, id, input, out),
         Node::Iterate(optional) => iterate_into(input, *optional, 0, out),
@@ -1232,10 +1567,6 @@ pub(crate) fn eval_into(
             eval_into(ast, *left, input, out)?;
             eval_into(ast, *right, input, out)
         }
-        Node::Literal(value) => {
-            out.push_grown(clone_value(value));
-            Ok(())
-        }
         Node::FreshLabel => {
             let label = object_of(
                 vec![Str::lit("__jq")],
@@ -1245,32 +1576,19 @@ pub(crate) fn eval_into(
             out.push_grown(label);
             Ok(())
         }
-        Node::Var(index) => {
-            out.push_grown(clone_value(&ast.vars[*index as usize].value));
-            Ok(())
-        }
-        Node::EnvVar { levels, slot } => {
-            let fr = frame_at(ast, *levels);
-            if *slot >= ast.frames[fr as usize].vars.len() as u64 {
-                return Err(runtime("internal: unbound variable"));
-            }
-            out.push_grown(clone_value(&ast.frames[fr as usize].vars[*slot as usize]));
-            Ok(())
-        }
-        Node::CallUser { func, holder, args } => {
-            eval_user_call(ast, id, *func, *holder, args, input, out)
-        }
+        Node::CallUser { func, holder, .. } => eval_user_call(ast, id, *func, *holder, input, out),
         Node::CallParam { holder, slot, .. } => eval_call_param(ast, *holder, *slot, input, out),
-        Node::Bind { .. } => eval_limited_buf(ast, id, input, None, out),
+        Node::Bind { .. } | Node::Foreach { .. } | Node::Regex(_) => {
+            eval_limited_buf(ast, id, input, None, out)
+        }
         Node::Reduce { .. } => eval_reduce_into(ast, id, input, out),
-        Node::Foreach { .. } => eval_limited_buf(ast, id, input, None, out),
         Node::Assign { path, op, rhs } => eval_assign_into(ast, *path, *op, *rhs, input, out),
         Node::Del(path) => eval_del_into(ast, *path, input, out),
         Node::Try { body, handler } => {
-            let caught: Option<Str> = match 'try_29: {
+            let caught: Option<Str> = match 'try_27: {
                 match eval_into(ast, *body, input, out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_29 Err(e),
+                    Err(e) => break 'try_27 Err(e),
                 };
                 Ok(None)
             } {
@@ -1282,60 +1600,33 @@ pub(crate) fn eval_into(
                 }) => Some(msg.clone()),
                 Err(other) => return Err(other),
             };
-            if let Some(err_msg) = &caught {
-                // A raised `error(v)` left its payload on the stack; an internal fault left
-                // none, and `catch` then sees jq's message string.
-                let payload: Option<Value> = take_error_value(ast);
+            if let Some(err_msg) = caught {
                 if let Some(h) = *handler {
-                    let arg: Value = match payload {
-                        Some(v) => v,
-                        None => Value::Str(rt::owned(&err_msg)),
-                    };
-                    eval_into(ast, h, &arg, out)?;
+                    let arg = take_caught_arg(ast, err_msg);
+                    let mut arg_scope = Scoped::new(arg, drop_value_iter);
+                    let arg = &mut *arg_scope;
+                    eval_into(ast, h, arg, out)?;
+                } else {
+                    drop_opt_value_iter(take_error_value(ast));
                 }
             };
             Ok(())
         }
         Node::Array(body) => eval_array_into(ast, *body, input, out),
         Node::Object(entries) => object_into(ast, entries, input, out),
-        Node::Regex(_) => eval_limited_buf(ast, id, input, None, out),
         Node::Call { op, arg } => builtin_into(ast, *op, *arg, input, out),
         Node::Call2 { op, a, b } => builtin2_into(ast, *op, *a, *b, input, out),
         Node::Call3 { op, a, b, c } => builtin3_into(ast, *op, *a, *b, *c, input, out),
         Node::Call4 { op, a, b, c, d } => builtin4_into(ast, *op, *a, *b, *c, *d, input, out),
-        Node::Binary { op, left, right } => {
+        Node::Binary { left, right, .. } => {
             if let Node::Binary { left: ll, .. } = ast.nodes[left.raw as usize]
                 && matches!(ast.nodes[ll.raw as usize], Node::Binary { .. })
             {
                 eval_binary_into(ast, id, input, out)?;
                 return Ok(());
             }
-            eval_binary_node_into(ast, id, *op, *left, *right, input, out)
+            eval_alt_gen_into(ast, *left, *right, input, out)
         }
-        Node::Negate(operand) => {
-            let mut values: Vec<Value> = Vec::new();
-            eval_into(ast, *operand, input, &mut values)?;
-            for i in 0..values.len() as u64 {
-                out.push_grown(negate(&values[i as usize])?);
-            }
-            Ok(())
-        }
-        Node::If { cond, then, els } => {
-            if matches!(ast.nodes[els.raw as usize], Node::If { .. }) {
-                eval_if_into(ast, id, input, out)?;
-                return Ok(());
-            }
-            let mut conds: Vec<Value> = Vec::new();
-            eval_into(ast, *cond, input, &mut conds)?;
-            for i in 0..conds.len() as u64 {
-                let branch: NodeId = if truthy(&conds[i as usize]) {
-                    *then
-                } else {
-                    *els
-                };
-                eval_into(ast, branch, input, out)?;
-            }
-            Ok(())
-        }
+        Node::If { .. } => eval_if_into(ast, id, input, out),
     }
 }

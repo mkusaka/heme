@@ -130,11 +130,15 @@ pub fn positional_after_dd(m: &Matches, index: u64) -> bool {
 }
 
 /// Number of times `field` of `cmd` appeared on the command line (`0` when absent or undeclared).
+/// For a `Count` flag, a `negate` spelling clears the running count.
 pub fn count_hits(m: &Matches, cmd: CmdId, field: &str) -> u64 {
-    match m.spec.find_arg(cmd, field) {
-        Some(arg) => count_positions_of(m, arg),
-        None => 0,
+    let Some(arg) = m.spec.find_arg(cmd, field) else {
+        return 0;
+    };
+    if arg_is_count(&m.spec.args[arg.id as u64 as usize]) {
+        return count_active_of(m, arg);
     }
+    count_positions_of(m, arg)
 }
 
 /// The field name in `fields` hit last on `cmd`, or `None` when none appeared.

@@ -123,18 +123,26 @@ pub const ATTR_ITALIC: Attr = Attr { bits: heme_ui_tokens::ATTR_ITALIC };
 
 pub const ATTR_UNDERLINE: Attr = Attr { bits: heme_ui_tokens::ATTR_UNDERLINE };
 
+pub const ATTR_BLINK: Attr = Attr { bits: heme_ui_tokens::ATTR_BLINK };
+
 pub const ATTR_REVERSE: Attr = Attr { bits: heme_ui_tokens::ATTR_REVERSE };
+
+pub const ATTR_HIDDEN: Attr = Attr { bits: heme_ui_tokens::ATTR_HIDDEN };
 
 pub const ATTR_STRIKE: Attr = Attr { bits: heme_ui_tokens::ATTR_STRIKE };
 
 /// A curly underline (SGR `4:3`), for diagnostics.
 pub const ATTR_UNDERCURL: Attr = Attr { bits: heme_ui_tokens::ATTR_UNDERCURL };
 
-/// The attribute bits the encoder writes as SGR (union of `ui.tokens.ATTR_*`).
-pub(crate) const ATTR_SGR: u64 = (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_DIM | heme_ui_tokens::ATTR_ITALIC | heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL) as u64;
+/// An overline (SGR `53`), drawn across a cell including a blank one.
+pub const ATTR_OVERLINE: Attr = Attr { bits: heme_ui_tokens::ATTR_OVERLINE };
 
-/// Attribute bits visible on a space (underline, reverse, strike, undercurl).
-pub(crate) const BLANK_ATTR_MASK: u64 = (heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL) as u64;
+/// The attribute bits the encoder writes as SGR (union of `ui.tokens.ATTR_*`).
+pub(crate) const ATTR_SGR: u64 = (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_DIM | heme_ui_tokens::ATTR_ITALIC | heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_BLINK | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_HIDDEN | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL | heme_ui_tokens::ATTR_OVERLINE) as u64;
+
+/// Attribute bits visible on a space (underline, reverse, strike, undercurl, overline).
+/// Blink and hidden are excluded under xterm's glyph-only blink and concealed-space semantics.
+pub(crate) const BLANK_ATTR_MASK: u64 = (heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL | heme_ui_tokens::ATTR_OVERLINE) as u64;
 
 /// A cell's flags hold the slot of its link in `Grid.links`, one-based; a cell with no link
 /// holds 0, as a blank one does.

@@ -66,14 +66,6 @@ pub(crate) fn check_array_index(index: i64) -> Result<(), Fault> {
     Ok(())
 }
 
-/// Shared projection branch shape (also used by [[projected]] in `projection.blood`).
-#[derive(Debug)]
-pub(crate) struct PathBranch {
-    pub at: u64,
-    pub prefix: Vec<PathStep>,
-    pub value: Value,
-}
-
 pub(crate) fn simple_step(ast: &Ast, stage: NodeId) -> Option<(PathStep, bool)> {
     match &ast.nodes[stage.raw as usize] {
         Node::Field { name, optional } => Some((PathStep::Key(rt::owned(&name)), *optional)),
@@ -143,7 +135,12 @@ pub(crate) fn path_target_emit(
         .pop()
         .expect("pop of an empty buffer");
     let err_opt: Option<Fault> = match 'try_1: {
-        match eval_pipe_owned_limited(ast, &cs, stream_at, val, stop, &mut s) {
+        // Delta 2 covers a dynamic slice's synthesized `{start, end}` object plus the path array.
+        let guarded = match guard_container_depth(ast, val, 2) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        match eval_pipe_owned_limited(ast, &cs, stream_at, guarded, stop, &mut s) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
@@ -560,6 +557,7 @@ pub(crate) fn sink_one_stop() -> EvalSink {
         out: Bytes::new(),
         track_count_depth: false,
         max_count_depth: 0,
+        add_folds: Vec::new(),
     }
 }
 

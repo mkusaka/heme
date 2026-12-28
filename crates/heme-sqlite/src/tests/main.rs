@@ -11,7 +11,7 @@ v
 /// Seed `bsqlite.internal.fixture_basic()` at `/t.db`. `MemFs` starts with only the roots, so there is no temp
 /// directory: an answer under 64 KiB must never need one.
 pub(crate) fn mem_db() -> Result<(), IoError> {
-rt::sys::fs::write("/t.db", &db_bytes(&crate::engine::fixture_basic()))
+rt::sys::fs::write("/t.db", &db_bytes(crate::engine::internal::fixture_basic()))
 }
 
 /// `n` copies of `x`, to size an answer against the 64 KiB block.
@@ -101,7 +101,7 @@ let _layer_19 = rt::sys::env::Test::provide();
 let _layer_20 = rt::sys::stdio::Null::provide();
 let _layer_21 = rt::sys::clock::Fixed::provide();
 
-rt::sys::fs::write("/t.db", &db_bytes(&crate::engine::fixture_basic()))?;
+rt::sys::fs::write("/t.db", &db_bytes(crate::engine::internal::fixture_basic()))?;
 let no_words: Vec<Str> = Vec::new();
 assert_eq!(exec_words(&vec![Str::lit("-hX")]), 2);
 assert_eq!(exec_words(&vec![Str::lit("-Vx")]), 2);
@@ -588,7 +588,7 @@ rt::testing::check(|| {
 {
 let _layer_122 = rt::sys::MemFs::provide();
 
-rt::sys::fs::write("/t.db", &db_bytes(&crate::engine::fixture_basic()))?;
+rt::sys::fs::write("/t.db", &db_bytes(crate::engine::internal::fixture_basic()))?;
 let db: crate::engine::Database = crate::engine::Database::open("/t.db")?;
 let mut db_scope = Scoped::new(db, crate::engine::Database::close);
 let db = &mut *db_scope;

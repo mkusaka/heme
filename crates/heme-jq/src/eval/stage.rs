@@ -147,7 +147,35 @@ pub(crate) fn eval_stage_limited_at(
                 }
                 return Ok(());
             }
+            Node::Array(body) if !ast.effects && is_length_call(ast, conts[at as usize].id) => {
+                let n = match body {
+                    Some(b) => eval_count(ast, b, v)?,
+                    None => 0,
+                };
+                let nv = Value::Number(Number { text: u64_text(n) });
+                eval_pipe_owned_limited(ast, conts, at + 1, nv, stop, sink)?;
+                return Ok(());
+            }
+            Node::Array(body) if !ast.effects && is_add_call(ast, conts[at as usize].id) => {
+                let summed = eval_array_add(ast, body, v)?;
+                eval_pipe_owned_limited(ast, conts, at + 1, summed, stop, sink)?;
+                return Ok(());
+            }
+            Node::Call {
+                op: Builtin::Map,
+                arg: Some(f),
+            } if !ast.effects && is_length_call(ast, conts[at as usize].id) => {
+                let n = count_map(ast, f, v)?;
+                let nv = Value::Number(Number { text: u64_text(n) });
+                eval_pipe_owned_limited(ast, conts, at + 1, nv, stop, sink)?;
+                return Ok(());
+            }
             _ => {}
+        }
+    }
+    if !ast.effects && at >= conts.len() as u64 && matches!(sink.mode, SinkMode::Add) {
+        if try_eval_into_add_sink(ast, id, v, sink)? {
+            return Ok(());
         }
     }
     if matches!(ast.flow[id.raw as usize], Flow::Product) {
@@ -159,17 +187,27 @@ pub(crate) fn eval_stage_limited_at(
         Node::Recurse => recurse_limited(ast, None, None, v, conts, at, stop, sink),
         Node::Regex(_) => product_stage(ast, id, v, conts, at, stop, sink),
         Node::Pipe { .. } => eval_pipe_node_limited(ast, id, conts, at, v, stop, sink),
-        Node::Comma { .. } => {
-            let parts = comma_parts(ast, id);
-            let mut i = parts.len() as u64;
-            while i > 0 && !sink_reached(sink, stop) {
-                i -= 1;
-                eval_stage_limited(ast, parts[i as usize], conts, at, v, stop, sink)?;
+        Node::Comma { left, right } => {
+            if !matches!(ast.nodes[left.raw as usize], Node::Comma { .. }) {
+                eval_stage_limited(ast, *left, conts, at, v, stop, sink)?;
+                if !sink_reached(sink, stop) {
+                    eval_stage_limited(ast, *right, conts, at, v, stop, sink)?;
+                };
+                Ok(())
+            } else {
+                let parts = comma_parts(ast, id);
+                let mut i = parts.len() as u64;
+                while i > 0 && !sink_reached(sink, stop) {
+                    i -= 1;
+                    eval_stage_limited(ast, parts[i as usize], conts, at, v, stop, sink)?;
+                }
+                Ok(())
             }
-            Ok(())
         }
         Node::Assign { path, op, rhs } => {
-            if matches!(*op, AssignOp::Update) {
+            if matches!(*op, AssignOp::Update)
+                || (!ast.effects && !multiple(&ast.flow, *rhs) && can_eval_one_stage(ast, *rhs))
+            {
                 forward_whole(ast, id, conts, at, v, stop, sink)
             } else {
                 let slot = ast.binds.len() as u64;
@@ -199,39 +237,63 @@ pub(crate) fn eval_stage_limited_at(
             pattern,
             body,
         } => {
-            if matches!(ast.nodes[expr.raw as usize], Node::Identity)
-                && let Pattern::Var(slot) = pattern
-            {
-                let prev = ast.cur;
-                let memo_mark: u64 = ast.bind_memo.len() as u64;
-                let end_4__: rt::Flow<
-                    std::convert::Infallible,
-                    _,
-                    std::convert::Infallible,
-                    std::convert::Infallible,
-                > = 'defer_4: {
-                    let vars = bind_id_vars(ast, *slot, *body, v);
-                    let frame = push_frame(ast, prev, vars, Vec::new());
-                    let end_5__: rt::Flow<
+            if let Pattern::Var(slot) = pattern {
+                if matches!(ast.nodes[expr.raw as usize], Node::Identity) {
+                    let prev = ast.cur;
+                    let memo_mark: u64 = ast.bind_memo.len() as u64;
+                    let end_4__: rt::Flow<
                         std::convert::Infallible,
                         _,
                         std::convert::Infallible,
                         std::convert::Infallible,
-                    > = 'defer_5: {
+                    > = 'defer_4: {
+                        let vars = bind_id_vars(ast, *slot, *body, v);
+                        let frame = push_frame(ast, prev, vars, Vec::new());
+                        let end_5__: rt::Flow<
+                            std::convert::Infallible,
+                            _,
+                            std::convert::Infallible,
+                            std::convert::Infallible,
+                        > = 'defer_5: {
+                            match eval_stage_limited(ast, *body, conts, at, v, stop, sink) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_5 rt::Flow::Return(Err(e)),
+                            };
+                            break 'defer_5 rt::Flow::Return(Ok(()));
+                        };
+                        pop_frame(ast, frame, prev);
+                        match end_5__ {
+                            rt::Flow::Return(v) => break 'defer_4 rt::Flow::Return(v),
+                        }
+                    };
+                    ast.bind_memo.truncate(memo_mark as usize);
+                    match end_4__ {
+                        rt::Flow::Return(v) => return v,
+                    }
+                }
+                if !ast.effects && !multiple(&ast.flow, *expr) && can_eval_one_stage(ast, *expr) {
+                    let Some(bv) = eval_one(ast, *expr, v)? else {
+                        return Ok(());
+                    };
+                    let prev = ast.cur;
+                    let frame =
+                        push_frame(ast, prev, single_var_frame_owned(*slot, bv), Vec::new());
+                    let end_6__: rt::Flow<
+                        std::convert::Infallible,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_6: {
                         match eval_stage_limited(ast, *body, conts, at, v, stop, sink) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_5 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_6 rt::Flow::Return(Err(e)),
                         };
-                        break 'defer_5 rt::Flow::Return(Ok(()));
+                        break 'defer_6 rt::Flow::Return(Ok(()));
                     };
                     pop_frame(ast, frame, prev);
-                    match end_5__ {
-                        rt::Flow::Return(v) => break 'defer_4 rt::Flow::Return(v),
+                    match end_6__ {
+                        rt::Flow::Return(v) => return v,
                     }
-                };
-                ast.bind_memo.truncate(memo_mark as usize);
-                match end_4__ {
-                    rt::Flow::Return(v) => return v,
                 }
             }
             bind_stream_limited(ast, id, *expr, conts, at, v, stop, sink)
@@ -246,27 +308,27 @@ pub(crate) fn eval_stage_limited_at(
             } else {
                 0
             };
-            let body_conts_own__;
-            let body_conts: &Vec<Cont> = if has_tail {
-                body_conts_own__ = conts_prefix(
-                    Cont {
-                        id: *body,
-                        env: ast.cur,
-                        kind: ContKind::TryExit(tok),
-                    },
-                    conts,
-                    at,
-                );
-                &body_conts_own__
-            } else {
-                conts
-            };
-            let body_at: u64 = if has_tail { 0 } else { at };
-            let caught: Option<Str> = match 'try_6: {
-                match eval_stage_limited(ast, *body, body_conts, body_at, v, stop, sink) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_6 Err(e),
-                };
+            let caught: Option<Str> = match 'try_7: {
+                if has_tail {
+                    let body_conts = conts_prefix(
+                        Cont {
+                            id: *body,
+                            env: ast.cur,
+                            kind: ContKind::TryExit(tok),
+                        },
+                        conts,
+                        at,
+                    );
+                    match eval_stage_limited(ast, *body, &body_conts, 0, v, stop, sink) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_7 Err(e),
+                    };
+                } else {
+                    match eval_stage_limited(ast, *body, conts, at, v, stop, sink) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_7 Err(e),
+                    };
+                }
                 Ok(None)
             } {
                 Ok(v) => v,
@@ -302,14 +364,24 @@ pub(crate) fn eval_stage_limited_at(
                     return Err(other);
                 }
             };
-            if let Some(err_msg) = &caught {
-                let payload: Option<Value> = take_error_value(ast);
+            if let Some(err_msg) = caught {
                 if let Some(h) = *handler {
-                    let arg: Value = match payload {
-                        Some(got) => got,
-                        None => Value::Str(rt::owned(&err_msg)),
-                    };
-                    eval_stage_limited(ast, h, conts, at, &arg, stop, sink)?;
+                    let arg = take_caught_arg(ast, err_msg);
+                    if matches!(ast.nodes[h.raw as usize], Node::Identity) {
+                        if sink_reached(sink, stop) {
+                            drop_value_iter(arg);
+                        } else if at >= conts.len() as u64 {
+                            sink_push(sink, arg)?;
+                        } else {
+                            eval_pipe_owned_limited(ast, conts, at, arg, stop, sink)?;
+                        }
+                    } else {
+                        let mut arg_scope = Scoped::new(arg, drop_value_iter);
+                        let arg = &mut *arg_scope;
+                        eval_stage_limited(ast, h, conts, at, arg, stop, sink)?;
+                    }
+                } else {
+                    drop_opt_value_iter(take_error_value(ast));
                 }
             };
             Ok(())
@@ -330,10 +402,10 @@ pub(crate) fn eval_stage_limited_at(
                 conts,
                 at,
             );
-            let failed: Option<Fault> = match 'try_7: {
+            let failed: Option<Fault> = match 'try_8: {
                 match eval_stage_limited(ast, *left, &alt_conts, 0, v, stop, sink) {
                     Ok(v) => v,
-                    Err(e) => break 'try_7 Err(e),
+                    Err(e) => break 'try_8 Err(e),
                 };
                 Ok(None)
             } {
@@ -355,11 +427,21 @@ pub(crate) fn eval_stage_limited_at(
             Ok(())
         }
         Node::CallUser { func, holder, args } => {
-            let caller = ast.cur;
-            let frame = open_call(ast, *holder, args)?;
-            let end_8__ = { call_arguments(ast, *func, frame, 0, v, conts, at, stop, sink) };
-            close_call(ast, frame, caller);
-            end_8__
+            if all_val_args_single(ast, *func, id) && (is_cheap_value(v) || !reads_dot_at(ast, id))
+            {
+                let start_in = if is_cheap_value(v) {
+                    clone_value(v)
+                } else {
+                    Value::Null
+                };
+                eval_call_stage_iter(ast, id, start_in, conts, at, stop, sink)
+            } else {
+                let caller = ast.cur;
+                let frame = open_call(ast, *holder, args)?;
+                let end_9__ = { call_arguments(ast, *func, frame, 0, v, conts, at, stop, sink) };
+                close_call(ast, frame, caller);
+                end_9__
+            }
         }
         Node::CallParam { holder, slot, .. } => {
             eval_call_param_limited(ast, *holder, *slot, conts, at, v, stop, sink)
@@ -369,21 +451,23 @@ pub(crate) fn eval_stage_limited_at(
         }
         Node::Foreach { .. } => foreach_stream_limited(ast, id, conts, at, v, stop, sink),
         Node::Reduce { .. } => reduce_stream_limited(ast, id, conts, at, v, stop, sink),
-        Node::If { cond, then, els } => {
-            let mut conds: Vec<Value> = Vec::new();
-            eval_into(ast, *cond, v, &mut conds)?;
-            for i in 0..conds.len() as u64 {
-                if sink_reached(sink, stop) {
+        Node::If { .. } => {
+            let mut cur = id;
+            loop {
+                if let Node::If { cond, then, els } = ast.nodes[cur.raw as usize]
+                    && !matches!(ast.flow[cur.raw as usize], Flow::Product)
+                {
+                    let Some(cv) = eval_one(ast, cond, v)? else {
+                        return Ok(());
+                    };
+                    let ok = truthy(&cv);
+                    drop_value_iter(cv);
+                    cur = if ok { then } else { els };
+                } else {
+                    eval_stage_limited(ast, cur, conts, at, v, stop, sink)?;
                     return Ok(());
                 }
-                let branch: NodeId = if truthy(&conds[i as usize]) {
-                    *then
-                } else {
-                    *els
-                };
-                eval_stage_limited(ast, branch, conts, at, v, stop, sink)?;
             }
-            Ok(())
         }
         Node::Call { op, arg } => match *arg {
             Some(a) => match *op {
@@ -519,4 +603,480 @@ pub(crate) fn eval_stage_limited_at(
         },
         _ => forward_whole(ast, id, conts, at, v, stop, sink),
     }
+}
+
+/// Hard cap on pending heap-trampoline frames and deferred comma branches so diverging
+/// non-tail generator recursion faults cleanly instead of exhausting memory.
+pub(crate) const MAX_HEAP_CALL_DEPTH: u64 = 4_194_304;
+
+#[inline]
+pub(crate) fn is_cheap_value(v: &Value) -> bool {
+    match v {
+        Value::Null | Value::Bool(_) | Value::Number(_) => true,
+        Value::Str(value) => value.len() <= 64,
+        Value::List(_) | Value::Object(_) => false,
+    }
+}
+
+#[inline]
+pub(crate) fn is_pure_access_leaf(ast: &Ast, id: NodeId) -> bool {
+    matches!(
+        ast.nodes[id.raw as usize],
+        Node::Identity | Node::Field { .. } | Node::Index { .. } | Node::Slice { .. }
+    )
+}
+
+/// Bounded, exhaustive check (at most `budget` nodes) that `id`'s subtree contains no `.CallUser`
+/// or `.CallParam`, so neither [[eval_one]] nor [[eval_owned_into]] can bypass
+/// [[eval_call_stage_iter]]'s heap trampoline. `.Bind`, `.Reduce`, `.Foreach`, `.Regex`, `.Call3`,
+/// `.Call4`, and `first(f)` also return `false` to stay on the stage evaluator.
+pub(crate) fn stage_has_no_user_call(ast: &Ast, id: NodeId, budget: &mut u64) -> bool {
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    match &ast.nodes[id.raw as usize] {
+        Node::FreshLabel
+        | Node::Identity
+        | Node::Recurse
+        | Node::Field { .. }
+        | Node::Index { .. }
+        | Node::Slice { .. }
+        | Node::Iterate(_)
+        | Node::Literal(_)
+        | Node::Var(_)
+        | Node::EnvVar { .. }
+        | Node::Call { arg: None, .. } => true,
+        Node::CallUser { .. }
+        | Node::CallParam { .. }
+        | Node::Bind { .. }
+        | Node::Reduce { .. }
+        | Node::Foreach { .. }
+        | Node::Regex(_)
+        | Node::Call3 { .. }
+        | Node::Call4 { .. } => false,
+        Node::Negate(a) | Node::Del(a) => stage_has_no_user_call(ast, *a, budget),
+        Node::Array(body) => match *body {
+            Some(b) => stage_has_no_user_call(ast, b, budget),
+            None => true,
+        },
+        Node::Object(entries) => {
+            for e in entries.iter() {
+                if let Key::Expr(node) = &e.key
+                    && !stage_has_no_user_call(ast, *node, budget)
+                {
+                    return false;
+                }
+                if !stage_has_no_user_call(ast, e.value, budget) {
+                    return false;
+                }
+            }
+            true
+        }
+        Node::Pipe { left: a, right: b }
+        | Node::Comma { left: a, right: b }
+        | Node::Binary {
+            left: a, right: b, ..
+        }
+        | Node::DynIndex {
+            target: a, key: b, ..
+        }
+        | Node::Assign {
+            path: a, rhs: b, ..
+        }
+        | Node::Call2 { a, b, .. } => {
+            stage_has_no_user_call(ast, *a, budget) && stage_has_no_user_call(ast, *b, budget)
+        }
+        Node::DynSlice {
+            target, from, to, ..
+        } => {
+            stage_has_no_user_call(ast, *target, budget)
+                && (match *from {
+                    Some(f) => stage_has_no_user_call(ast, f, budget),
+                    None => true,
+                })
+                && (match *to {
+                    Some(t) => stage_has_no_user_call(ast, t, budget),
+                    None => true,
+                })
+        }
+        Node::If { cond, then, els } => {
+            stage_has_no_user_call(ast, *cond, budget)
+                && stage_has_no_user_call(ast, *then, budget)
+                && stage_has_no_user_call(ast, *els, budget)
+        }
+        Node::Try { body, handler } => {
+            stage_has_no_user_call(ast, *body, budget)
+                && (match *handler {
+                    Some(h) => stage_has_no_user_call(ast, h, budget),
+                    None => true,
+                })
+        }
+        Node::Call { op, arg: Some(a) } => {
+            !matches!(*op, Builtin::First) && stage_has_no_user_call(ast, *a, budget)
+        }
+    }
+}
+
+/// Returns `true` when evaluating a `Flow.Single` node through [[eval_one]] or [[eval_owned_into]]
+/// cannot bypass [[eval_call_stage_iter]]'s heap trampoline.
+#[inline]
+pub(crate) fn can_eval_one_stage(ast: &Ast, id: NodeId) -> bool {
+    if ast.funcs.is_empty() {
+        return true;
+    }
+    let mut budget: u64 = 32;
+    stage_has_no_user_call(ast, id, &mut budget)
+}
+
+/// Evaluates a single-value pipe LHS against an owned non-cheap input, moving through
+/// `.Field`/`.Index`/`.Slice` chains (including `parse_brackets`'s `Pipe(Identity, ...)` wrapper
+/// for `.[0]`, `.[a:b]`, `.["k"]`, and `.a.b`) without cloning intermediate containers.
+pub(crate) fn eval_pipe_lhs_owned(
+    ast: &mut Ast,
+    left: NodeId,
+    input: Value,
+    scratch: &mut Vec<Value>,
+) -> Result<Option<Value>, Fault> {
+    if is_pure_access_leaf(ast, left) {
+        return pure_step_owned(ast, left, input);
+    }
+    if matches!(ast.nodes[left.raw as usize], Node::Pipe { .. }) {
+        let steps = flatten_pipe(ast, left);
+        'find_12: {
+            for &s in steps.iter() {
+                if !is_pure_access_leaf(ast, s) {
+                    break 'find_12;
+                }
+            }
+            let mut cur = input;
+            let mut i = steps.len() as u64;
+            while i > 0 {
+                i -= 1;
+                let step_in = std::mem::replace(&mut cur, Value::Null);
+                let Some(next) = pure_step_owned(ast, steps[i as usize], step_in)? else {
+                    return Ok(None);
+                };
+                cur = next;
+            }
+            return Ok(Some(cur));
+        }
+    }
+    eval_owned_into(ast, left, input, scratch)?;
+    if scratch.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(scratch.pop().expect("pop of an empty buffer")))
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum StageWork {
+    Eval {
+        id: NodeId,
+        env: u64,
+        depth: u64,
+        prog: u64,
+        input: Value,
+    },
+    Close(u64),
+}
+
+pub(crate) fn drain_stage_work(work: &mut Vec<StageWork>) {
+    while !work.is_empty() {
+        match work.pop().expect("pop of an empty buffer") {
+            StageWork::Eval { input, .. } => drop_value_iter(input),
+            StageWork::Close(_) => {}
+        }
+    }
+}
+
+/// Iterative heap-stack driver for streamed user calls whose value parameters are `Flow.Single`
+/// and whose entry input is cheap or unused (container-reading recursion stays borrowed above).
+/// Keeps `Comma`, `If`, scalar-LHS `Pipe`, scalar `Bind`, and nested `CallUser` steps in O(1)
+/// native stack with tail-frame reuse, delegating all other nodes to [[eval_stage_limited_at]].
+pub(crate) fn eval_call_stage_iter(
+    ast: &mut Ast,
+    start_id: NodeId,
+    start_in: Value,
+    conts: &Vec<Cont>,
+    at: u64,
+    stop: Option<u64>,
+    sink: &mut EvalSink,
+) -> Result<(), Fault> {
+    if ast.depth >= ast.max_depth {
+        drop_value_iter(start_in);
+        return Err(runtime("recursion limit exceeded"));
+    }
+    let base_frames = ast.frames.len() as u64;
+    let base_cur = ast.cur;
+    let base_depth = ast.depth;
+    ast.depth += 1;
+    let mut work: Vec<StageWork> = Vec::new();
+    let mut scratch = Vec::new();
+    let mut cur_id = start_id;
+    let mut cur_env = base_cur;
+    let mut cur_in = start_in;
+    let mut have_cur = true;
+    let bounded = matches!(stop, Some(_)) || has_take_cont(conts, at);
+    // Logical call-chain depth (since entry, or since this branch last saw outer-bound progress),
+    // saved per deferred sibling so wide shallow trees are not capped by total call count.
+    let mut cur_depth: u64 = 0;
+    let mut last_prog: u64 = if bounded {
+        outer_bound_progress(ast, conts, at, sink)
+    } else {
+        0
+    };
+    let failed: Option<Fault> = match 'try_16: {
+        loop {
+            if sink_reached(sink, stop) {
+                break;
+            }
+            if !have_cur {
+                let mut got = false;
+                while !work.is_empty() {
+                    match work.pop().expect("pop of an empty buffer") {
+                        StageWork::Close(frame) => pop_frame(ast, frame, base_cur),
+                        StageWork::Eval {
+                            id,
+                            env,
+                            depth,
+                            prog,
+                            input,
+                        } => {
+                            cur_id = id;
+                            cur_env = env;
+                            cur_depth = depth;
+                            last_prog = prog;
+                            cur_in = input;
+                            got = true;
+                            break;
+                        }
+                    }
+                }
+                if !got {
+                    break;
+                }
+                have_cur = true;
+            }
+            ast.cur = cur_env;
+            if matches!(ast.flow[cur_id.raw as usize], Flow::Product) {
+                let step_in = std::mem::replace(&mut cur_in, Value::Null);
+                have_cur = false;
+                let mut step_in_scope = Scoped::new(step_in, drop_value_iter);
+                let step_in = &mut *step_in_scope;
+                match product_stage(ast, cur_id, step_in, conts, at, stop, sink) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_16 Err(e),
+                };
+                continue;
+            }
+            match ast.nodes[cur_id.raw as usize] {
+                Node::Identity => {
+                    let step_in = std::mem::replace(&mut cur_in, Value::Null);
+                    have_cur = false;
+                    if at >= conts.len() as u64 {
+                        match sink_push(sink, step_in) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_16 Err(e),
+                        };
+                    } else {
+                        match eval_pipe_owned_limited(ast, conts, at, step_in, stop, sink) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_16 Err(e),
+                        };
+                    }
+                }
+                Node::Comma { left, right }
+                    if (is_cheap_value(&cur_in)
+                        || matches!(ast.nodes[left.raw as usize], Node::Identity)
+                        || !reads_dot_at(ast, left)
+                        || !reads_dot_at(ast, right)) =>
+                {
+                    if matches!(ast.nodes[left.raw as usize], Node::Identity) {
+                        match eval_pipe_limited(ast, conts, at, &cur_in, stop, sink) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_16 Err(e),
+                        };
+                        cur_id = right;
+                    } else {
+                        if work.len() as u64 >= MAX_HEAP_CALL_DEPTH {
+                            break 'try_16 Err(runtime("recursion limit exceeded"));
+                        }
+                        let rhs_in: Value = if !reads_dot_at(ast, right) {
+                            Value::Null
+                        } else if !reads_dot_at(ast, left) {
+                            std::mem::replace(&mut cur_in, Value::Null)
+                        } else {
+                            clone_value(&cur_in)
+                        };
+                        work.push_grown(StageWork::Eval {
+                            id: right,
+                            env: cur_env,
+                            depth: cur_depth,
+                            prog: last_prog,
+                            input: rhs_in,
+                        });
+                        cur_id = left;
+                    }
+                }
+                Node::If { cond, then, els } => {
+                    let Some(cv) = (match eval_single_scratch(ast, cond, &cur_in, &mut scratch) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    }) else {
+                        drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
+                        have_cur = false;
+                        continue;
+                    };
+                    let ok = truthy(&cv);
+                    drop_value_iter(cv);
+                    cur_id = if ok { then } else { els };
+                }
+                Node::Pipe { left, right }
+                    if !ast.effects
+                        && !multiple(&ast.flow, left)
+                        && !(!ast.bind_memo.is_empty()
+                            && matches!(ast.nodes[left.raw as usize], Node::EnvVar { .. }))
+                        && !is_fused_pipe_pair(ast, left, right) =>
+                {
+                    if matches!(ast.nodes[left.raw as usize], Node::Identity) {
+                        cur_id = right;
+                        continue;
+                    }
+                    let got = if !is_cheap_value(&cur_in) {
+                        let owned_in = std::mem::replace(&mut cur_in, Value::Null);
+                        match eval_pipe_lhs_owned(ast, left, owned_in, &mut scratch) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_16 Err(e),
+                        }
+                    } else {
+                        let r = match eval_single_scratch(ast, left, &cur_in, &mut scratch) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_16 Err(e),
+                        };
+                        drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
+                        r
+                    };
+                    let Some(nv) = got else {
+                        have_cur = false;
+                        continue;
+                    };
+                    cur_in = nv;
+                    cur_id = right;
+                }
+                Node::Bind {
+                    expr,
+                    pattern: Pattern::Var(slot),
+                    body,
+                } if !multiple(&ast.flow, expr)
+                    && !matches!(ast.nodes[expr.raw as usize], Node::Identity) =>
+                {
+                    let Some(bv) = (match eval_single_scratch(ast, expr, &cur_in, &mut scratch) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    }) else {
+                        drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
+                        have_cur = false;
+                        continue;
+                    };
+                    if work.len() as u64 >= MAX_HEAP_CALL_DEPTH {
+                        drop_value_iter(bv);
+                        break 'try_16 Err(runtime("recursion limit exceeded"));
+                    }
+                    let frame =
+                        push_frame(ast, cur_env, single_var_frame_owned(slot, bv), Vec::new());
+                    work.push_grown(StageWork::Close(frame));
+                    cur_env = frame;
+                    cur_id = body;
+                }
+                Node::CallUser { func, holder, .. }
+                    if all_val_args_single(ast, func, cur_id)
+                        && (is_cheap_value(&cur_in) || !reads_dot_at(ast, cur_id)) =>
+                {
+                    if !is_cheap_value(&cur_in) {
+                        drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
+                    }
+                    if bounded {
+                        let prog = outer_bound_progress(ast, conts, at, sink);
+                        if prog != last_prog {
+                            cur_depth = 0;
+                            last_prog = prog;
+                        }
+                    }
+                    if cur_depth >= MAX_LOOP_STEPS {
+                        break 'try_16 Err(runtime("recursion limit exceeded"));
+                    }
+                    cur_depth += 1;
+                    let need_funcs = ast.funcs[func as usize].has_call_param;
+                    if ast.frames.len() as u64 - base_frames >= MAX_HEAP_CALL_DEPTH
+                        || work.len() as u64 >= MAX_HEAP_CALL_DEPTH
+                    {
+                        break 'try_16 Err(runtime("recursion limit exceeded"));
+                    }
+                    let frame = open_call_heap(ast, holder, cur_id, need_funcs);
+                    let Some(body) = (match fill_scalar_call_args(
+                        ast,
+                        func,
+                        frame,
+                        cur_id,
+                        &cur_in,
+                        &mut scratch,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    }) else {
+                        pop_frame(ast, frame, cur_env);
+                        drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
+                        have_cur = false;
+                        continue;
+                    };
+                    let can_tco = !need_funcs
+                        && !work.is_empty()
+                        && (match &work[work.len() - 1] {
+                            StageWork::Close(prev_f) => {
+                                *prev_f + 1 == frame
+                                    && ast.frames[frame as usize].parent < *prev_f
+                                    && !has_bind_memo_from(ast, *prev_f)
+                            }
+                            StageWork::Eval { .. } => false,
+                        });
+                    if can_tco {
+                        let dst = frame - 1;
+                        replace_tail_frame(ast, dst);
+                        cur_env = dst;
+                    } else {
+                        work.push_grown(StageWork::Close(frame));
+                        cur_env = frame;
+                    }
+                    cur_id = body;
+                }
+                _ => {
+                    let step_in = std::mem::replace(&mut cur_in, Value::Null);
+                    have_cur = false;
+                    let mut step_in_scope = Scoped::new(step_in, drop_value_iter);
+                    let step_in = &mut *step_in_scope;
+                    match eval_stage_limited_at(ast, cur_id, conts, at, 0, step_in, stop, sink) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    };
+                }
+            }
+        }
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(err) => Some(err.clone()),
+    };
+    if have_cur {
+        drop_value_iter(cur_in);
+    }
+    drain_buf_iter(&mut scratch);
+    drain_stage_work(&mut work);
+    pop_frame(ast, base_frames, base_cur);
+    ast.depth = base_depth;
+    if let Some(err) = &failed {
+        return Err(err.clone());
+    };
+    Ok(())
 }

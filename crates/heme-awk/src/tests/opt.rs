@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_array::*;
 #[allow(unused_imports)]
+use crate::tests_compound_assign::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
@@ -1442,6 +1444,64 @@ let mid6: u32 = t_push_call_meta(&mut ctx6, 0, vec![IrCallArg { arg_kind: ARG_KI
 let mut out6: Vec<IrInst> = Vec::new();
 assert!(inline_call_site(&mut ctx6, caller6, mk_ir(IrKind::CallFn, 0, OPT_U32_SENTINEL, 0, mid6, 1), &mut out6)?);
 assert!(out6.len() >= 2 && matches!(out6[0].kind, IrKind::MovV) && out6[0].a == cv6a && matches!(out6[1].kind, IrKind::ConstU));
+Ok(())
+});
+}
+
+#[test]
+fn opt_concat_load_take_emits_move_flags_and_preserves_numeric_global_unboxing() {
+rt::testing::check(|| {
+let p_cat = t_parse_compile("{ s = s $1 \"\\n\" } END { print length(s) }", &t_opts())?;
+let mut ldg_takes = 0u64;
+let mut cat_takes = 0u64;
+for &ins in p_cat.code.iter() {
+if ins.op == Op::LdG.bytecode_tag() && (ins.flags & LOAD_TAKE) != 0 {
+ldg_takes += 1;
+}
+if ins.op == Op::ConcatTake.bytecode_tag() && (ins.flags & 1) != 0 {
+cat_takes += 1;
+}
+}
+assert!(ldg_takes >= 1);
+assert!(cat_takes >= 2);
+let p_in = t_parse_compile("function join(n,  i, r) { for (i = 1; i <= n; i++) r = r a[i]; return r } { a[NR] = $1 } END { print length(join(NR)) }", &t_opts())?;
+assert_eq!(t_count_op(&p_in, Op::CallFn), 0);
+let mut in_cat_takes = 0u64;
+if let Some(end_r) = p_in.end_rule {
+for pc in end_r.entry_pc as u64..end_r.end_pc as u64 {
+let ins = p_in.code[pc as usize];
+if ins.op == Op::ConcatTake.bytecode_tag() && (ins.flags & 1) != 0 {
+in_cat_takes += 1;
+}
+}
+}
+assert!(in_cat_takes >= 1);
+let p_rec = t_parse_compile("function join(n, sep,  i, r) { if (n < 0) return join(n + 1, sep); for (i = 1; i <= n; i++) r = r sep a[i]; return r } { a[NR] = $1 } END { print length(join(NR, \",\")) }", &t_opts())?;
+let mut ldl_takes = 0u64;
+for &ins in p_rec.code.iter() {
+if ins.op == Op::LdL.bytecode_tag() && (ins.flags & LOAD_TAKE) != 0 {
+ldl_takes += 1;
+}
+}
+assert!(ldl_takes >= 1);
+let num_src = "{ n += $1 } END { s = n \"x\"; n = 0; print s }";
+let p_num = t_parse_compile(num_src, &t_opts())?;
+let mut num_ldg_takes = 0u64;
+for &ins in p_num.code.iter() {
+if ins.op == Op::LdG.bytecode_tag() && (ins.flags & LOAD_TAKE) != 0 {
+num_ldg_takes += 1;
+}
+}
+assert_eq!(num_ldg_takes, 0);
+let mut n_unboxed = false;
+for i in 0..p_num.global_names.len() as u64 {
+if p_num.global_names[i as usize] == "n" {
+n_unboxed = p_num.global_f_slot[i as usize] != OPT_U32_SENTINEL;
+}
+}
+assert!(n_unboxed);
+let (cn, on, en) = vt_run_balanced(num_src, "2\n3\n", false, false);
+assert!(cn == 0 && on == "5x\n" && matches!(en, None));
 Ok(())
 });
 }

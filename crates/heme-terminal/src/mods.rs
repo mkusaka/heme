@@ -13,6 +13,10 @@ mod tests_bulk;
 #[allow(non_snake_case)]
 #[path = "tests/caps_encoder.rs"]
 mod tests_caps_encoder;
+#[path = "caps_replies.rs"]
+mod caps_replies;
+#[allow(unused_imports)]
+pub use caps_replies::*;
 #[path = "cell.rs"]
 mod cell;
 #[allow(unused_imports)]
@@ -25,6 +29,10 @@ mod tests_clip;
 mod color_caps;
 #[allow(unused_imports)]
 pub use color_caps::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/color_caps_parity.rs"]
+mod tests_color_caps_parity;
 #[cfg(test)]
 #[allow(non_snake_case)]
 #[path = "tests/decode.rs"]
@@ -41,6 +49,10 @@ pub use draw::*;
 mod encode;
 #[allow(unused_imports)]
 pub use encode::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/encode_parity.rs"]
+mod tests_encode_parity;
 #[cfg(test)]
 #[allow(non_snake_case)]
 #[path = "tests/encode.rs"]
@@ -103,6 +115,10 @@ mod input_stream;
 pub use input_stream::*;
 #[cfg(test)]
 #[allow(non_snake_case)]
+#[path = "tests/input_options.rs"]
+mod tests_input_options;
+#[cfg(test)]
+#[allow(non_snake_case)]
 #[path = "tests/input.rs"]
 mod tests_input;
 #[cfg(test)]
@@ -157,6 +173,14 @@ pub use scroll::*;
 #[allow(non_snake_case)]
 #[path = "tests/scroll.rs"]
 mod tests_scroll;
+#[path = "split_scrollback.rs"]
+mod split_scrollback;
+#[allow(unused_imports)]
+pub use split_scrollback::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/split_scrollback.rs"]
+mod tests_split_scrollback;
 #[path = "subcell.rs"]
 mod subcell;
 #[allow(unused_imports)]

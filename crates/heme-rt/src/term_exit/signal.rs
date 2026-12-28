@@ -76,6 +76,52 @@ pub fn te_install_sigtstp_guarded(st: u64, handler: u64, flags: i32, mask: SigSe
     installed
 }
 
+#[derive(Clone, Copy)]
+pub enum TeReinstallAction {
+    Stop,
+    Abort,
+    AbortKeepSnap,
+}
+
+pub fn te_on_reinstall_fail(
+    st: u64,
+    s: u64,
+    install_errno: i32,
+    susp_err: i32,
+    orig_lo: u64,
+) -> TeReinstallAction {
+    if te_ld_u32(st, TE_OFF_CRASH_CLAIMED, Ordering::SeqCst) != 0 {
+        return TeReinstallAction::Stop;
+    }
+    let need_restore = susp_err != 0 || te_restore_incomplete(st, s);
+    if te_ld_u32(st, TE_OFF_TSTP_DISARMED, Ordering::SeqCst) != 0 {
+        let (_, back_stop) = te_cas_i32(st, TE_OFF_PHASE, TE_SUSPENDING, TE_STOPPED);
+        if back_stop {
+            let f_back = te_drain_pending_fatal(st, true, orig_lo);
+            if f_back != 0 {
+                te_finish_phase_fatal(st, TE_STOPPED, f_back, need_restore);
+            }
+        }
+        return TeReinstallAction::Stop;
+    }
+    let err = if install_errno != 0 {
+        install_errno
+    } else {
+        libc::EIO
+    };
+    te_st_u32(st, TE_OFF_RESUMED, 0, Ordering::Release);
+    if te_ld_i32(st, TE_OFF_RESUME_ERR, Ordering::Acquire) == 0 {
+        te_st_i32(st, TE_OFF_RESUME_ERR, err, Ordering::Release);
+    }
+    if need_restore {
+        if te_ld_u32(st, TE_OFF_CRASH_CLAIMED, Ordering::SeqCst) == 0 {
+            te_publish_snap(st, s);
+        }
+        return TeReinstallAction::AbortKeepSnap;
+    }
+    TeReinstallAction::Abort
+}
+
 /// Normal-context guarded restore of `previous[SIGTSTP]` during `te_unscope`.
 pub fn te_restore_sigtstp_guarded(st: u64, src_addr: u64) {
     let _ =
@@ -306,26 +352,20 @@ pub fn te_suspend_self(st: u64, has_orig_in: bool, orig_lo_in: u64) {
     let mut replay_err: i32 = 0;
     if s != 0 {
         let sig_addr: u64 = rt_load_u64(st, TE_OFF_ON_SIGNAL_ADDR);
-        if !te_install_sigtstp_guarded(st, sig_addr, TE_SA_SIGINFO, all) {
-            if tstp_dfl {
-                te_ignore_sigtstp();
-                tstp_dfl = false;
-            }
-            if te_ld_u32(st, TE_OFF_CRASH_CLAIMED, Ordering::SeqCst) == 0 {
-                let (_, back_stop): (i32, bool) =
-                    te_cas_i32(st, TE_OFF_PHASE, TE_SUSPENDING, TE_STOPPED);
-                if back_stop {
-                    let f_back: i32 = te_drain_pending_fatal(st, true, orig_lo);
-                    if f_back != 0 {
-                        te_finish_phase_fatal(st, TE_STOPPED, f_back, need_stop_restore);
-                    }
-                }
-            }
-            te_suspend_done_no_winch(st, tstp_dfl, prev_mask, saved_errno);
-            return;
+        let reinstalled = te_install_sigtstp_guarded(st, sig_addr, TE_SA_SIGINFO, all);
+        let install_errno = if reinstalled { 0 } else { te_get_errno() };
+        if !reinstalled && tstp_dfl {
+            te_ignore_sigtstp();
         }
         tstp_dfl = false;
-        if already_failed {
+        if !reinstalled {
+            let action = te_on_reinstall_fail(st, s, install_errno, susp_err, orig_lo);
+            if matches!(action, TeReinstallAction::Stop) {
+                te_suspend_done_no_winch(st, tstp_dfl, prev_mask, saved_errno);
+                return;
+            }
+            reentered = matches!(action, TeReinstallAction::AbortKeepSnap);
+        } else if already_failed {
             if need_stop_restore || te_restore_incomplete(st, s) {
                 if te_ld_u32(st, TE_OFF_CRASH_CLAIMED, Ordering::SeqCst) == 0 {
                     te_publish_snap(st, s);

@@ -31,6 +31,14 @@ pub const PE_SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 /// `IMAGE_SCN_MEM_READ`.
 pub const PE_SCN_MEM_READ: u32 = 0x4000_0000;
 
+pub(crate) const PE_DIR_DELAY_IMPORT: u64 = 13;
+
+pub(crate) const PE_IMPORT_DESCRIPTOR_SIZE: u64 = 20;
+
+pub(crate) const PE_DELAY_DESCRIPTOR_SIZE: u64 = 32;
+
+pub(crate) const PE_DELAY_ATTR_RVA: u32 = 1;
+
 pub(crate) const PE_OPTIONAL_OFFSET: u64 = 4 + 20;
 
 pub(crate) const PE_CHECKSUM_FIELD: u64 = 64;
@@ -349,13 +357,17 @@ let lower: Str = rt::text::lower(name);
 if is_forbidden_runtime_dll_lower(&lower) {
 return DllKind::Forbidden;
 }
+let raw = lower.as_bytes();
+if rt::bytes::find_byte2(raw, 0, raw.len() as u64, b'/', b'\\') < raw.len() as u64 || rt::bytes::find_byte(raw, 0, raw.len() as u64, b':') < raw.len() as u64 {
+return DllKind::Unlisted;
+}
 let sys: bool = match lower.len() as u64 {
 9 => lower == "ntdll.dll",
 10 => lower == "bcrypt.dll" || lower == "ws2_32.dll",
 11 => lower == "userenv.dll" || lower == "shell32.dll" || lower == "sechost.dll",
-12 => lower == "kernel32.dll" || lower == "advapi32.dll" || lower == "ucrtbase.dll" || lower == "vcruntime140",
-14 => lower == "kernelbase.dll" || lower.starts_with("vcruntime140"),
-_ => if lower.len() >= 12 {
+12 => lower == "kernel32.dll" || lower == "advapi32.dll" || lower == "ucrtbase.dll",
+14 => lower == "kernelbase.dll",
+_ => if lower.len() >= 16 && lower.ends_with(".dll") {
 lower.starts_with("vcruntime140") || lower.starts_with("api-ms-win-crt-") || lower.starts_with("api-ms-win-core-")
 } else {
 false
@@ -661,29 +673,17 @@ pub(crate) const PE_MAX_IMPORT_STRING_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(crate) const PE_MAX_IMPORT_NAME_BYTES: u64 = 4096;
 
-/// Reads a NUL-terminated import name capped at `PE_MAX_IMPORT_NAME_BYTES` without exceeding
-/// `remaining` decoded UTF-8 bytes. Sets `exhausted` and returns `None` when the budget is full,
-/// or returns `None` when `at` is past the end of `bytes`.
-pub(crate) fn read_import_name(bytes: &[u8], at: u64, remaining: u64, exhausted: &mut bool) -> Option<Str> {
-if at > bytes.len() as u64 {
-return None;
-}
-let avail: u64 = bytes.len() as u64 - at;
-let cap: u64 = if PE_MAX_IMPORT_NAME_BYTES > avail {
-avail
-} else {
-PE_MAX_IMPORT_NAME_BYTES
-};
-let end: u64 = rt::bytes::find_byte(bytes, at, at + cap, 0);
-let raw_len: u64 = end - at;
-if raw_len > remaining {
+/// Decodes an already-bounded import name slice as lossy UTF-8 without exceeding `remaining`
+/// decoded bytes, setting `exhausted` and returning `None` when the budget is full.
+pub(crate) fn decode_import_name_bytes(raw: &[u8], remaining: u64, exhausted: &mut bool) -> Option<Str> {
+if raw.len() as u64 > remaining {
 *exhausted = true;
 return None;
 }
-if raw_len == 0 {
+if raw.is_empty() {
 return Some(Str::new());
 }
-let decoded: Str = rt::text::from_utf8_lossy(&bytes[at as usize..end as usize]);
+let decoded = rt::text::from_utf8_lossy(raw);
 if decoded.len() as u64 > remaining {
 *exhausted = true;
 return None;
@@ -691,19 +691,36 @@ return None;
 Some(decoded)
 }
 
-/// Resolves the import directory file offset and descriptor cap (at most
-/// `PE_MAX_IMPORT_DESCRIPTORS`), or `None` when absent, unmapped, or shorter than one 20-byte entry.
+/// Reads a NUL-terminated import name capped at `PE_MAX_IMPORT_NAME_BYTES` without exceeding
+/// `remaining` decoded UTF-8 bytes. Sets `exhausted` and returns `None` when the budget is full,
+/// or returns `None` when `at` is past the end of `bytes`.
+pub(crate) fn read_import_name(bytes: &[u8], at: u64, remaining: u64, exhausted: &mut bool) -> Option<Str> {
+if at > bytes.len() as u64 {
+return None;
+}
+let avail = bytes.len() as u64 - at;
+let cap = if PE_MAX_IMPORT_NAME_BYTES > avail {
+avail
+} else {
+PE_MAX_IMPORT_NAME_BYTES
+};
+let end = rt::bytes::find_byte(bytes, at, at + cap, 0);
+decode_import_name_bytes(&bytes[at as usize..end as usize], remaining, exhausted)
+}
+
+/// Resolves the import directory descriptor cap (at most `PE_MAX_IMPORT_DESCRIPTORS`), or `None`
+/// when absent, unmapped, or shorter than one 20-byte entry.
 pub(crate) fn import_dir_limit(file: &PeFile) -> Option<u64> {
 if file.import_rva == 0 {
 return None;
 }
-if file.import_size != 0 && file.import_size < 20 {
+if file.import_size != 0 && (file.import_size as u64) < PE_IMPORT_DESCRIPTOR_SIZE {
 return None;
 }
 let _: u64 = rva_to_offset(file, file.import_rva)?;
-let mut max: u64 = PE_MAX_IMPORT_DESCRIPTORS;
+let mut max = PE_MAX_IMPORT_DESCRIPTORS;
 if file.import_size != 0 {
-let from_size: u64 = file.import_size as u64 / 20;
+let from_size = file.import_size as u64 / PE_IMPORT_DESCRIPTOR_SIZE;
 if from_size < max {
 max = from_size;
 }
@@ -711,67 +728,125 @@ max = from_size;
 Some(max)
 }
 
-/// Reads the 20-byte import descriptor at RVA `import_rva + index * 20` and returns `(ilt, name_rva, iat)`
-/// when all 20 bytes map contiguously within a single section or header, fit in `bytes`, and are not
-/// the all-zero terminator.
-pub(crate) fn read_import_descriptor(bytes: &[u8], file: &PeFile, sorted: &[PeRvaSpan], slot: &mut PeRvaSlot, import_rva: u32, index: u64) -> Option<(u32, u32, u32)> {
-let byte_off: u64 = index * 20;
-let rva_u64: u64 = checked_add(import_rva as u64, byte_off)?;
-if rva_u64 > 0xFFFF_FFEC {
+/// Reads the delay-load data directory `(rva, size)` (entry 13). Returns `.Some((0, 0))` when
+/// `number_of_rva_and_sizes <= 13` or both fields are zero, and `.None` when the declared entry
+/// overflows, passes EOF, or pairs a zero RVA with a non-zero size.
+pub(crate) fn read_delay_import_dir(bytes: &[u8], header: PeHeader) -> Option<(u32, u32)> {
+if (header.number_of_rva_and_sizes as u64) <= PE_DIR_DELAY_IMPORT {
+return Some((0, 0));
+}
+let at = checked_add(header.dirs_offset, PE_DIR_DELAY_IMPORT * 8)?;
+let rva = u32_le(bytes, at)?;
+let size = u32_le(bytes, checked_add(at, 4)?)?;
+if rva == 0 && size != 0 {
 return None;
 }
-let rva: u32 = rva_u64 as u32;
-let at: u64 = rva_to_offset_cached(file, sorted, slot, rva)?;
-if rva_u64 < file.header_limit {
-if file.header_limit - rva_u64 < 20 {
+Some((rva, size))
+}
+
+/// Resolves `rva` to `(file_offset, avail)` for the contiguous raw-backed span starting at `rva`
+/// inside the header or a single winning section, clamped to `file.file_len` and `bytes.len()`.
+pub(crate) fn rva_contiguous_span(bytes: &[u8], file: &PeFile, sorted: &[PeRvaSpan], slot: &mut PeRvaSlot, rva: u32) -> Option<(u64, u64)> {
+let rva_u64 = rva as u64;
+let at = rva_to_offset_cached(file, sorted, slot, rva)?;
+if at >= bytes.len() as u64 || at >= file.file_len {
 return None;
 }
+let avail: u64 = if rva_u64 < file.header_limit {
+file.header_limit - rva_u64
 } else if rva_u64 >= slot.va && rva_u64 - slot.va < slot.limit && !matches!(slot.mode, PeRvaMode::LinearOverlap) {
-if slot.limit - (rva_u64 - slot.va) < 20 {
-return None;
-}
+slot.limit - (rva_u64 - slot.va)
 } else {
-// Unsorted/overlapping-section mode: require all 20 bytes [rva, rva + 20) to fall inside
-// the single winning section's raw data with no earlier section overlapping, matching the
-// single-span check used in sorted and indexed modes.
-let end_rva: u64 = rva_u64 + 20;
-let mut matched: bool = false;
-for si in 0u64..file.sections.len() as u64 {
-let sec: PeSection = file.sections[si as usize];
-let sva: u64 = sec.virtual_address as u64;
-let send: u64 = pe_section_clamped_end(sec);
+// Unsorted/overlapping-section mode: stop at the winning section's raw data end and before
+// any earlier non-empty section, matching the single-span check in sorted/indexed modes.
+let mut earlier_limit = PE_RVA_LIMIT - rva_u64;
+'find_14: { for si in 0..file.sections.len() as u64 {
+let sec = file.sections[si as usize];
+let sva = sec.virtual_address as u64;
+let send = pe_section_clamped_end(sec);
 if rva_u64 >= sva && rva_u64 < send {
-let delta: u64 = rva_u64 - sva;
-let rlen: u64 = sec.size_of_raw_data as u64;
-if send - rva_u64 < 20 || rlen <= delta || rlen - delta < 20 {
+let delta = rva_u64 - sva;
+let rlen = sec.size_of_raw_data as u64;
+if rlen <= delta {
 return None;
 }
-matched = true;
-break;
+let rem_v = send - rva_u64;
+let rem_r = rlen - delta;
+let rem = if rem_v < rem_r {
+rem_v
+} else {
+rem_r
+};
+break 'find_14 if earlier_limit < rem {
+earlier_limit
+} else {
+rem
+};
 }
 if send <= sva {
 continue;
 }
-if sva < end_rva && send > rva_u64 {
+if sva > rva_u64 && sva - rva_u64 < earlier_limit {
+earlier_limit = sva - rva_u64;
+}
+}
+return None;
+ }
+};
+let file_rem = file.file_len - at;
+let buf_rem = bytes.len() as u64 - at;
+let limit = if file_rem < buf_rem {
+file_rem
+} else {
+buf_rem
+};
+Some((at, if avail < limit {
+avail
+} else {
+limit
+}))
+}
+
+/// Resolves the file offset of the `stride`-byte descriptor at `dir_rva + index * stride` when
+/// all `stride` bytes fit below `2^32` and map contiguously in one header or section span.
+pub(crate) fn read_descriptor_offset(bytes: &[u8], file: &PeFile, sorted: &[PeRvaSpan], slot: &mut PeRvaSlot, dir_rva: u32, index: u64, stride: u64) -> Option<u64> {
+if index > PE_RVA_LIMIT / stride {
 return None;
 }
-}
-if !matched {
+let rva_u64 = checked_add(dir_rva as u64, index * stride)?;
+if rva_u64 > PE_RVA_LIMIT - stride {
 return None;
 }
-}
-if at > bytes.len() as u64 || bytes.len() as u64 - at < 20 {
+let (at, avail) = rva_contiguous_span(bytes, file, sorted, slot, rva_u64 as u32)?;
+if avail < stride {
 return None;
 }
-let ilt: u32 = load_u32_le(bytes, at);
-let stamp: u32 = load_u32_le(bytes, at + 4);
-let chain: u32 = load_u32_le(bytes, at + 8);
-let name_rva: u32 = load_u32_le(bytes, at + 12);
-let iat: u32 = load_u32_le(bytes, at + 16);
+Some(at)
+}
+
+/// Outcome of reading one 20-byte eager `IMAGE_IMPORT_DESCRIPTOR` slot.
+#[derive(Clone, Debug)]
+pub(crate) enum PeImportDesc {
+Entry { ilt: u32, name_rva: u32, iat: u32 },
+Terminator,
+Invalid,
+}
+
+/// Reads the 20-byte import descriptor at RVA `import_rva + index * 20`, distinguishing the
+/// all-zero terminator from an unmapped, truncated, or section-straddling slot.
+pub(crate) fn read_import_descriptor(bytes: &[u8], file: &PeFile, sorted: &[PeRvaSpan], slot: &mut PeRvaSlot, import_rva: u32, index: u64) -> PeImportDesc {
+let Some(at) = read_descriptor_offset(bytes, file, sorted, slot, import_rva, index, PE_IMPORT_DESCRIPTOR_SIZE) else {
+return PeImportDesc::Invalid;
+};
+let ilt = load_u32_le(bytes, at);
+let stamp = load_u32_le(bytes, at + 4);
+let chain = load_u32_le(bytes, at + 8);
+let name_rva = load_u32_le(bytes, at + 12);
+let iat = load_u32_le(bytes, at + 16);
 if ilt == 0 && stamp == 0 && chain == 0 && name_rva == 0 && iat == 0 {
-return None;
+return PeImportDesc::Terminator;
 }
-Some((ilt, name_rva, iat))
+PeImportDesc::Entry { ilt, name_rva, iat }
 }
 
 /// Cursor over a PE import directory, sharing its cached section lookup and DLL-name byte budget
@@ -794,13 +869,16 @@ Done,
 BudgetFull,
 }
 
+/// Builds an import cursor holding `file`'s cached section index and a fresh DLL-name byte budget.
+pub(crate) fn new_import_cursor(file: &PeFile, import_rva: u32, max: u64) -> PeImportCursor {
+PeImportCursor { import_rva, max, index: 0, sorted_secs: build_sorted_pe_sections(file), rva_slot: make_pe_rva_slot(file), dll_string_bytes: 0 }
+}
+
 /// Initializes a cursor over `file`'s import directory, or `None` when absent, unmapped, or
 /// shorter than one 20-byte descriptor.
 pub(crate) fn open_import_cursor(file: &PeFile) -> Option<PeImportCursor> {
-let max: u64 = import_dir_limit(file)?;
-let sorted_secs: Vec<PeRvaSpan> = build_sorted_pe_sections(file);
-let rva_slot: PeRvaSlot = make_pe_rva_slot(file);
-Some(PeImportCursor { import_rva: file.import_rva, max, index: 0, sorted_secs, rva_slot, dll_string_bytes: 0 })
+let max = import_dir_limit(file)?;
+Some(new_import_cursor(file, file.import_rva, max))
 }
 
 /// Reads the next non-zero import descriptor and decodes its DLL name within
@@ -810,12 +888,12 @@ pub(crate) fn next_import_descriptor(bytes: &[u8], file: &PeFile, cursor: &mut P
 if cursor.index >= cursor.max {
 return PeImportStep::Done;
 }
-let desc: (u32, u32, u32) = match { let import_rva = cursor.import_rva; let index = cursor.index; read_import_descriptor(bytes, file, &cursor.sorted_secs, &mut cursor.rva_slot, import_rva, index) } {
-Some(d) => d,
-None => return PeImportStep::Done,
+let (ilt, name_rva, iat): (u32, u32, u32) = match { let import_rva = cursor.import_rva; let index = cursor.index; read_import_descriptor(bytes, file, &cursor.sorted_secs, &mut cursor.rva_slot, import_rva, index) } {
+PeImportDesc::Entry { ilt, name_rva, iat } => (ilt, name_rva, iat),
+PeImportDesc::Terminator | PeImportDesc::Invalid => return PeImportStep::Done,
 };
 let mut dll_name: Str = Str::new();
-if desc.1 != 0 && let Some(off) = rva_to_offset_cached(file, &cursor.sorted_secs, &mut cursor.rva_slot, desc.1) {
+if name_rva != 0 && let Some(off) = rva_to_offset_cached(file, &cursor.sorted_secs, &mut cursor.rva_slot, name_rva) {
 let mut exhausted: bool = false;
 if let Some(name) = read_import_name(bytes, off, PE_MAX_IMPORT_STRING_BYTES - cursor.dll_string_bytes, &mut exhausted) {
 cursor.dll_string_bytes += name.len() as u64;
@@ -825,17 +903,18 @@ if exhausted {
 return PeImportStep::BudgetFull;
 }
 }
-let thunk_rva: u32 = if desc.0 != 0 {
-desc.0
+let thunk_rva: u32 = if ilt != 0 {
+ilt
 } else {
-desc.2
+iat
 };
 cursor.index += 1;
 PeImportStep::Entry { dll_name, thunk_rva }
 }
 
-/// Every imported DLL name and its symbols, in descriptor order, matching `llvm-readobj
-/// --coff-imports`. Bounded to at most 4096 descriptors, 65,536 decoded thunks total, 4 MiB of
+/// Every eagerly imported DLL name (directory 1) and its symbols, in descriptor order; delay-load
+/// entries (directory 13) are not decoded here. Bounded to at most 4096 descriptors, 65,536
+/// decoded thunks total, 4 MiB of
 /// decoded DLL-name bytes, and a separate 4 MiB of decoded function-name bytes so aliased tables
 /// cannot trigger unbounded allocation. Exhausting the function-name budget stops decoding further
 /// thunks while continuing to enumerate subsequent DLL descriptors; exhausting the DLL-name budget
@@ -921,33 +1000,164 @@ out.push(PeImport { dll: dll_name, functions, ordinals });
 out
 }
 
-/// Walks only the import descriptors (without decoding thunks or function names) and returns the
-/// decoded DLL names in descriptor order together with `complete`. `complete` is `false` when the
-/// `PE_MAX_IMPORT_STRING_BYTES` DLL-name budget is exhausted or a non-zero descriptor sits at
-/// index `PE_MAX_IMPORT_DESCRIPTORS` within the import directory.
-pub(crate) fn scan_imported_dlls(bytes: &[u8], file: &PeFile) -> (Vec<Str>, bool) {
-let mut out: Vec<Str> = Vec::new();
-let mut cursor: PeImportCursor = match open_import_cursor(file) {
-Some(c) => c,
-None => return (out, true),
+/// Appends delay-load DLL names (data directory 13, 32-byte `ImgDelayDescr` entries) in descriptor
+/// order, reusing `cursor`'s section cache and DLL-name byte budget. Returns `false` when a
+/// non-zero `delay_size` is not a multiple of 32, exceeds `PE_MAX_IMPORT_DESCRIPTORS + 1` slots,
+/// or holds unmapped/non-zero slots after the all-zero terminator; or on a truncated, unmapped,
+/// straddling, or unterminated table, `grAttrs != 1`, a zero `rvaDLLName`, an unmapped, empty, or
+/// non-NUL-terminated DLL name, or shared budget/cap exhaustion.
+pub(crate) fn scan_delay_imported_dlls(bytes: &[u8], file: &PeFile, cursor: &mut PeImportCursor, delay_rva: u32, delay_size: u32, remaining_descs: u64, out: &mut Vec<Str>) -> bool {
+let max_slots = if delay_size != 0 {
+let size_u64 = delay_size as u64;
+if size_u64 % PE_DELAY_DESCRIPTOR_SIZE != 0 {
+return false;
+}
+let declared = size_u64 / PE_DELAY_DESCRIPTOR_SIZE;
+if declared > PE_MAX_IMPORT_DESCRIPTORS + 1 {
+return false;
+}
+declared
+} else {
+remaining_descs + 1
 };
-loop {
-match next_import_descriptor(bytes, file, &mut cursor) {
-PeImportStep::Entry { dll_name, thunk_rva: _ } => out.push(dll_name),
-PeImportStep::Done => break,
-PeImportStep::BudgetFull => return (out, false),
+let mut seen_term = false;
+for i in 0..max_slots {
+let Some(at) = read_descriptor_offset(bytes, file, &cursor.sorted_secs, &mut cursor.rva_slot, delay_rva, i, PE_DELAY_DESCRIPTOR_SIZE) else {
+return false;
+};
+let w0 = load_u64_le(bytes, at);
+let w1 = load_u64_le(bytes, at + 8);
+let w2 = load_u64_le(bytes, at + 16);
+let w3 = load_u64_le(bytes, at + 24);
+if (w0 | w1 | w2 | w3) == 0 {
+if delay_size == 0 {
+return true;
 }
+seen_term = true;
+continue;
 }
-let has_more_slots: bool = file.import_size == 0 || file.import_size as u64 / 20 > PE_MAX_IMPORT_DESCRIPTORS;
-if cursor.index == PE_MAX_IMPORT_DESCRIPTORS && has_more_slots && matches!({ let import_rva = cursor.import_rva; read_import_descriptor(bytes, file, &cursor.sorted_secs, &mut cursor.rva_slot, import_rva, PE_MAX_IMPORT_DESCRIPTORS) }, Some(_)) {
-return (out, false);
+// Reject descriptors hidden after an early terminator and enforce the shared cap.
+if seen_term || i >= remaining_descs {
+return false;
 }
-(out, true)
+let attrs = (w0 & 0xFFFF_FFFF) as u32;
+let name_rva = (w0 >> 32) as u32;
+// Require RVA-based descriptors with all reserved attribute bits clear and a non-zero name.
+if attrs != PE_DELAY_ATTR_RVA || name_rva == 0 {
+return false;
+}
+let Some(name) = read_strict_import_name(bytes, file, cursor, name_rva) else {
+return false;
+};
+out.push(name);
+}
+seen_term
 }
 
-/// Every imported DLL name in descriptor order, or `None` when the descriptor cap or the
-/// `PE_MAX_IMPORT_STRING_BYTES` DLL-name budget is exhausted. Does not decode thunk tables or
-/// function names; call [[parse_imports]] when symbol names are required.
+/// Decodes a required, non-empty, NUL-terminated DLL name at `name_rva` inside one contiguous
+/// raw-backed span, charging `cursor.dll_string_bytes` against `PE_MAX_IMPORT_STRING_BYTES`.
+pub(crate) fn read_strict_import_name(bytes: &[u8], file: &PeFile, cursor: &mut PeImportCursor, name_rva: u32) -> Option<Str> {
+if name_rva == 0 {
+return None;
+}
+let Some((name_off, name_avail)) = rva_contiguous_span(bytes, file, &cursor.sorted_secs, &mut cursor.rva_slot, name_rva) else {
+return None;
+};
+let name_cap = if name_avail < PE_MAX_IMPORT_NAME_BYTES {
+name_avail
+} else {
+PE_MAX_IMPORT_NAME_BYTES
+};
+let name_end = name_off + name_cap;
+let nul = rt::bytes::find_byte(bytes, name_off, name_end, 0);
+if nul == name_off || nul >= name_end {
+return None;
+}
+let mut exhausted = false;
+let rem_bytes = PE_MAX_IMPORT_STRING_BYTES - cursor.dll_string_bytes;
+let Some(name) = decode_import_name_bytes(&bytes[name_off as usize..nul as usize], rem_bytes, &mut exhausted) else {
+return None;
+};
+cursor.dll_string_bytes += name.len() as u64;
+Some(name)
+}
+
+/// Appends eager DLL names (data directory 1, 20-byte `IMAGE_IMPORT_DESCRIPTOR` entries) in
+/// descriptor order, reusing `cursor`'s section cache and DLL-name byte budget. Returns `false`
+/// when `import_rva == 0` is paired with a non-zero `import_size`, when `0 < import_size < 20`, on
+/// an unmapped, truncated, section-straddling, or unterminated table, on a zero, unmapped, empty,
+/// or non-NUL-terminated DLL name, or on cap/budget exhaustion.
+pub(crate) fn scan_eager_imported_dlls(bytes: &[u8], file: &PeFile, cursor: &mut PeImportCursor, out: &mut Vec<Str>) -> bool {
+if file.import_rva == 0 {
+return file.import_size == 0;
+}
+if file.import_size != 0 && (file.import_size as u64) < PE_IMPORT_DESCRIPTOR_SIZE {
+return false;
+}
+let max_slots = if file.import_size != 0 {
+let declared = file.import_size as u64 / PE_IMPORT_DESCRIPTOR_SIZE;
+if declared > PE_MAX_IMPORT_DESCRIPTORS + 1 {
+PE_MAX_IMPORT_DESCRIPTORS + 1
+} else {
+declared
+}
+} else {
+PE_MAX_IMPORT_DESCRIPTORS + 1
+};
+for i in 0..max_slots {
+match read_import_descriptor(bytes, file, &cursor.sorted_secs, &mut cursor.rva_slot, file.import_rva, i) {
+PeImportDesc::Terminator => return true,
+PeImportDesc::Invalid => return false,
+PeImportDesc::Entry { ilt: _, name_rva, iat: _ } => {
+if cursor.index >= PE_MAX_IMPORT_DESCRIPTORS {
+return false;
+}
+let Some(name) = read_strict_import_name(bytes, file, cursor, name_rva) else {
+return false;
+};
+cursor.index += 1;
+out.push(name);
+},
+}
+}
+false
+}
+
+/// Walks eager (directory 1) and delay-load (directory 13) import descriptors without decoding
+/// thunks or function names, returning DLL names in descriptor order together with `complete`.
+/// `complete` is `false` when the shared `PE_MAX_IMPORT_STRING_BYTES` budget or
+/// `PE_MAX_IMPORT_DESCRIPTORS` cap is exceeded, or when either import directory is malformed,
+/// truncated, unmapped, or unterminated.
+pub(crate) fn scan_imported_dlls(bytes: &[u8], file: &PeFile) -> (Vec<Str>, bool) {
+let mut out: Vec<Str> = Vec::new();
+let delay_dir = read_delay_import_dir(bytes, file.header);
+let delay_rva = match delay_dir {
+Some((rva, _)) => rva,
+None => 0,
+};
+if file.import_rva == 0 && file.import_size == 0 && delay_rva == 0 {
+return (out, matches!(delay_dir, Some(_)));
+}
+let mut cursor = new_import_cursor(file, file.import_rva, PE_MAX_IMPORT_DESCRIPTORS);
+if !scan_eager_imported_dlls(bytes, file, &mut cursor, &mut out) {
+return (out, false);
+}
+let Some((d_rva, d_size)) = delay_dir else {
+return (out, false);
+};
+if d_rva == 0 {
+return (out, true);
+}
+let remaining_descs = PE_MAX_IMPORT_DESCRIPTORS - cursor.index;
+let ok = scan_delay_imported_dlls(bytes, file, &mut cursor, d_rva, d_size, remaining_descs, &mut out);
+(out, ok)
+}
+
+/// Every eager and delay-loaded DLL name in descriptor order, or `None` when the shared descriptor
+/// cap or `PE_MAX_IMPORT_STRING_BYTES` DLL-name budget is exhausted, or when the eager or
+/// delay-load directory is malformed, truncated, unmapped, unterminated, or non-RVA. Does not
+/// decode thunk tables or function names; call [[parse_imports]] when eager import symbol names
+/// are required.
 pub fn try_imported_dlls(bytes: &[u8], file: &PeFile) -> Option<Vec<Str>> {
 match scan_imported_dlls(bytes, file) {
 (dlls, true) => Some(dlls),
@@ -955,14 +1165,16 @@ match scan_imported_dlls(bytes, file) {
 }
 }
 
-/// Every imported DLL name in descriptor order. Returns the prefix decoded before exhaustion when
-/// the descriptor cap or DLL-name budget is exceeded; use [[try_imported_dlls]] to fail closed.
+/// Every eager and delay-loaded DLL name in descriptor order. Returns the prefix decoded before
+/// stopping on budget exhaustion or a malformed or unterminated eager or delay-load directory; use [[try_imported_dlls]] to
+/// fail closed.
 pub fn imported_dlls(bytes: &[u8], file: &PeFile) -> Vec<Str> {
 scan_imported_dlls(bytes, file).0
 }
 
-/// Every imported DLL the Windows gate refuses (MinGW/MSYS/libgcc/libstdc++ and friends).
-/// Calls [[imported_dlls]]; use [[try_imported_dlls]] when budget exhaustion must fail closed.
+/// Every eager or delay-loaded DLL the Windows gate refuses (MinGW/MSYS/libgcc/libstdc++ and
+/// friends). Calls [[imported_dlls]]; use [[try_imported_dlls]] to fail closed on exhaustion or a
+/// malformed or unterminated eager or delay-load directory.
 pub fn forbidden_dll_imports(bytes: &[u8], file: &PeFile) -> Vec<Str> {
 let dlls: Vec<Str> = imported_dlls(bytes, file);
 let mut out: Vec<Str> = Vec::new();

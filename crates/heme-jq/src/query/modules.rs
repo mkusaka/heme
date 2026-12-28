@@ -151,7 +151,7 @@ pub(crate) fn module_header(p: &mut Parser) -> Result<Header, Fault> {
     Ok(Header { meta, dependencies })
 }
 
-pub(crate) fn search_paths(libraries: &Vec<OsPath>, options: &Value) -> Vec<OsPath> {
+pub(crate) fn search_paths(libraries: &Vec<LibraryEntry>, options: &Value) -> Vec<OsPath> {
     let mut paths: Vec<OsPath> = Vec::new();
     if let Some(value) = object_find(options, "search") {
         if let Value::Str(path) = &value {
@@ -167,7 +167,10 @@ pub(crate) fn search_paths(libraries: &Vec<OsPath>, options: &Value) -> Vec<OsPa
         return paths;
     }
     if !libraries.is_empty() {
-        return rt::clone_vec(libraries);
+        for entry in libraries.iter() {
+            paths.push_grown(entry.path());
+        }
+        return paths;
     }
     for path in DEFAULT_LIBRARIES.iter().copied() {
         paths.push_grown(rt::OsPath::from_str(path));
@@ -175,25 +178,126 @@ pub(crate) fn search_paths(libraries: &Vec<OsPath>, options: &Value) -> Vec<OsPa
     paths
 }
 
-pub(crate) fn library_root(dir: &OsPath) -> OsPath {
+/// One `-L` search entry: `Anchored` entries existed at CLI parse time and stay rooted at the
+/// process cwd even when `Fs.resolve` cannot return an absolute path (such as `MemFs` or a
+/// non-UTF-8 cwd); `Deferred` entries expand and join `from_dir` at lookup time.
+#[derive(Debug)]
+pub(crate) enum LibraryEntry {
+    Anchored(OsPath),
+    Deferred(OsPath),
+}
+
+impl LibraryEntry {
+    /// Returns a cloned copy of the entry's underlying path.
+    pub(crate) fn path(&self) -> OsPath {
+        match self {
+            LibraryEntry::Anchored(p) | LibraryEntry::Deferred(p) => p.clone(),
+        }
+    }
+}
+
+/// Whether a lookup without an explicit `search` option checks `.` before the library list.
+/// `import` and `include` do; `modulemeta` searches only the library list.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SearchScope {
+    WithCwd,
+    LibrariesOnly,
+}
+
+/// Returns the parent directory of `path`, or `.None` when it has no parent component.
+pub(crate) fn file_parent(path: &OsPath) -> Option<OsPath> {
+    let Some(bytes) = path.parent() else {
+        return None;
+    };
+    if bytes.is_empty() {
+        return None;
+    }
+    Some(rt::OsPath::from_bytes(bytes))
+}
+
+/// Strips leading path separators under `flavor` and appends `rest` under `base`, returning `.None`
+/// if a Windows suffix still carries a drive or non-relative prefix (e.g. `~//C:\mods`).
+pub(crate) fn join_prefix_suffix(flavor: PathFlavor, base: &str, rest: &[u8]) -> Option<OsPath> {
+    let mut i: u64 = 0;
+    while i < rest.len() as u64 && rt::path::is_sep_in(flavor, rest[i as usize]) {
+        i += 1;
+    }
+    let tail = &rest[i as usize..rest.len()];
+    if matches!(flavor, PathFlavor::Windows)
+        && !matches!(
+            rt::path::parse_win_prefix(tail).kind,
+            WinPrefixKind::Relative
+        )
+    {
+        return None;
+    }
+    Some(rt::OsPath::from_str(base).join_in(flavor, tail))
+}
+
+/// Resolves one search directory against `from_dir` when relative, matching jq 1.8.2:
+/// literal `.` stays anchored to cwd, `$ORIGIN/` and `~/` expand first (returning `.None` for `~/`
+/// when no home directory is set), absolute paths stay anchored to root, and all other relative
+/// entries (including `""`, `./`, `..`, `sub`, and a relative expanded `HOME`) join `from_dir`.
+pub(crate) fn resolve_search_dir(dir: &OsPath, from_dir: &Option<OsPath>) -> Option<OsPath> {
+    if dir.eq_bytes(b".") {
+        return Some(dir.clone());
+    }
+    let flavor = rt::path::host_flavor();
     let raw = dir.view_of();
     if raw.len() >= 8 && rt::bytes::eq(&raw[..8], b"$ORIGIN/") {
-        return rt::OsPath::from_str(&query_host::origin()).join(&raw[8..raw.len()]);
+        return join_prefix_suffix(flavor, &query_host::origin(), &raw[8..raw.len()]);
     }
-    if raw.len() >= 2 && raw[0] == b'~' && raw[1] == b'/' {
-        return rt::OsPath::from_str(&query_host::home()).join(&raw[2..raw.len()]);
+    let expanded = if raw.len() >= 2 && raw[0] == b'~' && raw[1] == b'/' {
+        let home = query_host::home();
+        if home.is_empty() {
+            return None;
+        }
+        let Some(joined) = join_prefix_suffix(flavor, &home, &raw[2..raw.len()]) else {
+            return None;
+        };
+        joined
+    } else {
+        dir.clone()
+    };
+    if expanded.is_absolute() {
+        return Some(expanded);
     }
-    dir.clone()
+    match from_dir {
+        Some(base) => Some(base.join_path(&expanded)),
+        None => Some(expanded),
+    }
+}
+
+/// Tries jq 1.8.2's three candidate file paths under `root`: `name<ext>`, `name/jq/main<ext>`,
+/// then `name/<child><ext>`.
+pub(crate) fn probe_module_root(
+    root: &OsPath,
+    name: &str,
+    child: &str,
+    ext: &str,
+) -> Option<ModuleFile> {
+    if let Some(file) = query_host::module_file(&root.join_str(&rt::str_concat(name, ext))) {
+        return Some(file);
+    }
+    let base = root.join_str(name);
+    if let Some(file) =
+        query_host::module_file(&base.join_str("jq").join_str(&rt::str_concat("main", ext)))
+    {
+        return Some(file);
+    }
+    query_host::module_file(&base.join_str(&rt::str_concat(child, ext)))
 }
 
 pub(crate) fn lookup_module(
-    libraries: &Vec<OsPath>,
+    libraries: &Vec<LibraryEntry>,
+    from_dir: &Option<OsPath>,
+    scope: SearchScope,
     name: &str,
     data: bool,
     options: &Value,
 ) -> Result<Option<ModuleFile>, Fault> {
     let mut prev = Str::new();
-    let mut i = 0u64;
+    let mut i: u64 = 0;
     while i < name.len() as u64 {
         let end = rt::bytes::find_byte(name.as_bytes(), i, name.len() as u64, b'/');
         let part = &name[i as usize..end as usize];
@@ -216,14 +320,32 @@ pub(crate) fn lookup_module(
     let ext: &str = if data { ".json" } else { ".jq" };
     let flavor = rt::path::host_flavor();
     let child = rt::path::file_name_in(flavor, name).unwrap_or_else(|_| rt::owned(&name));
-    for dir in search_paths(libraries, options).iter() {
-        let root = library_root(dir);
-        if let Some(file) = query_host::module_file(&root.join_str(&rt::str_concat(name, ext))) {
+    if matches!(scope, SearchScope::WithCwd) && matches!(object_find(options, "search"), None) {
+        if let Some(file) = probe_module_root(&rt::OsPath::from_str("."), name, &child, ext) {
             return Ok(Some(file));
         }
-        let base = root.join_str(name);
-        if let Some(file) = query_host::module_file(&base.join_str(&rt::str_concat(&child, ext))) {
-            return Ok(Some(file));
+    }
+    if matches!(object_find(options, "search"), Some(_)) || libraries.is_empty() {
+        for dir in search_paths(&Vec::new(), options).iter() {
+            let Some(root) = resolve_search_dir(dir, from_dir) else {
+                continue;
+            };
+            if let Some(file) = probe_module_root(&root, name, &child, ext) {
+                return Ok(Some(file));
+            }
+        }
+    } else {
+        for entry in libraries.iter() {
+            let root_opt: Option<OsPath> = match entry {
+                LibraryEntry::Anchored(dir) => Some(dir.clone()),
+                LibraryEntry::Deferred(dir) => resolve_search_dir(dir, from_dir),
+            };
+            let Some(root) = &root_opt else {
+                continue;
+            };
+            if let Some(file) = probe_module_root(root, name, &child, ext) {
+                return Ok(Some(file));
+            }
         }
     }
     if matches!(object_find(options, "optional"), Some(Value::Bool(true))) {
@@ -232,13 +354,86 @@ pub(crate) fn lookup_module(
     Err(runtime(&rt::text(&[&"module not found: ", &name])))
 }
 
+/// Parses and links one `.jq` library file into `p`, keeping its own imports private and
+/// optionally qualifying its exported definitions with `alias::`.
+pub(crate) fn load_module_file(
+    p: &mut Parser,
+    file: ModuleFile,
+    alias: &str,
+    libraries: &Vec<LibraryEntry>,
+    stack: &mut Vec<OsPath>,
+    cap: u64,
+) -> Result<(), Fault> {
+    if stack.len() as u64 >= MAX_QUERY_DEPTH {
+        return Err(compile("module import depth exceeded"));
+    }
+    for name in stack.iter() {
+        if rt::bytes::eq(name.view_of(), file.path.view_of()) {
+            return Err(compile(&rt::text(&[
+                &"cyclic module import: ",
+                &name.display_safe(),
+            ])));
+        }
+    }
+    let dir = file_parent(&file.path);
+    stack.push_grown(file.path.clone());
+    let saved_src = std::mem::take(&mut p.src);
+    let saved_file = std::mem::take(&mut p.file);
+    let saved_at = p.at;
+    let saved_last = p.last;
+    p.last = None;
+    let saved_scope = p.first_scope;
+    let base = p.scopes.len() as u64;
+    let vars = p.vars.len() as u64;
+    p.src = file.text;
+    p.file = file.path;
+    p.at = 0;
+    p.first_scope = base;
+    let child = module_header(p)?;
+    link_header(p, &child, libraries, &dir, stack, cap)?;
+    let exports = p.scopes.len() as u64;
+    parse_declarations(p)?;
+    if p.at != p.src.len() as u64 {
+        return Err({
+            let at = p.at;
+            compile_at(
+                p,
+                at,
+                "Library should only have function definitions, not a main expression",
+            )
+        });
+    }
+    // Imported helpers remain in their lexical frames but are private to the importing module.
+    for j in base..p.scopes.len() as u64 {
+        if let Scope::Def(func) = p.scopes[j as usize] {
+            if j < exports {
+                p.funcs[func as usize].name = Str::new();
+            } else if !alias.is_empty() {
+                p.funcs[func as usize].name =
+                    rt::text(&[&alias, &"::", &p.funcs[func as usize].name]);
+            }
+        }
+    }
+    for j in vars..p.vars.len() as u64 {
+        p.vars[j as usize].name = Str::new();
+    }
+    p.src = saved_src;
+    p.file = saved_file;
+    p.at = saved_at;
+    p.last = saved_last;
+    p.first_scope = saved_scope;
+    stack.truncate(stack.len() - 1);
+    Ok(())
+}
+
 /// Link declarations into the current node arena. Bodies already refer to
 /// lexical slots when we qualify exported names; no textual substitution
 /// can alter a comment, a quoted string or a shadowed name.
 pub(crate) fn link_header(
     p: &mut Parser,
     h: &Header,
-    libraries: &Vec<OsPath>,
+    libraries: &Vec<LibraryEntry>,
+    from_dir: &Option<OsPath>,
     stack: &mut Vec<OsPath>,
     cap: u64,
 ) -> Result<(), Fault> {
@@ -247,7 +442,14 @@ pub(crate) fn link_header(
     while i > 0 {
         i -= 1;
         let dep = &h.dependencies[i as usize];
-        let source = match lookup_module(libraries, &dep.path, dep.data, &dep.options) {
+        let source = match lookup_module(
+            libraries,
+            from_dir,
+            SearchScope::WithCwd,
+            &dep.path,
+            dep.data,
+            &dep.options,
+        ) {
             Ok(v) => v,
             Err(Fault { msg, .. }) => return Err(compile(&rt::str_concat(&msg, "\n"))),
         };
@@ -276,81 +478,40 @@ pub(crate) fn link_header(
             });
             continue;
         }
-        if stack.len() as u64 >= MAX_QUERY_DEPTH {
-            return Err(compile("module import depth exceeded"));
-        }
-        for name in stack.iter() {
-            if rt::bytes::eq(name.view_of(), file.path.view_of()) {
-                return Err(compile(&rt::text(&[
-                    &"cyclic module import: ",
-                    &name.display_safe(),
-                ])));
-            }
-        }
-        stack.push_grown(file.path.clone());
-        let saved_src = std::mem::take(&mut p.src);
-        let saved_file = std::mem::take(&mut p.file);
-        let saved_at = p.at;
-        let saved_last = p.last;
-        p.last = None;
-        let saved_scope = p.first_scope;
-        let base = p.scopes.len() as u64;
-        let vars = p.vars.len() as u64;
-        p.src = file.text;
-        p.file = file.path;
-        p.at = 0;
-        p.first_scope = base;
-        let child = module_header(p)?;
-        link_header(p, &child, libraries, stack, cap)?;
-        let exports = p.scopes.len() as u64;
-        parse_declarations(p)?;
-        if p.at != p.src.len() as u64 {
-            return Err({
-                let at = p.at;
-                compile_at(
-                    p,
-                    at,
-                    "Library should only have function definitions, not a main expression",
-                )
-            });
-        }
-        // Imported helpers remain in their lexical frames but are private
-        // to the module that imported them.
-        for j in base..p.scopes.len() as u64 {
-            if let Scope::Def(func) = p.scopes[j as usize] {
-                if j < exports {
-                    p.funcs[func as usize].name = Str::new();
-                } else if !dep.alias.is_empty() {
-                    p.funcs[func as usize].name =
-                        rt::text(&[&dep.alias, &"::", &p.funcs[func as usize].name]);
-                }
-            }
-        }
-        for j in vars..p.vars.len() as u64 {
-            p.vars[j as usize].name = Str::new();
-        }
-        p.src = saved_src;
-        p.file = saved_file;
-        p.at = saved_at;
-        p.last = saved_last;
-        p.first_scope = saved_scope;
-        stack.truncate(stack.len() - 1);
+        load_module_file(p, file, &dep.alias, libraries, stack, cap)?;
     }
     Ok(())
 }
 
+/// Compiles a CLI program, loading `~/.jq` first when it exists as a readable file and resolving
+/// relative search entries against `origin` when the filter was loaded via `-f`.
 pub(crate) fn command_program(
     text: Str,
     vars: Vec<Var>,
-    libraries: Vec<OsPath>,
+    libraries: Vec<LibraryEntry>,
+    origin: &Option<OsPath>,
     stack_bytes: u64,
 ) -> Result<Ast, Fault> {
     let mut p = parser(text, vars);
+    let mut stack: Vec<OsPath> = Vec::new();
+    let home = query_host::home();
+    if !home.is_empty() {
+        let dot_jq = rt::OsPath::from_str(&home).join_str(".jq");
+        if let Some(file) = query_host::module_file(&dot_jq) {
+            load_module_file(&mut p, file, "", &libraries, &mut stack, MAX_DOCUMENT_DEPTH)?;
+        }
+    }
     p.skip();
     if p.at_word("module") || p.at_word("import") || p.at_word("include") {
         let header = module_header(&mut p)?;
-        let mut stack: Vec<OsPath> = Vec::new();
-        link_header(&mut p, &header, &libraries, &mut stack, MAX_DOCUMENT_DEPTH)?;
+        link_header(
+            &mut p,
+            &header,
+            &libraries,
+            origin,
+            &mut stack,
+            MAX_DOCUMENT_DEPTH,
+        )?;
     }
     finish_program(p, stack_bytes, libraries)
 }
@@ -367,8 +528,16 @@ pub(crate) fn metadata_fields(value: &Value) -> ObjAccum {
 
 /// Inspect the declared interface without loading dependencies or running
 /// a function. Only declarations at the module scope are exports.
-pub(crate) fn module_meta(libraries: &Vec<OsPath>, name: &str) -> Result<Value, Fault> {
-    let Some(file) = lookup_module(libraries, name, false, &Value::Null)? else {
+pub(crate) fn module_meta(libraries: &Vec<LibraryEntry>, name: &str) -> Result<Value, Fault> {
+    let Some(file) = lookup_module(
+        libraries,
+        &None,
+        SearchScope::LibrariesOnly,
+        name,
+        false,
+        &Value::Null,
+    )?
+    else {
         return Err(runtime(&rt::text(&[&"module not found: ", &name])));
     };
     let mut p = parser(file.text, Vec::new());

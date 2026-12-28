@@ -42,7 +42,7 @@ fn push_f64_shortest_formats_specials_exact_integers_powers_of_two_and_dragonbox
 // std/text/f64_tests.blood
 #[test]
 #[cfg(test)]
-fn shared_pow5_128_preserves_exact_stage_2_eisel_lemire_floor_adjustment_and_round_trips() {
+fn pow5_hi_and_pow5_lo_ceil_preserve_exact_stage_2_eisel_lemire_floor_adjustment_and_round_trips() {
     rt::testing::check(|| {
         let cases: Vec<(Str, u64)> = vec![
             (Str::lit("9007199254741283e-250"), 0x0f56_e93f_5da2_831c),
@@ -347,6 +347,86 @@ fn push_f64_shortest_and_json_put_f64_round_trip_every_power_of_two_and_neighbor
         assert_eq!(
             &*rt::bytes::to_str_ascii(&buf[..at_high as usize])?,
             "8.98846567431158e+307"
+        );
+        Ok(())
+    });
+}
+
+// std/text/f64_tests.blood
+#[test]
+#[cfg(test)]
+fn dbx32_cache_matches_pow5_hi_and_pow5_lo_ceil_across_31_45() {
+    rt::testing::check(|| {
+        assert_eq!(rt::ZMIJ32_TBL.len() as u64, 512);
+        assert_eq!(rt::ZMIJ32_TBL[1], 0);
+        assert_eq!(rt::ZMIJ32_TBL[510], 0);
+        assert_eq!(rt::ZMIJ32_TBL[511], 0);
+        assert_eq!(149 - rt::dbx_floor_log2_pow10(45), 0);
+        for idx in 0u64..77 {
+            let k: i64 = idx as i64 - 31;
+            let log2_pow10: i64 = rt::dbx_floor_log2_pow10(k);
+            if k < 45 {
+                assert!(149 - log2_pow10 >= 3 && 149 - log2_pow10 <= 252);
+            }
+            let pow_idx: u64 = (k + 342) as u64;
+            assert_eq!(
+                rt::dbx32_cache(k, log2_pow10),
+                rt::POW5_HI[pow_idx as usize]
+                    + (if rt::POW5_LO_CEIL[pow_idx as usize] != 0 {
+                        1
+                    } else {
+                        0
+                    })
+            );
+        }
+        Ok(())
+    });
+}
+
+// std/text/f64_tests.blood
+#[test]
+#[cfg(test)]
+fn push_f32_shortest_and_json_put_f32_round_trip_every_power_of_two_and_neighbor() {
+    rt::testing::check(|| {
+        let mut buf: [u8; 32] = [0u8; 32];
+        for idx in 0..277u32 {
+            let pos: u32 = if idx < 23 {
+                1u32 << idx
+            } else {
+                (idx - 22) << 23u32
+            };
+            let neg = pos | 0x8000_0000;
+            for &bits in [pos, pos - 1, pos + 1, neg, neg - 1, neg + 1].iter() {
+                rt::check_f32_power_roundtrip(bits, &mut buf)?;
+            }
+        }
+        let pinned: &[(u32, Str)] = &[
+            (0x0080_0000, Str::lit("1.1754944e-38")),
+            (0x0100_0000, Str::lit("2.3509887e-38")),
+            (0x0180_0000, Str::lit("4.7019774e-38")),
+            (0x0200_0000, Str::lit("9.403955e-38")),
+            (0x1e00_0000, Str::lit("6.7762636e-21")),
+            (0x1e80_0000, Str::lit("1.3552527e-20")),
+            (0x3980_0000, Str::lit("0.00024414062")),
+            (0x4c00_0000, Str::lit("33554432.0")),
+            (0x4c80_0000, Str::lit("67108864.0")),
+            (0x4d00_0000, Str::lit("134217730.0")),
+            (0x7f00_0000, Str::lit("1.7014118e38")),
+        ];
+        for entry in pinned.iter() {
+            assert_eq!(&*rt::fmt_f32(f32::from_bits(entry.0)), &*entry.1);
+        }
+        let mut at_low: u64 = 0;
+        rt::json::put_f32(&mut buf, &mut at_low, f32::from_bits(0x0100_0000));
+        assert_eq!(
+            &*rt::bytes::to_str_ascii(&buf[..at_low as usize])?,
+            "2.3509887e-38"
+        );
+        let mut at_high: u64 = 0;
+        rt::json::put_f32(&mut buf, &mut at_high, f32::from_bits(0x7f00_0000));
+        assert_eq!(
+            &*rt::bytes::to_str_ascii(&buf[..at_high as usize])?,
+            "1.7014118e+38"
         );
         Ok(())
     });

@@ -79,6 +79,55 @@ pub(crate) fn finish_virtual_array_depth(
     Ok(arr_d)
 }
 
+/// Checks `v` against `inner_wrap` elided enclosing containers (for example `1` for `[v]` or
+/// `{k: v}`) eagerly, and records whether the outer virtual array (`+ 1`) would exceed
+/// `MAX_TREE_DEPTH` in `depth_err` so later element errors still fire first.
+pub(crate) fn check_virtual_elem_depth(
+    v: Value,
+    inner_wrap: u64,
+    max_ub: &mut u64,
+    depth_err: &mut Option<Fault>,
+) -> Result<Value, Fault> {
+    if matches!(v, Value::List(_) | Value::Object(_))
+        && has_depth_at_least(&v, FAST_WALK_DEPTH - inner_wrap)
+    {
+        let (cv, d) = check_owned_depth_measured(v, MAX_TREE_DEPTH - inner_wrap)?;
+        let wrapped = d + inner_wrap + 1;
+        if wrapped > MAX_TREE_DEPTH {
+            // `check_owned_depth_measured` adds +1 for a trailing empty `[]`/`{}` while still
+            // allowing it at `limit`; re-check against the outer-array limit to match `[...]`.
+            let recheck: Result<Value, Fault> = match 'try_3: {
+                let (cv2, _) = match check_owned_depth_measured(cv, MAX_TREE_DEPTH - inner_wrap - 1)
+                {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                };
+                Ok(Ok(cv2))
+            } {
+                Ok(v) => v,
+                Err(err) => Err(err.clone()),
+            };
+            match recheck {
+                Ok(cv2) => {
+                    *max_ub = MAX_TREE_DEPTH;
+                    return Ok(cv2);
+                }
+                Err(err) => {
+                    if matches!(depth_err, None) {
+                        *depth_err = Some(err);
+                    }
+                    return Ok(Value::Null);
+                }
+            }
+        }
+        if wrapped > *max_ub {
+            *max_ub = wrapped;
+        }
+        return Ok(cv);
+    }
+    Ok(v)
+}
+
 pub(crate) fn is_length_call(ast: &Ast, id: NodeId) -> bool {
     match ast.nodes[id.raw as usize] {
         Node::Call {
@@ -98,7 +147,7 @@ pub(crate) fn count_map(ast: &mut Ast, arg: NodeId, input: &Value) -> Result<u64
             let mut max_d: u64 = 0;
             for i in 0..items.len() as u64 {
                 let (c, d) = eval_count_depth(ast, arg, &items[i as usize])?;
-                total += c;
+                total = checked_count_add(total, c)?;
                 if c > 0 && d > max_d {
                     max_d = d;
                 }
@@ -111,7 +160,7 @@ pub(crate) fn count_map(ast: &mut Ast, arg: NodeId, input: &Value) -> Result<u64
             let mut max_d: u64 = 0;
             for i in 0..values.len() as u64 {
                 let (c, d) = eval_count_depth(ast, arg, &values[i as usize])?;
-                total += c;
+                total = checked_count_add(total, c)?;
                 if c > 0 && d > max_d {
                     max_d = d;
                 }
@@ -209,15 +258,15 @@ pub(crate) fn eval_truthy_count(ast: &mut Ast, id: NodeId, input: &Value) -> Res
                 }
             }
             let mut conds: Vec<Value> = Vec::new();
-            let end_5__ = 'defer_5: {
+            let end_6__ = 'defer_6: {
                 match eval_into(ast, id, input, &mut conds) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_5 Err(e),
+                    Err(e) => break 'defer_6 Err(e),
                 };
                 Ok(count_truthy_buf(&conds))
             };
             drain_buf_iter(&mut conds);
-            end_5__
+            end_6__
         }
         Node::Pipe { left, right } => {
             if let Node::Call { op, arg } = ast.nodes[right.raw as usize] {
@@ -230,15 +279,15 @@ pub(crate) fn eval_truthy_count(ast: &mut Ast, id: NodeId, input: &Value) -> Res
                 }
             }
             let mut conds: Vec<Value> = Vec::new();
-            let end_6__ = 'defer_6: {
+            let end_7__ = 'defer_7: {
                 match eval_into(ast, id, input, &mut conds) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_6 Err(e),
+                    Err(e) => break 'defer_7 Err(e),
                 };
                 Ok(count_truthy_buf(&conds))
             };
             drain_buf_iter(&mut conds);
-            end_6__
+            end_7__
         }
         Node::Binary { op, left, right } => {
             if matches!(op, BinOp::And) {
@@ -263,18 +312,6 @@ pub(crate) fn eval_truthy_count(ast: &mut Ast, id: NodeId, input: &Value) -> Res
                 return Ok(n);
             }
             let mut conds: Vec<Value> = Vec::new();
-            let end_7__ = 'defer_7: {
-                match eval_into(ast, id, input, &mut conds) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_7 Err(e),
-                };
-                Ok(count_truthy_buf(&conds))
-            };
-            drain_buf_iter(&mut conds);
-            end_7__
-        }
-        _ => {
-            let mut conds: Vec<Value> = Vec::new();
             let end_8__ = 'defer_8: {
                 match eval_into(ast, id, input, &mut conds) {
                     Ok(v) => v,
@@ -284,6 +321,18 @@ pub(crate) fn eval_truthy_count(ast: &mut Ast, id: NodeId, input: &Value) -> Res
             };
             drain_buf_iter(&mut conds);
             end_8__
+        }
+        _ => {
+            let mut conds: Vec<Value> = Vec::new();
+            let end_9__ = 'defer_9: {
+                match eval_into(ast, id, input, &mut conds) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_9 Err(e),
+                };
+                Ok(count_truthy_buf(&conds))
+            };
+            drain_buf_iter(&mut conds);
+            end_9__
         }
     }
 }
@@ -496,7 +545,7 @@ pub(crate) fn eval_count_depth(
             while i > 0 {
                 i = i - 1;
                 let (c, d) = eval_count_depth(ast, parts[i as usize], input)?;
-                total += c;
+                total = checked_count_add(total, c)?;
                 if c > 0 && d > max_d {
                     max_d = d;
                 }
@@ -532,19 +581,19 @@ pub(crate) fn eval_count_depth(
                 },
             }
             let mut tmp: Vec<Value> = Vec::new();
-            let end_12__ = 'defer_12: {
+            let end_13__ = 'defer_13: {
                 match eval_into(ast, id, input, &mut tmp) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_12 Err(e),
+                    Err(e) => break 'defer_13 Err(e),
                 };
                 let d = match buf_max_depth_ub(ast, &mut tmp) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_12 Err(e),
+                    Err(e) => break 'defer_13 Err(e),
                 };
                 Ok((tmp.len() as u64, d))
             };
             drain_buf_iter(&mut tmp);
-            end_12__
+            end_13__
         }
         Node::Pipe { left, right } => {
             if !(multiple(&ast.flow, left)
@@ -557,7 +606,7 @@ pub(crate) fn eval_count_depth(
                             let mut max_d: u64 = 0;
                             for i in 0..items.len() as u64 {
                                 let (c, d) = eval_count_depth(ast, right, &items[i as usize])?;
-                                total += c;
+                                total = checked_count_add(total, c)?;
                                 if c > 0 && d > max_d {
                                     max_d = d;
                                 }
@@ -569,7 +618,7 @@ pub(crate) fn eval_count_depth(
                             let mut max_d: u64 = 0;
                             for i in 0..values.len() as u64 {
                                 let (c, d) = eval_count_depth(ast, right, &values[i as usize])?;
-                                total += c;
+                                total = checked_count_add(total, c)?;
                                 if c > 0 && d > max_d {
                                     max_d = d;
                                 }
@@ -618,22 +667,6 @@ pub(crate) fn eval_count_depth(
                 }
             }
             let mut tmp: Vec<Value> = Vec::new();
-            let end_15__ = 'defer_15: {
-                match eval_into(ast, id, input, &mut tmp) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_15 Err(e),
-                };
-                let d = match buf_max_depth_ub(ast, &mut tmp) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_15 Err(e),
-                };
-                Ok((tmp.len() as u64, d))
-            };
-            drain_buf_iter(&mut tmp);
-            end_15__
-        }
-        _ => {
-            let mut tmp: Vec<Value> = Vec::new();
             let end_16__ = 'defer_16: {
                 match eval_into(ast, id, input, &mut tmp) {
                     Ok(v) => v,
@@ -647,6 +680,22 @@ pub(crate) fn eval_count_depth(
             };
             drain_buf_iter(&mut tmp);
             end_16__
+        }
+        _ => {
+            let mut tmp: Vec<Value> = Vec::new();
+            let end_17__ = 'defer_17: {
+                match eval_into(ast, id, input, &mut tmp) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_17 Err(e),
+                };
+                let d = match buf_max_depth_ub(ast, &mut tmp) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_17 Err(e),
+                };
+                Ok((tmp.len() as u64, d))
+            };
+            drain_buf_iter(&mut tmp);
+            end_17__
         }
     }
 }
@@ -687,17 +736,17 @@ pub(crate) fn eval_pipe_steps_count_depth(
         }
     }
     let mut tmp = Vec::new();
-    let end_19__ = 'defer_19: {
+    let end_20__ = 'defer_20: {
         match eval_pipe_slice(ast, steps, top, 0, input, &mut tmp) {
             Ok(v) => v,
-            Err(e) => break 'defer_19 Err(e),
+            Err(e) => break 'defer_20 Err(e),
         };
         let d = match buf_max_depth_ub(ast, &mut tmp) {
             Ok(v) => v,
-            Err(e) => break 'defer_19 Err(e),
+            Err(e) => break 'defer_20 Err(e),
         };
         Ok((tmp.len() as u64, d))
     };
     drain_buf_iter(&mut tmp);
-    end_19__
+    end_20__
 }

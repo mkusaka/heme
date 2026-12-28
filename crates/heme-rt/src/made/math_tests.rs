@@ -18,6 +18,29 @@ pub const CODY_WAITE64_VECS: [(TrigFn, u64, u64); 6] = [
 
 // std/math_tests.blood
 #[cfg(test)]
+// Exact roundTiesToEven references where the tightened kernels are correct and the former
+// Taylor kernels were 1 ulp off: primary binades, Cody-Waite fast/cancel/near-cutoff, and
+// Payne-Hanek.
+#[cfg(test)]
+pub const TRIG64_EXACT_VECS: [(TrigFn, u64, u64); 14] = [
+    (TrigFn::Cos, 0x3fe2_2204_7bd5_f756, 0x3fea_ff9c_b742_f935),
+    (TrigFn::Sin, 0x3fe9_21fb_5444_2d16, 0x3fe6_a09e_667f_3bcb),
+    (TrigFn::Cos, 0x3fd0_102e_0157_5704, 0x3fee_ff53_420f_a479),
+    (TrigFn::Cos, 0x3fb0_01e7_a207_6900, 0x3fef_effd_866e_78a1),
+    (TrigFn::Sin, 0x4083_80f0_c812_0bb4, 0x3feb_e7ce_b6b0_c041),
+    (TrigFn::Cos, 0x414c_f44d_64b5_0ce0, 0xbfbd_ca52_7ce0_ff2d),
+    (TrigFn::Sin, 0x4185_6e6e_757d_9044, 0xbfba_b4de_545b_dbb4),
+    (TrigFn::Sin, 0x4098_8b2f_6c5b_f200, 0xbeef_7510_4da2_7720),
+    (TrigFn::Cos, 0x418f_ffff_f6e8_7b9a, 0xbeff_ff4a_6035_6d7b),
+    (TrigFn::Cos, 0x425a_b445_cfcd_e370, 0x3faf_fd40_ab3b_6e88),
+    (TrigFn::Cos, 0x683a_02f3_795b_929e, 0xbfcc_a320_27fb_cbcd),
+    (TrigFn::Sin, 0x6f78_a7d4_7863_3074, 0x3feb_773a_cd01_0ea5),
+    (TrigFn::Sin, 0x7717_9f24_8cb4_a0d7, 0x3fb3_6bc3_d0d6_5839),
+    (TrigFn::Cos, 0x428c_6f8d_abe1_9f58, 0xbfe3_78a6_d575_c645),
+];
+
+// std/math_tests.blood
+#[cfg(test)]
 // MPFR roundTiesToEven references (x_bits, ref_sin_bits, ref_cos_bits) for former 3-ULP
 // |r| in [2^-k, arcsin(2^-k)] witnesses (cos and sin), primary/pi/4 boundary angles,
 // +/-2^-15 cancellation-fallback angles, and Payne-Hanek stress.
@@ -351,6 +374,18 @@ pub(crate) fn exercise_ln_heap_free(a: f32, b: f64) -> f64 {
     let _budget = AllocBudget::new(0);
     rt::math::single::ln(a) as f64 + rt::math::ln(b)
 }
+
+// std/math_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub static CONST_ATAN2_NEG_LARGE: std::sync::LazyLock<u64> =
+    std::sync::LazyLock::new(|| rt::math::atan2(1.0e16f64, -1.0).to_bits());
+
+// std/math_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub static CONST_ATAN2_NEG_TINY: std::sync::LazyLock<u64> =
+    std::sync::LazyLock::new(|| rt::math::atan2(2.5e-16f64, -1.0).to_bits());
 
 // std/math_tests.blood
 #[cfg(test)]

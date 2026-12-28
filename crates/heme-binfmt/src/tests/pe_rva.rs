@@ -12,6 +12,8 @@ use crate::tests_elf64::*;
 use crate::tests_patch_miss::*;
 #[allow(unused_imports)]
 use crate::tests_patch::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 pub(crate) fn pe_rva_test_header(nsecs: u64) -> PeHeader {
 PeHeader { machine: PE_MACHINE_AMD64, number_of_sections: nsecs as u16, time_date_stamp: 0, pointer_to_symbol_table: 0, number_of_symbols: 0, size_of_optional_header: 240, characteristics: 0, magic: PE32_PLUS_MAGIC, pe32_plus: true, address_of_entry_point: 0, image_base: 0x1_4000_0000, section_alignment: 0x1000, file_alignment: 0x200, size_of_image: 0, size_of_headers: 0x200, checksum: 0, subsystem: 3, dll_characteristics: 0, number_of_rva_and_sizes: 16, dirs_offset: 0 }

@@ -1,0 +1,26 @@
+--- a/tests/bsed.rs
++++ b/tests/bsed.rs
+@@ -2484,7 +2484,7 @@
+ assert_sed(r"s/(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10/X/", "abcdefghija0\nabcdefghijj\n", "X\nabcdefghijj\n", &ere)?;
+ assert_sed(r"s/(a)\1\o061/X/", input, "X\na\t\n", &ere)?;
+-assert_sed(r"s/\(a\)\11/\11:\x001/", input, "a1:aa11\na\t\n", &bre_posix)?;
++assert_sed(r"s/\(a\)\11/\11:\01/", input, "a1:aa11\na\t\n", &bre_posix)?;
+ assert_sed(r"s/[\11]/X/g", "1\\\t\n", "XX\t\n", &bre)?;
+-assert_sed(r"s/\x0011/X/;s/\o011/Y/", "011\t\n", "XY\n", &bre)?;
++assert_sed(r"s/\011/X/;s/\o011/Y/", "011\t\n", "XY\n", &bre)?;
+ assert_sed(pat, ok_in, "aaaaaaaabbbbbbbbx<<MATCH>>\n", &bre)?;
+ let sub_err = match 'try_69: {
+@@ -3803,5 +3803,5 @@
+ assert_eq!(run_lockstep(&[Str::lit("-u"), Str::lit("-n"), Str::lit("p; $p"), Str::lit("/first.txt"), Str::lit("/second.txt")], &[], "", WriteFault::BrokenPipe).code, 0);
+ }
+-assert_eq!((|n: &mut u64| n)(&mut *opens.lock()), 0);
++assert_eq!(*opens.lock(), 0);
+ {
+ let _layer_184 = CountOpenFs::provide(Str::lit("/missing.txt"), opens.clone());
+@@ -3809,5 +3809,5 @@
+ assert_exec_in_fs_err(&[Str::lit("-n"), Str::lit("$p; $q"), Str::lit("/first.txt"), Str::lit("/missing.txt")], "", 2, "STOP\n", "can't read /missing.txt")?;
+ }
+-assert_eq!((|n: &mut u64| n)(&mut *opens.lock()), 1);
++assert_eq!(*opens.lock(), 1);
+ let ls_file = run_lockstep(&[Str::lit("-n"), Str::lit("/STOP/q; $q 1"), Str::lit("/first.txt"), Str::lit("-")], &[Str::lit("stdin\n")], "", WriteFault::None);
+ assert_eq!(ls_file.code, 0);

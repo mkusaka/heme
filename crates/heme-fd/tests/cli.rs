@@ -134,15 +134,15 @@ fn a_reader_that_leaves_early_ends_the_search_quietly() {
 }
 
 #[test]
-fn a_closed_stdout_is_an_error() {
+fn an_unwritable_stdout_is_an_error() {
     let t = Tree::new(&["a"]);
     for args in [&[][..], &["--help"]] {
         let mut c = t.command(args);
         c.stdout(Stdio::inherit()).stderr(Stdio::piped());
-        // SAFETY: closing a descriptor is async-signal-safe.
+        // SAFETY: the calls are async-signal-safe.
         unsafe {
             c.pre_exec(|| {
-                libc::close(1);
+                libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY), 1);
                 Ok(())
             });
         }

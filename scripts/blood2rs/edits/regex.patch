@@ -1,0 +1,27 @@
+--- a/pcre/parse.rs
++++ b/pcre/parse.rs
+@@ -347,5 +347,5 @@
+ }
+ if nb == b'0' {
+-// `\0`, `\0d`, `\0dd`: a NUL followed by at most two octal digits (`\x00123` is `\x0012` + `3`).
++// `\0`, `\0d`, `\0dd`: a NUL followed by at most two octal digits (`\0123` is `\012` + `3`).
+ let (next, v) = pcre_octal(&p.text, p.at + 1);
+ p.at = next;
+--- a/tests/regex_pcre.rs
++++ b/tests/regex_pcre.rs
+@@ -1831,5 +1831,5 @@
+ // Without `(?-u)` the same escape still names U+0100.
+ assert!(pcre_span_eq(compile_pcre("\\400")?.find("\u{0100}".as_bytes()), 0, 2));
+-// `\0` keeps PCRE2's two-digit tail, so `\x00777` is `?` then `7`.
++// `\0` keeps PCRE2's two-digit tail, so `\0777` is `?` then `7`.
+ assert!(pcre_span_eq(compile_pcre("(?-u)\\0777")?.find(b"?7"), 0, 2));
+ Ok(())
+--- a/tests/v016_pcre_regex.rs
++++ b/tests/v016_pcre_regex.rs
+@@ -231,5 +231,5 @@
+ assert!(pcre_span_eq(m_oct10.find(&h_oct), 0, 10));
+ assert!(!m_oct10.is_match(b"abcdefghia0"));
+-// Octal \101 == 'A', \123456789 == "S456789", \x0010 == 0x08.
++// Octal \101 == 'A', \123456789 == "S456789", \010 == 0x08.
+ let m_octA: PcreMatcher = compile_pcre("\\101")?;
+ assert!(pcre_span_eq(m_octA.find(b"xAy"), 1, 2));

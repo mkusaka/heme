@@ -403,6 +403,7 @@ pub fn make_dir_all(path: &str) -> Result<(), IoError> {
 }
 /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
 /// symlink and never following it. A `path` that is already gone is done, not a failure.
+/// When removing an entry inside a directory fails, `IoError.path` names that entry.
 pub fn remove_tree(path: &str) -> Result<(), IoError> {
     match FS.active() {
         Some(layer) => layer.remove_tree(path),
@@ -788,48 +789,6 @@ pub fn read_regular_bounded(path: &str, max_bytes: u64) -> Result<Bytes, IoError
 }
 
 // std/sys/fs.blood
-/// Reads and UTF-8 validates the whole file at lossless `OsPath` `path` through
-/// [[std.sys.Fs.read_into_os]], transferring the read buffer without copying.
-pub fn read_text_os(path: &OsPath) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
-    let mut b: Bytes = Bytes::new();
-    rt::sys::fs::read_into_os(path, &mut b).map_err(rt::OneOf2::A)?;
-    Ok(rt::bytes_into_str(b).map_err(rt::OneOf2::B)?)
-}
-
-// std/sys/fs.blood
-/// Atomically replaces `path` with `bytes` through [[std.sys.Fs]]: creates a sibling temp file
-/// (`OpenHow.CreateNew` / `O_EXCL`, mode `0644` masked by `umask`) seeded via
-/// [[std.sys.Fs.temp_seed]], writes all of `bytes`, closes it, and renames it over `path`
-/// (replacing a symlink without following it). `CreateNew` keeps the temp exclusive, never opening
-/// a planted symlink.
-/// Any failure before `rename` succeeds unlinks the temp file and leaves any existing file at
-/// `path` intact.
-///
-/// Delegates to [[std.sys.AtomicFile]], so path-based calls invoke [[std.sys.Fs.open_mode_os]],
-/// [[std.sys.Fs.rename_os]], [[std.sys.Fs.remove_os]] (on cleanup), and [[std.sys.Fs.stat_os]]
-/// (when `path` ends with a separator) rather than `open`, `rename`, `remove`, or `stat`,
-/// alongside [[std.sys.Fs.temp_seed]], [[std.sys.Fs.write_all]], and [[std.sys.Fs.close]]. A
-/// layer that should see the rename overrides `rename_os` (and likewise for the other `*_os`
-/// operations).
-///
-/// Provides rename atomicity without calling `fsync`; use [[std.sys.Fs.write]] or
-/// [[std.os.save_atomic]] (`std.os.Durability.Synced`) when power-loss durability or mode `0600`
-/// with existing permission preservation is required, or [[std.sys.Fs.write_durable]] for explicit
-/// [[std.os.SyncMode]] control.
-pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), IoError> {
-    rt::fs_write_staged_os(&rt::OsPath::from_str(path), bytes, None)
-}
-
-// std/sys/fs.blood
-/// Atomically replaces lossless `OsPath` `path` with `bytes` purely through [[std.sys.Fs]]:
-/// creates an exclusive sibling temp file (`OpenHow.CreateNew`, mode `0644`) seeded via
-/// [[std.sys.Fs.temp_seed]], writes `bytes`, closes it, and renames it over `path`.
-/// Provides rename atomicity without calling `fsync`.
-pub fn write_atomic_os(path: &OsPath, bytes: &[u8]) -> Result<(), IoError> {
-    rt::fs_write_staged_os(path, bytes, None)
-}
-
-// std/sys/fs.blood
 /// Reads the regular file already open as `fd`, from offset zero, with the same file-kind,
 /// allocation and growth bounds as [[std.sys.Fs.read_regular_bounded]]. The descriptor's own
 /// offset is unchanged; callers can use the same descriptor for identity and contents.
@@ -910,6 +869,48 @@ pub fn read_regular_bounded_fd(fd: Fd, max_bytes: u64) -> Result<Bytes, IoError>
         total += n;
     }
     Ok(out)
+}
+
+// std/sys/fs.blood
+/// Reads and UTF-8 validates the whole file at lossless `OsPath` `path` through
+/// [[std.sys.Fs.read_into_os]], transferring the read buffer without copying.
+pub fn read_text_os(path: &OsPath) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+    let mut b: Bytes = Bytes::new();
+    rt::sys::fs::read_into_os(path, &mut b).map_err(rt::OneOf2::A)?;
+    Ok(rt::bytes_into_str(b).map_err(rt::OneOf2::B)?)
+}
+
+// std/sys/fs.blood
+/// Atomically replaces `path` with `bytes` through [[std.sys.Fs]]: creates a sibling temp file
+/// (`OpenHow.CreateNew` / `O_EXCL`, mode `0644` masked by `umask`) seeded via
+/// [[std.sys.Fs.temp_seed]], writes all of `bytes`, closes it, and renames it over `path`
+/// (replacing a symlink without following it). `CreateNew` keeps the temp exclusive, never opening
+/// a planted symlink.
+/// Any failure before `rename` succeeds unlinks the temp file and leaves any existing file at
+/// `path` intact.
+///
+/// Delegates to [[std.sys.AtomicFile]], so path-based calls invoke [[std.sys.Fs.open_mode_os]],
+/// [[std.sys.Fs.rename_os]], [[std.sys.Fs.remove_os]] (on cleanup), and [[std.sys.Fs.stat_os]]
+/// (when `path` ends with a separator) rather than `open`, `rename`, `remove`, or `stat`,
+/// alongside [[std.sys.Fs.temp_seed]], [[std.sys.Fs.write_all]], and [[std.sys.Fs.close]]. A
+/// layer that should see the rename overrides `rename_os` (and likewise for the other `*_os`
+/// operations).
+///
+/// Provides rename atomicity without calling `fsync`; use [[std.sys.Fs.write]] or
+/// [[std.os.save_atomic]] (`std.os.Durability.Synced`) when power-loss durability or mode `0600`
+/// with existing permission preservation is required, or [[std.sys.Fs.write_durable]] for explicit
+/// [[std.os.SyncMode]] control.
+pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), IoError> {
+    rt::fs_write_staged_os(&rt::OsPath::from_str(path), bytes, None)
+}
+
+// std/sys/fs.blood
+/// Atomically replaces lossless `OsPath` `path` with `bytes` purely through [[std.sys.Fs]]:
+/// creates an exclusive sibling temp file (`OpenHow.CreateNew`, mode `0644`) seeded via
+/// [[std.sys.Fs.temp_seed]], writes `bytes`, closes it, and renames it over `path`.
+/// Provides rename atomicity without calling `fsync`.
+pub fn write_atomic_os(path: &OsPath, bytes: &[u8]) -> Result<(), IoError> {
+    rt::fs_write_staged_os(path, bytes, None)
 }
 
 // std/sys/fs.blood

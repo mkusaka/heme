@@ -68,7 +68,8 @@ pub fn symlink(target: &str, at: &str) -> Result<(), IoError> {
 pub fn io_of(code: i32, path: &str) -> IoError {
     let kind = match code {
         libc::ENOENT => IoKind::NotFound,
-        libc::EPERM | libc::EACCES => IoKind::Denied,
+        libc::EPERM => IoKind::NotPermitted,
+        libc::EACCES => IoKind::Denied,
         libc::EEXIST => IoKind::Exists,
         libc::ENOTDIR => IoKind::NotDir,
         libc::EISDIR => IoKind::IsDir,

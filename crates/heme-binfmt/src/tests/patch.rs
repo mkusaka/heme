@@ -12,6 +12,8 @@ use crate::tests_elf64::*;
 use crate::tests_patch_miss::*;
 #[allow(unused_imports)]
 use crate::tests_pe_rva::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 /// A 0x340-byte ELF64 `ET_EXEC`: one executable `PT_LOAD` (`0x0..0x180`) holding `.text` at
 /// `0x100`, one writable `PT_LOAD` (`0x200..0x340`), a `.symtab` naming `answer` at `0x100`, and
@@ -525,6 +527,45 @@ let mut broken: Vec<u8> = patch_elf_fixture();
 pm_set_u16_le(&mut broken, 58, 32);
 expect_patch_err(&patch_elf64_image(&mut broken, &patch_plan(0x145, b"\x90")), PatchError::NotElf64);
 assert_eq!((&broken)[0x145], 0);
+Ok(())
+});
+}
+
+/// An unreadable, `SHT_NOBITS`, unterminated, or out-of-range `.shstrtab` must fail closed
+/// instead of hiding `.text` and letting a patch write outside it.
+#[test]
+fn patch_elf64_refuses_malformed_shstrtab_instead_of_skipping_the_text_check() {
+rt::testing::check(|| {
+let mut oob: Vec<u8> = patch_elf_fixture();
+pm_set_u64_le(&mut oob, 0x320, 0x9000);
+expect_patch_err(&patch_elf64_image(&mut oob, &patch_plan(0x145, b"\x90")), PatchError::UnsupportedElf);
+assert_eq!((&oob)[0x145], 0);
+let mut nobits: Vec<u8> = patch_elf_fixture();
+pm_set_u32_le(&mut nobits, 0x304, SHT_NOBITS);
+expect_patch_err(&patch_elf64_image(&mut nobits, &patch_plan(0x145, b"\x90")), PatchError::UnsupportedElf);
+assert_eq!((&nobits)[0x145], 0);
+let mut cut: Vec<u8> = patch_elf_fixture();
+pm_set_u64_le(&mut cut, 0x320, 6);
+expect_patch_err(&patch_elf64_image(&mut cut, &patch_plan(0x145, b"\x90")), PatchError::UnsupportedElf);
+assert_eq!((&cut)[0x145], 0);
+let mut bad_name: Vec<u8> = patch_elf_fixture();
+pm_set_u32_le(&mut bad_name, 0x240, 33);
+expect_patch_err(&patch_elf64_image(&mut bad_name, &patch_plan(0x145, b"\x90")), PatchError::UnsupportedElf);
+assert_eq!((&bad_name)[0x145], 0);
+let mut bad_ndx: Vec<u8> = patch_elf_fixture();
+pm_set_u16_le(&mut bad_ndx, 62, 5);
+expect_patch_err(&patch_elf64_image(&mut bad_ndx, &patch_plan(0x145, b"\x90")), PatchError::UnsupportedElf);
+assert_eq!((&bad_ndx)[0x145], 0);
+// Valid `.shstrtab` with `.text` renamed to `.code` (no `.text` section) still patches.
+let mut no_text: Vec<u8> = patch_elf_fixture();
+let code: &[u8] = b"code";
+let mut i: u64 = 0;
+while i < 4 {
+pm_set_u8(&mut no_text, 0x1A3 + i, code[i as usize]);
+i += 1;
+}
+assert!(matches!(patch_elf64_image(&mut no_text, &patch_plan(0x145, b"\x90")), Ok(_)));
+assert_eq!((&no_text)[0x145], 0x90);
 Ok(())
 });
 }

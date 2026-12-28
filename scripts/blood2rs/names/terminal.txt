@@ -30,12 +30,22 @@ std.bytes.Bytes.push_hex
 std.bytes.Bytes.push_scalar
 std.bytes.Bytes.push_u64
 std.bytes.decode_utf8_at
+std.bytes.ends_with
 std.bytes.eq
+std.bytes.eq_ignore_ascii_case
+std.bytes.find
 std.bytes.find_byte
 std.bytes.find_byte2
 std.bytes.find_byte3
+std.bytes.find_byte_opt
+std.bytes.is_valid_utf8
+std.bytes.parse_u64
+std.bytes.utf8_safe_prefix_len
 std.bytes.utf8_step
 std.enc.HEX_VALUES
+std.enc.base64_decode_vec
+std.enc.base64_encode_into
+std.enc.base64_encoded_len
 std.hash.FNV_BASIS
 std.hash.FNV_PRIME
 std.hash.fnv1a
@@ -173,11 +183,17 @@ std.text.decimal_len
 std.text.decode_char
 std.text.decode_char_bounded
 std.text.find_sub_in
+std.text.floor_char_boundary
 std.text.from_scalar
 std.text.from_utf8_lossy
+std.text.is_ascii_alnum
+std.text.is_ascii_hexdigit
+std.text.is_ascii_lower
+std.text.is_ascii_upper
 std.text.is_char_boundary
 std.text.lines
 std.text.push_byte
+std.text.repeat
 std.text.scalar_at
 std.text.scalar_len
 std.text.str_width
@@ -198,6 +214,7 @@ type Map
 type NotFound
 type Option
 type Os
+type Overflow
 type PipePair
 type Result
 type Rng

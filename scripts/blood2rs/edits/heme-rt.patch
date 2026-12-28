@@ -14,6 +14,24 @@
 +            Ok(path.clone())
          } {
              Ok(v) => v,
+--- a/enc_tests.rs
++++ b/enc_tests.rs
+@@ -64,5 +64,5 @@
+         }
+     }
+-    rt::enc_tests::test_raw_str(&out[..out.len()])
++    Str::from(std::str::from_utf8(&out).unwrap())
+ }
+ 
+--- a/simd_tests.rs
++++ b/simd_tests.rs
+@@ -33,5 +33,5 @@
+ #[cfg(test)]
+ #[cfg(test)]
+-pub(crate) fn trap_req(run: impl FnMut()) {
++pub(crate) fn trap_req(mut run: impl FnMut()) {
+     rt::testing::expect_trap_msg("requires_violation", || {
+         run();
 --- a/slice_tests.rs
 +++ b/slice_tests.rs
 @@ -10,5 +10,5 @@
@@ -149,6 +167,15 @@
 +            assert_eq!(rt::Hash::hash(a), rt::Hash::hash(a));
              let mut sum = 0u64;
              rt::slice::for_each(a, |tok| {
+--- a/tests_test_temp_dir.rs
++++ b/tests_test_temp_dir.rs
+@@ -1254,5 +1254,5 @@
+         let wide = rt::test::tempdir_leaf("argos-k", 4194304, u64::MAX);
+         assert_eq!(&*wide, ".argos-k.heme-tmp-2hwcg-3w5e11264sgsf");
+-        assert_eq!(wide.len() as u64, 38);
++        assert_eq!(wide.len() as u64, 37);
+         let mut long_prefix = Str::new();
+         for _i in 0u64..150 {
 --- a/tests_vec.rs
 +++ b/tests_vec.rs
 @@ -1456,5 +1456,5 @@
@@ -203,6 +230,13 @@
 -            v.into_iter().for_each(|it| rt::vec_tests::drop_zst(it));
          });
          rt::testing::expect_trap_msg("integer_overflow", || {
+@@ -2244,5 +2240,5 @@
+         assert!(rt::vec_tests::slice_wrap_clone(&w.v, 1, 4) == vec![20, 30, 40]);
+         assert_eq!(rt::vec_tests::slice_wrap_clone(&w.v, 0, 3).len() as u64, 3);
+-        let mut fp = |xs| xs.to_vec();
++        let mut fp = |xs: &[u8]| xs.to_vec();
+         assert!(fp(&(&w.v)[1..4]) == vec![20, 30, 40]);
+         assert!(fp(&(&w.v)[2..2]).is_empty());
 --- a/tests_vec_hof.rs
 +++ b/tests_vec_hof.rs
 @@ -183,5 +183,5 @@
@@ -214,7 +248,7 @@
          let none: Vec<u64> = rt::vec_::filter(&nums, |&x| x > 100);
 --- a/vec_tests.rs
 +++ b/vec_tests.rs
-@@ -1329,5 +1329,5 @@
+@@ -1370,5 +1370,5 @@
      mut keep: impl FnMut(&str) -> Result<bool, E>,
  ) -> Result<(), E> {
 -    rt::vec_::retain(v, &mut keep)

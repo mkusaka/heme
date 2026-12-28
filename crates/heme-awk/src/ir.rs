@@ -13,6 +13,8 @@ pub const BANK_F: u8 = 1;
 
 pub const BANK_V: u8 = 2;
 
+pub(crate) const LOAD_TAKE: u8 = 0x10;
+
 pub const ARG_KIND_IREG: u8 = 0;
 
 pub const ARG_KIND_FREG: u8 = 1;

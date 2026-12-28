@@ -3,21 +3,25 @@ pub(crate) use rt::{
     AllocBudget, AnyError, ArgOptions, ArgRole, Attrs, Bad, Base64, Base64Mode, Bytes, CmdId, Date,
     DenseId, Fd, FeedResult, FileKind, Framer, FramerError, FramerOptions, I8x16, I8x32, I16x8,
     I16x16, I32x8, IoError, Kind, M8x16, M8x32, M8x64, M16x8, M16x16, M32x4, M32x8, Malformed, Map,
-    Matches, NotFound, Number, OpenHow, Os, OsPath, Overflow, ParseError, PercentSet, PushGrown,
-    PutStrOptions, RawOperand, Scoped, Set, SpareWriter, Stat, Str, Surrogates, Tape, TestResult,
-    Timestamp, U8x16, U8x32, U8x64, U16x16, U32x4, U32x8, Usage, UsageKind, Utf8Error, ValueSpan,
-    buf_reserve, bytes_reserve, bytes_to_str, copy_bytes, copy_into, copy_within, heap_allocs,
-    insert_at, load_u16_be, load_u16_le, load_u32_be, load_u32_le, load_u64_be, load_u64_le,
-    mul_hi, now_ns, remove_at, set_at, store_u16_be, store_u16_le, store_u32_be, store_u32_le,
-    store_u64_be, store_u64_le, swap_remove_at, target_os, write_spare,
+    Matches, NotFound, Number, OpenHow, Os, OsPath, Overflow, ParseError, PathFlavor, PercentSet,
+    PushGrown, PutStrOptions, RawOperand, Scoped, Set, SpareWriter, Stat, Str, Surrogates, Tape,
+    TestResult, Timestamp, U8x16, U8x32, U8x64, U16x16, U32x4, U32x8, Usage, UsageKind, Utf8Error,
+    ValueSpan, WinPrefixKind, buf_reserve, bytes_reserve, bytes_to_str, copy_bytes, copy_into,
+    copy_within, heap_allocs, insert_at, load_u16_be, load_u16_le, load_u32_be, load_u32_le,
+    load_u64_be, load_u64_le, mul_hi, now_ns, remove_at, set_at, store_u16_be, store_u16_le,
+    store_u32_be, store_u32_le, store_u64_be, store_u64_le, swap_remove_at, target_os, write_spare,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(crate) use rt::{IoKind, TempDir};
+pub(crate) use rt::{Exit, IoKind, TempDir};
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
 #[path = "builtins.rs"]
 mod builtins;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/add_fold.rs"]
+mod tests_add_fold;
 #[allow(unused_imports)]
 pub use builtins::*;
 #[path = "builtins/dates.rs"]
@@ -226,6 +230,10 @@ mod plan_projection;
 pub use plan_projection::*;
 #[path = "query.rs"]
 mod query;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/projection_owned_modules.rs"]
+mod tests_projection_owned_modules;
 #[allow(unused_imports)]
 pub use query::*;
 #[path = "query/diagnostics.rs"]
@@ -250,6 +258,10 @@ mod stack;
 #[allow(non_snake_case)]
 #[path = "tests/read_origin.rs"]
 mod tests_read_origin;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/scalar_eval.rs"]
+mod tests_scalar_eval;
 #[allow(unused_imports)]
 pub use stack::*;
 #[path = "stdlib.rs"]

@@ -159,16 +159,55 @@ rt::bytes::bytes_::into_str_lossy(out)
 /// scalars are dropped; invalid UTF-8 bytes become U+FFFD.
 pub fn push_sanitized(out: &mut Bytes, s: &str, allow_newlines: bool) {
 let b = s.as_bytes();
+let _ = tsan_push_sanitized_bounded(out, b, allow_newlines, u64::MAX, TsanInvalid::ReplaceChar);
+}
+
+/// How `tsan_push_sanitized_bounded` handles invalid UTF-8 bytes in its input slice.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TsanInvalid {
+ReplaceChar,
+Abort,
+}
+
+/// Outcome of `tsan_push_sanitized_bounded`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TsanResult {
+Clean,
+Overflow,
+InvalidUtf8,
+}
+
+/// Shared bounded sanitizer keeping the SIMD `tsan_skip_ascii` fast path: strips complete
+/// CSI/OSC/DCS/SOS/PM/APC and two-byte ESC sequences, drops CR and other `is_term_hazard` scalars,
+/// maps TAB (and LF when `!allow_newlines`) to `' '`, and enforces `max_bytes` on the sanitized
+/// output without growing `out` past the cap. On `.Overflow` or `.InvalidUtf8`, `out` is truncated
+/// back to its entry length.
+pub(crate) fn tsan_push_sanitized_bounded(out: &mut Bytes, b: &[u8], allow_newlines: bool, max_bytes: u64, invalid: TsanInvalid) -> TsanResult {
+let start = out.len() as u64;
 let mut at: u64 = 0;
 let mut run: u64 = 0;
 while at < b.len() as u64 {
 at = tsan_skip_ascii(b, at);
+let rem = max_bytes - (out.len() as u64 - start);
+if at - run > rem {
+out.truncate(start as usize);
+return TsanResult::Overflow;
+}
 if at >= b.len() as u64 {
 break;
 }
 let (c, n, ok) = tsan_decode(b, at);
+let clean = at - run;
 if !ok {
-if at > run {
+if matches!(invalid, TsanInvalid::Abort) {
+out.truncate(start as usize);
+return TsanResult::InvalidUtf8;
+}
+if 3 > rem - clean {
+out.truncate(start as usize);
+return TsanResult::Overflow;
+}
+if clean > 0 {
 rt::push_bytes(out, &b[run as usize..at as usize]);
 }
 rt::push_byte(out, 0xEF);
@@ -177,19 +216,28 @@ rt::push_byte(out, 0xBD);
 at += 1;
 run = at;
 } else if heme_ansi::is_control(b, at) {
-if at > run {
+let end = heme_ansi::sequence_end(b, at);
+if matches!(invalid, TsanInvalid::Abort) && !rt::bytes::is_valid_utf8(&b[at as usize..end as usize]) {
+out.truncate(start as usize);
+return TsanResult::InvalidUtf8;
+}
+if clean > 0 {
 rt::push_bytes(out, &b[run as usize..at as usize]);
 }
-at = heme_ansi::sequence_end(b, at);
+at = end;
 run = at;
 } else if c == 0x0D {
-if at > run {
+if clean > 0 {
 rt::push_bytes(out, &b[run as usize..at as usize]);
 }
 at += n;
 run = at;
 } else if c == 0x0A {
-if at > run {
+if 1 > rem - clean {
+out.truncate(start as usize);
+return TsanResult::Overflow;
+}
+if clean > 0 {
 rt::push_bytes(out, &b[run as usize..at as usize]);
 }
 rt::push_byte(out, if allow_newlines {
@@ -200,25 +248,39 @@ rt::push_byte(out, if allow_newlines {
 at += n;
 run = at;
 } else if c == 0x09 {
-if at > run {
+if 1 > rem - clean {
+out.truncate(start as usize);
+return TsanResult::Overflow;
+}
+if clean > 0 {
 rt::push_bytes(out, &b[run as usize..at as usize]);
 }
 rt::push_byte(out, 0x20);
 at += n;
 run = at;
 } else if is_term_hazard(c) {
-if at > run {
+if clean > 0 {
 rt::push_bytes(out, &b[run as usize..at as usize]);
 }
 at += n;
 run = at;
 } else {
+if n > rem - clean {
+out.truncate(start as usize);
+return TsanResult::Overflow;
+}
 at += n;
 }
 }
 if run < b.len() as u64 {
+let rem = max_bytes - (out.len() as u64 - start);
+if b.len() as u64 - run > rem {
+out.truncate(start as usize);
+return TsanResult::Overflow;
+}
 rt::push_bytes(out, &b[run as usize..b.len()]);
 }
+TsanResult::Clean
 }
 
 /// push_sanitized with newlines kept, into a new string. Hot callers should check

@@ -418,10 +418,9 @@ Ok(caps)
 /// Capture spans pinned to the full match `sp` that `regex_find_at` returned.
 ///
 /// The flat DFA finds POSIX leftmost-longest spans (`ab` for `(a|ab)`), while `Pike` runs
-/// leftmost-first (`a`). When their group-0 spans agree (the common case), the single `Pike`
-/// result is returned directly; when they disagree, the end-anchored `pike_end` twin runs on
-/// `hay[0..sp.hi]` from `sp.lo` so group 0 and every capture group come from the same exact
-/// leftmost-longest match.
+/// leftmost-first (`a`). `.Dfa` captures use `captures_bytes_span` on the existing `Pike` over
+/// the full `hay` pinned to `sp`, so group 0 and every capture group share the exact
+/// leftmost-longest span while right-context assertions still see the bytes after `sp.hi`.
 pub(crate) fn regex_captures_for_span(re: &CompiledRegex, re_idx: u64, hay: &[u8], sp: heme_regex::Span, sc: &mut RegexScratch) -> Result<MatchCaps, SedError> {
 if let Some((pre, suf)) = re.cap1_wrap {
 if sp.hi >= sp.lo && sp.hi - sp.lo >= pre + suf {
@@ -433,27 +432,18 @@ caps.present[1] = true;
 return Ok(caps);
 }
 }
-let caps: MatchCaps = regex_captures_at(re, re_idx, hay, sp.lo, sc)?;
-if caps.matched && caps.present[0] && caps.starts[0] == sp.lo && caps.ends[0] == sp.hi {
+if let RegexEngine::Dfa { pike, .. } = &re.engine {
+if re_idx < sc.pike_map.len() as u64 {
+if let Some(slot) = sc.pike_map[re_idx as usize] {
+if let Some(cap) = heme_regex::captures_bytes_span(pike, &mut sc.pike_work[slot as u64 as usize], hay, sp) {
+let mut caps: MatchCaps = MatchCaps { matched: false, starts: [0u64; 10], ends: [0u64; 10], present: [false; 10] };
+fill_pike_caps(&mut caps, &cap);
 return Ok(caps);
 }
-match &re.engine {
-RegexEngine::Dfa { pike_end: Some(pe), .. } => {
-if re_idx < sc.pike_end_map.len() as u64 {
-if let Some(slot) = sc.pike_end_map[re_idx as usize] {
-if let Some(cap) = heme_regex::captures_bytes(pe, &mut sc.pike_end_work[slot as u64 as usize], &hay[..sp.hi as usize], sp.lo) {
-let mut exact: MatchCaps = MatchCaps { matched: false, starts: [0u64; 10], ends: [0u64; 10], present: [false; 10] };
-fill_pike_caps(&mut exact, &cap);
-if exact.matched && exact.present[0] && exact.starts[0] == sp.lo && exact.ends[0] == sp.hi {
-return Ok(exact);
 }
 }
 }
-}
-},
-_ => {},
-}
-Ok(caps)
+regex_captures_at(re, re_idx, hay, sp.lo, sc)
 }
 
 // ---------------------------------------------------------------------------------------------

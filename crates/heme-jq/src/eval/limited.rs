@@ -51,6 +51,7 @@ pub(crate) enum SinkMode {
     Last,
     Count,
     Truthy,
+    Add,
     Stdout,
 }
 
@@ -66,6 +67,7 @@ pub(crate) struct EvalSink {
     pub(crate) count: u64,
     pub(crate) track_count_depth: bool,
     pub(crate) max_count_depth: u64,
+    pub(crate) add_folds: Vec<AddFold>,
     pub(crate) out: Bytes,
 }
 
@@ -92,6 +94,7 @@ pub(crate) fn sink_buf(items: Vec<Value>) -> EvalSink {
         out: Bytes::new(),
         track_count_depth: false,
         max_count_depth: 0,
+        add_folds: Vec::new(),
     }
 }
 
@@ -114,6 +117,90 @@ pub(crate) fn sink_reached(s: &EvalSink, stop: Option<u64>) -> bool {
     matches!(stop, Some(limit) if sink_len(s) >= limit)
 }
 
+#[inline]
+pub(crate) fn checked_count_add(a: u64, b: u64) -> Result<u64, Fault> {
+    Ok(a.checked_add(b)
+        .ok_or(Overflow {})
+        .map_err(|_| runtime("array length overflow"))?)
+}
+
+/// Adds `n` to a `.Count` sink, saturating `s.count` at `std.u64.MAX` before failing so an
+/// enclosing `try ... catch empty` keeps the pre-overflow prefix count.
+#[inline]
+pub(crate) fn sink_add_count(s: &mut EvalSink, n: u64) -> Result<(), Fault> {
+    if n > u64::MAX - s.count {
+        s.count = u64::MAX;
+        return Err(runtime("array length overflow"));
+    }
+    s.count += n;
+    Ok(())
+}
+
+pub(crate) fn record_count_depth_owned(s: &mut EvalSink, v: Value) -> Result<(), Fault> {
+    let (cv, d) = check_owned_depth_measured(v, MAX_TREE_DEPTH)?;
+    if d > s.max_count_depth {
+        s.max_count_depth = d;
+    }
+    drop_value_iter(cv);
+    Ok(())
+}
+
+#[inline]
+pub(crate) fn record_count_depth_shallow(s: &mut EvalSink) {
+    if s.track_count_depth && FAST_WALK_DEPTH - 1 > s.max_count_depth {
+        s.max_count_depth = FAST_WALK_DEPTH - 1;
+    }
+}
+
+/// Records one borrowed value in a `.Count` sink without cloning shallow values.
+#[inline]
+pub(crate) fn sink_count_borrowed(s: &mut EvalSink, v: &Value) -> Result<(), Fault> {
+    if s.track_count_depth
+        && matches!(v, Value::List(_) | Value::Object(_))
+        && has_depth_at_least(v, FAST_WALK_DEPTH)
+    {
+        record_count_depth_owned(s, clone_value(v))?;
+    } else {
+        record_count_depth_shallow(s);
+    }
+    s.count = checked_count_add(s.count, 1)?;
+    Ok(())
+}
+
+#[inline]
+pub(crate) fn has_take_cont(conts: &Vec<Cont>, at: u64) -> bool {
+    for i in at..conts.len() as u64 {
+        if matches!(conts[i as usize].kind, ContKind::Take(_)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Monotonic progress across `sink` and only the enclosing `.Take` / finite `.Skip` continuations
+/// in `conts[at..]`, so an inner `limit`/`skip` inside a generator body (such as
+/// `limit(1; repeat(limit(1; 1) | empty))`) cannot reset the outer runaway-loop guard.
+#[inline]
+pub(crate) fn outer_bound_progress(ast: &Ast, conts: &Vec<Cont>, at: u64, sink: &EvalSink) -> u64 {
+    let mut p = sink_len(sink);
+    for i in at..conts.len() as u64 {
+        match conts[i as usize].kind {
+            ContKind::Take(slot) => {
+                p = p.wrapping_sub(ast.counters[slot as usize]);
+            }
+            ContKind::Skip {
+                slot,
+                want: Some(w),
+            } => {
+                let seen = ast.counters[slot as usize];
+                p = p.wrapping_add(if seen < w { seen } else { w });
+            }
+            _ => {}
+        }
+    }
+    p
+}
+
 pub(crate) fn sink_push(s: &mut EvalSink, v: Value) -> Result<(), Fault> {
     match s.mode {
         SinkMode::Collect => {
@@ -125,23 +212,20 @@ pub(crate) fn sink_push(s: &mut EvalSink, v: Value) -> Result<(), Fault> {
                 drop_value_iter(s.items.pop().expect("pop of an empty buffer"));
             }
             s.items.push_grown(v);
-            s.count += 1;
+            s.count = s.count.saturating_add(1);
             return Ok(());
         }
         SinkMode::Count => {
-            if s.track_count_depth && has_depth_at_least(&v, FAST_WALK_DEPTH) {
-                let (cv, d) = check_owned_depth_measured(v, MAX_TREE_DEPTH)?;
-                if d > s.max_count_depth {
-                    s.max_count_depth = d;
-                }
-                drop_value_iter(cv);
+            if s.track_count_depth
+                && matches!(v, Value::List(_) | Value::Object(_))
+                && has_depth_at_least(&v, FAST_WALK_DEPTH)
+            {
+                record_count_depth_owned(s, v)?;
             } else {
-                if s.track_count_depth && FAST_WALK_DEPTH - 1 > s.max_count_depth {
-                    s.max_count_depth = FAST_WALK_DEPTH - 1;
-                }
+                record_count_depth_shallow(s);
                 drop_value_iter(v);
             }
-            s.count += 1;
+            s.count = checked_count_add(s.count, 1)?;
             return Ok(());
         }
         SinkMode::Truthy => {
@@ -150,6 +234,11 @@ pub(crate) fn sink_push(s: &mut EvalSink, v: Value) -> Result<(), Fault> {
             if ok {
                 s.count += 1;
             }
+            return Ok(());
+        }
+        SinkMode::Add => {
+            add_fold_push(&mut s.add_folds[0], v)?;
+            s.count = s.count.saturating_add(1);
             return Ok(());
         }
         SinkMode::Stdout => {}
@@ -183,12 +272,12 @@ pub(crate) fn eval_limited_buf(
     *out = Vec::new();
     let mut sink: EvalSink = sink_buf(taken);
     let failed: Option<Fault> = {
-        let _layer_2 = DiscardStdio::provide();
+        let _layer_4 = DiscardStdio::provide();
 
-        match 'try_1: {
+        match 'try_3: {
             match eval_limited(ast, id, v, stop, &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
+                Err(e) => break 'try_3 Err(e),
             };
             Ok(None)
         } {
@@ -248,12 +337,12 @@ pub(crate) fn quantifier_answer(
     let prev: u64 = ast.cur;
     let mut sink: EvalSink = sink_buf(Vec::new());
     let failed: Option<Fault> = {
-        let _layer_4 = DiscardStdio::provide();
+        let _layer_6 = DiscardStdio::provide();
 
-        match 'try_3: {
+        match 'try_5: {
             match quantifier_limited(ast, gen_, cond, mode, slot, v, &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_3 Err(e),
+                Err(e) => break 'try_5 Err(e),
             };
             Ok(None)
         } {
@@ -273,9 +362,9 @@ pub(crate) fn quantifier_answer(
 pub(crate) fn in_one_answer(ast: &mut Ast, s: NodeId, v: &Value) -> Result<bool, Fault> {
     let slot: u64 = ast.binds.len() as u64;
     ast.binds.push_grown(clone_value(v));
-    let end_5__ = { quantifier_answer(ast, Some(s), None, ProbeMode::Equals, slot, v) };
+    let end_7__ = { quantifier_answer(ast, Some(s), None, ProbeMode::Equals, slot, v) };
     truncate_vec_values_iter(&mut ast.binds, slot);
-    end_5__
+    end_7__
 }
 
 /// `IN(src; s)`: jq's `any(src == s; .)`, which asks the second filter first and the source
@@ -298,12 +387,12 @@ pub(crate) fn in_two_answer(
     });
     let mut sink: EvalSink = sink_buf(Vec::new());
     let failed: Option<Fault> = {
-        let _layer_7 = DiscardStdio::provide();
+        let _layer_9 = DiscardStdio::provide();
 
-        match 'try_6: {
+        match 'try_8: {
             match eval_stage_limited(ast, s, &conts, 0, v, Some(1), &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_6 Err(e),
+                Err(e) => break 'try_8 Err(e),
             };
             Ok(None)
         } {
@@ -605,29 +694,21 @@ pub(crate) fn pure_step_owned(
         Node::Field { name, optional } => field_pure_owned(cur, name, *optional),
         Node::Index { index, optional } => index_pure_owned(cur, *index, *optional),
         Node::Slice { from, to, optional } => {
-            let mut tmp: Vec<Value> = Vec::new();
-            let failed: Option<Fault> = match 'try_10: {
-                match slice_into(&cur, *from, *to, *optional, &mut tmp) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_10 Err(e),
-                };
-                Ok(None)
+            let res: Result<Option<Value>, Fault> = match 'try_12: {
+                Ok(Ok(
+                    match slice_one_raw(&cur, *from, *to, &None, *optional) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_12 Err(e),
+                    },
+                ))
             } {
                 Ok(v) => v,
-                Err(Fault { kind, msg, path }) => Some(Fault {
-                    kind,
-                    msg: msg.clone(),
-                    path: path.clone(),
-                }),
+                Err(err) => Err(err.clone()),
             };
             drop_value_iter(cur);
-            if let Some(err) = &failed {
-                return Err(err.clone());
-            }
-            if tmp.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(tmp.pop().expect("pop of an empty buffer")))
+            match res {
+                Ok(v) => Ok(v),
+                Err(err) => Err(err),
             }
         }
         _ => Ok(None),
@@ -667,7 +748,7 @@ pub(crate) fn eval_pipe_owned_limited(
         ast.cur = cont.env;
         match cont.kind {
             ContKind::Bind(bind_input) => {
-                let failed: Option<Fault> = match 'try_12: {
+                let failed: Option<Fault> = match 'try_14: {
                     match run_bind_limited(
                         ast,
                         cont,
@@ -679,7 +760,7 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'try_12 Err(e),
+                        Err(e) => break 'try_14 Err(e),
                     };
                     Ok(None)
                 } {
@@ -697,14 +778,14 @@ pub(crate) fn eval_pipe_owned_limited(
                 return Ok(());
             }
             ContKind::Assign { path, op, slot } => {
-                let end_13__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_13: {
+                let end_15__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_15: {
                     rt::Flow::Value({
                         let original =
                             std::mem::replace(&mut ast.binds[slot as usize], Value::Null);
-                        let res: Result<Value, Fault> = match 'try_14: {
+                        let res: Result<Value, Fault> = match 'try_16: {
                             Ok(Ok(match assign_value(ast, path, op, &original, &cur) {
                                 Ok(v) => v,
-                                Err(e) => break 'try_14 Err(e),
+                                Err(e) => break 'try_16 Err(e),
                             }))
                         } {
                             Ok(v) => v,
@@ -715,14 +796,14 @@ pub(crate) fn eval_pipe_owned_limited(
                             Ok(next_v) => {
                                 cur = next_v;
                             }
-                            Err(err) => break 'defer_13 rt::Flow::Return(Err(err)),
+                            Err(err) => break 'defer_15 rt::Flow::Return(Err(err)),
                         }
                         observe_value_depth(ast, &cur);
                         cur_at += 1;
                     })
                 };
                 ast.cur = prev;
-                match end_13__ {
+                match end_15__ {
                     rt::Flow::Value(()) => {}
                     rt::Flow::Return(v) => return v,
                 }
@@ -735,14 +816,14 @@ pub(crate) fn eval_pipe_owned_limited(
             } => {
                 let saved = ast.frames[frame as usize].vars.len() as u64;
                 ast.frames[frame as usize].vars.push_grown(cur);
-                let end_15__: rt::Flow<
+                let end_17__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_15: {
+                > = 'defer_17: {
                     let input = std::mem::replace(&mut ast.binds[slot as usize], Value::Null);
-                    let failed: Option<Fault> = match 'try_16: {
+                    let failed: Option<Fault> = match 'try_18: {
                         match call_arguments(
                             ast,
                             func,
@@ -755,7 +836,7 @@ pub(crate) fn eval_pipe_owned_limited(
                             sink,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_16 Err(e),
+                            Err(e) => break 'try_18 Err(e),
                         };
                         Ok(None)
                     } {
@@ -764,43 +845,43 @@ pub(crate) fn eval_pipe_owned_limited(
                     };
                     ast.binds[slot as usize] = input;
                     if let Some(err) = &failed {
-                        break 'defer_15 rt::Flow::Return(Err(err.clone()));
+                        break 'defer_17 rt::Flow::Return(Err(err.clone()));
                     }
-                    break 'defer_15 rt::Flow::Return(Ok(()));
+                    break 'defer_17 rt::Flow::Return(Ok(()));
                 };
                 {
                     ast.cur = prev;
                     truncate_vec_values_iter(&mut ast.frames[frame as usize].vars, saved);
                 }
-                match end_15__ {
-                    rt::Flow::Return(v) => return v,
-                }
-            }
-            ContKind::Argument(slot) => {
-                let end_17__: rt::Flow<
-                    std::convert::Infallible,
-                    _,
-                    std::convert::Infallible,
-                    std::convert::Infallible,
-                > = 'defer_17: {
-                    match apply_argument(ast, cont.id, slot, cur, conts, cur_at + 1, stop, sink) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_17 rt::Flow::Return(Err(e)),
-                    };
-                    break 'defer_17 rt::Flow::Return(Ok(()));
-                };
-                ast.cur = prev;
                 match end_17__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
-            ContKind::Second { slot, first } => {
-                let end_18__: rt::Flow<
+            ContKind::Argument(slot) => {
+                let end_19__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_18: {
+                > = 'defer_19: {
+                    match apply_argument(ast, cont.id, slot, cur, conts, cur_at + 1, stop, sink) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_19 rt::Flow::Return(Err(e)),
+                    };
+                    break 'defer_19 rt::Flow::Return(Ok(()));
+                };
+                ast.cur = prev;
+                match end_19__ {
+                    rt::Flow::Return(v) => return v,
+                }
+            }
+            ContKind::Second { slot, first } => {
+                let end_20__: rt::Flow<
+                    std::convert::Infallible,
+                    _,
+                    std::convert::Infallible,
+                    std::convert::Infallible,
+                > = 'defer_20: {
                     match second_argument(
                         ast,
                         cont.id,
@@ -813,12 +894,12 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_18 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_18 rt::Flow::Return(Ok(()));
+                    break 'defer_20 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_18__ {
+                match end_20__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
@@ -830,22 +911,22 @@ pub(crate) fn eval_pipe_owned_limited(
                         ..
                     }
                 ) {
-                    let end_19__: rt::Flow<
+                    let end_21__: rt::Flow<
                         std::convert::Infallible,
                         _,
                         std::convert::Infallible,
                         std::convert::Infallible,
-                    > = 'defer_19: {
+                    > = 'defer_21: {
                         let low = clone_value(&ast.binds[first as usize]);
                         let high = clone_value(&ast.binds[second as usize]);
                         match emit_range(ast, &low, &high, &cur, conts, cur_at + 1, stop, sink) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_19 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_21 rt::Flow::Return(Err(e)),
                         };
-                        break 'defer_19 rt::Flow::Return(Ok(()));
+                        break 'defer_21 rt::Flow::Return(Ok(()));
                     };
                     ast.cur = prev;
-                    match end_19__ {
+                    match end_21__ {
                         rt::Flow::Return(v) => return v,
                     }
                 }
@@ -863,12 +944,12 @@ pub(crate) fn eval_pipe_owned_limited(
                 cur_at += 1;
             }
             ContKind::RecordKey { slot, entry } => {
-                let end_20__: rt::Flow<
+                let end_22__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_20: {
+                > = 'defer_22: {
                     match record_key(
                         ast,
                         cont.id,
@@ -881,29 +962,29 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_22 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_20 rt::Flow::Return(Ok(()));
+                    break 'defer_22 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_20__ {
+                match end_22__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             ContKind::RecordValue { slot, entry, key } => {
-                let end_21__: rt::Flow<
+                let end_23__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_21: {
+                > = 'defer_23: {
                     let mut row = ObjAccum::from_value(&ast.binds[(slot + 1) as usize]);
                     match insert_field(&mut row, &ast.binds[key as usize], cur) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_21 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_23 rt::Flow::Return(Err(e)),
                     };
                     let input = std::mem::replace(&mut ast.binds[slot as usize], Value::Null);
-                    let failed: Option<Fault> = match 'try_22: {
+                    let failed: Option<Fault> = match 'try_24: {
                         match record_stage(
                             ast,
                             cont.id,
@@ -916,7 +997,7 @@ pub(crate) fn eval_pipe_owned_limited(
                             sink,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_22 Err(e),
+                            Err(e) => break 'try_24 Err(e),
                         };
                         Ok(None)
                     } {
@@ -925,12 +1006,12 @@ pub(crate) fn eval_pipe_owned_limited(
                     };
                     ast.binds[slot as usize] = input;
                     if let Some(err) = &failed {
-                        break 'defer_21 rt::Flow::Return(Err(err.clone()));
+                        break 'defer_23 rt::Flow::Return(Err(err.clone()));
                     }
-                    break 'defer_21 rt::Flow::Return(Ok(()));
+                    break 'defer_23 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_21__ {
+                match end_23__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
@@ -954,12 +1035,12 @@ pub(crate) fn eval_pipe_owned_limited(
                 cur_at += 1;
             }
             ContKind::ReduceInit(slot) => {
-                let end_23__: rt::Flow<
+                let end_25__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_23: {
+                > = 'defer_25: {
                     match run_reduce_init_limited(
                         ast,
                         cont,
@@ -971,30 +1052,30 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_23 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_25 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_23 rt::Flow::Return(Ok(()));
+                    break 'defer_25 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_23__ {
+                match end_25__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             ContKind::Reduce(fold) => {
-                let end_24__: rt::Flow<
+                let end_26__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_24: {
+                > = 'defer_26: {
                     match reduce_row(ast, cont.id, fold, cur) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_26 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_24 rt::Flow::Return(Ok(()));
+                    break 'defer_26 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_24__ {
+                match end_26__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
@@ -1015,12 +1096,12 @@ pub(crate) fn eval_pipe_owned_limited(
                 return Ok(());
             }
             ContKind::ForeachInit(slot) => {
-                let end_25__: rt::Flow<
+                let end_27__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_25: {
+                > = 'defer_27: {
                     match run_foreach_init_limited(
                         ast,
                         cont,
@@ -1032,20 +1113,20 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_25 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_27 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_25 rt::Flow::Return(Ok(()));
+                    break 'defer_27 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_25__ {
+                match end_27__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             ContKind::Foreach(fold) => {
-                let failed: Option<Fault> = match 'try_26: {
+                let failed: Option<Fault> = match 'try_28: {
                     match run_foreach_limited(ast, cont, fold, conts, cur_at + 1, cur, stop, sink) {
                         Ok(v) => v,
-                        Err(e) => break 'try_26 Err(e),
+                        Err(e) => break 'try_28 Err(e),
                     };
                     Ok(None)
                 } {
@@ -1063,12 +1144,12 @@ pub(crate) fn eval_pipe_owned_limited(
                 return Ok(());
             }
             ContKind::ForeachExtract { fold, extract } => {
-                let end_27__: rt::Flow<
+                let end_29__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_27: {
+                > = 'defer_29: {
                     match run_foreach_extract(
                         ast,
                         fold,
@@ -1080,22 +1161,22 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_27 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_29 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_27 rt::Flow::Return(Ok(()));
+                    break 'defer_29 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_27__ {
+                match end_29__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             ContKind::TryExit(token) => {
                 let step_in = cur;
                 cur = Value::Null;
-                let failed: Option<Fault> = match 'try_28: {
+                let failed: Option<Fault> = match 'try_30: {
                     match eval_pipe_owned_limited(ast, conts, cur_at + 1, step_in, stop, sink) {
                         Ok(v) => v,
-                        Err(e) => break 'try_28 Err(e),
+                        Err(e) => break 'try_30 Err(e),
                     };
                     Ok(None)
                 } {
@@ -1150,7 +1231,7 @@ pub(crate) fn eval_pipe_owned_limited(
                 let input = std::mem::replace(&mut ast.binds[slot as usize], Value::Null);
                 let probe = ast.binds.len() as u64;
                 ast.binds.push_grown(clone_value(&cur));
-                let res: Result<bool, Fault> = match 'try_29: {
+                let res: Result<bool, Fault> = match 'try_31: {
                     Ok(Ok(
                         match quantifier_answer(
                             ast,
@@ -1161,7 +1242,7 @@ pub(crate) fn eval_pipe_owned_limited(
                             &input,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_29 Err(e),
+                            Err(e) => break 'try_31 Err(e),
                         },
                     ))
                 } {
@@ -1221,7 +1302,7 @@ pub(crate) fn eval_pipe_owned_limited(
                 idx_expr,
                 join_expr,
             } => {
-                let failed: Option<Fault> = match 'try_30: {
+                let failed: Option<Fault> = match 'try_32: {
                     match run_join_row(
                         ast,
                         slot,
@@ -1234,7 +1315,7 @@ pub(crate) fn eval_pipe_owned_limited(
                         sink,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'try_30 Err(e),
+                        Err(e) => break 'try_32 Err(e),
                     };
                     Ok(None)
                 } {
@@ -1252,49 +1333,87 @@ pub(crate) fn eval_pipe_owned_limited(
                 return Ok(());
             }
             ContKind::PathOperand(slot) => {
-                let end_31__: rt::Flow<
+                let end_33__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_31: {
+                > = 'defer_33: {
                     match run_path_operand(ast, slot, cur) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_31 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_33 rt::Flow::Return(Err(e)),
                     };
                     if path_operand_done(ast, slot) {
                         match sink_push(sink, Value::Null) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_31 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_33 rt::Flow::Return(Err(e)),
                         };
                     }
-                    break 'defer_31 rt::Flow::Return(Ok(()));
+                    break 'defer_33 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_31__ {
+                match end_33__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             ContKind::PatternKey(slot) => {
-                let end_32__: rt::Flow<
+                let end_34__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_32: {
+                > = 'defer_34: {
                     match run_pat_key_limited(ast, slot, cur, conts, cur_at + 1, stop, sink) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_32 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_34 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_32 rt::Flow::Return(Ok(()));
+                    break 'defer_34 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_32__ {
+                match end_34__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             ContKind::Step => {
                 if !is_pure_step(ast, cont.id) {
+                    if !ast.effects
+                        && cur_at + 1 < conts.len() as u64
+                        && matches!(conts[(cur_at + 1) as usize].kind, ContKind::Step)
+                        && is_fused_array_add(ast, cont.id, conts[(cur_at + 1) as usize].id)
+                    {
+                        let body = array_body_of(ast, cont.id);
+                        let summed = match eval_array_add(ast, body, &cur) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                ast.cur = prev;
+                                drop_value_iter(cur);
+                                return Err(err);
+                            }
+                        };
+                        ast.cur = prev;
+                        drop_value_iter(cur);
+                        cur = summed;
+                        cur_at += 2;
+                        continue;
+                    }
+                    if !ast.effects
+                        && cur_at + 1 >= conts.len() as u64
+                        && matches!(sink.mode, SinkMode::Add)
+                    {
+                        let handled = match try_eval_into_add_sink(ast, cont.id, &cur, sink) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                ast.cur = prev;
+                                drop_value_iter(cur);
+                                return Err(err);
+                            }
+                        };
+                        if handled {
+                            ast.cur = prev;
+                            drop_value_iter(cur);
+                            return Ok(());
+                        }
+                    }
                     if !ast.effects
                         && cur_at + 1 >= conts.len() as u64
                         && matches!(stop, None)
@@ -1303,12 +1422,52 @@ pub(crate) fn eval_pipe_owned_limited(
                     {
                         let step_in = cur;
                         cur = Value::Null;
+                        if !can_eval_one_stage(ast, cont.id) {
+                            let mut step_in_scope = Scoped::new(step_in, drop_value_iter);
+                            let step_in = &mut *step_in_scope;
+                            run_cont_limited(
+                                ast,
+                                cont,
+                                prev,
+                                conts,
+                                cur_at + 1,
+                                step_in,
+                                stop,
+                                sink,
+                            )?;
+                            return Ok(());
+                        }
                         if let Err(err) = eval_owned_into(ast, cont.id, step_in, &mut sink.items) {
                             ast.cur = prev;
                             return Err(err);
                         }
                         ast.cur = prev;
                         return Ok(());
+                    }
+                    if !ast.effects
+                        && matches!(ast.flow[cont.id.raw as usize], Flow::Single)
+                        && is_cheap_value(&cur)
+                        && can_eval_one_stage(ast, cont.id)
+                        && !(cur_at + 1 < conts.len() as u64
+                            && matches!(conts[(cur_at + 1) as usize].kind, ContKind::Step)
+                            && is_fused_count_step(ast, cont.id))
+                    {
+                        let got = match eval_one(ast, cont.id, &cur) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                ast.cur = prev;
+                                drop_value_iter(cur);
+                                return Err(err);
+                            }
+                        };
+                        ast.cur = prev;
+                        drop_value_iter(cur);
+                        let Some(nv) = got else {
+                            return Ok(());
+                        };
+                        cur = nv;
+                        cur_at += 1;
+                        continue;
                     }
                     run_cont_limited(ast, cont, prev, conts, cur_at + 1, &cur, stop, sink)?;
                     return Ok(());
@@ -1373,6 +1532,21 @@ pub(crate) fn eval_pipe_limited(
     stop: Option<u64>,
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
+    if at >= conts.len() as u64 && matches!(sink.mode, SinkMode::Count) {
+        if sink_reached(sink, stop) {
+            return Ok(());
+        }
+        sink_count_borrowed(sink, v)?;
+        return Ok(());
+    }
+    if at >= conts.len() as u64 && matches!(sink.mode, SinkMode::Add) {
+        if sink_reached(sink, stop) {
+            return Ok(());
+        }
+        add_fold_push_borrowed(&mut sink.add_folds[0], v)?;
+        sink.count = sink.count.saturating_add(1);
+        return Ok(());
+    }
     if at >= conts.len() as u64 && matches!(sink.mode, SinkMode::Stdout) {
         if sink_reached(sink, stop) {
             return Ok(());

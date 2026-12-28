@@ -124,6 +124,20 @@ pub(crate) const PIKE_RUNTIME_MAX_OPS: u64 = 2097152;
 /// Stack marker distinguishing a deferred `Save` undo record from a bytecode PC.
 pub(crate) const PIKE_UNDO_TAG: u32 = 0xffff_ffff;
 
+/// Sentinel `SaveNode` index for an empty persistent capture chain.
+pub(crate) const PIKE_CAP_NONE: u32 = 0xffff_ffff;
+
+/// Initial `SaveNode` arena length threshold before compacting live capture chains.
+pub(crate) const PIKE_SAVE_INIT_LIMIT: u64 = 8192;
+
+/// One persistent capture-slot write in `PikeWork.saves` (16 bytes, `prev < idx` or `PIKE_CAP_NONE`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SaveNode {
+pub(crate) prev: u32,
+pub(crate) slot: u32,
+pub(crate) val: u64,
+}
+
 /// A counted transition or Pike bytecode without the scalar `Alphabet`, shared by `Pike` and `Matcher`.
 #[derive(Clone, Debug)]
 pub(crate) struct PikeProg {
@@ -132,9 +146,12 @@ pub(crate) ops: Vec<PikeOp>,
 pub(crate) byte_sets: Vec<ByteMask256>,
 pub(crate) raw_not_sets: Vec<Set>,
 pub(crate) raw_bytes: bool,
-/// Empty matches step one byte for raw atoms or a byte-mode haystack. A large
-/// Unicode alphabet can use byte instructions without changing this policy.
+/// Empty matches step one byte for raw atoms, a byte-mode haystack, or `byte_empty_wb`.
+/// A large Unicode alphabet can use byte instructions without changing this policy.
 pub(crate) byte_mode: bool,
+/// True when an unanchored nullable pattern contains a built-in ASCII `\B`, `\b{start-half}`,
+/// or `\b{end-half}` that can match empty at an interior UTF-8 continuation byte.
+pub(crate) byte_empty_wb: bool,
 pub(crate) min_bytes: u64,
 pub(crate) start: u32,
 pub(crate) eof_cls: u64,
@@ -147,6 +164,7 @@ pub(crate) lead: LeadSkip,
 pub(crate) lead_lit: Str,
 pub(crate) skip: SkipKind,
 pub(crate) inner: InnerSkip,
+pub(crate) rev_inner: Option<Dfa>,
 pub(crate) teddy: Option<Teddy>,
 pub(crate) teddy_full: bool,
 pub(crate) longest: bool,
@@ -169,18 +187,21 @@ pub(crate) alphabet: Alphabet,
 #[derive(Clone, Debug)]
 pub struct PikeWork {
 pub(crate) raw_cur_pc: Vec<u32>,
-pub(crate) raw_cur_slots: Vec<u64>,
+pub(crate) raw_cur_cap: Vec<u64>,
 pub(crate) raw_nxt_pc: Vec<u32>,
-pub(crate) raw_nxt_slots: Vec<u64>,
-pub(crate) cur_pc: Vec<u32>,
-pub(crate) cur_slots: Vec<u64>,
+pub(crate) raw_nxt_cap: Vec<u64>,
+pub(crate) saves: Vec<SaveNode>,
+pub(crate) gc_mark: Vec<u8>,
+pub(crate) gc_remap: Vec<u32>,
+pub(crate) save_limit: u64,
+pub(crate) best_cap: u32,
+pub(crate) best_end: u64,
 pub(crate) seen: Vec<u32>,
 pub(crate) nxt_seen: Vec<u32>,
 pub(crate) gen_: u32,
 pub(crate) nxt_gen: u32,
 pub(crate) stack_pc: Vec<u32>,
 pub(crate) undo_slot: Vec<u16>,
-pub(crate) undo_val: Vec<u64>,
 pub(crate) scratch: Vec<u64>,
 pub(crate) best_slots: Vec<u64>,
 }
@@ -200,7 +221,7 @@ pub(crate) names: Vec<Str>,
 
 /// Empty placeholder `PikeProg` used while building intermediate `Matcher` tables.
 pub(crate) fn empty_pike_prog() -> PikeProg {
-PikeProg { ops: Vec::new(), byte_sets: Vec::new(), raw_not_sets: Vec::new(), raw_bytes: false, byte_mode: false, min_bytes: 0, start: 0, eof_cls: 0, all_mask: 0, anchored: false, captures: 0, names: Vec::new(), has_names: false, lead: LeadSkip::None, lead_lit: Str::new(), skip: SkipKind::None, inner: InnerSkip::None, teddy: None, teddy_full: false, run: None, longest: false, raw_ill: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] }
+PikeProg { ops: Vec::new(), byte_sets: Vec::new(), raw_not_sets: Vec::new(), raw_bytes: false, byte_mode: false, min_bytes: 0, start: 0, eof_cls: 0, all_mask: 0, anchored: false, captures: 0, names: Vec::new(), has_names: false, lead: LeadSkip::None, lead_lit: Str::new(), skip: SkipKind::None, inner: InnerSkip::None, teddy: None, teddy_full: false, run: None, byte_empty_wb: false, rev_inner: None, longest: false, raw_ill: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] }
 }
 
 /// Parse `text` against pinned `u` and compile a standalone linear-time `Pike` engine.
@@ -250,14 +271,14 @@ Ok(Pike { prog, alphabet: pat_alphabet_mode(&pieces, parsed.raw_ill) })
 
 /// Empty reusable `PikeWork` (zero heap allocations; grows lazily in `pike_ensure_work`).
 pub(crate) fn pike_work_empty() -> PikeWork {
-PikeWork { raw_cur_pc: Vec::new(), raw_cur_slots: Vec::new(), raw_nxt_pc: Vec::new(), raw_nxt_slots: Vec::new(), cur_pc: Vec::new(), cur_slots: Vec::new(), seen: Vec::new(), nxt_seen: Vec::new(), gen_: 0, nxt_gen: 0, stack_pc: Vec::new(), undo_slot: Vec::new(), undo_val: Vec::new(), scratch: Vec::new(), best_slots: Vec::new() }
+PikeWork { raw_cur_pc: Vec::new(), raw_cur_cap: Vec::new(), raw_nxt_pc: Vec::new(), raw_nxt_cap: Vec::new(), saves: Vec::new(), gc_mark: Vec::new(), gc_remap: Vec::new(), save_limit: PIKE_SAVE_INIT_LIMIT, best_cap: PIKE_CAP_NONE, best_end: PIKE_UNSET, seen: Vec::new(), nxt_seen: Vec::new(), gen_: 0, nxt_gen: 0, stack_pc: Vec::new(), undo_slot: Vec::new(), scratch: Vec::new(), best_slots: Vec::new() }
 }
 
 /// Allocate reusable `PikeWork` sized for `prog`.
 pub(crate) fn pike_work_for(prog: &PikeProg) -> PikeWork {
 let nops: u64 = prog.ops.len() as u64;
 let nslots: u64 = (prog.captures + 1) * 2;
-PikeWork { raw_cur_pc: Vec::new(), raw_cur_slots: Vec::new(), raw_nxt_pc: Vec::new(), raw_nxt_slots: Vec::new(), cur_pc: Vec::new(), cur_slots: Vec::new(), seen: vec![0; nops as usize], nxt_seen: vec![0; nops as usize], gen_: 0, nxt_gen: 0, stack_pc: Vec::new(), undo_slot: Vec::new(), undo_val: Vec::new(), scratch: vec![PIKE_UNSET; nslots as usize], best_slots: vec![PIKE_UNSET; nslots as usize] }
+PikeWork { raw_cur_pc: Vec::new(), raw_cur_cap: Vec::new(), raw_nxt_pc: Vec::new(), raw_nxt_cap: Vec::new(), saves: Vec::new(), gc_mark: Vec::new(), gc_remap: Vec::new(), save_limit: PIKE_SAVE_INIT_LIMIT, best_cap: PIKE_CAP_NONE, best_end: PIKE_UNSET, seen: vec![0; nops as usize], nxt_seen: vec![0; nops as usize], gen_: 0, nxt_gen: 0, stack_pc: Vec::new(), undo_slot: Vec::new(), scratch: Vec::new(), best_slots: vec![PIKE_UNSET; nslots as usize] }
 }
 
 impl Pike {
@@ -369,6 +390,14 @@ pub fn captures_bytes(p: &Pike, w: &mut PikeWork, d: &[u8], from: u64) -> Option
 pike_captures_bytes(&p.prog, &p.alphabet, w, d, from)
 }
 
+/// Leftmost-first captures of `p` matching the exact half-open byte `span` in `d`,
+/// evaluating anchors and word boundaries against the full `d`. Returns `.None` when
+/// `span.lo > span.hi`, `span.hi > d.len()`, `span` splits a UTF-8 scalar in scalar mode,
+/// or `p` does not match `span.lo..span.hi`.
+pub fn captures_bytes_span(p: &Pike, w: &mut PikeWork, d: &[u8], span: Span) -> Option<Captures> {
+pike_captures_span(&p.prog, &p.alphabet, w, d, span)
+}
+
 /// Every non-overlapping leftmost-first match of `p` in raw bytes `d`, returning captures.
 pub fn captures_all_bytes(p: &Pike, w: &mut PikeWork, d: &[u8]) -> Vec<Captures> {
 pike_prog_captures_all(&p.prog, &p.alphabet, w, d, false)
@@ -380,7 +409,7 @@ pub fn pike_captures_all_bytes(m: &Matcher, d: &[u8]) -> Vec<Captures> {
 if (d.len() as u64) < m.prog.min_bytes {
 return Vec::new();
 }
-let mut w: PikeWork = pike_work_for(&m.prog);
+let mut w: PikeWork = pike_work_empty();
 pike_prog_captures_all(&m.prog, &m.alphabet, &mut w, d, false)
 }
 
@@ -390,7 +419,7 @@ pub fn pike_captures_all_bytes_raw(m: &Matcher, d: &[u8]) -> Vec<Captures> {
 if (d.len() as u64) < m.prog.min_bytes {
 return Vec::new();
 }
-let mut w: PikeWork = pike_work_for(&m.prog);
+let mut w: PikeWork = pike_work_empty();
 pike_prog_captures_all(&m.prog, &m.alphabet, &mut w, d, true)
 }
 
@@ -400,7 +429,7 @@ pub fn pike_find_all_bytes(m: &Matcher, d: &[u8]) -> Vec<Span> {
 if (d.len() as u64) < m.prog.min_bytes {
 return Vec::new();
 }
-let mut w: PikeWork = pike_work_for(&m.prog);
+let mut w: PikeWork = pike_work_empty();
 pike_find_all_first(&m.prog, &m.alphabet, &mut w, d, false)
 }
 
@@ -410,7 +439,7 @@ pub fn pike_find_all_bytes_raw(m: &Matcher, d: &[u8]) -> Vec<Span> {
 if (d.len() as u64) < m.prog.min_bytes {
 return Vec::new();
 }
-let mut w: PikeWork = pike_work_for(&m.prog);
+let mut w: PikeWork = pike_work_empty();
 pike_find_all_first(&m.prog, &m.alphabet, &mut w, d, true)
 }
 

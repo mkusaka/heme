@@ -195,7 +195,7 @@ if !v14 {
 let mut v15: bool = v12 == 0;
 let mut v16: u64 = 0;
 loop {
-let v17: u64 = match match rt::json_derive_next_field(v0, v1, v15, b"\x08\0median_s\x06\x01mean_s\x08\x02stddev_s\x05\x03iqr_s\x05\x04p95_s\x06\x05cv_pct\x04\x06runs", &mut v16) { Ok(v) => v, Err(e) => break 'try_1 Err(e) } {
+let v17: u64 = match match rt::json_derive_next_field(v0, v1, v15, b"\x04\0\0\x0b\0$\0\x01\0\x13\x003\0\0\0\0\0\0\0\0\0+\0\0\0\x1d\0\0\0\0\0\0\0\x08\0median_s\x06\x01mean_s\x08\x02stddev_s\x05\x03iqr_s\x05\x04p95_s\x06\x05cv_pct\x04\x06runs", &mut v16) { Ok(v) => v, Err(e) => break 'try_1 Err(e) } {
 None => break,
 Some(v17) => {
 v15 = false;
@@ -247,7 +247,7 @@ v13 = 7;
 
 }
 Ok(())
-}.map_err(|v14| rt::json_derive_bad_in_slot(v14, b"\x08\0median_s\x06\x01mean_s\x08\x02stddev_s\x05\x03iqr_s\x05\x04p95_s\x06\x05cv_pct\x04\x06runs", v13))?;
+}.map_err(|v14| rt::json_derive_bad_in_slot(v14, b"\x04\0\0\x0b\0$\0\x01\0\x13\x003\0\0\0\0\0\0\0\0\0+\0\0\0\x1d\0\0\0\0\0\0\0\x08\0median_s\x06\x01mean_s\x08\x02stddev_s\x05\x03iqr_s\x05\x04p95_s\x06\x05cv_pct\x04\x06runs", v13))?;
 Ok(BaselineStats { median_s: v5, mean_s: v6, stddev_s: v7, iqr_s: v8, p95_s: v9, cv_pct: v10, runs: v11 })
 }
 fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
@@ -299,7 +299,7 @@ rt::json_derive_open_object(v0, v1, v2, "BaselineRow")?;
 let mut v10: bool = true;
 let mut v11: u64 = 0;
 loop {
-let v12: u64 = match rt::json_derive_scan_next_field(v0, v1, v10, b"\x05\0index\x04\x01name\x0b\x02is_baseline\x0c\x03disqualified\x05\x04stats\t\x05samples_s", &mut v11)? {
+let v12: u64 = match rt::json_derive_scan_next_field(v0, v1, v10, b"\x04\x0e\0\0\0\x1b\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x000\0\0\0)\0\0\0\x08\0\x01\0\x05\0index\x04\x01name\x0b\x02is_baseline\x0c\x03disqualified\x05\x04stats\t\x05samples_s", &mut v11)? {
 None => break,
 Some(v12) => {
 v10 = false;
@@ -435,7 +435,7 @@ rt::json_derive_open_object(v0, v1, v2, "BaselineDoc")?;
 let mut v6: bool = true;
 let mut v7: u64 = 0;
 loop {
-let v8: u64 = match rt::json_derive_scan_next_field(v0, v1, v6, b"\x06\0schema\x07\x01results", &mut v7)? {
+let v8: u64 = match rt::json_derive_scan_next_field(v0, v1, v6, b"\0\x06\0schema\x07\x01results", &mut v7)? {
 None => break,
 Some(v8) => {
 v6 = false;
@@ -543,7 +543,7 @@ rt::json_derive_open_object(v0, v1, v2, "IngestLine")?;
 let mut v20: bool = true;
 let mut v21: u64 = 0;
 loop {
-let v22: u64 = match rt::json_derive_scan_next_field(v0, v1, v20, b"\x04\0name\x07\x01wall_ns\x05\x02round\x03\x03seq\x0b\x04predecessor\t\x05exit_code\x0c\x06stdout_bytes\x06\x07digest\x0e\x08peak_rss_bytes\x0c\tinstructions\x06\ncycles\r\x0bbranch_misses\x0f\x0chw_time_enabled\x0f\rhw_time_running\x05\x0ebytes\x0b\x0fcoded_bytes", &mut v21)? {
+let v22: u64 = match rt::json_derive_scan_next_field(v0, v1, v20, b"\x05\0\0\x17\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0p\0\x07\0\0\0\0\0h\0\x01\0)\0Z\0J\0!\x01(\x01\x7f\0\0\0\0\0\0\0\x1c\0\0\0\0\0\0\x004\0\x10\x01\x10\0B\0\x04\0name\x07\x01wall_ns\x05\x02round\x03\x03seq\x0b\x04predecessor\t\x05exit_code\x0c\x06stdout_bytes\x06\x07digest\x0e\x08peak_rss_bytes\x0c\tinstructions\x06\ncycles\r\x0bbranch_misses\x0f\x0chw_time_enabled\x0f\rhw_time_running\x05\x0ebytes\x0b\x0fcoded_bytes", &mut v21)? {
 None => break,
 Some(v22) => {
 v20 = false;

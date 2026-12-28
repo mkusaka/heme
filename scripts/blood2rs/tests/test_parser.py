@@ -15,6 +15,10 @@ class Parser(unittest.TestCase):
         e=body('if x == scope { y() }')[0].e;self.assertEqual((e.k,e.c.b.v,len(e.b.stmts)),('if','scope',1))
     def test_a_payload_pattern_before_a_block(self):
         e=body('if r is .Error { err } { y() }')[0].e;self.assertEqual((e.c.pat.fields,len(e.b.stmts)),([('err',None)],1))
+    def test_a_payload_pattern_at_the_end_of_a_line(self):
+        e=body('if r is .Pair { left, right }\n && left { y() }')[0].e;self.assertEqual((e.c.op,e.c.a.pat.fields,len(e.b.stmts)),('&&',[('left',None),('right',None)],1))
+    def test_an_argument_that_moves_a_variant(self):
+        for src in('g(move .None)','g(move.x)'): a=body(src)[0].e.args[0];self.assertEqual(a.mode,'move' if ' ' in src else '')
     def test_overflow_kinds_are_told_apart(self):
         its=b.parse_src('namespace x\n@overflow(wrap)\nfn a() {}\n@overflow(trap)\nfn b() {}\n')[0];self.assertEqual([i.attrs[0] for i in its],[('overflow','wrap'),('overflow','trap')])
     def test_an_unknown_attribute_stops(self):

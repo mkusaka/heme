@@ -86,6 +86,7 @@ std.sys.command
 std.sys.io_of
 std.sys.stat_blocks
 std.sys.stat_meta
+std.sys.stdin_stat
 std.sys.write_text
 std.tasks.par_map
 std.test.TempDir.close_quiet

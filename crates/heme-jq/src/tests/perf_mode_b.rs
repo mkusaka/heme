@@ -1,5 +1,7 @@
 //! `apps/bjq/perf_mode_b_tests.blood`.
 #[allow(unused_imports)]
+use crate::tests_add_fold::*;
+#[allow(unused_imports)]
 use crate::tests_builtins::*;
 #[allow(unused_imports)]
 use crate::tests_cli::*;
@@ -18,7 +20,11 @@ use crate::tests_path::*;
 #[allow(unused_imports)]
 use crate::tests_path_generator::*;
 #[allow(unused_imports)]
+use crate::tests_projection_owned_modules::*;
+#[allow(unused_imports)]
 use crate::tests_read_origin::*;
+#[allow(unused_imports)]
+use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
@@ -711,8 +717,31 @@ fn root_bound_array_fast_plan_and_memoized_pure_variable_binds() {
             make_test_ctx(". as $root | .[] | {id}")?.direct,
             DirectPlan::Array(_)
         ));
-        assert!(!matches!(
+        assert!(matches!(
             make_test_ctx(". as $root | .[] | {id, n: ($root | length), x: (.id + 1)}")?.direct,
+            DirectPlan::Array(_)
+        ));
+        assert_eq!(
+            &*run_doc_bytes(
+                ". as $root | .[] | {id, n: ($root | length), x: (.id + 1)}",
+                rows.as_bytes(),
+                compact,
+                EmitStyle::Json
+            )?,
+            "{\"id\":1,\"n\":2,\"x\":2}\n{\"id\":2,\"n\":2,\"x\":3}\n"
+        );
+        assert!(matches!(
+            run_doc_bytes(
+                ". as $root | .[] | {id, n: ($root | length), x: (.id + 1)}",
+                b"[{\"id\":\"bad\"}]",
+                compact,
+                EmitStyle::Json
+            ),
+            Err(_)
+        ));
+        assert!(!matches!(
+            make_test_ctx(". as $root | .[] | {id, n: ($root | length), x: (.id | tostring)}")?
+                .direct,
             DirectPlan::Array(_)
         ));
         assert!(!matches!(
@@ -800,30 +829,17 @@ fn root_bound_array_fast_plan_and_memoized_pure_variable_binds() {
             )?,
             "{\"id\":1}\n{\"id\":2}\n"
         );
-        assert!(refuses(
-            ". as $root | .[] | {id, n: ($root | length)}",
-            "{\"a\":1}"
-        ));
-        assert!(refuses(
-            ". as $root | .[] | {id, n: ($root | length)}",
-            "[1,2]"
-        ));
-        assert!(refuses(
-            ". as $root | .[] | {id, n: ($root | length)}",
-            "true"
-        ));
-        assert!(refuses(
-            ". as $root | .[] | {id, n: ($root | length)}",
-            "123"
-        ));
-        assert!(refuses(
-            ". as $root | .[] | {id, n: ($root | length)}",
-            "\"abc\""
-        ));
-        assert!(refuses(
-            ". as $root | .[] | {id, n: ($root | length)}",
-            "null"
-        ));
+        for &bad in ["{\"a\":1}", "[1,2]", "true", "123", "\"abc\"", "null"].iter() {
+            assert!(matches!(
+                run_doc_bytes(
+                    ". as $root | .[] | {id, n: ($root | length)}",
+                    bad.as_bytes(),
+                    compact,
+                    EmitStyle::Json
+                ),
+                Err(_)
+            ));
+        }
         // General evaluator zero-clone `bind_memo` and unused/owned binds.
         assert_eq!(
             &*run_filter(
@@ -935,7 +951,7 @@ fn root_bound_array_fast_plan_and_memoized_pure_variable_binds() {
         );
         assert!(refuses(". as $r | .[]", "[{\"id\":1}] 123"));
         {
-            let _layer_3 = rt::sys::MemFs::provide();
+            let _layer_4 = rt::sys::MemFs::provide();
 
             let (rc, _, err) = cli_text(
                 "true",
@@ -1074,7 +1090,7 @@ fn fast_keys_at_returns_keys_for_small_16_boundary_16_17_empty_and_multi_doc_obj
         );
         // Multi-doc DupScratch reuse: 17-key -> 2-key -> empty -> 16-key must never leak stale keys.
         {
-            let _layer_4 = rt::sys::MemFs::provide();
+            let _layer_5 = rt::sys::MemFs::provide();
 
             let multi = rt::text(&[&obj17, &"\n{\"z\":1,\"a\":2}\n{}\n", &obj16, &"\n"]);
             let (rc1, out1, err1) = cli_text(&multi, &[Str::lit("-c"), Str::lit("keys")])?;
@@ -1346,7 +1362,7 @@ fn fast_fieldop_length_matches_jq_semantics_and_falls_back_cleanly_on_edge_cases
         let o17 = "{\"tags\":{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16}}";
         let o17_dup = "{\"tags\":{\"k0\":0,\"k1\":1,\"k2\":2,\"k3\":3,\"k4\":4,\"k5\":5,\"k6\":6,\"k7\":7,\"k8\":8,\"k9\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k0\":99}}";
         {
-            let _layer_5 = rt::sys::MemFs::provide();
+            let _layer_6 = rt::sys::MemFs::provide();
 
             let (rc1, out1, err1) = cli_text(
                 &rt::text(&[&o17, &"\n", &o17_dup, &"\n{\"tags\":{\"a\":1}}\n"]),
@@ -1669,7 +1685,7 @@ fn fast_emitkind_fieldarith_and_push_double_match_jq_semantics() {
         assert_eq!(&*format_double_str(1.0 / 0.0), "1.7976931348623157e+308");
         assert_eq!(&*format_double_str(-1.0 / 0.0), "-1.7976931348623157e+308");
         {
-            let _layer_6 = rt::sys::MemFs::provide();
+            let _layer_7 = rt::sys::MemFs::provide();
 
             let (rc_e, out_e, _) = cli_text("{\"x\":1}\n", &[Str::lit("-e"), Str::lit(".x - 1")])?;
             assert!(rc_e == 0 && out_e == "0\n");
@@ -1805,8 +1821,8 @@ fn slurp_length_handles_multi_chunk_pump_splits_and_slurp_fast_plan_rejects_mapi
             Some(_)
         ));
         {
-            let _layer_8 = NoWriteStdio::provide();
-            let _layer_9 = TestHost::provide();
+            let _layer_9 = NoWriteStdio::provide();
+            let _layer_10 = TestHost::provide();
 
             let ast_len = parse_query(Str::lit("length"), Vec::new())?;
             let opts = RunOptions {

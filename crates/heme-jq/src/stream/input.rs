@@ -243,10 +243,24 @@ impl QueryHost for CommandHost {
         rt::sys::fs::resolve(".").unwrap_or_else(|_| Str::lit("."))
     }
     fn home(&self) -> Str {
-        rt::sys::env::var("HOME").unwrap_or_else(|| Str::lit("."))
+        match rt::sys::env::var("HOME") {
+            Some(dir) => dir,
+            None => Str::new(),
+        }
     }
     fn module_file(&self, path: &OsPath) -> Option<ModuleFile> {
-        let text = match rt::sys::fs::read_text_os(path) {
+        // Open non-blocking and require a regular file (following symlinks) so a FIFO or device
+        // at `~/.jq` or a module path never hangs or reads unboundedly.
+        let fd = match rt::sys::fs::open_os(path, OpenHow::ReadNonBlock) {
+            Ok(v) => v,
+            Err(_) => return None,
+        };
+        let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
+        let raw = match rt::sys::fs::read_regular_bounded_fd(fd, rt::sys::MAX_FILE_LEN) {
+            Ok(v) => v,
+            Err(_) => return None,
+        };
+        let text = match bytes_to_str(&raw) {
             Ok(v) => v,
             Err(_) => return None,
         };

@@ -211,14 +211,14 @@ Ok(())
 }
 
 #[test]
-fn stdin_mode_s_explicit_h_v_dash_args_quiet_epipe_exit_0() {
+fn stdin_mode_stdin_explicit_h_v_dash_args_quiet_epipe_exit_0() {
 rt::testing::check(|| {
 {
 let _layer_8 = rt::sys::SystemFs::provide();
 
 let (c1, o1, e1) = run_cap(&vec![Str::lit("-F"), Str::lit("old"), Str::lit("new")], b"old one old\n");
 assert!(c1 == 0 && o1 == "new one new\n" && e1 == "");
-let (c2, o2, _) = run_cap(&vec![Str::lit("-s"), Str::lit("cat"), Str::lit("dog")], b"cat!\n");
+let (c2, o2, _) = run_cap(&vec![Str::lit("--stdin"), Str::lit("cat"), Str::lit("dog")], b"cat!\n");
 assert!(c2 == 0 && o2 == "dog!\n");
 let (c3, o3, _) = run_cap(&vec![Str::lit("cat"), Str::lit("dog"), Str::lit("-")], b"cat!\n");
 assert!(c3 == 0 && o3 == "dog!\n");
@@ -360,8 +360,10 @@ let (c4, _, e4) = run_cap(&vec![Str::lit("-f"), Str::lit("q"), Str::lit("foo"), 
 assert!(c4 == 2 && e4.contains("unknown flag"));
 let (c5, _, _) = run_cap(&vec![Str::lit("only-one")], b"");
 assert_eq!(c5, 2);
-let (c6, _, _) = run_cap(&vec![Str::lit("-s"), Str::lit("a"), Str::lit("b"), Str::lit("file.txt")], b"");
-assert_eq!(c6, 2);
+let (c6, _, e6) = run_cap(&vec![Str::lit("--stdin"), Str::lit("a"), Str::lit("b"), Str::lit("file.txt")], b"");
+assert!(c6 == 2 && e6.contains("--stdin"));
+let (c7, o7, e7) = run_cap(&vec![Str::lit("-s"), Str::lit("a.b"), Str::lit("x")], b"aXb\n");
+assert!(c7 == 2 && o7 == "" && e7.contains("unexpected argument '-s'"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&miss_dir);

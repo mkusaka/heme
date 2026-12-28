@@ -680,19 +680,97 @@ Ok(())
 }
 }
 
+/// Fail with `Fault.Usage` when two file identities match or when either is unavailable (`.None`),
+/// so an existing output is never treated as distinct on filesystems without `FileId` support.
+pub(crate) fn require_distinct_file_id(a: Option<FileId>, b: Option<FileId>, input_path: &str, out_display: &str) -> Result<(), Fault> {
+match (a, b) {
+(Some(x), Some(y)) => { if x == y {
+return Err(Fault::Usage(rt::text(&[&"index output '", &out_display, &"' must not be the same file as input '", &input_path, &"'"])));
+}; Ok(()) },
+_ => Err(Fault::Usage(rt::text(&[&"cannot verify index output '", &out_display, &"' is distinct from input '", &input_path, &"' (file identity unavailable)"]))),
+}
+}
+
+/// Refuse an index output path that names or aliases the input CSV (exact path bytes, alternate
+/// spelling such as `./data.csv`, hard link, or symlink to/from the input) so `Fs.write_os` does not
+/// replace the source file or its input symlink. Fails closed when a required `Stat.file_id()` is
+/// unavailable on an existing output (for example volumes without `FileIdInfo` or zero-inode `Fs`
+/// layers), while keeping missing outputs, directories (rejected by `Fs.write_os`), and distinct
+/// `.NotFound`-dangling symlinks allowed. Best-effort against concurrent directory mutations
+/// between this check and `Fs.write_os`'s atomic rename.
+pub(crate) fn reject_index_output_alias(input_os: &OsPath, input_path: &str, input_meta: Stat, out_os: &OsPath, out_display: &str) -> Result<(), rt::OneOf2<Fault, IoError>> {
+if rt::bytes::eq(out_os.view_of(), input_os.view_of()) {
+return Err(rt::OneOf2::A(Fault::Usage(rt::text(&[&"index output '", &out_display, &"' must not be the same file as input '", &input_path, &"'"]))));
+}
+let out_st: Stat = match rt::sys::fs::stat_os(out_os) { Ok(v) => v, Err(e) => {
+if matches!(e.kind, IoKind::NotFound) {
+return Ok(());
+}
+return Err(rt::OneOf2::B(e.with_path(out_display)));
+}, };
+if matches!(out_st.kind, FileKind::Dir) {
+return Ok(());
+}
+// Re-stat `input_os` on each check rather than caching an unopened symlink's `FileId`, so
+// inode reuse after unlink does not cause a stale match and a file recreated at `input_os` is
+// still caught.
+let input_entry: Option<Stat> = match 'try_18: {
+Ok(Some(match rt::sys::fs::stat_os(input_os) { Ok(v) => v, Err(e) => break 'try_18 Err(e) }))
+} { Ok(v) => v, Err(e) => if matches!(e.kind, IoKind::NotFound) {
+None
+} else {
+return Err(rt::OneOf2::B(e.with_path(input_path)));
+}, };
+let input_id = input_meta.file_id();
+if matches!(out_st.kind, FileKind::Symlink) {
+if let Some(in_st) = input_entry && matches!(in_st.kind, FileKind::Symlink) {
+require_distinct_file_id(in_st.file_id(), out_st.file_id(), input_path, out_display).map_err(rt::OneOf2::A)?;
+}
+let target_st: Option<Stat> = match 'try_19: {
+Ok(Some(match rt::sys::fs::stat_follow_os(out_os) { Ok(v) => v, Err(e) => break 'try_19 Err(e) }))
+} { Ok(v) => v, Err(e) => {
+// A `.NotFound` dangling symlink cannot point at the opened regular input file, and
+// `Fs.write_os` replaces the symlink entry itself via atomic rename.
+if matches!(e.kind, IoKind::NotFound) {
+None
+} else {
+return Err(rt::OneOf2::B(e.with_path(out_display)));
+}
+}, };
+if let Some(ts) = target_st && !matches!(ts.kind, FileKind::Dir) {
+require_distinct_file_id(input_id, ts.file_id(), input_path, out_display).map_err(rt::OneOf2::A)?;
+if let Some(in_st) = input_entry && !matches!(in_st.kind, FileKind::Symlink | FileKind::Dir) {
+require_distinct_file_id(in_st.file_id(), ts.file_id(), input_path, out_display).map_err(rt::OneOf2::A)?;
+}
+}
+return Ok(());
+}
+require_distinct_file_id(input_id, out_st.file_id(), input_path, out_display).map_err(rt::OneOf2::A)?;
+if let Some(in_st) = input_entry && !matches!(in_st.kind, FileKind::Symlink | FileKind::Dir) {
+require_distinct_file_id(in_st.file_id(), out_st.file_id(), input_path, out_display).map_err(rt::OneOf2::A)?;
+};
+Ok(())
+}
+
 /// Build and atomically write a self-verifying `.idx` sidecar for `input_os`.
 pub(crate) fn run_index_file(o: Opts, input_os: &OsPath) -> Result<u8, rt::OneOf3<heme_csv_lib::Error, Fault, IoError>> {
 let input_path = input_os.display_safe();
 let fd: Fd = rt::sys::fs::open_os(input_os, OpenHow::Read).map_err(|e| rt::OneOf3::C(e.with_path(&input_path)))?;
-let end_18__ = 'defer_18: {
-let meta = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e.with_path(&input_path))), };
+let end_20__ = 'defer_20: {
+let meta = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e.with_path(&input_path))), };
 if !matches!(meta.kind, FileKind::File) {
-break 'defer_18 Err(rt::OneOf3::B(Fault::Usage(rt::text(&[&"'index' requires a regular file: ", &input_path]))));
+break 'defer_20 Err(rt::OneOf3::B(Fault::Usage(rt::text(&[&"'index' requires a regular file: ", &input_path]))));
 }
+let out_os: OsPath = match &o.index_out {
+Some(p) => p.clone(),
+None => default_index_path_os(input_os),
+};
+let out_display = out_os.display_safe();
+match reject_index_output_alias(input_os, &input_path, meta, &out_os, &out_display) { Ok(v) => v, Err(e) => break 'defer_20 Err(match e { rt::OneOf2::A(e) => rt::OneOf3::B(e), rt::OneOf2::B(e) => rt::OneOf3::C(e) }) };
 // Without a host descriptor the stamp is unknown; zeros never match a real file, so the
 // index is written but never trusted.
 let stamp = file_jobs::stamp(fd).unwrap_or_else(|| SourceStamp { ctime_ns: 0, inode: 0 });
-let hdr_hash = match index_header_hash(fd, meta.len) { Some(v) => v, None => break 'defer_18 Err(rt::OneOf3::B(Fault::Usage(rt::text(&[&"failed to read header sample of ", &input_path])))) };
+let hdr_hash = match index_header_hash(fd, meta.len) { Some(v) => v, None => break 'defer_20 Err(rt::OneOf3::B(Fault::Usage(rt::text(&[&"failed to read header sample of ", &input_path])))) };
 let opts = opts_of(&o);
 let stride = o.index_stride.unwrap_or(INDEX_DEFAULT_STRIDE);
 // Read BOM + first row to determine bom_bytes, first_row_cols, and data_start_offset.
@@ -710,14 +788,14 @@ meta.len
 } else {
 3
 };
-let _ = match rt::sys::fs::read_at(fd, 0, probe_len, &mut bom_probe) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e)) };
+let _ = match rt::sys::fs::read_at(fd, 0, probe_len, &mut bom_probe) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e)) };
 bom_bytes = bom_start(&o, &bom_probe);
 file_pos = bom_bytes;
 data_start = bom_bytes;
 // Scan until we observe the first row (or EOF).
 let mut got_first = false;
 while !got_first {
-match feed_index_chunk(fd, meta.len, &mut file_pos, &mut chunk, &mut reader) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e)) };
+match feed_index_chunk(fd, meta.len, &mut file_pos, &mut chunk, &mut reader) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e)) };
 if let Some(marker) = o.comment {
 if !reader.skip_comments(marker) {
 continue;
@@ -726,7 +804,7 @@ continue;
 let row_off = bom_bytes + reader.consumed_bytes();
 let row_ln = reader.line();
 let mut noop = heme_csv_lib::NoopSink {  };
-let step = match reader.scan_row(&mut noop) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::A(e.shifted(bom_bytes))), };
+let step = match reader.scan_row(&mut noop) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::A(e.shifted(bom_bytes))), };
 match step {
 heme_csv_lib::StreamStep::NeedMore => continue,
 heme_csv_lib::StreamStep::Eof => {
@@ -741,7 +819,7 @@ if o.headers {
 if let Some(marker) = o.comment {
 // Advance past post-header comments so data_start matches offsets[0] (or EOF).
 while !reader.skip_comments(marker) {
-match feed_index_chunk(fd, meta.len, &mut file_pos, &mut chunk, &mut reader) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e)) };
+match feed_index_chunk(fd, meta.len, &mut file_pos, &mut chunk, &mut reader) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e)) };
 }
 }
 data_start = bom_bytes + reader.consumed_bytes();
@@ -764,7 +842,7 @@ ParallelIndex::Done(rows) => {
 total_rows = rows;
 used_parallel = true;
 },
-ParallelIndex::TooLarge => break 'defer_18 Err(rt::OneOf3::B(index_too_large(&input_path, stride))),
+ParallelIndex::TooLarge => break 'defer_20 Err(rt::OneOf3::B(index_too_large(&input_path, stride))),
 ParallelIndex::Fallback => {},
 }
 }
@@ -788,7 +866,7 @@ left
 IN_CHUNK
 };
 rbuf.clear();
-let n = match rt::sys::fs::read_at(fd, cpos, take, &mut rbuf) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e)) };
+let n = match rt::sys::fs::read_at(fd, cpos, take, &mut rbuf) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e)) };
 if n == 0 {
 crdr.finish();
 } else {
@@ -803,11 +881,11 @@ if !crdr.skip_comments(marker) {
 break;
 }
 let row_abs = data_start + crdr.consumed_bytes();
-let step = match crdr.scan_row(&mut noop) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::A(shift_csv_err(e, line_off, data_start))), };
+let step = match crdr.scan_row(&mut noop) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::A(shift_csv_err(e, line_off, data_start))), };
 match step {
 heme_csv_lib::StreamStep::Row(..) => {
 if total_rows % stride == 0 {
-match check_index_checkpoints(offsets.len() as u64 + 1, &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::B(e)) };
+match check_index_checkpoints(offsets.len() as u64 + 1, &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::B(e)) };
 offsets.push(row_abs);
 }
 total_rows += 1;
@@ -833,44 +911,40 @@ left
 room
 };
 let prev_len = buf.len() as u64;
-let got = match rt::sys::fs::read_at(fd, at, n, &mut buf) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e)) };
+let got = match rt::sys::fs::read_at(fd, at, n, &mut buf) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e)) };
 if got == 0 {
 break;
 }
 let abs_buf = at - prev_len;
 at += got;
 let eof_here = at >= meta.len;
-total_rows += match index_chunk_step(&mut buf, &mut carry, abs_buf, &mut cur_line, opts, eof_here, eof_here, stride, total_rows, &mut offsets) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::A(e)) };
-match check_index_checkpoints(offsets.len() as u64, &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::B(e)) };
+total_rows += match index_chunk_step(&mut buf, &mut carry, abs_buf, &mut cur_line, opts, eof_here, eof_here, stride, total_rows, &mut offsets) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::A(e)) };
+match check_index_checkpoints(offsets.len() as u64, &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::B(e)) };
 }
 if !carry.is_empty() {
-let res = match index_carry_tail(&carry, meta.len, cur_line, opts, stride, total_rows, &mut offsets) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::A(e)) };
+let res = match index_carry_tail(&carry, meta.len, cur_line, opts, stride, total_rows, &mut offsets) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::A(e)) };
 total_rows += res.rows;
 }
 }
 }
-let after = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::C(e.with_path(&input_path))), };
+let after = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::C(e.with_path(&input_path))), };
 let after_stamp = file_jobs::stamp(fd).unwrap_or_else(|| SourceStamp { ctime_ns: 0, inode: 0 });
 if after.len != meta.len || after.modified.ns != meta.modified.ns || after_stamp != stamp {
-break 'defer_18 Err(rt::OneOf3::B(Fault::Usage(rt::text(&[&input_path, &" changed while it was being indexed; run hcsv index again"]))));
+break 'defer_20 Err(rt::OneOf3::B(Fault::Usage(rt::text(&[&input_path, &" changed while it was being indexed; run hcsv index again"]))));
 }
-match check_index_checkpoints(index_checkpoints_for(total_rows, stride), &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::B(e)) };
-match check_index_checkpoints(offsets.len() as u64, &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_18 Err(rt::OneOf3::B(e)) };
+match check_index_checkpoints(index_checkpoints_for(total_rows, stride), &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::B(e)) };
+match check_index_checkpoints(offsets.len() as u64, &input_path, stride) { Ok(v) => v, Err(e) => break 'defer_20 Err(rt::OneOf3::B(e)) };
 let idx = CsvIndex { source_size: meta.len, source_mtime_ns: meta.modified.ns as u64, source_ctime_ns: stamp.ctime_ns, source_inode: stamp.inode, stride, total_rows, first_row_cols, bom_bytes, data_start_offset: data_start, header_hash: hdr_hash, max_field_bytes: o.max_field_bytes, offsets };
-let out_os: OsPath = match &o.index_out {
-Some(p) => p.clone(),
-None => default_index_path_os(input_os),
-};
-let payload: Vec<u8> = match encode_index(&idx, &o) { Some(v) => v, None => break 'defer_18 Err(rt::OneOf3::B(index_too_large(&input_path, stride))) };
-let out_display = out_os.display_safe();
+let payload: Vec<u8> = match encode_index(&idx, &o) { Some(v) => v, None => break 'defer_20 Err(rt::OneOf3::B(index_too_large(&input_path, stride))) };
+match reject_index_output_alias(input_os, &input_path, after, &out_os, &out_display) { Ok(v) => v, Err(e) => break 'defer_20 Err(match e { rt::OneOf2::A(e) => rt::OneOf3::B(e), rt::OneOf2::B(e) => rt::OneOf3::C(e) }) };
 // Fs.write_os publishes durably via an exclusive sibling temp file + fsync + atomic rename
 // (cleaning up the temp file on any error), so concurrent readers never observe a half-written .idx.
-if let Err(e) = rt::sys::fs::write_os(&out_os, &payload) { break 'defer_18 Err(rt::OneOf3::C(e.with_path(&out_display))); }
+if let Err(e) = rt::sys::fs::write_os(&out_os, &payload) { break 'defer_20 Err(rt::OneOf3::C(e.with_path(&out_display))); }
 Ok(0)
 };
-let _ = match 'try_24: {
-match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
+let _ = match 'try_26: {
+match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
-end_18__
+end_20__
 }

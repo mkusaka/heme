@@ -5,9 +5,13 @@ use crate::tests_bulk::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -26,6 +30,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_input::*;
 #[allow(unused_imports)]
@@ -48,6 +54,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]
@@ -152,11 +160,11 @@ rt::testing::check(|| {
 let screen_caps = caps_for("screen-256color", "", &None, &None);
 assert!(!screen_caps.bce);
 let mut e: Encoder = new_encoder(false);
-encoder_follow(&mut e, look_from_caps(screen_caps, heme_ui_tokens::Theme::Dark));
+encoder_follow(&mut e, look_from_caps(&screen_caps, heme_ui_tokens::Theme::Dark));
 assert!(!e.bce);
 let vt_caps = caps_for("xterm-256color", "", &None, &None);
 assert!(vt_caps.bce);
-encoder_follow(&mut e, look_from_caps(vt_caps, heme_ui_tokens::Theme::Dark));
+encoder_follow(&mut e, look_from_caps(&vt_caps, heme_ui_tokens::Theme::Dark));
 assert!(e.bce);
 Ok(())
 });
@@ -268,12 +276,12 @@ Ok(())
 fn tcap_look_from_caps_preserves_glyph_override() {
 rt::testing::check(|| {
 let c = caps_for_env("xterm-256color", "truecolor", &Some(Str::lit("ascii")), &Some(Str::lit("ghostty")), false);
-let mut u: Screen = Screen::new(look_from_caps(c, heme_ui_tokens::Theme::Dark), 8, 2);
+let mut u: Screen = Screen::new(look_from_caps(&c, heme_ui_tokens::Theme::Dark), 8, 2);
 assert!(u.grid.glyphs == Glyphs::Ascii && u.look.glyph_override);
 sc_heard(&mut u, Event::TermVersion { kind: Kind::Kitty, major: 0, minor: 40, patch: 0 });
 assert!(u.grid.glyphs == Glyphs::Ascii);
 let d = caps_for_env("dumb", "", &None, &None, false);
-let mut ud: Screen = Screen::new(look_from_caps(d, heme_ui_tokens::Theme::Dark), 8, 2);
+let mut ud: Screen = Screen::new(look_from_caps(&d, heme_ui_tokens::Theme::Dark), 8, 2);
 assert!(ud.grid.glyphs == Glyphs::Ascii && ud.look.glyph_override);
 sc_heard(&mut ud, Event::TermVersion { kind: Kind::Kitty, major: 0, minor: 40, patch: 0 });
 assert!(ud.grid.glyphs == Glyphs::Ascii);
@@ -301,21 +309,21 @@ Ok(())
 #[test]
 fn r5_force_hyperlink_override_persists_across_xtversion_in_caps_look_screen_and_encoder() {
 rt::testing::check(|| {
-let c_off = caps_from_term_env(&Env { force_hyperlink: Some(false), term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_truecolor: false, force_width: None });
+let c_off = caps_from_term_env(&Env { force_hyperlink: Some(false), term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(!c_off.osc8);
-let mut u_from: Screen = Screen::from_caps(c_off, heme_ui_tokens::Theme::Dark, 8, 2);
-let mut u_look: Screen = Screen::new(look_from_caps(c_off, heme_ui_tokens::Theme::Dark), 8, 2);
+let mut u_from: Screen = Screen::from_caps(&c_off, heme_ui_tokens::Theme::Dark, 8, 2);
+let mut u_look: Screen = Screen::new(look_from_caps(&c_off, heme_ui_tokens::Theme::Dark), 8, 2);
 assert!(matches!(sc_read_str(&mut u_from, "\u{1b}P>|kitty(0.40.1)\u{1b}\\", 10), Event::TermVersion { .. }));
 assert!(matches!(sc_read_str(&mut u_look, "\u{1b}P>|kitty(0.40.1)\u{1b}\\", 10), Event::TermVersion { .. }));
 assert!(!u_from.caps.osc8 && !u_from.look.links && !u_from.enc.osc8 && u_from.enc.rep);
 assert!(!u_look.caps.osc8 && !u_look.look.links && !u_look.enc.osc8 && u_look.enc.rep);
-let c_on = caps_from_term_env(&Env { force_hyperlink: Some(true), term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_truecolor: false, force_width: None });
+let c_on = caps_from_term_env(&Env { force_hyperlink: Some(true), term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(c_on.osc8);
-let mut u_on: Screen = Screen::from_caps(c_on, heme_ui_tokens::Theme::Dark, 8, 2);
+let mut u_on: Screen = Screen::from_caps(&c_on, heme_ui_tokens::Theme::Dark, 8, 2);
 assert!(matches!(sc_read_str(&mut u_on, "\u{1b}P>|screen 4.9.0\u{1b}\\", 10), Event::TermVersion { .. }));
 assert!(u_on.caps.osc8 && u_on.look.links && u_on.enc.osc8);
-let c_auto: Caps = caps_from_term_env(&Env { term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
-let mut u_auto: Screen = Screen::from_caps(c_auto, heme_ui_tokens::Theme::Dark, 8, 2);
+let c_auto: Caps = caps_from_term_env(&Env { term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+let mut u_auto: Screen = Screen::from_caps(&c_auto, heme_ui_tokens::Theme::Dark, 8, 2);
 assert!(matches!(sc_read_str(&mut u_auto, "\u{1b}P>|kitty(0.40.1)\u{1b}\\", 10), Event::TermVersion { .. }));
 assert!(u_auto.caps.osc8 && u_auto.look.links && u_auto.enc.osc8);
 Ok(())
@@ -344,10 +352,10 @@ Ok(())
 #[test]
 fn tracks_mode_2027_unset_valid_0_4_replies_and_ignores_out_of_range_255() {
 rt::testing::check(|| {
-let lit: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Octant, glyph_override: false, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None };
+let lit: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Octant, glyph_override: false, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, ver_patch: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: Support::Unknown, image_protocol: ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: NotifyProto::None };
 assert!(lit.mode_2027 == MODE_2027_UNKNOWN && !lit.grapheme_clusters && lit.select_width_method() == heme_ui_tokens::WidthMethod::Unicode);
 // Out-of-range replies (5, 255) are ignored before any valid reply arrives.
-let mut c: Caps = caps_from_term_env(&Env { term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut c: Caps = caps_from_term_env(&Env { term_name: Str::new(), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(c.mode_2027 == MODE_2027_UNKNOWN && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Unicode);
 assert!(!c.apply_event(Event::Mode { mode: 2027, value: 5 }));
 assert!(!c.apply_event(Event::Mode { mode: 2027, value: 255 }));
@@ -368,13 +376,13 @@ assert!(c.mode_2027 == 4 && !c.grapheme_clusters && c.width_method == heme_ui_to
 assert!(!c.apply_event(Event::Mode { mode: 2027, value: 255 }));
 assert!(c.mode_2027 == 4 && !c.grapheme_clusters && c.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
 // In tmux without XTVERSION, unset uses the tmux version branch while 0/2/3 follow DECRPM 2027.
-let mut tm35: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, mux: Mux::Tmux, kind: Kind::Tmux, ver_major: 3, ver_minor: 5, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None };
+let mut tm35: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, mux: Mux::Tmux, kind: Kind::Tmux, ver_major: 3, ver_minor: 5, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, ver_patch: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: Support::Unknown, image_protocol: ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: NotifyProto::None };
 assert!(tm35.select_width_method() == heme_ui_tokens::WidthMethod::Wcwidth);
 let _ = tm35.apply_event(Event::Mode { mode: 2027, value: 2 });
 assert!(tm35.width_method == heme_ui_tokens::WidthMethod::Unicode);
 let _ = tm35.apply_event(Event::Mode { mode: 2027, value: 0 });
 assert!(tm35.width_method == heme_ui_tokens::WidthMethod::Wcwidth);
-let mut tm36: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, mux: Mux::Tmux, kind: Kind::Tmux, ver_major: 3, ver_minor: 6, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None };
+let mut tm36: Caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, mux: Mux::Tmux, kind: Kind::Tmux, ver_major: 3, ver_minor: 6, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, ver_patch: 0, from_xtversion: false, remote: false, in_screen: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, force_truecolor: false, force_hyperlink: None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: Support::Unknown, image_protocol: ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: NotifyProto::None };
 assert!(tm36.select_width_method() == heme_ui_tokens::WidthMethod::Unicode);
 let _ = tm36.apply_event(Event::Mode { mode: 2027, value: 0 });
 assert!(tm36.width_method == heme_ui_tokens::WidthMethod::Wcwidth);

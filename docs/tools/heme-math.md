@@ -27,7 +27,7 @@ result does not depend on the processor. The order of the operations matters; do
 
 | Blood | Tests | Ported | Heme |
 |---|---|---|---|
-| `std/math_tests.blood` | 33 | 21 | `tests/std_math.rs` |
+| `std/math_tests.blood` | 37 | 25 | `tests/std_math.rs` |
 | `std/math/special_tests.blood` | 4 | 4 | `tests/std_math.rs` |
 | `compiler/std_tests/math_tests.blood` | 17 | 15 | `tests/std_tests_math.rs` |
 | `std/math/float_scratch_tests.blood` | 4 | 0 | |

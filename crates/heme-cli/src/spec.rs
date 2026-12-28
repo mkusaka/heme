@@ -193,6 +193,25 @@ pub(crate) fn arg_negatable(a: &Arg) -> bool {
     )
 }
 
+pub(crate) fn arg_is_count(a: &Arg) -> bool {
+    matches!(a.form, ArgForm::Flag { count: true, .. })
+}
+
+pub(crate) fn arg_negates_as_reset(a: &Arg) -> bool {
+    takes_value(a.kind) || arg_is_count(a)
+}
+
+/// Text recorded on a negation hit: `.None` for value-taking options (which reset without a flag
+/// value) and `.Some("false")` for flags, including count flags so callers outside `std` reading
+/// only public `Hit` fields can tell a negated count hit apart from a positive `.None` hit.
+pub(crate) fn negation_text(a: &Arg) -> Option<Str> {
+    if takes_value(a.kind) {
+        None
+    } else {
+        Some(Str::lit("false"))
+    }
+}
+
 /// A spec with only the root command, `name`, whose help starts with `help` (empty for none).
 pub fn root(name: Str, help: Str) -> Spec {
     Spec {

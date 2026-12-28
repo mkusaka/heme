@@ -715,6 +715,22 @@ fn f64_and_f32_erf_and_erfc_preserve_specials_symmetry_deep_tail_and_match_mpfr(
             assert!(rt::math_tests::ulp64(g, f64::from_bits(row.1)) <= 1);
             assert_eq!(rt::math::erf((-x)).to_bits(), (g.to_bits() ^ (1u64 << 63)));
         }
+        // Folding ERF_PP0_LO into the tail keeps small-argument erf exact on 2^-15 and 2^-4 cliffs.
+        // Folding ERF_PP0_LO into the tail keeps small-argument erf exact on 2^-15 and 2^-4 cliffs.
+        for &(xb, wb) in [
+            (0x3efc_5bbc_64d0_c85du64, 0x3eff_ffbc_194f_8fcdu64),
+            (0x3efc_5bbc_64d0_c4e5u64, 0x3eff_ffbc_194f_8be3u64),
+            (0x3fac_634f_01d4_3a9au64, 0x3faf_ffe2_671b_9347u64),
+            (0x3fac_6363_ca6b_c857u64, 0x3faf_fff9_c853_279fu64),
+            (0x3f9c_5cba_21b1_1fe6u64, 0x3f9f_fec2_33da_a94bu64),
+        ]
+        .iter()
+        {
+            let xp: f64 = std::hint::black_box::<f64>(f64::from_bits(xb));
+            let xn: f64 = std::hint::black_box::<f64>(f64::from_bits(xb ^ (1u64 << 63)));
+            assert_eq!(rt::math::erf(xp).to_bits(), wb);
+            assert_eq!(rt::math::erf(xn).to_bits(), (wb ^ (1u64 << 63)));
+        }
         let erfc64_vecs: [(u64, u64); 33] = [
             (0x0000_0000_0000_0001, 0x3ff0_0000_0000_0000),
             (0x000f_ffff_ffff_ffff, 0x3ff0_0000_0000_0000),

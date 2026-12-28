@@ -29,11 +29,11 @@ impl EnvMap {
     pub fn from_in(case_mode: EnvCase, pairs: &[(Str, Str)]) -> Result<EnvMap, Malformed> {
         let mut entries: Vec<EnvEntryBytes> = Vec::with_capacity(pairs.len());
         for pair in pairs.iter() {
-            rt::env_validate_key_str(&pair.0)?;
-            rt::env_validate_value_str(&pair.1)?;
+            rt::env_validate_key_bytes(pair.0.as_bytes())?;
+            rt::env_validate_value_bytes(pair.1.as_bytes())?;
             entries.push(EnvEntryBytes {
-                key: rt::env_bytes_from_str(&pair.0),
-                value: rt::env_bytes_from_str(&pair.1),
+                key: rt::env_bytes_from_slice(pair.0.as_bytes()),
+                value: rt::env_bytes_from_slice(pair.1.as_bytes()),
             });
         }
         Ok(EnvMap { case_mode, entries })
@@ -45,7 +45,7 @@ impl EnvMap {
     /// Strict UTF-8 lookup (first-wins). Returns `None` when `name` is invalid, unset, or the value
     /// is not valid UTF-8.
     pub fn get(&self, name: &str) -> Option<Str> {
-        match rt::env_find_str(self, name) {
+        match rt::env_find_str(self, name.as_bytes()) {
             None => None,
             Some(idx) => match 'try_1: {
                 Ok(Some(
@@ -66,7 +66,7 @@ impl EnvMap {
 impl EnvMap {
     /// Lossless raw-byte lookup (first-wins). Returns `None` only when `name` is invalid or unset.
     pub fn get_bytes(&self, name: &str) -> Option<Bytes> {
-        match rt::env_find_str(self, name) {
+        match rt::env_find_str(self, name.as_bytes()) {
             None => None,
             Some(idx) => Some(rt::clone_vec(&self.entries[idx as usize].value)),
         }
@@ -171,19 +171,7 @@ impl EnvMap {
     /// Sets `key` to `value`, replacing the first matching entry in place and removing any later
     /// case-matching duplicates.
     pub fn set(self, key: &str, value: &str) -> Result<EnvMap, Malformed> {
-        rt::env_validate_key_str(key)?;
-        rt::env_validate_value_str(value)?;
-        let mut out: EnvMap = self;
-        {
-            let case_mode = out.case_mode;
-            rt::env_entries_set_owned(
-                &mut out.entries,
-                case_mode,
-                rt::env_bytes_from_str(key),
-                rt::env_bytes_from_str(value),
-            )
-        };
-        Ok(out)
+        self.set_bytes(key.as_bytes(), value.as_bytes())
     }
 }
 
@@ -192,13 +180,15 @@ impl EnvMap {
 impl EnvMap {
     /// Removes every entry matching `key` under this map's `case_mode`. Invalid keys are no-ops.
     pub fn unset(self, key: &str) -> EnvMap {
-        if !rt::env_key_str_ok(key) {
+        let key_bytes = key.as_bytes();
+        if !rt::env_key_bytes_ok(key_bytes) {
             return self;
         }
         let mut out: EnvMap = self;
-        let mode: EnvCase = out.case_mode;
-        out.entries
-            .retain(|e| !rt::env_key_matches_str(mode, &e.key, key));
+        {
+            let case_mode = out.case_mode;
+            rt::env_entries_unset_bytes(&mut out.entries, case_mode, key_bytes)
+        };
         out
     }
 }

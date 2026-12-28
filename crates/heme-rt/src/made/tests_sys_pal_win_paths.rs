@@ -478,6 +478,101 @@ fn winpatherror_implements_show() {
 // std/sys/pal/win/paths_tests.blood
 #[test]
 #[cfg(test)]
+fn win_nt_rel_wide_and_win_join_wide_path_preserve_trailing_directory_suffixes() {
+    rt::testing::check(|| {
+        for &rel in ["file/", "file\\", "file//", "file/.", "file\\.", "file/./"].iter() {
+            let got = rt::sys::win_nt_rel_wide(rel);
+            assert!(matches!(&got, Some(v) if rt::sys::utf16_to_utf8(v)? == "file\\"));
+            assert_eq!(
+                &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:\\dir", rel)?,
+                "C:\\dir\\file\\"
+            );
+            assert_eq!(
+                &*rt::sys::pal_win_paths_tests::join_wide_utf8("\\\\?\\C:\\dir", rel)?,
+                "\\\\?\\C:\\dir\\file\\"
+            );
+        }
+        let sub = rt::sys::win_nt_rel_wide("sub/file/.");
+        assert!(matches!(&sub, Some(v) if rt::sys::utf16_to_utf8(v)? == "sub\\file\\"));
+        let sym = rt::sys::win_nt_rel_wide("sym/");
+        assert!(matches!(&sym, Some(v) if rt::sys::utf16_to_utf8(v)? == "sym\\"));
+        let dot_leaf = rt::sys::win_nt_rel_wide("file.");
+        assert!(matches!(&dot_leaf, Some(v) if rt::sys::utf16_to_utf8(v)? == "file."));
+        for &cur in [".", "./", ".\\", "./."].iter() {
+            let got = rt::sys::win_nt_rel_wide(cur);
+            assert!(matches!(&got, Some(v) if v.is_empty()));
+        }
+        assert!(matches!(rt::sys::win_nt_rel_wide(""), None));
+        // Fallback joins keep a trailing backslash only past the immutable root prefix.
+        // Fallback joins keep a trailing backslash only past the immutable root prefix.
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("\\\\?\\C:\\dir", "sub/../file/")?,
+            "\\\\?\\C:\\dir\\file\\"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("\\\\?\\C:\\dir", "sub/../file/.")?,
+            "\\\\?\\C:\\dir\\file\\"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:\\dir", "/file/")?,
+            "C:\\file\\"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:\\dir", "file.")?,
+            "C:\\dir\\file."
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:\\dir", ".")?,
+            "C:\\dir\\"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:\\dir", "")?,
+            "C:\\dir"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:", ".")?,
+            "C:"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:", "./")?,
+            "C:"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:a", "../")?,
+            "C:"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:a\\b", "../")?,
+            "C:a\\"
+        );
+        assert_eq!(&*rt::sys::pal_win_paths_tests::join_wide_utf8("", ".")?, "");
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("\\\\?\\C:\\dir", "/")?,
+            "\\\\?\\C:\\"
+        );
+        assert_eq!(
+            &*rt::sys::pal_win_paths_tests::join_wide_utf8("C:\\dir", "D:/abs/file/")?,
+            "D:\\abs\\file\\"
+        );
+        // The 65534-byte UNICODE_STRING cap includes the preserved trailing backslash.
+        // The 65534-byte UNICODE_STRING cap includes the preserved trailing backslash.
+        let mut edge = Str::new();
+        for _ in 0u64..32766 {
+            edge.push_str("a");
+        }
+        let edge_ok = rt::sys::win_nt_rel_wide(&rt::str_concat(&edge, "/"));
+        assert!(matches!(&edge_ok, Some(v) if v.len() == 32767));
+        edge.push_str("a");
+        assert!(matches!(rt::sys::win_nt_rel_wide(&edge), Some(_)));
+        edge.push_str("/");
+        assert!(matches!(rt::sys::win_nt_rel_wide(&edge), None));
+        Ok(())
+    });
+}
+
+// std/sys/pal/win/paths_tests.blood
+#[test]
+#[cfg(test)]
 fn win_join_wide_path_anchors_root_relative_paths_to_base_root_while_preserving_unc_verbatim_and_drive_relative()
  {
     rt::testing::check(|| {

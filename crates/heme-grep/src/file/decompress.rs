@@ -688,7 +688,7 @@ Ok(next_plain(s, out, budget).map_err(rt::OneOf2::B)?)
 /// Decodes the whole stream into `out`, honoring the lifetime cap the stream was opened with.
 pub(crate) fn stream_read_all(s: &mut DecompressStream, out: &mut Vec<u8>) -> Result<u64, rt::OneOf2<DecompressError, Errno>> {
 let mut total: u64 = 0;
-while true {
+loop {
 match stream_next(s, out, STREAM_CHUNK)? {
 Some(n) => {
 total += n;

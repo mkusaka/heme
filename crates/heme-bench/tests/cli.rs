@@ -486,14 +486,20 @@ fn completions_name_this_binary() {
     assert!(sh.wait().unwrap().success());
 }
 
-/// Every combination of closed standard descriptors.
+/// Every combination of unusable standard descriptors.
 const CLOSED: [&str; 7] = ["0", "1", "2", "01", "02", "12", "012"];
 
-/// Runs the tool with the descriptors in `closed` closed from the start.
-fn run_closed(dir: &Path, closed: &str, args: &[&str]) -> Output {
+/// Runs the tool with the descriptors in `closed` open in the wrong direction only.
+fn run_unusable(dir: &Path, closed: &str, args: &[&str]) -> Output {
     let mut script = String::from("exec \"$0\" \"$@\"");
     for fd in closed.chars() {
-        script += &format!(" {fd}>&-");
+        script += if fd == '0' {
+            " 0>/dev/null"
+        } else if fd == '1' {
+            " 1</dev/null"
+        } else {
+            " 2</dev/null"
+        };
     }
     Command::new("/bin/sh")
         .args(["-c", &script, BIN])
@@ -505,12 +511,12 @@ fn run_closed(dir: &Path, closed: &str, args: &[&str]) -> Output {
 }
 
 #[test]
-fn closed_descriptors_are_reported() {
+fn unusable_descriptors_are_reported() {
     let d = tmp();
     std::fs::write(d.path().join("i"), "{\"name\":\"a\",\"wall_ns\":10}\n").unwrap();
     for c in CLOSED {
         let check = |args: &[&str], code: i32, err: &str| {
-            let o = run_closed(d.path(), c, args);
+            let o = run_unusable(d.path(), c, args);
             assert_eq!(o.status.code(), Some(code), "closed {c}: {args:?}");
             let want = if c.contains('2') { "" } else { err };
             assert_eq!(text(&o.stderr), want, "closed {c}: {args:?}");

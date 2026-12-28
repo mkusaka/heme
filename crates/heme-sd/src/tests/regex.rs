@@ -167,7 +167,7 @@ write_raw(&tf, b"TODO: one\nTODO: two\n")?;
 let (rc, out, err) = run_cap(&vec![Str::lit("^TODO"), Str::lit("DONE"), tf.clone()], b"");
 assert!(rc == 0 && out == "" && err == "");
 assert_eq!(&*bytes_str(&read_raw(&tf)?), "DONE: one\nDONE: two\n");
-let (rc_s, out_s, err_s) = run_cap(&vec![Str::lit("-f"), Str::lit("s"), Str::lit("DONE.*two"), Str::lit("ALL"), Str::lit("-s")], b"DONE: one\nDONE: two\n");
+let (rc_s, out_s, err_s) = run_cap(&vec![Str::lit("-f"), Str::lit("s"), Str::lit("DONE.*two"), Str::lit("ALL"), Str::lit("--stdin")], b"DONE: one\nDONE: two\n");
 assert!(rc_s == 0 && err_s == "" && out_s == "ALL\n");
 cleanup(&tf);
 cleanup(&dir);

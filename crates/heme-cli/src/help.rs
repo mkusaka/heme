@@ -48,7 +48,7 @@ pub(crate) fn hang(text: &str, n: u64) -> Str {
     let mut out: Bytes = Bytes::with_capacity((len + n + 1) as usize);
     rt::push_bytes(&mut out, &tb[..first as usize]);
     let mut pos: u64 = first + 1;
-    while true {
+    loop {
         rt::push_byte(&mut out, b'\n');
         if n > 0 {
             out.resize((out.len() as u64 + n) as usize, b' ');
@@ -127,7 +127,7 @@ pub(crate) fn wrap_text(text: &str, width: u64) -> Str {
     let mut out: Str = Str::with_capacity(text.len());
     let tb = text.as_bytes();
     let mut start: u64 = 0;
-    while true {
+    loop {
         let hit: u64 = rt::bytes::find_byte(tb, start, tb.len() as u64, 10);
         if start > 0 {
             out.push_str("\n");

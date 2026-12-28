@@ -4172,6 +4172,7 @@ rt::sys::fs::make_dir_all(path)
 }
 /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
 /// symlink and never following it. A `path` that is already gone is done, not a failure.
+/// When removing an entry inside a directory fails, `IoError.path` names that entry.
 fn remove_tree(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove_tree(path)
 }

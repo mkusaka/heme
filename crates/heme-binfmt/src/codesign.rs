@@ -10,6 +10,9 @@ pub const CS_CODEDIRECTORY_MAGIC: u32 = 0xFADE_0C02;
 /// `CS_ADHOC`.
 pub const CS_ADHOC: u32 = 0x0002;
 
+/// `CS_LINKER_SIGNED`: marks a linker-produced ad-hoc signature so Apple `strip` re-signs it.
+pub const CS_LINKER_SIGNED: u32 = 0x0002_0000;
+
 /// `CS_HASHTYPE_SHA256`.
 pub const CS_HASHTYPE_SHA256: u8 = 2;
 
@@ -782,8 +785,8 @@ let _ = sb.patch_u32_be(at + CS_SB_INDEX_OFFSET_OFF, CS_SUPERBLOB_HEADER_LEN as 
 sb
 }
 
-/// Signs `image` ad hoc, replacing any existing signature and answering the new image and its
-/// signature coordinates.
+/// Signs `image` with a linker-signed ad-hoc signature (`CS_ADHOC | CS_LINKER_SIGNED`),
+/// replacing any existing signature and answering the new image and its signature coordinates.
 pub fn sign_adhoc(image: Vec<u8>, identifier: &str) -> Result<SignedImage, CodeSignError> {
 let mut bytes: Bytes = image;
 let plan: AdhocSignPlan = plan_adhoc(&bytes, bytes.len() as u64, identifier)?;
@@ -801,16 +804,17 @@ rt::push_bytes(&mut bytes, cd.view());
 Ok(SignedImage { image: bytes, signature: CodeSignature { dataoff: plan.sig_off, datasize: plan.blob_len, pages: plan.pages, identifier: rt::owned(&identifier) } })
 }
 
-/// Builds the `CS_CodeDirectory` header and identifier; page hashes follow it. Every field is
-/// patched at its [[CS_CD_MAGIC_OFF]] offset, the same table [[read_code_directory]] decodes, so
-/// the encoder's push order is not a second, silently drifting statement of the layout.
+/// Builds the linker-signed (`CS_ADHOC | CS_LINKER_SIGNED`) `CS_CodeDirectory` header and
+/// identifier; page hashes follow it. Every field is patched at its [[CS_CD_MAGIC_OFF]] offset,
+/// the same table [[read_code_directory]] decodes, so the encoder's push order is not a second,
+/// silently drifting statement of the layout.
 pub fn encode_code_directory(header: &DirHeader, cd_len: u64) -> ByteSink {
 let mut cd: ByteSink = ByteSink::with_capacity(cd_len);
 let at: u64 = cd.reserve(CS_CD_HEADER_LEN);
 let _ = cd.patch_u32_be(at + CS_CD_MAGIC_OFF, CS_CODEDIRECTORY_MAGIC);
 let _ = cd.patch_u32_be(at + CS_CD_LENGTH_OFF, cd_len as u32);
 let _ = cd.patch_u32_be(at + CS_CD_VERSION_OFF, CS_CODEDIRECTORY_VERSION);
-let _ = cd.patch_u32_be(at + CS_CD_FLAGS_OFF, CS_ADHOC);
+let _ = cd.patch_u32_be(at + CS_CD_FLAGS_OFF, CS_ADHOC | CS_LINKER_SIGNED);
 let _ = cd.patch_u32_be(at + CS_CD_HASH_OFFSET_OFF, header.hash_offset as u32);
 let _ = cd.patch_u32_be(at + CS_CD_IDENT_OFFSET_OFF, header.ident_offset as u32);
 let _ = cd.patch_u32_be(at + CS_CD_N_SPECIAL_SLOTS_OFF, 0);

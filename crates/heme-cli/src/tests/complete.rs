@@ -1,4 +1,8 @@
 //! `std/cli/complete_tests.blood`.
+#[allow(unused_imports)]
+use crate::tests_bash::*;
+#[allow(unused_imports)]
+use crate::tests_expanded_complete::*;
 use crate::*;
 
 /// The spec the script shapes below were written against.
@@ -214,7 +218,9 @@ fn the_bash_script_registers_one_function_and_walks_the_subcommand_paths() {
         assert!(sh.contains("for w in \"${COMP_WORDS[@]:1:$((COMP_CWORD - 1))}\"; do\n"));
         assert!(sh.contains("case \"${path:+$path }$w\" in\n"));
         assert!(sh.contains("'add'|'serve'|'serve deploy') path=\"${path:+$path }$w\" ;;\n"));
-        assert!(sh.contains("for cand in '-v' '--verbose' '-d' '--depth' 'add' 'serve' '-h' '--help' '-V' '--version'; do"));
+        let mut want = Str::lit("for cand in '-v' '--verbose' '--no-verbose' '-d' '--depth' ");
+        want.push_str("'add' 'serve' '-h' '--help' '-V' '--version'; do");
+        assert!(sh.contains(&*want));
         assert!(sh.contains("[[ \"$cand\" == \"$cur\"* ]] && COMPREPLY+=( \"$cand\" )"));
         assert!(sh.contains("complete -o default -F _app_complete 'app'\n"));
         Ok(())
@@ -253,8 +259,24 @@ fn bash_value_hints_complete_words_directories_and_files() {
         assert!(sh.contains(
             "'--depth'|'-d')\n            COMPREPLY=()\n            for cand in '1' '2' 'all'; do\n"
         ));
-        assert!(sh.contains("'--out'|'-o')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -d -- \"$cur\")\n            return 0\n            ;;\n"));
-        assert!(sh.contains("'--name')\n            while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n            return 0\n            ;;\n"));
+        let out_pos = rt::text::find(&sh, "'--out'|'-o')\n").unwrap_or(0);
+        assert!(out_pos > 0);
+        let out_tail = &sh[out_pos as usize..];
+        let out_end = rt::text::find(out_tail, ";;\n").unwrap_or(0);
+        let out_arm = &out_tail[..out_end as usize];
+        assert!(out_arm.contains("_app_complete_files -d \"$cur\"\n"));
+        assert!(out_arm.contains("opt_done=1\n"));
+        let name_pos = rt::text::find(&sh, "'--name')\n").unwrap_or(0);
+        assert!(name_pos > 0);
+        let name_tail = &sh[name_pos as usize..];
+        let name_end = rt::text::find(name_tail, ";;\n").unwrap_or(0);
+        let name_arm = &name_tail[..name_end as usize];
+        assert!(name_arm.contains("_app_complete_files -f \"$cur\"\n"));
+        assert!(name_arm.contains("opt_done=1\n"));
+        assert!(sh.contains("_app_complete_files() {\n"));
+        assert!(sh.contains("builtin compopt +o default -o filenames 2>/dev/null"));
+        assert!(sh.contains("if [[ ! -d \"$_path\" ]]; then _drop=1; break; fi\n"));
+        assert!(sh.contains("elif [[ -e \"$_path\" ]]; then\n"));
         assert!(!sh.contains("compgen -W"));
         Ok(())
     });
@@ -267,8 +289,8 @@ fn bash_completion_never_needs_mapfile_which_macos_bash_3_2_lacks() {
         // file and directory hints completed nothing at all there, silently.
         let sh: Str = complete(&demo(), Shell::Bash);
         assert!(!sh.contains("mapfile"));
-        assert!(sh.contains("while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -f -- \"$cur\")\n"));
-        assert!(sh.contains("while IFS= read -r cand; do COMPREPLY+=( \"$cand\" ); done < <(compgen -d -- \"$cur\")\n"));
+        assert!(sh.contains("while IFS= read -r cand; do\n"));
+        assert!(sh.contains("done < <(compgen \"$1\" -- \"$cur\")\n"));
         Ok(())
     });
 }
@@ -276,8 +298,8 @@ fn bash_completion_never_needs_mapfile_which_macos_bash_3_2_lacks() {
 #[test]
 fn a_complete_none_option_keeps_bash_s_file_fallback_off_the_program() {
     rt::testing::check(|| {
-        // `--out=<TAB>` never reaches the option's own `case "$prev"` arm, so `-o default` would
-        // complete the value with file names the spec explicitly ruled out.
+        // Bash's `-o default` falls back to file names whenever the function leaves `COMPREPLY`
+        // empty (including `--out <TAB>` and `--out=<TAB>`), so a `none` hint disables it.
         let mut s: Spec = root(Str::lit("app"), Str::new());
         let _ = arg(
             &mut s,
@@ -319,9 +341,8 @@ fn a_complete_none_option_keeps_bash_s_file_fallback_off_the_program() {
             },
         );
         let sh: Str = complete(&s, Shell::Bash);
-        assert!(sh.contains(
-            "'--out')\n            COMPREPLY=()\n            return 0\n            ;;\n"
-        ));
+        let want = "'--out')\n            COMPREPLY=()\n            opt_done=1\n            ;;\n";
+        assert!(sh.contains(want));
         assert!(sh.contains("complete -F _app_complete 'app'\n"));
         assert!(!sh.contains("-o default"));
         Ok(())
@@ -429,9 +450,10 @@ fn the_zsh_script_opens_with_compdef_and_ends_by_invoking_its_function() {
     rt::testing::check(|| {
         let z: Str = complete(&demo(), Shell::Zsh);
         assert!(z.starts_with("#compdef app\n"));
-        assert!(z.contains(
-            "'(-v --verbose)-v[Print more.]' '(-v --verbose)--verbose[Print more.]' \\\n"
-        ));
+        let mut want_v = Str::lit("'(-v --verbose --no-verbose)-v[Print more.]' ");
+        want_v.push_str("'(-v --verbose --no-verbose)--verbose[Print more.]' ");
+        want_v.push_str("'(-v --verbose --no-verbose)--no-verbose[Print more.]' \\\n");
+        assert!(z.contains(&*want_v));
         assert!(z.contains("_describe -t commands 'app command' commands"));
         assert!(z.contains("case $words[1] in"));
         assert!(z.ends_with("_app_complete \"$@\"\n"));
@@ -2800,7 +2822,8 @@ fn partially_shadowed_parent_option_drops_shadowed_spelling_in_bash_skip_and_val
         let _ = self::sub(&mut s, sub, Str::lit("leaf"), Str::lit("Leaf."));
         let b: Str = complete(&s, Shell::Bash);
         // Root still skips both `--depth` and `-d`, while `sub` skips only unshadowed `-d`.
-        assert!(b.contains("'--depth'|'-d') skip=1;"));
+        assert!(b.contains("'--depth') skip=1;"));
+        assert!(b.contains("'-d') skip=1;"));
         assert!(
             b.contains("'sub')\n                case \"$w\" in\n                '-d') skip=1;")
         );
@@ -3663,6 +3686,3160 @@ fn sibling_and_ancestor_default_help_spellings_do_not_suppress_unrelated_subcomm
         );
         assert!(
             f.contains("-n '__fish_seen_subcommand_from gamma' -s h -l help -f -d 'Print help'\n")
+        );
+        Ok(())
+    });
+}
+
+/// Derived command for checking aligned negation completions, typo suggestions, and parsing.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NegAliasCmd {
+    pub(crate) breakdown: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum DeclOrder {
+    FlagFirst,
+    OptionFirst,
+}
+
+pub(crate) fn neg_collision_spec(order: DeclOrder) -> Spec {
+    let mut s = root(Str::lit("app"), Str::new());
+    if matches!(order, DeclOrder::OptionFirst) {
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("no_details"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-details"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Custom."),
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+    }
+    let _ = arg(
+        &mut s,
+        ROOT_CMD,
+        Str::lit("breakdown"),
+        Kind::Flag,
+        Attrs {
+            role: ArgRole::Flag {
+                long: Str::lit("breakdown"),
+                negatable: true,
+                aliases: vec![Str::lit("details")],
+                short: Str::new(),
+                default: None,
+            },
+            help: Str::lit("Show breakdown."),
+            opts: ArgOptions {
+                default_missing: Str::new(),
+                delimiter: Str::new(),
+                negate: Vec::new(),
+                expand: Vec::new(),
+                allow_hyphen_values: false,
+                allow_non_letter_hyphens: false,
+                trailing_var_arg: false,
+                prescan: false,
+                early_exit: false,
+                require: Vec::new(),
+                conflicts: Vec::new(),
+                env: Str::new(),
+                raw_bytes: false,
+                raw_pair_value: false,
+            },
+            section: Str::new(),
+            hidden: false,
+            short_help: true,
+            complete: Str::new(),
+            choices: Vec::new(),
+        },
+    );
+    if matches!(order, DeclOrder::FlagFirst) {
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("no_details"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-details"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Custom."),
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+    }
+    s
+}
+
+#[test]
+fn completions_include_owned_no_forms_of_negatable_flags_and_bare_aliases() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Inspect."));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("breakdown"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("breakdown"),
+                    negatable: true,
+                    aliases: vec![
+                        Str::lit("details"),
+                        Str::lit("--raw"),
+                        Str::lit("-r"),
+                        Str::lit("no-extra"),
+                    ],
+                    short: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Show breakdown."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("no_color"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("no-color"),
+                    negatable: true,
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    default: None,
+                },
+                help: Str::lit("Plain output."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let b = complete(&s, Shell::Bash);
+        assert!(b.contains("'--no-breakdown'"));
+        assert!(b.contains("'--no-details'"));
+        assert!(!b.contains("--no-raw"));
+        assert!(!b.contains("--no---raw"));
+        assert!(!b.contains("--no--r"));
+        assert!(!b.contains("--no-no-extra"));
+        assert!(!b.contains("--no-no-color"));
+        let z = complete(&s, Shell::Zsh);
+        assert!(z.contains("--no-breakdown[Show breakdown.]"));
+        assert!(z.contains("--no-details[Show breakdown.]"));
+        assert!(!z.contains("--no-raw"));
+        assert!(!z.contains("--no-no-extra"));
+        assert!(!z.contains("--no-no-color"));
+        let f = complete(&s, Shell::Fish);
+        assert!(f.contains("-l 'no-breakdown' -f -d 'Show breakdown.'\n"));
+        assert!(f.contains("-l 'no-details' -f -d 'Show breakdown.'\n"));
+        assert!(!f.contains("no-raw"));
+        assert!(!f.contains("no-no-extra"));
+        assert!(!f.contains("no-no-color"));
+        {
+            assert!(have("bash"));
+            assert!(syntax_ok(&b, "bash", "-n"));
+            let reply = bash_reply(&b, &vec![Str::lit("app"), Str::lit("--no-")]);
+            assert!(reply.contains("--no-breakdown"));
+            assert!(reply.contains("--no-details"));
+            assert!(!reply.contains("--no-no-color"));
+            Ok(())
+        }
+    });
+}
+
+#[test]
+fn negatable_flag_completions_skip_spellings_owned_by_an_option_and_shadow_parent_options() {
+    rt::testing::check(|| {
+        for &order in [DeclOrder::FlagFirst, DeclOrder::OptionFirst].iter() {
+            let s = neg_collision_spec(order);
+            let z = complete(&s, Shell::Zsh);
+            assert!(z.contains("--no-breakdown[Show breakdown.]"));
+            assert!(!z.contains("--no-details[Show breakdown.]"));
+            assert!(z.contains("'--no-details=[Custom.]:no_details:(alpha beta)'"));
+            let f = complete(&s, Shell::Fish);
+            assert!(f.contains("-l 'no-breakdown' -f -d 'Show breakdown.'\n"));
+            assert!(!f.contains("-l 'no-details' -f -d 'Show breakdown.'"));
+            assert!(f.contains("-l 'no-details' -r -d 'Custom.' -f -a 'alpha beta'\n"));
+            {
+                let b = complete(&s, Shell::Bash);
+                let vals = bash_reply(
+                    &b,
+                    &vec![Str::lit("app"), Str::lit("--no-details"), Str::new()],
+                );
+                assert!(vals.contains("alpha"));
+                assert!(vals.contains("beta"));
+            }
+        }
+        let mut scoped = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut scoped,
+            ROOT_CMD,
+            Str::lit("no_details"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-details"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let sub = sub(&mut scoped, ROOT_CMD, Str::lit("sub"), Str::lit("Sub."));
+        let _ = arg(
+            &mut scoped,
+            sub,
+            Str::lit("details"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("details"),
+                    negatable: true,
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = self::sub(&mut scoped, sub, Str::lit("leaf"), Str::lit("Leaf."));
+        {
+            let b = complete(&scoped, Shell::Bash);
+            assert!(syntax_ok(&b, "bash", "-n"));
+            let after = bash_reply(
+                &b,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("sub"),
+                    Str::lit("--no-details"),
+                    Str::new(),
+                ],
+            );
+            assert!(!after.contains("alpha"));
+            assert!(after.contains("leaf"));
+            Ok(())
+        }
+    });
+}
+
+#[test]
+fn negatable_alias_completion_matches_typo_suggestion_and_parses_to_false() {
+    rt::testing::check(|| {
+        let spec = describe::<NegAliasCmd>("app");
+        let msg = match 'try_18: {
+            let _ = match matches(spec.clone(), &vec![Str::lit("--nodetails")]) {
+                Ok(v) => v,
+                Err(e) => break 'try_18 Err(e),
+            };
+            Ok(Str::new())
+        } {
+            Ok(v) => v,
+            Err(Usage { message, .. }) => message,
+        };
+        assert!(msg.contains("--no-details"));
+        {
+            let b = complete(&spec, Shell::Bash);
+            assert!(
+                bash_reply(&b, &vec![Str::lit("app"), Str::lit("--no-d")]).contains("--no-details")
+            );
+        }
+        assert!(parse::<NegAliasCmd>(&Vec::new())?.breakdown);
+        assert!(!parse::<NegAliasCmd>(&vec![Str::lit("--no-details")])?.breakdown);
+        Ok(())
+    });
+}
+
+#[test]
+fn default_child_negatable_flags_emit_owned_no_forms_and_respect_parent_options() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Root."));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("no_details"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-details"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("keep"), Str::lit("drop")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let def = default_sub(&mut s, ROOT_CMD, Str::lit("Default."));
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("breakdown"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("breakdown"),
+                    negatable: true,
+                    aliases: vec![Str::lit("details")],
+                    short: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Show breakdown."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let b = complete(&s, Shell::Bash);
+        assert!(b.contains("'--no-breakdown'"));
+        let z = complete(&s, Shell::Zsh);
+        assert!(z.contains("--no-breakdown[Show breakdown.]"));
+        assert!(!z.contains("--no-details[Show breakdown.]"));
+        let f = complete(&s, Shell::Fish);
+        assert!(f.contains("-l 'no-breakdown' -f -d 'Show breakdown.'\n"));
+        assert!(!f.contains("-l 'no-details' -f -d 'Show breakdown.'"));
+        {
+            assert!(syntax_ok(&b, "bash", "-n"));
+            assert!(
+                bash_reply(&b, &vec![Str::lit("app"), Str::lit("--no-")])
+                    .contains("--no-breakdown")
+            );
+            assert!(
+                bash_reply(
+                    &b,
+                    &vec![Str::lit("app"), Str::lit("--no-details"), Str::new()]
+                )
+                .contains("keep")
+            );
+            Ok(())
+        }
+    });
+}
+
+#[test]
+fn root_negatable_flag_shadows_default_child_option_across_zsh_fish_and_bash() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Root."));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("breakdown"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("breakdown"),
+                    negatable: true,
+                    aliases: vec![Str::lit("details")],
+                    short: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Show breakdown."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("format"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("f"),
+                    long: Str::lit("format"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("json")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let def = default_sub(&mut s, ROOT_CMD, Str::lit("Default."));
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("no_details"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("N"),
+                    long: Str::lit("no-details"),
+                    aliases: vec![Str::lit("--no-details"), Str::lit("hide")],
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Child details."),
+                choices: vec![Str::lit("keep"), Str::lit("drop")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("no_breakdown"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-breakdown"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Fully shadowed."),
+                choices: vec![Str::lit("only")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("alt"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("f"),
+                    long: Str::lit("alt"),
+                    aliases: vec![Str::lit("extra")],
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Alt flag."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("shadow_flag"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("details"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Shadowed flag."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let sub = sub(&mut s, ROOT_CMD, Str::lit("sub"), Str::lit("Sub."));
+        let sub_def = default_sub(&mut s, sub, Str::lit("Sub default."));
+        let _ = arg(
+            &mut s,
+            sub_def,
+            Str::lit("sub_no_details"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-details"),
+                    aliases: vec![Str::lit("sub-hide")],
+                    short: Str::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Nested shadowed."),
+                choices: vec![Str::lit("nested")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let only = self::sub(&mut s, ROOT_CMD, Str::lit("only"), Str::lit("Only."));
+        let only_def = default_sub(&mut s, only, Str::lit("Only default."));
+        let _ = arg(
+            &mut s,
+            only_def,
+            Str::lit("only_shadow"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-breakdown"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Only shadowed."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let parsed = matches(s.clone(), &vec![Str::lit("--no-details")])?;
+        assert!(texts(&parsed, ROOT_CMD, "breakdown") == vec![Str::lit("false")]);
+        assert!(texts(&parsed, def, "no_details").is_empty());
+        let z = complete(&s, Shell::Zsh);
+        assert!(z.contains("--no-details[Show breakdown.]"));
+        assert!(z.contains("--no-breakdown[Show breakdown.]"));
+        assert!(!z.contains("--no-details=["));
+        assert!(!z.contains("--no-breakdown=["));
+        assert!(!z.contains("Fully shadowed."));
+        assert!(!z.contains("Shadowed flag."));
+        assert!(!z.contains("Only shadowed."));
+        for line in rt::text::split(&z, "\n").iter() {
+            assert!(line.trim_ascii() != "\\");
+        }
+        assert!(z.contains("'(-N --hide)-N+[Child details.]:no_details:(keep drop)'"));
+        assert!(z.contains("'(-N --hide)--hide=[Child details.]:no_details:(keep drop)'"));
+        assert!(!z.contains("-f[Alt flag.]"));
+        assert!(z.contains("'(--alt --extra)--alt[Alt flag.]'"));
+        assert!(z.contains("'(--alt --extra)--extra[Alt flag.]'"));
+        assert!(z.contains("'--sub-hide=[Nested shadowed.]:sub_no_details:(nested)'"));
+        let f = complete(&s, Shell::Fish);
+        assert!(f.contains("-l 'no-details' -f -d 'Show breakdown.'\n"));
+        assert!(f.contains("-l 'no-breakdown' -f -d 'Show breakdown.'\n"));
+        assert!(!f.contains("-l 'no-details' -r"));
+        assert!(!f.contains("Fully shadowed."));
+        assert!(!f.contains("Shadowed flag."));
+        assert!(!f.contains("Only shadowed."));
+        assert!(f.contains("-s 'N' -r -d 'Child details.' -f -a 'keep drop'\n"));
+        assert!(f.contains("-l 'hide' -r -d 'Child details.' -f -a 'keep drop'\n"));
+        assert!(!f.contains("-s 'f' -l 'alt'"));
+        assert!(f.contains("-n '__fish_use_subcommand' -l 'alt' -f -d 'Alt flag.'\n"));
+        assert!(f.contains("-n '__fish_seen_subcommand_from sub' -l 'sub-hide' -r"));
+        {
+            assert!(have("bash"));
+            let b = complete(&s, Shell::Bash);
+            assert!(syntax_ok(&b, "bash", "-n"));
+            if have("zsh") {
+                assert!(syntax_ok(&z, "zsh", "-n"));
+            }
+            if have("fish") {
+                assert!(syntax_ok(&f, "fish", "--no-execute"));
+            }
+            assert!(
+                !bash_reply(
+                    &b,
+                    &vec![Str::lit("app"), Str::lit("--no-details"), Str::new()]
+                )
+                .contains("keep")
+            );
+            assert_eq!(
+                &*bash_reply(&b, &vec![Str::lit("app"), Str::lit("--no-details=k")]),
+                "\n"
+            );
+            assert!(
+                bash_reply(&b, &vec![Str::lit("app"), Str::lit("-N"), Str::new()]).contains("keep")
+            );
+            assert!(
+                bash_reply(&b, &vec![Str::lit("app"), Str::lit("--hide"), Str::new()])
+                    .contains("keep")
+            );
+            assert_eq!(
+                &*bash_reply(&b, &vec![Str::lit("app"), Str::lit("--hide=k")]),
+                "keep\n"
+            );
+            assert!(
+                !bash_reply(
+                    &b,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("sub"),
+                        Str::lit("--no-details"),
+                        Str::new()
+                    ]
+                )
+                .contains("nested")
+            );
+            assert_eq!(
+                &*bash_reply(
+                    &b,
+                    &vec![Str::lit("app"), Str::lit("sub"), Str::lit("--no-details=n")]
+                ),
+                "\n"
+            );
+            assert_eq!(
+                &*bash_reply(
+                    &b,
+                    &vec![Str::lit("app"), Str::lit("sub"), Str::lit("--sub-hide=n")]
+                ),
+                "nested\n"
+            );
+            Ok(())
+        }
+    });
+}
+
+/// Like `bash_reply`, also setting `COMP_LINE` and `COMP_POINT` (as interactive bash does).
+pub(crate) fn bash_reply_line(script: &str, words: &Vec<Str>, comp_line: &str) -> Str {
+    let mut driver = rt::owned(&script);
+    driver.push_str("COMP_WORDS=(");
+    for i in 0..words.len() as u64 {
+        if i > 0 {
+            driver.push_str(" ");
+        }
+        driver.push_str(&sq(&words[i as usize].clone()));
+    }
+    driver.push_str(")\n");
+    driver.push_str("COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 ))\n");
+    driver.push_str(&rt::text(&[&"COMP_LINE=", &sq(comp_line), &"\n"]));
+    driver.push_str("COMP_POINT=${#COMP_LINE}\n");
+    driver.push_str("line=$(complete -p app)\n");
+    driver.push_str("fn=${line#*-F }\n");
+    driver.push_str("fn=${fn%% *}\n");
+    driver.push_str("\"$fn\"\n");
+    driver.push_str("printf '%s\\n' \"${COMPREPLY[@]}\"\n");
+    match run_file(&driver, "bash", "run.sh") {
+        Some(value) => value,
+        None => Str::new(),
+    }
+}
+
+pub(crate) fn inline_eq_spec() -> Spec {
+    let mut s = root(Str::lit("app"), Str::new());
+    let _ = arg(
+        &mut s,
+        ROOT_CMD,
+        Str::lit("mode"),
+        Kind::One,
+        Attrs {
+            role: ArgRole::Option {
+                short: Str::lit("m"),
+                long: Str::lit("mode"),
+                aliases: vec![Str::lit("format"), Str::lit("--exact")],
+                last_wins: false,
+                arity: 1,
+                value_name: Str::new(),
+                default: None,
+            },
+            choices: vec![Str::lit("fast"), Str::lit("serve"), Str::lit("slow")],
+            help: Str::new(),
+            opts: ArgOptions {
+                default_missing: Str::new(),
+                delimiter: Str::new(),
+                negate: Vec::new(),
+                expand: Vec::new(),
+                allow_hyphen_values: false,
+                allow_non_letter_hyphens: false,
+                trailing_var_arg: false,
+                prescan: false,
+                early_exit: false,
+                require: Vec::new(),
+                conflicts: Vec::new(),
+                env: Str::new(),
+                raw_bytes: false,
+                raw_pair_value: false,
+            },
+            section: Str::new(),
+            hidden: false,
+            short_help: true,
+            complete: Str::new(),
+        },
+    );
+    let _ = arg(
+        &mut s,
+        ROOT_CMD,
+        Str::lit("verify"),
+        Kind::One,
+        Attrs {
+            role: ArgRole::Option {
+                long: Str::lit("verify"),
+                short: Str::new(),
+                aliases: Vec::new(),
+                last_wins: false,
+                arity: 1,
+                value_name: Str::new(),
+                default: None,
+            },
+            opts: ArgOptions {
+                default_missing: Str::lit("all"),
+                delimiter: Str::new(),
+                negate: Vec::new(),
+                expand: Vec::new(),
+                allow_hyphen_values: false,
+                allow_non_letter_hyphens: false,
+                trailing_var_arg: false,
+                prescan: false,
+                early_exit: false,
+                require: Vec::new(),
+                conflicts: Vec::new(),
+                env: Str::new(),
+                raw_bytes: false,
+                raw_pair_value: false,
+            },
+            choices: vec![Str::lit("all"), Str::lit("fast"), Str::lit("none")],
+            help: Str::new(),
+            section: Str::new(),
+            hidden: false,
+            short_help: true,
+            complete: Str::new(),
+        },
+    );
+    let _ = arg(
+        &mut s,
+        ROOT_CMD,
+        Str::lit("pair"),
+        Kind::One,
+        Attrs {
+            role: ArgRole::Option {
+                long: Str::lit("pair"),
+                arity: 2,
+                short: Str::new(),
+                aliases: Vec::new(),
+                last_wins: false,
+                value_name: Str::new(),
+                default: None,
+            },
+            choices: vec![Str::lit("one"), Str::lit("two")],
+            help: Str::new(),
+            opts: ArgOptions {
+                default_missing: Str::new(),
+                delimiter: Str::new(),
+                negate: Vec::new(),
+                expand: Vec::new(),
+                allow_hyphen_values: false,
+                allow_non_letter_hyphens: false,
+                trailing_var_arg: false,
+                prescan: false,
+                early_exit: false,
+                require: Vec::new(),
+                conflicts: Vec::new(),
+                env: Str::new(),
+                raw_bytes: false,
+                raw_pair_value: false,
+            },
+            section: Str::new(),
+            hidden: false,
+            short_help: true,
+            complete: Str::new(),
+        },
+    );
+    let _ = arg(
+        &mut s,
+        ROOT_CMD,
+        Str::lit("target"),
+        Kind::One,
+        Attrs {
+            role: ArgRole::Positional {
+                value_name: Str::lit("TARGET"),
+                default: None,
+            },
+            choices: vec![Str::lit("alpha"), Str::lit("beta")],
+            help: Str::new(),
+            opts: ArgOptions {
+                default_missing: Str::new(),
+                delimiter: Str::new(),
+                negate: Vec::new(),
+                expand: Vec::new(),
+                allow_hyphen_values: false,
+                allow_non_letter_hyphens: false,
+                trailing_var_arg: false,
+                prescan: false,
+                early_exit: false,
+                require: Vec::new(),
+                conflicts: Vec::new(),
+                env: Str::new(),
+                raw_bytes: false,
+                raw_pair_value: false,
+            },
+            section: Str::new(),
+            hidden: false,
+            short_help: true,
+            complete: Str::new(),
+        },
+    );
+    let _ = arg(
+        &mut s,
+        ROOT_CMD,
+        Str::lit("zone"),
+        Kind::One,
+        Attrs {
+            role: ArgRole::Positional {
+                value_name: Str::lit("ZONE"),
+                default: None,
+            },
+            choices: vec![Str::lit("east"), Str::lit("west")],
+            help: Str::new(),
+            opts: ArgOptions {
+                default_missing: Str::new(),
+                delimiter: Str::new(),
+                negate: Vec::new(),
+                expand: Vec::new(),
+                allow_hyphen_values: false,
+                allow_non_letter_hyphens: false,
+                trailing_var_arg: false,
+                prescan: false,
+                early_exit: false,
+                require: Vec::new(),
+                conflicts: Vec::new(),
+                env: Str::new(),
+                raw_bytes: false,
+                raw_pair_value: false,
+            },
+            section: Str::new(),
+            hidden: false,
+            short_help: true,
+            complete: Str::new(),
+        },
+    );
+    let _ = sub(&mut s, ROOT_CMD, Str::lit("serve"), Str::lit("Serve."));
+    s
+}
+
+#[test]
+fn bash_completes_inline_opt_value_for_bash_3_2_and_bash_4_word_splitting() {
+    rt::testing::check(|| {
+        assert!(have("bash"));
+        let sh = complete(&inline_eq_spec(), Shell::Bash);
+        assert!(syntax_ok(&sh, "bash", "-n"));
+        // Bash 3.2 keeps --mode=value as a single word.
+        let b3_all = bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--mode=")]);
+        assert!(b3_all.contains("fast"));
+        assert!(b3_all.contains("serve"));
+        assert!(b3_all.contains("slow"));
+        assert_eq!(
+            &*bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--mode=f")]),
+            "fast\n"
+        );
+        assert!(bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--format=s")]).contains("slow"));
+        let b3_after = bash_reply(
+            &sh,
+            &vec![Str::lit("app"), Str::lit("--mode=fast"), Str::new()],
+        );
+        assert!(b3_after.contains("alpha"));
+        assert!(b3_after.contains("--mode"));
+        assert!(!b3_after.contains("east"));
+        let b3_sub = bash_reply(
+            &sh,
+            &vec![Str::lit("app"), Str::lit("--mode=serve"), Str::new()],
+        );
+        assert!(b3_sub.contains("alpha"));
+        assert!(b3_sub.contains("serve"));
+        assert!(
+            bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--pair=one"), Str::new()]
+            )
+            .contains("two")
+        );
+        assert_eq!(
+            &*bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--verify=f")]),
+            "fast\n"
+        );
+        assert_eq!(
+            &*bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--unknown=f")]),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--exact=f")]),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--"), Str::lit("--mode=f")]
+            ),
+            "\n"
+        );
+        // Bash 4+ splits COMP_WORDS on '=' with COMP_LINE set.
+        let b4_eq = bash_reply_line(
+            &sh,
+            &vec![Str::lit("app"), Str::lit("--mode"), Str::lit("=")],
+            "app --mode=",
+        );
+        assert!(b4_eq.contains("fast"));
+        assert!(b4_eq.contains("slow"));
+        let b4_pre = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app --mode=f",
+        );
+        assert_eq!(&*b4_pre, "fast\n");
+        let b4_after = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+            "app --mode=fast ",
+        );
+        assert!(b4_after.contains("alpha"));
+        assert!(b4_after.contains("--mode"));
+        assert!(!b4_after.contains("east"));
+        let b4_pos2 = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::lit("alpha"),
+                Str::new(),
+            ],
+            "app --mode=fast alpha ",
+        );
+        assert!(b4_pos2.contains("east"));
+        assert!(!b4_pos2.contains("alpha"));
+        let b4_sub = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("serve"),
+                Str::new(),
+            ],
+            "app --mode=serve ",
+        );
+        assert!(b4_sub.contains("alpha"));
+        assert!(!b4_sub.contains("east"));
+        let b4_empty = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::new(),
+            ],
+            "app --mode= ",
+        );
+        assert!(b4_empty.contains("alpha"));
+        let b4_lit_eq = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::new(),
+            ],
+            "app --mode = ",
+        );
+        assert!(b4_lit_eq.contains("alpha"));
+        let b4_multi = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("a"),
+                Str::lit("="),
+                Str::lit("b"),
+                Str::new(),
+            ],
+            "app --mode=a=b ",
+        );
+        assert!(b4_multi.contains("alpha"));
+        assert!(!b4_multi.contains("east"));
+        let b4_pair = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("="),
+                Str::lit("one"),
+                Str::new(),
+            ],
+            "app --pair=one ",
+        );
+        assert!(b4_pair.contains("two"));
+        let b4_vbare = bash_reply_line(
+            &sh,
+            &vec![Str::lit("app"), Str::lit("--verify"), Str::new()],
+            "app --verify ",
+        );
+        assert!(b4_vbare.contains("alpha"));
+        let b4_veq = bash_reply_line(
+            &sh,
+            &vec![Str::lit("app"), Str::lit("--verify"), Str::lit("=")],
+            "app --verify=",
+        );
+        assert!(b4_veq.contains("fast"));
+        let b4_vpre = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--verify"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app --verify=f",
+        );
+        assert_eq!(&*b4_vpre, "fast\n");
+        let b4_vaft = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--verify"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+            "app --verify=fast ",
+        );
+        assert!(b4_vaft.contains("alpha"));
+        assert!(!b4_vaft.contains("east"));
+        let b4_unk = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--unknown"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app --unknown=f",
+        );
+        assert_eq!(&*b4_unk, "\n");
+        // Synthetic split COMP_WORDS without COMP_LINE.
+        assert!(
+            bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--mode"), Str::lit("=")]
+            )
+            .contains("fast")
+        );
+        assert!(
+            bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::new()
+                ]
+            )
+            .contains("fast")
+        );
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ]
+            ),
+            "fast\n"
+        );
+        let syn = bash_reply(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+        );
+        assert!(syn.contains("alpha"));
+        assert!(!syn.contains("east"));
+        // Joined non-'=' / non-inline-capable tokens, empty-rem, post-'--', and COMP_WORDBREAKS.
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--exact"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ],
+                "app --exact=f"
+            ),
+            "\n"
+        );
+        let b4_ex = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--exact"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+            "app --exact=fast ",
+        );
+        assert!(b4_ex.contains("alpha"));
+        assert!(!b4_ex.contains("fast"));
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--exact"), Str::lit("=")],
+                "app --exact="
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("-m"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ],
+                "app -m=f"
+            ),
+            "\n"
+        );
+        let b4_sh = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("-m"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+            "app -m=fast ",
+        );
+        assert!(b4_sh.contains("alpha"));
+        assert!(!b4_sh.contains("fast"));
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--mode"),
+                    Str::lit(":"),
+                    Str::lit("f")
+                ],
+                "app --mode:f"
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--mode"), Str::lit(":")],
+                "app --mode:"
+            ),
+            "\n"
+        );
+        let b4_col = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit(":"),
+                Str::lit("foo"),
+                Str::new(),
+            ],
+            "app --mode:foo ",
+        );
+        assert!(b4_col.contains("alpha"));
+        assert!(!b4_col.contains("fast"));
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--verify"),
+                    Str::lit(":"),
+                    Str::lit("foo"),
+                    Str::lit("=")
+                ],
+                "app --verify:foo="
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--unknown"), Str::lit("=")],
+                "app --unknown="
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("e")
+                ],
+                "app -- --mode=e"
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--"),
+                    Str::lit("a"),
+                    Str::lit("="),
+                    Str::lit("e")
+                ],
+                "app -- a=e"
+            ),
+            "\n"
+        );
+        let b4_emp_pos = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("alpha"),
+                Str::new(),
+            ],
+            "app --mode= alpha ",
+        );
+        assert!(b4_emp_pos.contains("east"));
+        assert!(!b4_emp_pos.contains("alpha"));
+        let b4_vlit = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--verify"),
+                Str::lit("="),
+                Str::new(),
+            ],
+            "app --verify = ",
+        );
+        assert!(b4_vlit.contains("east"));
+        let b4_erem = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::new(),
+            ],
+            "app --mode=",
+        );
+        assert!(b4_erem.contains("fast"));
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("x"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ],
+                "app --mode=x=f"
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("x"),
+                    Str::lit(":"),
+                    Str::lit("f")
+                ],
+                "app --mode=x:f"
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("x"),
+                    Str::lit("=")
+                ],
+                "app --mode=x="
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--pair"),
+                    Str::lit("a"),
+                    Str::lit("="),
+                    Str::lit("b")
+                ],
+                "app --pair a=b"
+            ),
+            "\n"
+        );
+        let b4_peq = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("a"),
+                Str::lit("="),
+                Str::lit("b"),
+                Str::new(),
+            ],
+            "app --pair a=b ",
+        );
+        assert!(b4_peq.contains("two"));
+        let mut wb_drv = sh.clone();
+        wb_drv.push_str("COMP_WORDBREAKS=' '\n");
+        wb_drv.push_str("COMP_WORDS=('app' '--mode=f')\nCOMP_CWORD=1\n_app_complete\n");
+        wb_drv.push_str("printf '%s\\n' \"${COMPREPLY[@]}\"\n");
+        assert_eq!(
+            &*run_file(&wb_drv, "bash", "wb.sh").unwrap_or_default(),
+            "--mode=fast\n"
+        );
+        Ok(())
+    });
+}
+
+pub(crate) fn bash_reply_nobreak(script: &str, words: &Vec<Str>) -> Str {
+    let mut drv = rt::owned(&script);
+    drv.push_str("COMP_WORDBREAKS=' '\nCOMP_WORDS=(");
+    for i in 0..words.len() as u64 {
+        if i > 0 {
+            drv.push_str(" ");
+        }
+        drv.push_str(&sq(&words[i as usize].clone()));
+    }
+    drv.push_str(")\nCOMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 ))\n_app_complete\n");
+    drv.push_str("printf '%s\\n' \"${COMPREPLY[@]}\"\n");
+    run_file(&drv, "bash", "wb.sh").unwrap_or_default()
+}
+
+#[test]
+fn bash_resolves_inline_opt_via_lookup_long_when_exact_aliases_shadow_standalone_tokens() {
+    rt::testing::check(|| {
+        assert!(have("bash"));
+        let mut s = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("mode"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("mode"),
+                    aliases: vec![Str::lit("format")],
+                    short: Str::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("fast"), Str::lit("slow")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("pair"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("pair"),
+                    arity: 2,
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("one"), Str::lit("two")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verify"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("verify"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    default_missing: Str::lit("all"),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                choices: vec![Str::lit("all"), Str::lit("fast")],
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("no_details"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("no-details"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("keep"), Str::lit("drop")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("tint"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("tint"),
+                    aliases: vec![Str::lit("--color")],
+                    short: Str::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let def = default_sub(&mut s, ROOT_CMD, Str::lit("Default."));
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("color"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("color"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("red"), Str::lit("blue")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let run = sub(&mut s, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("quick_flag"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    aliases: vec![Str::lit("--mode")],
+                    short: Str::new(),
+                    long: Str::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("pair_flag"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    aliases: vec![Str::lit("--pair")],
+                    short: Str::new(),
+                    long: Str::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("verify_flag"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    aliases: vec![Str::lit("--verify")],
+                    short: Str::new(),
+                    long: Str::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("first"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("second"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("east"), Str::lit("west")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let plain = sub(&mut s, ROOT_CMD, Str::lit("plain"), Str::lit("Plain."));
+        let _ = arg(
+            &mut s,
+            plain,
+            Str::lit("mode"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("mode"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let neg = sub(&mut s, ROOT_CMD, Str::lit("neg"), Str::lit("Neg."));
+        let _ = arg(
+            &mut s,
+            neg,
+            Str::lit("details"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("details"),
+                    negatable: true,
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let outer = sub(&mut s, ROOT_CMD, Str::lit("outer"), Str::lit("Outer."));
+        let inner = sub(&mut s, outer, Str::lit("inner"), Str::lit("Inner."));
+        let _ = arg(
+            &mut s,
+            inner,
+            Str::lit("mode_flag"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    aliases: vec![Str::lit("--mode")],
+                    short: Str::new(),
+                    long: Str::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        // Confirm parser parity: standalone `--mode` hits the child flag, `--mode=fast` hits root.
+        let m_bare = matches(
+            s.clone(),
+            &vec![Str::lit("run"), Str::lit("--mode"), Str::lit("alpha")],
+        )?;
+        assert_eq!(count_hits(&m_bare, run, "quick_flag"), 1);
+        assert!(texts(&m_bare, ROOT_CMD, "mode").is_empty());
+        let m_eq = matches(s.clone(), &vec![Str::lit("run"), Str::lit("--mode=fast")])?;
+        assert_eq!(count_hits(&m_eq, run, "quick_flag"), 0);
+        assert!(texts(&m_eq, ROOT_CMD, "mode") == vec![Str::lit("fast")]);
+        let sh = complete(&s, Shell::Bash);
+        assert!(syntax_ok(&sh, "bash", "-n"));
+        // Exact-alias flag wins standalone; inline `--mode=` still resolves to root's option.
+        let bare = bash_reply(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::new(),
+            ],
+        );
+        assert!(!bare.contains("fast"));
+        assert!(bare.contains("alpha"));
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("run"), Str::lit("--mode=f")]
+            ),
+            "fast\n"
+        );
+        let unsplit_all = bash_reply(
+            &sh,
+            &vec![Str::lit("app"), Str::lit("run"), Str::lit("--mode=")],
+        );
+        assert!(unsplit_all.contains("fast"));
+        assert!(unsplit_all.contains("slow"));
+        let unsplit_after = bash_reply(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode=fast"),
+                Str::new(),
+            ],
+        );
+        assert!(unsplit_after.contains("alpha"));
+        assert!(!unsplit_after.contains("east"));
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ],
+                "app run --mode=f"
+            ),
+            "fast\n"
+        );
+        let split_all = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+            ],
+            "app run --mode=",
+        );
+        assert!(split_all.contains("fast"));
+        assert!(split_all.contains("slow"));
+        let split_after = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+            "app run --mode=fast ",
+        );
+        assert!(split_after.contains("alpha"));
+        assert!(!split_after.contains("east"));
+        let lit_eq = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::new(),
+            ],
+            "app run --mode = ",
+        );
+        assert!(lit_eq.contains("east"));
+        assert!(!lit_eq.contains("alpha"));
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ]
+            ),
+            "fast\n"
+        );
+        assert!(
+            bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("=")
+                ]
+            )
+            .contains("fast")
+        );
+        assert_eq!(
+            &*bash_reply_nobreak(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("run"), Str::lit("--mode=f")]
+            ),
+            "--mode=fast\n"
+        );
+        // Multi-arity, default_missing, unshadowed bare alias, nested subcommand, and default_child.
+        assert!(
+            bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--pair=one"),
+                    Str::new()
+                ]
+            )
+            .contains("two")
+        );
+        let pair_split = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--pair"),
+                Str::lit("="),
+                Str::lit("one"),
+                Str::new(),
+            ],
+            "app run --pair=one ",
+        );
+        assert!(pair_split.contains("two"));
+        let pair_col = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--pair"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app run --pair=:8080 ",
+        );
+        assert!(pair_col.contains("two"));
+        assert!(
+            !bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--verify"),
+                    Str::new()
+                ]
+            )
+            .contains("fast")
+        );
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("run"), Str::lit("--verify=f")]
+            ),
+            "fast\n"
+        );
+        let v_split = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--verify"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app run --verify=f",
+        );
+        assert_eq!(&*v_split, "fast\n");
+        assert!(
+            bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--format"),
+                    Str::new()
+                ]
+            )
+            .contains("fast")
+        );
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("run"), Str::lit("--format=f")]
+            ),
+            "fast\n"
+        );
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("outer"),
+                    Str::lit("inner"),
+                    Str::lit("--mode=f")
+                ]
+            ),
+            "fast\n"
+        );
+        let nested_split = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("outer"),
+                Str::lit("inner"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app outer inner --mode=f",
+        );
+        assert_eq!(&*nested_split, "fast\n");
+        assert!(
+            !bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--color"), Str::new()])
+                .contains("red")
+        );
+        assert_eq!(
+            &*bash_reply(&sh, &vec![Str::lit("app"), Str::lit("--color=r")]),
+            "red\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--color"),
+                    Str::lit("="),
+                    Str::lit("r")
+                ],
+                "app --color=r"
+            ),
+            "red\n"
+        );
+        // Ordinary child long flag and generated negation still block root's inline option.
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("plain"), Str::lit("--mode=f")]
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("plain"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ],
+                "app plain --mode=f"
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("neg"), Str::lit("--no-details=k")]
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("neg"),
+                    Str::lit("--no-details"),
+                    Str::lit("="),
+                    Str::lit("k")
+                ],
+                "app neg --no-details=k"
+            ),
+            "\n"
+        );
+        // Distinct standalone and inline option owners on the same `--mode` spelling.
+        let mut c = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut c,
+            ROOT_CMD,
+            Str::lit("mode"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("mode"),
+                    arity: 2,
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("fast"), Str::lit("slow")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let crun = sub(&mut c, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
+        let _ = arg(
+            &mut c,
+            crun,
+            Str::lit("other"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("other"),
+                    aliases: vec![Str::lit("--mode")],
+                    short: Str::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("red"), Str::lit("blue")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut c,
+            crun,
+            Str::lit("first"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("alpha")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut c,
+            crun,
+            Str::lit("second"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                choices: vec![Str::lit("east")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = sub(&mut c, crun, Str::lit("serve"), Str::lit("Serve."));
+        let csh = complete(&c, Shell::Bash);
+        assert!(syntax_ok(&csh, "bash", "-n"));
+        let cbare = bash_reply(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::new(),
+            ],
+        );
+        assert!(cbare.contains("red"));
+        assert!(!cbare.contains("fast"));
+        let clit = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::new(),
+            ],
+            "app run --mode = ",
+        );
+        assert!(clit.contains("alpha"));
+        assert!(!clit.contains("east"));
+        assert_eq!(
+            &*bash_reply(
+                &csh,
+                &vec![Str::lit("app"), Str::lit("run"), Str::lit("--mode=f")]
+            ),
+            "fast\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &csh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ],
+                "app run --mode=f"
+            ),
+            "fast\n"
+        );
+        let ceq = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+            ],
+            "app run --mode=",
+        );
+        assert!(ceq.contains("fast"));
+        assert!(!ceq.contains("red"));
+        let c2 = bash_reply(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode=fast"),
+                Str::new(),
+            ],
+        );
+        assert!(c2.contains("slow"));
+        assert!(!c2.contains("red"));
+        let c2s = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+                Str::lit("fast"),
+                Str::new(),
+            ],
+            "app run --mode=fast ",
+        );
+        assert!(c2s.contains("slow"));
+        assert!(!c2s.contains("red"));
+        assert_eq!(
+            &*bash_reply(
+                &csh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("="),
+                    Str::lit("f")
+                ]
+            ),
+            "fast\n"
+        );
+        assert_eq!(
+            &*bash_reply_nobreak(
+                &csh,
+                &vec![Str::lit("app"), Str::lit("run"), Str::lit("--mode=f")]
+            ),
+            "--mode=fast\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &csh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit(":"),
+                    Str::lit("f")
+                ],
+                "app run --mode:f"
+            ),
+            "\n"
+        );
+        let c_val_eq = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("red"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app run --mode red=f",
+        );
+        assert_eq!(&*c_val_eq, "\n");
+        let c_val_eq_end = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("red"),
+                Str::lit("="),
+            ],
+            "app run --mode red=",
+        );
+        assert_eq!(&*c_val_eq_end, "\n");
+        let c_col_eq = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit(":"),
+                Str::lit("="),
+                Str::lit("f"),
+            ],
+            "app run --mode:=f",
+        );
+        assert_eq!(&*c_col_eq, "\n");
+        let c_unjoined = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+            ],
+            "app run --mode =",
+        );
+        assert_eq!(&*c_unjoined, "\n");
+        let c_syn_eq = bash_reply(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("="),
+            ],
+        );
+        assert!(c_syn_eq.contains("fast"));
+        assert!(!c_syn_eq.contains("red"));
+        // Coalesced '=' word-break tokens on split-owner arity 2 (routed through opt_eq / opt_eq_n).
+        let c_col = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app run --mode=:8080 ",
+        );
+        assert!(c_col.contains("slow"));
+        assert!(!c_col.contains("red"));
+        let c_at = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("=@"),
+                Str::lit("file"),
+                Str::new(),
+            ],
+            "app run --mode=@file ",
+        );
+        assert!(c_at.contains("slow"));
+        assert!(
+            bash_reply_line(
+                &csh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("=="),
+                    Str::new()
+                ],
+                "app run --mode== "
+            )
+            .contains("slow")
+        );
+        let c_multi = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::lit(":"),
+                Str::lit("9090"),
+                Str::new(),
+            ],
+            "app run --mode=:8080:9090 ",
+        );
+        assert!(c_multi.contains("slow"));
+        let c_sub = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::lit("serve"),
+                Str::new(),
+            ],
+            "app run --mode=:8080 serve ",
+        );
+        assert!(c_sub.contains("alpha"));
+        assert!(c_sub.contains("serve"));
+        assert_eq!(
+            &*bash_reply_line(
+                &csh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("run"),
+                    Str::lit("--mode"),
+                    Str::lit("=:"),
+                    Str::lit("f")
+                ],
+                "app run --mode=:f"
+            ),
+            "\n"
+        );
+        let c_sp = bash_reply_line(
+            &csh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("run"),
+                Str::lit("--mode"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app run --mode =:8080 ",
+        );
+        assert!(c_sp.contains("alpha"));
+        assert!(!c_sp.contains("slow"));
+        Ok(())
+    });
+}
+
+#[test]
+fn bash_keeps_remaining_slots_after_coalesced_word_break_tokens() {
+    rt::testing::check(|| {
+        assert!(have("bash"));
+        let sh = complete(&inline_eq_spec(), Shell::Bash);
+        let p_col = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app --pair=:8080 ",
+        );
+        assert!(p_col.contains("two"));
+        assert!(!p_col.contains("--mode"));
+        let p_sub = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::lit("serve"),
+                Str::new(),
+            ],
+            "app --pair=:8080 serve ",
+        );
+        assert!(p_sub.contains("alpha"));
+        assert!(p_sub.contains("serve"));
+        assert!(
+            bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--pair"),
+                    Str::lit("=:"),
+                    Str::new()
+                ],
+                "app --pair=: "
+            )
+            .contains("two")
+        );
+        let p_at = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("=@"),
+                Str::lit("file"),
+                Str::new(),
+            ],
+            "app --pair=@file ",
+        );
+        assert!(p_at.contains("two"));
+        assert!(
+            bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--pair"),
+                    Str::lit("=="),
+                    Str::new()
+                ],
+                "app --pair== "
+            )
+            .contains("two")
+        );
+        assert!(
+            bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--pair"),
+                    Str::lit("=="),
+                    Str::lit("foo"),
+                    Str::new()
+                ],
+                "app --pair==foo "
+            )
+            .contains("two")
+        );
+        let p_multi = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::lit(":"),
+                Str::lit("9090"),
+                Str::new(),
+            ],
+            "app --pair=:8080:9090 ",
+        );
+        assert!(p_multi.contains("two"));
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--pair"),
+                    Str::lit("=:"),
+                    Str::lit("o")
+                ],
+                "app --pair=:o"
+            ),
+            "\n"
+        );
+        assert_eq!(
+            &*bash_reply_line(
+                &sh,
+                &vec![Str::lit("app"), Str::lit("--pair"), Str::lit("=:")],
+                "app --pair=:"
+            ),
+            "\n"
+        );
+        let p_sp = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app --pair =:8080 ",
+        );
+        assert!(p_sp.contains("two"));
+        let p_rev = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--pair"),
+                Str::lit(":="),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app --pair:=8080 ",
+        );
+        assert!(!p_rev.contains("two"));
+        assert!(p_rev.contains("alpha"));
+        let m_after = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app --mode=:8080 ",
+        );
+        assert!(m_after.contains("alpha"));
+        assert!(!m_after.contains("fast"));
+        let m_sub = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--mode"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::lit("serve"),
+                Str::new(),
+            ],
+            "app --mode=:8080 serve ",
+        );
+        assert!(!m_sub.contains("alpha"));
+        let v_col = bash_reply_line(
+            &sh,
+            &vec![
+                Str::lit("app"),
+                Str::lit("--verify"),
+                Str::lit("=:"),
+                Str::lit("8080"),
+                Str::new(),
+            ],
+            "app --verify=:8080 ",
+        );
+        assert!(v_col.contains("alpha"));
+        assert!(!v_col.contains("east"));
+        assert!(
+            bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--verify"),
+                    Str::lit("=="),
+                    Str::new()
+                ],
+                "app --verify== "
+            )
+            .contains("alpha")
+        );
+        assert!(
+            bash_reply_line(
+                &sh,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--exact"),
+                    Str::lit("=:"),
+                    Str::lit("8080"),
+                    Str::new()
+                ],
+                "app --exact=:8080 "
+            )
+            .contains("alpha")
         );
         Ok(())
     });

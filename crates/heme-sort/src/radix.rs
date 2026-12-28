@@ -3,6 +3,9 @@ use crate::*;
 
 pub(crate) const RDX_PAR_MIN: u64 = 32_768;
 
+/// Minimum input bytes per parallel radix lane; two lanes are required to fork.
+pub(crate) const RDX_PAR_LANE_BYTES: u64 = RDX_PAR_MIN * 4;
+
 pub(crate) const RDX_LEAF: u64 = 32;
 
 /// Slightly larger leaf threshold for pure `u64`-key insertion sort inside `rdx_msd` /
@@ -277,7 +280,7 @@ if plan.whole && matches!(plan.spec.flags.mode, SortMode::Month) && !opts.stable
 plan.tie_month = true;
 }
 let delim = types_delim(opts);
-let w = rdx_min(workers, data.len() as u64 / (RDX_PAR_MIN * 4));
+let w = rdx_min(workers, data.len() as u64 / RDX_PAR_LANE_BYTES);
 let first = if w > 1 {
 rdx_find_byte_par(data, delim, w)
 } else {

@@ -9,7 +9,7 @@ pub(crate) const MIN_NEST_WIDTH: u64 = 20;
 pub(crate) fn ans_nest_width(width: u64, step: u64) -> u64 {
 if width <= MIN_NEST_WIDTH {
 width
-} else if width - step < MIN_NEST_WIDTH {
+} else if step >= width - MIN_NEST_WIDTH {
 MIN_NEST_WIDTH
 } else {
 width - step
@@ -347,6 +347,26 @@ return Cluster { end: nx, width: w };
 rt::text::cluster_at(s, at)
 }
 
+/// Flushes `bs[seg..i]` before a stripped control or end of slice, replacing a trailing incomplete
+/// UTF-8 lead prefix (`0xC2`, `0xD8`, `0xE2`, or `0xE2 0x80`/`0xE2 0x81`) with U+FFFD so adjacent
+/// bytes cannot join into a control sequence.
+pub(crate) fn ans_flush_clean_seg(o: &mut Out, bs: &[u8], seg: u64, i: u64) {
+let b1: u8 = bs[(i - 1) as usize];
+if b1 == 0xC2 || b1 == 0xD8 || b1 == 0xE2 {
+if i - seg > 1 {
+out_bytes(o, &bs[seg as usize..(i - 1) as usize]);
+}
+out_bytes(o, b"\xef\xbf\xbd");
+} else if i - seg >= 2 && bs[(i - 2) as usize] == 0xE2 && (b1 == 0x80 || b1 == 0x81) {
+if i - seg > 2 {
+out_bytes(o, &bs[seg as usize..(i - 2) as usize]);
+}
+out_bytes(o, b"\xef\xbf\xbd");
+} else {
+out_bytes(o, &bs[seg as usize..i as usize]);
+}
+}
+
 /// Appends `bs` with terminal control sequences stripped: C0 (below space, except tab), DEL, UTF-8
 /// 8-bit C1 U+0080..U+009F (`0xC2 0x80..0x9F`, including C1 CSI and OSC), Unicode line and
 /// paragraph separators (`U+2028..U+2029`, matching `pkg/terminal`), and Unicode bidi
@@ -368,7 +388,7 @@ if b == 27 || b == 0xC2 {
 let end = ans_esc_end(bs, i);
 if end > i {
 if i > seg {
-out_bytes(o, &bs[seg as usize..i as usize]);
+ans_flush_clean_seg(o, bs, seg, i);
 }
 i = end;
 seg = i;
@@ -377,7 +397,7 @@ continue;
 }
 if b == 0xD8 && i + 1 < n && bs[(i + 1) as usize] == 0x9C {
 if i > seg {
-out_bytes(o, &bs[seg as usize..i as usize]);
+ans_flush_clean_seg(o, bs, seg, i);
 }
 i = i + 2;
 seg = i;
@@ -390,7 +410,7 @@ let is_line_sep: bool = b1 == 0x80 && (b2 == 0xA8 || b2 == 0xA9);
 let is_bidi: bool = (b1 == 0x80 && (b2 == 0x8E || b2 == 0x8F || (b2 >= 0xAA && b2 <= 0xAE))) || (b1 == 0x81 && b2 >= 0xA6 && b2 <= 0xA9);
 if is_line_sep || is_bidi {
 if i > seg {
-out_bytes(o, &bs[seg as usize..i as usize]);
+ans_flush_clean_seg(o, bs, seg, i);
 }
 i = i + 3;
 seg = i;
@@ -399,14 +419,14 @@ continue;
 }
 if (b < b' ' && b != b'\t') || b == 127 {
 if i > seg {
-out_bytes(o, &bs[seg as usize..i as usize]);
+ans_flush_clean_seg(o, bs, seg, i);
 }
 seg = i + 1;
 }
 i = i + 1;
 }
 if seg < n {
-out_bytes(o, &bs[seg as usize..n as usize]);
+ans_flush_clean_seg(o, bs, seg, n);
 }
 }
 
@@ -1689,28 +1709,41 @@ ctx.at_first = false;
 }
 }
 
-pub(crate) fn ans_item(ctx: &mut AnsCtx, number: Option<u64>, task: TaskState) {
+/// Appends one list-item marker to `ctx.lead`, matches its visible column width in spaces on
+/// `ctx.cont`, and returns that marker width in columns.
+pub(crate) fn ans_item(ctx: &mut AnsCtx, number: Option<u64>, task: TaskState) -> u64 {
 if !ctx.at_first {
 ctx.lead.clear();
 rt::push_bytes(&mut ctx.lead, &ctx.cont);
 }
-if let Some(n) = number {
+let mut marker_width: u64 = if let Some(n) = number {
 rt::push_bytes(&mut ctx.lead, "\x1b[2m".as_bytes());
+let digits_start = ctx.lead.len() as u64;
 rt::bytes::bytes_::push_u64(&mut ctx.lead, n);
+let digits = ctx.lead.len() as u64 - digits_start;
 rt::push_bytes(&mut ctx.lead, ".\x1b[22m ".as_bytes());
+digits + 2
 } else {
 rt::push_bytes(&mut ctx.lead, "\x1b[2m• \x1b[22m".as_bytes());
-}
+2
+};
 match task {
-TaskState::Checked => rt::push_bytes(&mut ctx.lead, "[x] ".as_bytes()),
-TaskState::Unchecked => rt::push_bytes(&mut ctx.lead, "[ ] ".as_bytes()),
+TaskState::Checked => {
+rt::push_bytes(&mut ctx.lead, "[x] ".as_bytes());
+marker_width += 4;
+},
+TaskState::Unchecked => {
+rt::push_bytes(&mut ctx.lead, "[ ] ".as_bytes());
+marker_width += 4;
+},
 TaskState::None => {},
 }
-rt::push_bytes(&mut ctx.cont, "  ".as_bytes());
+ctx.cont.resize((ctx.cont.len() as u64 + marker_width) as usize, b' ');
 ctx.lead_qdim = false;
 ctx.cont_qdim = false;
 ctx.at_first = true;
 ctx.in_list = true;
+marker_width
 }
 
 pub(crate) fn ans_leaf(o: &mut Out, event: Block, s: &[u8], heads: &[TableColumn], width: u64, ctx: &mut AnsCtx, sc: &mut Inlines) {
@@ -1793,8 +1826,8 @@ let number: Option<u64> = match kind {
 ListKind::Bullet => None,
 ListKind::Ordered(start) => Some(start),
 };
-ans_item(&mut ctx, number, task);
-width = ans_nest_width(width, 2);
+let step = ans_item(&mut ctx, number, task);
+width = ans_nest_width(width, step);
 } else {
 if ctx.at_first {
 ans_push_qbar(&mut ctx.lead, &mut ctx.lead_qdim);

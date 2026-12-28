@@ -59,6 +59,8 @@ i = i.wrapping_sub(1);
 }
 '''
 FIXES=[
+ # Blood's compiler puts it into the search. As a call it makes the search keep its two vectors in memory on x86-64.
+ (r'^#\[inline\]\n(pub(?:\(crate\))? fn holds_at\()',r'#[inline(always)]\n\1',1),
  # `move place` of a `mut` parameter of any type.
  (r'let old = place;\n\*place = value;\nold\.clone\(\)',r'std::mem::replace(place, value)',0),
  (r'\bimpl CutSweepTarget for ',r'impl rt::sim::CutSweepTarget for ',0),
@@ -124,7 +126,7 @@ FIXES=[
  (r'let eb: \[u8; 4\] = \[0u8; 4\];',r'let mut eb: [u8; 4] = [0u8; 4];',0),
  (r'rt::fork_u8_slice_ptr\(&eb\)',r'rt::fork_u8_slice_mut_ptr(&mut eb)',0),
  # The sorts write through the address of these arrays, and only read `ka`.
- (r'let (stk|tmp): \[u64; (64|8)\] = \[0u64; \2\];\n(let \w+: u64 = rt::sort_slice_ptr::<u64>\()&\1',r'let mut \1: [u64; \2] = [0u64; \2];\n\3&mut \1',0),
+ (r'let (stk|tmp): \[u64; (64|32|8)\] = \[0u64; \2\];\n(let \w+(?:: u64)? = rt::sort_slice_ptr::<u64>\()&\1',r'let mut \1: [u64; \2] = [0u64; \2];\n\3&mut \1',0),
  (r'rt::sort_slice_ptr::<K>\(&ka\[',r'rt::sort_slice_read_ptr::<K>(&ka[',0),
  (r'(let xs_ptr: u64 = if vbytes != 0 \{\n)rt::sort_slice_ptr::<T>',r'\1rt::sort_slice_read_ptr::<T>',0),
  # Only tests wipe a key.

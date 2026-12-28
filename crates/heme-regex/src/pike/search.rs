@@ -8,7 +8,7 @@ if let Some(td) = &prog.teddy {
 return td.matches_whole(d);
 }
 }
-pike_exec(prog, alpha, w, d, 0, 0, true, false, false)
+pike_exec(prog, alpha, w, d, 0, 0, Some(d.len() as u64), true, false)
 }
 
 /// Boolean match probe stopping at the first `Match` with zero capture slots.
@@ -30,7 +30,7 @@ matches!(td.find_at(d, start), Some(_))
 };
 }
 }
-pike_exec(prog, alpha, w, d, from, 0, false, false, false)
+pike_exec(prog, alpha, w, d, from, 0, None, false, false)
 }
 
 /// First leftmost-first `Span` in `d` starting at or after `from`, moving `from` up to the next
@@ -67,7 +67,13 @@ None => None,
 };
 }
 }
-if pike_exec(prog, alpha, w, d, from, 2, false, false, raw) {
+if prog.anchored && from == 0 && !prog.longest && !prog.raw_bytes && matches!(prog.run, None) && (prog.accel_kind == 0 || d.len() <= 512) {
+let mut slots: [u64; 16] = [PIKE_UNSET; 16];
+if pike_try_onepass_slots(prog, alpha, d, 0, 2, &mut slots) {
+return Some(Span { lo: slots[0], hi: slots[1] });
+}
+}
+if pike_exec(prog, alpha, w, d, from, 2, None, false, raw) {
 Some(Span { lo: w.best_slots[0], hi: w.best_slots[1] })
 } else {
 None
@@ -83,12 +89,12 @@ return false;
 if prog.anchored && at > 0 {
 return false;
 }
-let mut w: PikeWork = pike_work_for(prog);
+let mut w: PikeWork = pike_work_empty();
 pike_ensure_work(prog, &mut w, 0);
 w.gen_ = pike_bump_gen(&mut w.seen, &mut w.gen_);
 let ops = &prog.ops[..prog.ops.len()];
 if prog.raw_bytes {
-return pike_add_thread_raw(prog, &mut w, ops, d, prog.start, at, 0, false);
+return pike_add_thread_raw(prog, &mut w, ops, d, prog.start, at, 0, None, 0, false, false);
 }
 let prev_cls: u64 = pike_prev_cls(alpha, d, at);
 let prev_dl: u64 = pike_prev_dl(alpha, d, at);
@@ -102,7 +108,7 @@ PIKE_CLS_NONE
 step.cls
 }
 };
-pike_add_thread(prog, &mut w, ops, d, prog.start, at, prev_cls, prev_dl, next_cls, 0, false)
+pike_add_thread(prog, &mut w, ops, d, prog.start, at, prev_cls, prev_dl, next_cls, 0, None, 0, false, false)
 }
 
 pub(crate) fn pike_find_all_first(prog: &PikeProg, alpha: &Alphabet, w: &mut PikeWork, d: &[u8], byte_step: bool) -> Vec<Span> {
@@ -173,8 +179,13 @@ pike_captures_from(prog, alpha, w, d, from, false)
 
 /// `pike_captures_bytes` with `from` used as given, even on a continuation byte.
 pub(crate) fn pike_captures_from(prog: &PikeProg, alpha: &Alphabet, w: &mut PikeWork, d: &[u8], from: u64, raw: bool) -> Option<Captures> {
+if prog.anchored && from == 0 && !raw && (prog.accel_kind == 0 || d.len() <= 512) {
+if let Some(cap) = pike_try_captures_onepass_at(prog, alpha, d, 0) {
+return Some(cap);
+}
+}
 let nslots: u64 = (prog.captures + 1) * 2;
-if !pike_exec(prog, alpha, w, d, from, nslots, false, false, raw) {
+if !pike_exec(prog, alpha, w, d, from, nslots, None, false, raw) {
 return None;
 }
 Some(pike_pack_captures(prog, w, nslots))
@@ -205,7 +216,19 @@ if let Some(cap) = pike_try_captures_onepass_at(prog, alpha, d, lo) {
 return Some(cap);
 }
 let nslots: u64 = (prog.captures + 1) * 2;
-if !pike_exec(prog, alpha, w, d, lo, nslots, false, true, false) {
+if !pike_exec(prog, alpha, w, d, lo, nslots, None, true, false) {
+return None;
+}
+Some(pike_pack_captures(prog, w, nslots))
+}
+
+/// Leftmost-first `Captures` matching the exact half-open byte `span` in `d`.
+pub(crate) fn pike_captures_span(prog: &PikeProg, alpha: &Alphabet, w: &mut PikeWork, d: &[u8], span: Span) -> Option<Captures> {
+if span.lo > span.hi || span.hi > d.len() as u64 {
+return None;
+}
+let nslots: u64 = (prog.captures + 1) * 2;
+if !pike_exec(prog, alpha, w, d, span.lo, nslots, Some(span.hi), true, false) {
 return None;
 }
 Some(pike_pack_captures(prog, w, nslots))

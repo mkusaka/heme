@@ -84,7 +84,6 @@ pub(crate) subst_flag: bool,
 pub(crate) line_num: u64,
 pub(crate) ps_chomped: bool,
 pub(crate) pending_sep: bool,
-pub(crate) is_last_line: bool,
 pub(crate) cur_name: Bytes,
 /// Current input file index once at least one record has been read, or `None` before the first.
 pub(crate) cur_file_idx: Option<u64>,
@@ -298,7 +297,10 @@ let cur_pc: u64 = pc;
 let inst: Instr = prog.instrs[pc as usize];
 pc += 1;
 let op: Op = inst.op;
-let mk: MatchKind = vm_eval_addr(prog, st, inst.addr)?;
+let mk: MatchKind = vm_eval_addr(prog, st, out, inst.addr)?;
+if st.broken_pipe {
+return Ok(VmCycle::Finished);
+}
 if matches!(mk, MatchKind::No) {
 // A failed address skips the command. A '{' is the one command that acts on failure:
 // it jumps past its block. The range state was already advanced by address evaluation.
@@ -372,9 +374,15 @@ Op::Next => {
 if !st.quiet {
 vm_emit_ps(st);
 }
-if st.separate && st.is_last_line {
+if st.separate {
+let last: bool = vm_is_last_line(st, out)?;
+if st.broken_pipe {
+return Ok(VmCycle::Finished);
+}
+if last {
 autoprint = false;
 break;
+}
 }
 if !vm_read_cycle_line(prog, st, out)? {
 autoprint = false;
@@ -382,13 +390,19 @@ break;
 }
 },
 Op::NextAppend => {
-if st.separate && st.is_last_line {
+if st.separate {
+let last: bool = vm_is_last_line(st, out)?;
+if st.broken_pipe {
+return Ok(VmCycle::Finished);
+}
+if last {
 if !st.posix && !st.quiet {
 vm_emit_ps(st);
 }
 vm_flush_appends(prog, st);
 autoprint = false;
 break;
+}
 }
 let res: LineReadResult = vm_read_record_raw(st, out)?;
 if st.broken_pipe {
@@ -426,8 +440,9 @@ st.ps_chomped = st.hs_chomped;
 },
 Op::GetAppend => {
 // GNU's `G;h;d` on a stack script copies the whole growing hold space twice per
-// line. When `h` and a stateless `d` follow this `G` and the `d` address already
-// holds (the usual `$!d`), the three commands are one prepend: the hold space
+// line. When unaddressed `h` and a fold-eligible `d` follow this `G` and the `d`
+// address already holds (the usual `$!d`), the three commands are one prepend (see
+// `vm_addr_is_pure` for why probing `$` early is safe): the hold space
 // becomes `ps + sep + hs`, the pattern space is discarded, and nothing is
 // autoprinted — bit-for-bit what the three steps build, in O(ps.len) per line.
 let mut folded: bool = false;
@@ -435,7 +450,10 @@ if pc + 1 < code_len {
 let h: Instr = prog.instrs[pc as usize];
 let del: Instr = prog.instrs[(pc + 1) as usize];
 if matches!(h.op, Op::HoldCopy) && h.addr.is_unaddressed() && matches!(del.op, Op::Delete) && vm_addr_is_pure(del.addr) {
-let dmk: MatchKind = vm_eval_addr(prog, st, del.addr)?;
+let dmk: MatchKind = vm_eval_addr(prog, st, out, del.addr)?;
+if st.broken_pipe {
+return Ok(VmCycle::Finished);
+}
 if !matches!(dmk, MatchKind::No) {
 let new_start: u64 = { let start = st.hs_start; let data = vm_ps_view(&st.ps, st.ps_start); let sep = st.sep; vm_hs_prepend(&mut st.hs, start, data, sep) };
 st.hs_start = new_start;
@@ -636,7 +654,7 @@ rbufs.push(Bytes::new());
 let nslots: u64 = prog.num_range_slots as u64;
 let range_states: Vec<RangeState> = vec![RangeState { active: false, end_line: 0, hit_zero: false }; nslots as usize];
 let VmSharedState { wpend, last_regex, regex_has_sub } = shared;
-VmState { sep, separate: matches!(cfg.mode, RunMode::Separate), posix: cfg.posix, quiet: prog.quiet || cfg.quiet, unbuffered: matches!(cfg.buffering, Buffering::Unbuffered), broken_pipe: false, out_is_stdout, reader, re_scratch, ps: Bytes::with_capacity(IO_BUF_CAP as usize), ps_start: 0, hs: Bytes::new(), hs_start: 0, hs_chomped: false, scratch: Bytes::new(), out: Bytes::with_capacity(IO_BUF_CAP as usize), range_states, append_queue: Vec::new(), wpend, rbufs, rpos, rloaded, last_regex, regex_has_sub, subst_flag: false, line_num: 0, ps_chomped: false, pending_sep: false, is_last_line: false, cur_name: Bytes::new(), cur_file_idx: None }
+VmState { sep, separate: matches!(cfg.mode, RunMode::Separate), posix: cfg.posix, quiet: prog.quiet || cfg.quiet, unbuffered: matches!(cfg.buffering, Buffering::Unbuffered), broken_pipe: false, out_is_stdout, reader, re_scratch, ps: Bytes::with_capacity(IO_BUF_CAP as usize), ps_start: 0, hs: Bytes::new(), hs_start: 0, hs_chomped: false, scratch: Bytes::new(), out: Bytes::with_capacity(IO_BUF_CAP as usize), range_states, append_queue: Vec::new(), wpend, rbufs, rpos, rloaded, last_regex, regex_has_sub, subst_flag: false, line_num: 0, ps_chomped: false, pending_sep: false, cur_name: Bytes::new(), cur_file_idx: None }
 }
 }
 
@@ -652,12 +670,7 @@ reader.close();
 /// Runs `prog` over `files` (standard input when empty) into `out`, writing `w`/`W`/`s///w`
 /// commands to the caller-owned `wfiles` table and restoring `shared` on every exit.
 pub(crate) fn run_vm_with(prog: &Program, cfg: &CliConfig, files: &[Str], out: &mut OutWriter, wfiles: &mut WriteFileTable, shared: &mut VmSharedState) -> Result<StreamResult, SedError> {
-let lookahead: Lookahead = if prog.uses_last_addr {
-Lookahead::LastLine
-} else {
-Lookahead::None
-};
-let reader: LineReader = LineReader::new(files, cfg.sep, cfg.mode, lookahead);
+let reader: LineReader = LineReader::new(files, cfg.sep, cfg.mode);
 let cur_shared: VmSharedState = std::mem::replace(shared, VmSharedState { wpend: Vec::new(), last_regex: None, regex_has_sub: Vec::new() });
 let mut st: VmState = VmState::new(prog, cfg, reader, out.is_stdout(), cur_shared);
 let loop_res: Result<(u8, bool, WriteStatus), SedError> = match 'try_9: {

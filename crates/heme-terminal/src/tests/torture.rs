@@ -7,9 +7,13 @@ use crate::tests_caps_encoder::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -28,6 +32,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_input::*;
 #[allow(unused_imports)]
@@ -50,6 +56,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]
@@ -841,18 +849,20 @@ assert!((g2.next_a[0] & GLYPH_POOL_BIT as u64) != 0);
 let mut g3: Grid = new_grid(3, 1);
 fill_rect(&mut g3, heme_ui_tokens::Area::new(0, 0, 2, 1), rt::text::Char(0x2764), default_style());
 assert!((g3.next_a[0] & GLYPH_POOL_BIT as u64) != 0);
-// 4. Definitive TermVersion(Alacritty) clears contradictory Kitty-inferred capabilities.
-let mut kc: Caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+// 4. Definitive TermVersion(Alacritty / XTerm) clears contradictory Kitty-inferred capabilities.
+let mut kc: Caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(kc.osc8 && kc.osc52 && kc.rep && kc.glyphs == Glyphs::Octant && matches!(kc.notify, NotifyProto::Osc99));
 let _ = kc.apply_event(Event::TermVersion { kind: Kind::Alacritty, major: 0, minor: 13, patch: 0 });
+assert!(kc.osc8 && kc.osc52 && kc.explicit_cursor_pos && !kc.rep && kc.glyphs == Glyphs::Block && matches!(kc.notify, NotifyProto::None));
+let _ = kc.apply_event(Event::TermVersion { kind: Kind::XTerm, major: 390, minor: 0, patch: 0 });
 assert!(!kc.osc8 && !kc.osc52 && !kc.rep && kc.glyphs == Glyphs::Block && matches!(kc.notify, NotifyProto::None));
 // Windows Terminal version reply preserves Osc777 notifications established by WT_SESSION.
-let mut wt: Caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_wt_session: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let mut wt: Caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_wt_session: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(matches!(wt.notify, NotifyProto::Osc777));
 let _ = wt.apply_event(Event::TermVersion { kind: Kind::WindowsTerminal, major: 1, minor: 22, patch: 0 });
 assert!(matches!(wt.notify, NotifyProto::Osc777));
 // TERM_PROGRAM="Windows Terminal" without WT_SESSION also resolves Osc777 via term_kind_notify.
-let wt_prog: Caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("Windows Terminal")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None });
+let wt_prog: Caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("Windows Terminal")), colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(wt_prog.kind == Kind::WindowsTerminal && matches!(wt_prog.notify, NotifyProto::Osc777));
 // 5. encoder_follow toggling look.links marks depth_dirty so linked cells emit/clear OSC 8.
 let mut e: Encoder = new_encoder(false);

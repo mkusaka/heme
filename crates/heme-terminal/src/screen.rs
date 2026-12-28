@@ -127,7 +127,7 @@ frame_capacity(cols, rows).min(SCREEN_INIT_OUT_CAP)
 }
 
 pub(crate) fn sc_caps_from_look(look: Look) -> Caps {
-Caps { color: look.depth, glyphs: look.glyphs, glyph_override: look.glyph_override, osc8: look.links, bce: look.bce, in_screen: look.block_truecolor, explicit_cursor_pos: look.explicit_cursor_pos, width_method: look.width_method, force_truecolor: look.force_truecolor, force_hyperlink: look.force_hyperlink, osc52: false, rep: false, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, mode_2027: MODE_2027_UNKNOWN, force_width: None, notify: NotifyProto::None }
+Caps { color: look.depth, glyphs: look.glyphs, glyph_override: look.glyph_override, osc8: look.links, bce: look.bce, in_screen: look.block_truecolor, explicit_cursor_pos: look.explicit_cursor_pos, width_method: look.width_method, force_truecolor: look.force_truecolor, force_hyperlink: look.force_hyperlink, osc52: false, rep: false, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, ver_patch: 0, from_xtversion: false, remote: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, mode_2027: MODE_2027_UNKNOWN, force_width: None, notify: NotifyProto::None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: Support::Unknown, image_protocol: ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: NotifyProto::None }
 }
 
 impl Screen {
@@ -148,9 +148,9 @@ Screen { dirty: true, grid, enc, look, caps: sc_caps_from_look(look), keys: deco
 
 impl Screen {
 /// Builds a `Screen` retaining full `Caps` (multiplexer, remote isolation, version, and width/color overrides).
-pub fn from_caps(caps: Caps, theme: heme_ui_tokens::Theme, cols: u16, rows: u16) -> Screen {
+pub fn from_caps(caps: &Caps, theme: heme_ui_tokens::Theme, cols: u16, rows: u16) -> Screen {
 let mut u = Screen::new(look_from_caps(caps, theme), cols, rows);
-u.caps = caps;
+u.caps = caps.clone();
 if caps.rep {
 u.enc.rep = true;
 }
@@ -567,6 +567,12 @@ Event::TermVersion { kind: _, major: _, minor: _, patch: _ } => {
 sc_sync_caps_in(u);
 let changed: bool = u.caps.apply_event(ev);
 sc_apply_caps(u, changed);
+},
+Event::KittyFlags(_) | Event::DeviceAttrs => {
+sc_sync_caps_in(u);
+if u.caps.apply_event(ev) {
+sc_apply_caps(u, true);
+}
 },
 Event::Background { light, rgb } => sc_ground(u, light, rgb),
 Event::Focus(gained) => {

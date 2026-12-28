@@ -8,7 +8,8 @@ import paths
 ROOT=paths.PINNED
 HERE=os.path.dirname(os.path.abspath(__file__))
 def safety(c):
-    """The reason of an `unsafe` stands above the statement, or else on the line in front of it: where clippy looks and rustfmt keeps it."""
+    """The reason of an `unsafe` stands above the statement, or else on the line in front of it: where clippy looks and rustfmt keeps it. A byte of 0 before a digit is written so that it is not taken for an octal number."""
+    c=re.sub(r'(?<!\\)((?:\\\\)*)\\0(?=[0-7])',r'\1\\x00',c)
     P=re.compile(r'[ ]*/\* (SAFETY: [^*\n]*?) \*/ unsafe\b');o=[]
     for l in c.split('\n'):
         if '/* SAFETY: ' in l:
@@ -80,6 +81,16 @@ def _parse1(a):
 def digest(f):
     import hashlib
     return hashlib.sha1(open(f,'rb').read()).hexdigest()[:12]
+def own_break(pre,b):
+    """Whether the text `b` of a loop with the label in `pre` has a `break` of that loop. Without one, what stands behind a `loop` cannot be reached."""
+    at=[];last=0;own=re.search(r"('\w+): $",pre)
+    for m in re.finditer(r'//[^\n]*|"(?:[^"\\]|\\.)*"|b?\'(?:[^\'\\]|\\.)\'|[{};]|\bbreak\b(?: (\'\w+))?',b):
+        t=m[0]
+        if t=='{': at.append(bool(re.search(r"(?:^|[\s:])(?:loop|while|for)\b(?!<)",b[last:m.start()])));last=m.end()
+        elif t=='}': at.pop();last=m.end()
+        elif t==';': last=m.end()
+        elif t.startswith('break') and (m[1]==own[1] if m[1] and own else not m[1] and not any(at)): return True
+    return False
 def cached(key,files,sig=False):
     """The syntax trees of `files`. Every copy of the converter shares them: a tree is named after the contents of
     the parser and of the source. `B2R_CACHE` moves the directory, `B2R_JOBS` sets the number of workers."""
@@ -745,6 +756,7 @@ class World:
         if t is None: return None
         k=t[0]
         if k=='path':
+            if t[1].startswith('std.') and t[1] in s.refrule: return s.norm(s.refrule[t[1]].ty)   # `std.rand.Bound`: a type may have the same last name
             n=s.tkey(t[1].split('.'))
             if '.' in n: return s.norm(s.alias[n]) if n in s.alias else ('path',n,[s.norm(a) for a in t[2]])
             if n=='buf' or isinstance(t,BufT): return BufT(('path','Vec',[s.norm(a) for a in t[2]]))
@@ -1309,6 +1321,8 @@ class Emit:
         o='';b2='order:'
         for j in sorted(go):
             c=cs[j];n=ns[j]
+            # Lending a variable does nothing, and what comes after it may need the variable: `f(mut v, v.reserve(8))`.
+            if re.fullmatch(r'&mut \w+',c) and c[5:] in {rn(m.v) for m in walk([ns[i] for i in go if i>j and isinstance(ns[i],N)]) if m.k=='name'}: continue
             if isinstance(n,R) or n is None or c.startswith('&mut ') and not s.pure(n):
                 # What is lent for changing stays where it is. Working out the place can only stop (an index), so that is
                 # checked here, unless nothing after it could stop or do anything first.
@@ -3229,7 +3243,7 @@ class Emit:
         if k=='let': return s.let(q)
         if k=='assign': return s.assign(q)
         if k=='while':
-            s.push();sv=s.inb;s.inb=[N('expr',e=N('blk',b=q.body,line=q.line))];tk=s.took;s.took=[];c=s.cond(q.c);s.inb=sv;own=''.join(s.took);s.took=tk;s.depth+=1;pre,(b,_)=s.inloop(lambda:s.block(q.body,UNIT));b=s.begun(b,own) if own else b;s.depth-=1;s.pop();return f'{pre}loop {{\nif !({c}) {{\nbreak;\n}}\n{b[1:]}' if not s.fc.const and still(q.c,q.body) else f'{pre}while {c} {b}'
+            s.push();sv=s.inb;s.inb=[N('expr',e=N('blk',b=q.body,line=q.line))];tk=s.took;s.took=[];c=s.cond(q.c);s.inb=sv;own=''.join(s.took);s.took=tk;s.depth+=1;pre,(b,_)=s.inloop(lambda:s.block(q.body,UNIT));b=s.begun(b,own) if own else b;s.depth-=1;s.pop();return f'{pre}loop {{\nif !({c}) {{\nbreak;\n}}\n{b[1:]}' if not s.fc.const and still(q.c,q.body) else f'{pre}loop {b}' if c=='true' and own_break(pre,b) else f'{pre}while {c} {b}'
         if k=='for' and q.els is not None: return s.forelse(q,UNIT).c
         if k=='for':
             s.push()

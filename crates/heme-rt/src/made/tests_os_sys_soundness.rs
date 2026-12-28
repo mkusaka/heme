@@ -602,6 +602,216 @@ fn epoll_adding_a_second_direction_preserves_one_shot_and_edge_triggered_modes()
 // std/os_sys_soundness_tests.blood
 #[test]
 #[cfg(test)]
+fn epoll_delivers_pipe_epollerr_and_epollhup_with_ev_eof_to_armed_filters() {
+    rt::testing::check(|| {
+        if !cfg!(target_os = "linux") {
+            return Ok(());
+        }
+        {
+            let ep = rt::raw::os::epoll_sys::epoll_create1(rt::os::EPOLL_CLOEXEC)?;
+            let end_1__ = 'defer_1: {
+                let changes = &mut rt::filled::<Kevent64>(rt::Kevent64::zero(), 0)[..];
+                let events = &mut rt::filled::<Kevent64>(rt::Kevent64::zero(), 2)[..];
+                let poll: Option<Timespec> = Some(Timespec { sec: 0, nsec: 0 });
+                // Full pipe, write-only, reader closed: EPOLLERR wakes EVFILT_WRITE only.
+                // Full pipe, write-only, reader closed: EPOLLERR wakes EVFILT_WRITE only.
+                for &mode in [0u16, rt::os::EV_ONESHOT].iter() {
+                    let mut ends = PipePair {
+                        read: -1,
+                        write: -1,
+                    };
+                    let _ = match rt::raw::sys::proc_sys::pipe(&mut ends) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    };
+                    let end_3__: rt::Flow<
+                        _,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_3: {
+                        rt::Flow::Value({
+                            let end_4__: rt::Flow<
+                                _,
+                                _,
+                                std::convert::Infallible,
+                                std::convert::Infallible,
+                            > = 'defer_4: {
+                                rt::Flow::Value({
+                                    match rt::os::fcntl_nonblocking(ends.write, true) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_4 rt::Flow::Return(Err(e.into())),
+                                    };
+                                    match rt::sys::fill_until_would_block(ends.write) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_4 rt::Flow::Return(Err(e.into())),
+                                    };
+                                    let add = rt::Kevent64::change(
+                                        ends.write as u64,
+                                        rt::os::EVFILT_WRITE,
+                                        rt::os::EV_ADD | mode,
+                                        21,
+                                    );
+                                    assert_eq!(rt::os::ep_apply(ep, add), 0);
+                                    assert_eq!(
+                                        match rt::os::epoll_wait_kevents(ep, changes, events, poll)
+                                        {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_4 rt::Flow::Return(Err(e.into())),
+                                        },
+                                        0
+                                    );
+                                    rt::sys::close_raw(ends.read);
+                                    ends.read = -1;
+                                    assert_eq!(
+                                        match rt::os::epoll_wait_kevents(ep, changes, events, poll)
+                                        {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_4 rt::Flow::Return(Err(e.into())),
+                                        },
+                                        1
+                                    );
+                                    rt::sys::assert_kevent_eof(
+                                        events[0],
+                                        ends.write,
+                                        rt::os::EVFILT_WRITE,
+                                        21,
+                                    );
+                                    if mode == rt::os::EV_ONESHOT {
+                                        assert_eq!(
+                                            match rt::os::epoll_wait_kevents(
+                                                ep, changes, events, poll
+                                            ) {
+                                                Ok(v) => v,
+                                                Err(e) =>
+                                                    break 'defer_4 rt::Flow::Return(Err(e.into())),
+                                            },
+                                            0
+                                        );
+                                    }
+                                })
+                            };
+                            rt::sys::close_raw(ends.write);
+                            match end_4__ {
+                                rt::Flow::Value(()) => {}
+                                rt::Flow::Return(v) => break 'defer_3 rt::Flow::Return(v),
+                            }
+                        })
+                    };
+                    rt::sys::close_raw(ends.read);
+                    match end_3__ {
+                        rt::Flow::Value(()) => {}
+                        rt::Flow::Return(v) => break 'defer_1 v,
+                    }
+                }
+                // Empty pipe, read-only, writer closed: EPOLLHUP wakes EVFILT_READ only.
+                // Empty pipe, read-only, writer closed: EPOLLHUP wakes EVFILT_READ only.
+                let mut rd = PipePair {
+                    read: -1,
+                    write: -1,
+                };
+                let _ = match rt::raw::sys::proc_sys::pipe(&mut rd) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                let end_5__ = {
+                    let end_6__ = 'defer_6: {
+                        let add_rd = rt::Kevent64::change(
+                            rd.read as u64,
+                            rt::os::EVFILT_READ,
+                            rt::os::EV_ADD,
+                            22,
+                        );
+                        assert_eq!(rt::os::ep_apply(ep, add_rd), 0);
+                        rt::sys::close_raw(rd.write);
+                        rd.write = -1;
+                        assert_eq!(
+                            match rt::os::epoll_wait_kevents(ep, changes, events, poll) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_6 Err(e.into()),
+                            },
+                            1
+                        );
+                        rt::sys::assert_kevent_eof(events[0], rd.read, rt::os::EVFILT_READ, 22);
+                        rt::sys::close_raw(rd.read);
+                        rd.read = -1;
+                        // Direct ep_tag + ep_ctl leaves interest bits 62..=63 zero and wakes both filters.
+                        // Direct ep_tag + ep_ctl leaves interest bits 62..=63 zero and wakes both filters.
+                        let mut raw = PipePair {
+                            read: -1,
+                            write: -1,
+                        };
+                        let _ = match rt::raw::sys::proc_sys::pipe(&mut raw) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_6 Err(e.into()),
+                        };
+                        let end_7__ = {
+                            let end_8__ = 'defer_8: {
+                                match rt::os::fcntl_nonblocking(raw.write, true) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_8 Err(e.into()),
+                                };
+                                match rt::sys::fill_until_would_block(raw.write) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_8 Err(e.into()),
+                                };
+                                let Some(tag) = rt::os::ep_tag(raw.write, 23) else {
+                                    assert!(false);
+                                    break 'defer_8 Ok(());
+                                };
+                                assert_eq!((tag >> 62), 0);
+                                let entry =
+                                    rt::os::ep_entry_for(rt::os::host_cpu(), rt::os::EPOLLOUT, tag);
+                                assert_eq!(
+                                    rt::os::ep_ctl(ep, rt::os::EPOLL_CTL_ADD, raw.write, entry),
+                                    0
+                                );
+                                rt::sys::close_raw(raw.read);
+                                raw.read = -1;
+                                assert_eq!(
+                                    match rt::os::epoll_wait_kevents(ep, changes, events, poll) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_8 Err(e.into()),
+                                    },
+                                    2
+                                );
+                                rt::sys::assert_kevent_eof(
+                                    events[0],
+                                    raw.write,
+                                    rt::os::EVFILT_READ,
+                                    23,
+                                );
+                                rt::sys::assert_kevent_eof(
+                                    events[1],
+                                    raw.write,
+                                    rt::os::EVFILT_WRITE,
+                                    23,
+                                );
+                                Ok(())
+                            };
+                            rt::sys::close_raw(raw.write);
+                            end_8__
+                        };
+                        rt::sys::close_raw(raw.read);
+                        end_7__
+                    };
+                    rt::sys::close_raw(rd.write);
+                    end_6__
+                };
+                rt::sys::close_raw(rd.read);
+                end_5__
+            };
+            rt::sys::close_raw(ep);
+            end_1__
+        }
+    });
+}
+
+// std/os_sys_soundness_tests.blood
+#[test]
+#[cfg(test)]
 fn interrupted_sleep_requests_the_remaining_interval_and_rounds_the_final_microsecond_up() {
     rt::testing::check(|| {
         let ns: u64 = 400_000_001;

@@ -1737,7 +1737,7 @@ pub enum UnlinkPolicy {
 
 pub fn unlink_denied(err: &IoError) -> bool {
     match err.kind {
-        IoKind::Denied => true,
+        IoKind::Denied | IoKind::NotPermitted => true,
         IoKind::Other(code) => code == libc::EROFS,
         _ => false,
     }

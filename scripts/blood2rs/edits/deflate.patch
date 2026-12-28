@@ -9,7 +9,7 @@
          let check_base: u64 = if has_short { se_base } else { le_base };
 --- a/tests/deflate.rs
 +++ b/tests/deflate.rs
-@@ -4563,9 +4563,9 @@
+@@ -4567,9 +4567,9 @@
                  inflate_opts_err(
                      Frame::Raw,
 -                    if r.trail > 0 {
@@ -23,21 +23,21 @@
 +                    }[..],
                      Options {
                          max_out: 2_048,
-@@ -6024,5 +6024,5 @@
+@@ -6028,5 +6028,5 @@
                  Str::lit("corrupt"),
                  Frame::Raw,
 -                b_cor,
 +                &b_cor[..],
                  Options {
                      max_out: 1_024,
-@@ -6035,5 +6035,5 @@
+@@ -6039,5 +6039,5 @@
                  Str::lit("mal"),
                  Frame::Raw,
 -                b_mal,
 +                &b_mal[..],
                  Options::default(),
                  Error::Malformed,
-@@ -8703,7 +8703,7 @@
+@@ -8660,7 +8660,7 @@
          );
          for &(wsv, wa, wo, wm) in [
 -            (ws_exact, 33_200u64, 16_705u64, 1u64),

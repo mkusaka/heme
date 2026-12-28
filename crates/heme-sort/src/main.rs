@@ -267,14 +267,15 @@ None => false,
 };
 if !opts.merge {
 let total = io_total_input_size(&opts.files);
-let limits = ext_limits(opts, eng_effective_workers(opts));
+if total > 0 {
+let limits = ext_limits(opts);
 if opts.files.len() == 1 && total >= MAIN_MMAP_MIN && !overlaps {
 if main_mapped(opts, limits)? {
 return Ok(0);
 }
 }
-if total > 0 && total <= limits.work {
-if total <= limits.work / (limits.per_line + 1) && (opts.files.len() as u64) <= limits.work - total {
+let fits_lines = total <= limits.work / (limits.per_line + 1);
+if total <= limits.work && fits_lines && (opts.files.len() as u64) <= limits.work - total {
 main_memory(opts, total)?;
 return Ok(0);
 }
@@ -337,8 +338,9 @@ Some(m) => {
 let map: ReadMap = m;
 let end_8__ = 'defer_8: {
 let data = rt::ReadMap::view_of(&map);
-if data.len() as u64 > limits.work - limits.per_line {
-let end = rdx_find_byte_par(data, limits.delim, limits.workers);
+if data.len() as u64 > limits.work.saturating_sub(limits.per_line) {
+let workers = ext_run_workers(opts, limits, data.len() as u64);
+let end = rdx_find_byte_par(data, limits.delim, workers);
 if end < data.len() as u64 - 1 {
 if opts.buffer_size != 0 || data.len() as u64 > u32::MAX as u64 {
 break 'defer_8 Ok(false);
@@ -358,7 +360,7 @@ match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
 break 'defer_8 Ok(true);
 }
 let rows = (limits.work - data.len() as u64) / limits.per_line;
-match rdx_sort_bounded(data, opts, eng_effective_workers(opts), rows) {
+match rdx_sort_bounded(data, opts, eng_sort_workers(opts, data.len() as u64), rows) {
 Some(run) => {
 match main_emit(opts, data, &run) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
 Ok(true)
@@ -412,7 +414,7 @@ Ok(true)
 /// Indexes `data`'s records across the run's workers, sorts them in place, and writes them through
 /// the run's output.
 pub(crate) fn main_sort_emit(opts: &Options, data: &[u8]) -> Result<(), SortFault> {
-let run = rdx_sort(data, opts, eng_effective_workers(opts));
+let run = rdx_sort(data, opts, eng_sort_workers(opts, data.len() as u64));
 main_emit(opts, data, &run)
 }
 

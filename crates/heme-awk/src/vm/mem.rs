@@ -2,7 +2,7 @@
 use crate::*;
 
 #[inline(never)]
-pub(crate) fn vm_op_ldl(vm: &mut Vm, d_abs: u64, abs: u64) -> bool {
+pub(crate) fn vm_op_ldl(vm: &mut Vm, d_abs: u64, abs: u64, flags: u8) -> bool {
 match vm.local_slots[abs as usize] {
 LocalSlot::OwnedArr(..) | LocalSlot::AliasArr(..) => vm_fail_msg_bool(vm, "attempt to use array in a scalar context"),
 LocalSlot::Uninit => {
@@ -11,7 +11,11 @@ vm_set_vreg(vm, d_abs, Val::uninit());
 true
 },
 LocalSlot::Scalar => {
-let v: Val = { let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) };
+let v = if (flags & LOAD_TAKE) != 0 {
+move_slot(&mut vm.local_vals[abs as usize])
+} else {
+{ let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) }
+};
 vm_set_vreg(vm, d_abs, v);
 true
 },
@@ -20,7 +24,11 @@ if vm_local_root_is_arr(vm, root) {
 return vm_fail_msg_bool(vm, "attempt to use array in a scalar context");
 }
 vm.local_slots[abs as usize] = LocalSlot::Scalar;
-let v: Val = { let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) };
+let v = if (flags & LOAD_TAKE) != 0 {
+move_slot(&mut vm.local_vals[abs as usize])
+} else {
+{ let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) }
+};
 vm_set_vreg(vm, d_abs, v);
 true
 },

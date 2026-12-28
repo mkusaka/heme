@@ -377,8 +377,9 @@ pub(crate) fn push_raw_value(
     hit_raw_values(s, hits, cmd, arg, parts, shown, arg_no, early_ok)
 }
 
-/// Records a negation of `arg`: `"false"` for a bare flag, a reset of the field to its declared
-/// initializer for a value-taking option (`--no-encoding`).
+/// Records a negation of `arg`: a reset with `.None` text for a value-taking option, a reset with
+/// `"false"` text for a count flag (clearing prior hits and keeping it distinct from a positive
+/// `.None` hit via public `Hit` fields), or `"false"` for a boolean flag.
 pub(crate) fn push_negation(
     s: &Spec,
     hits: &mut Vec<Hit>,
@@ -388,10 +389,12 @@ pub(crate) fn push_negation(
     arg_no: u64,
     early_ok: bool,
 ) -> Result<(), Usage> {
-    if takes_value(s.args[arg as usize].kind) {
+    let a = &s.args[arg as usize];
+    let text = negation_text(a);
+    if arg_negates_as_reset(a) {
         hits.push(Hit {
             arg: at_arg(arg),
-            text: None,
+            text,
             shown: rt::owned(&shown),
             reset: true,
             arg_no,
@@ -402,16 +405,7 @@ pub(crate) fn push_negation(
         });
         Ok(())
     } else {
-        hit(
-            s,
-            hits,
-            cmd,
-            arg,
-            &Some(Str::lit("false")),
-            shown,
-            arg_no,
-            early_ok,
-        )
+        hit(s, hits, cmd, arg, &text, shown, arg_no, early_ok)
     }
 }
 

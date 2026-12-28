@@ -673,6 +673,87 @@ pub(crate) fn perf_self_fd_release(count: u32) {
     }
 }
 
+// ---- std/rt/futex.blood: the budget of a timed wait whose clock may stand still ----
+
+const WAIT_FALLBACK_INIT_NS: u64 = 100_000;
+/// How often in a row a wait may come back at once with no progress of the clock before it owes a nap.
+const WAIT_STALLED_RETRY_LIMIT: u32 = 64;
+
+/// Starts a budget. `min_last_now` is a floor for the first reading, so that a clock that catches up does not
+/// charge the inner wait as well. `u64::MAX`, or a clock that cannot be read, leaves only the sleeps to charge.
+pub(crate) fn wait_budget_start(timeout_ns: u64, now: u64, min_last_now: u64) -> crate::WaitBudget {
+    let last_now = if now == 0 && min_last_now == 0 {
+        u64::MAX
+    } else {
+        now.max(min_last_now)
+    };
+    crate::WaitBudget {
+        rem: timeout_ns,
+        last_now,
+        stalled_retries: 0,
+    }
+}
+/// Charges one step that ended at `now`: the time that passed, or `slept_ns` if the clock did not move forward.
+pub(crate) fn wait_budget_charge(
+    b: crate::WaitBudget,
+    now: u64,
+    slept_ns: u64,
+) -> crate::WaitBudget {
+    if now > b.last_now {
+        return crate::WaitBudget {
+            rem: b.rem.saturating_sub(now - b.last_now),
+            last_now: now,
+            stalled_retries: 0,
+        };
+    }
+    let charge = slept_ns.min(b.rem);
+    let stalled_retries = if charge != 0 {
+        0
+    } else {
+        (b.stalled_retries + 1).min(WAIT_STALLED_RETRY_LIMIT)
+    };
+    crate::WaitBudget {
+        rem: b.rem - charge,
+        last_now: b.last_now.saturating_add(charge),
+        stalled_retries,
+    }
+}
+/// The nap that is owed before the next wait, or 0.
+pub(crate) fn wait_stalled_nap_ns(b: crate::WaitBudget) -> u64 {
+    if b.stalled_retries < WAIT_STALLED_RETRY_LIMIT {
+        0
+    } else {
+        b.rem.min(WAIT_FALLBACK_INIT_NS)
+    }
+}
+/// The address of an atomic word, for the waits that take one.
+pub(crate) fn atomic_addr(word: &crate::Atomic<u32>) -> u64 {
+    std::ptr::from_ref(word).expose_provenance() as u64
+}
+/// `std.rt.park_u32_timeout`. Only the nap of `poll_budget_step` calls it, with a word that nobody else has: no wake
+/// can come, so it is a sleep for `timeout_ns`. The caller charges the nap itself.
+pub(crate) fn park_u32_timeout(addr: u64, expected: u32, timeout_ns: u64, _min_last_now: u64) {
+    if te::atomic_load_at::<u32>(addr, Ordering::Acquire) == expected {
+        std::thread::sleep(std::time::Duration::from_nanos(timeout_ns));
+    }
+}
+
+// ---- the console of Windows, on other systems ----
+
+pub(crate) fn term_win_exit_arm(_: u64, _: u64, _: u32, _: u32, _: u32, _: u32) -> i32 {
+    1
+}
+pub(crate) fn term_win_exit_disarm() -> i32 {
+    0
+}
+pub(crate) fn term_win_exit_set_undo(_: &[u8]) -> i32 {
+    3
+}
+#[cfg(test)]
+pub(crate) fn win_tty_winsize(fd: i32) -> Result<crate::Winsize, crate::Errno> {
+    te::win_tty_winsize(fd)
+}
+
 #[cfg(test)]
 mod kept_tests {
     use super::*;

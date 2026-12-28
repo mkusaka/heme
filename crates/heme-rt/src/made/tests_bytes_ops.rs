@@ -870,3 +870,189 @@ fn count_byte_and_rfind_byte_cover_const_eval_simd_tails_u8_wrap_edges_and_borro
         Ok(())
     });
 }
+
+// std/bytes/ops_tests.blood
+#[test]
+#[cfg(test)]
+fn find_covers_equal_length_flips_and_short_to_simd_start_boundaries() {
+    rt::testing::check(|| {
+        assert!((*rt::bytes_ops_tests::FIND_SHORT_EQ_CONST_OK));
+        let lens: Vec<u64> = vec![1, 2, 3, 4, 8, 9, 15, 16, 17, 31, 32, 64, 256];
+        let starts_list: Vec<u64> = vec![2, 15, 16, 31, 32];
+        for &m in lens.iter() {
+            let mut ndl: Vec<u8> = vec![0; m as usize];
+            for k in 0u64..m {
+                ndl[k as usize] = (0x41 + ((k * 7 + 3) % 26)) as u8;
+            }
+            let pad: u64 = m + 1;
+            let mut eqb: Vec<u8> = vec![0x78; (pad + m + pad) as usize];
+            for k in 0u64..m {
+                eqb[(pad - m + k) as usize] = ndl[k as usize];
+                eqb[(pad + k) as usize] = ndl[k as usize];
+                eqb[(pad + m + k) as usize] = ndl[k as usize];
+            }
+            assert_eq!(rt::bytes::find(&eqb, pad, pad + m, &ndl), pad);
+            for k in 0u64..m {
+                let orig: u8 = eqb[(pad + k) as usize];
+                eqb[(pad + k) as usize] = orig ^ 0x01;
+                assert_eq!(rt::bytes::find(&eqb, pad, pad + m, &ndl), pad + m);
+                eqb[(pad + k) as usize] = orig;
+            }
+            for &st in starts_list.iter() {
+                let n: u64 = m + st - 1;
+                let from: u64 = pad;
+                let to: u64 = pad + n;
+                let mut buf: Vec<u8> = vec![0x78; (pad + n + pad) as usize];
+                for k in 0u64..m {
+                    buf[(from - m + k) as usize] = ndl[k as usize];
+                    buf[(to + k) as usize] = ndl[k as usize];
+                }
+                assert_eq!(rt::bytes::find(&buf, from, to, &ndl), to);
+                for &off in [0u64, st / 2, st - 1].iter() {
+                    for k in 0u64..m {
+                        buf[(from + off + k) as usize] = ndl[k as usize];
+                    }
+                    assert_eq!(rt::bytes::find(&buf, from, to, &ndl), from + off);
+                    for k in 0u64..m {
+                        buf[(from + off + k) as usize] = 0x78;
+                    }
+                }
+            }
+            if m >= 3 {
+                let mut rep_ndl: Vec<u8> = vec![0x61; m as usize];
+                rep_ndl[(m / 2) as usize] = 0x62;
+                for &st in [2u64, 31u64, 32u64].iter() {
+                    let n: u64 = m + st - 1;
+                    let mut hay: Vec<u8> = vec![0x61; (n + 2) as usize];
+                    assert_eq!(rt::bytes::find(&hay, 1, 1 + n, &rep_ndl), 1 + n);
+                    hay[(1 + (st - 1) + m / 2) as usize] = 0x62;
+                    assert_eq!(rt::bytes::find(&hay, 1, 1 + n, &rep_ndl), st);
+                }
+            }
+        }
+        assert!("ab\0cd\0ef".contains("ab\0cd\0ef"));
+        assert!(!"ab\0cd\0ef".contains("ab\0cd\0eg"));
+        let u: Str = Str::lit("a\u{00e9}b\u{20ac}c\u{1f600}d");
+        assert!(rt::text::find_sub_in(&u, 2, 5, "b") == Some(3));
+        assert!(matches!(rt::text::find_sub_in(&u, 2, 4, "xb"), None));
+        Ok(())
+    });
+}
+
+// std/bytes/ops_tests.blood
+#[test]
+#[cfg(test)]
+fn find_two_way_matches_naive_search_across_periodic_fibonacci_and_random_inputs() {
+    rt::testing::check(|| {
+        let cases: Vec<(Str, Str)> = vec![
+            (Str::new(), Str::new()),
+            (Str::lit("a"), Str::new()),
+            (Str::new(), Str::lit("a")),
+            (Str::lit("a"), Str::lit("a")),
+            (Str::lit("a"), Str::lit("b")),
+            (Str::lit("aaab"), Str::lit("aab")),
+            (Str::lit("bbaa"), Str::lit("baa")),
+            (Str::lit("xxcabcab"), Str::lit("abcab")),
+            (Str::lit("xbababab"), Str::lit("ababab")),
+            (Str::lit("abaababaabaab"), Str::lit("abaabaab")),
+            (Str::lit("abaababaabaab"), Str::lit("baabab")),
+            (Str::lit("aaaaabaaaa"), Str::lit("aaabaa")),
+            (Str::lit("aabaabaab"), Str::lit("aabaab")),
+        ];
+        for (h, nd) in cases.iter() {
+            assert_eq!(
+                rt::find_two_way(h.as_bytes(), nd.as_bytes()),
+                rt::naive_find_bytes(h.as_bytes(), nd.as_bytes())
+            );
+        }
+        let mut rng: Rng = rt::rand::seeded(0x9e37_79b9_7f4a_7c15);
+        for &alpha in [2u64, 3u64].iter() {
+            for _ in 0u64..200 {
+                let n: u64 = rng.below(48);
+                let m: u64 = rng.below(20) + 1;
+                let mut h: Vec<u8> = vec![0; n as usize];
+                let mut nd: Vec<u8> = vec![0; m as usize];
+                for i in 0u64..n {
+                    h[i as usize] = (0x61 + rng.below(alpha)) as u8;
+                }
+                for i in 0u64..m {
+                    nd[i as usize] = (0x61 + rng.below(alpha)) as u8;
+                }
+                let hv = &h[..];
+                let nv = &nd[..];
+                assert_eq!(rt::find_two_way(hv, nv), rt::naive_find_bytes(hv, nv));
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/bytes/ops_tests.blood
+#[test]
+#[cfg(test)]
+fn find_falls_back_to_zero_alloc_two_way_on_periodic_needles() {
+    rt::testing::check(|| {
+        let m: u64 = 4096;
+        let n: u64 = 200_000;
+        let mut hay: Vec<u8> = rt::make_ab(n);
+        let mut nd: Vec<u8> = rt::make_ab(m);
+        nd[(m - 9) as usize] = 0x61;
+        assert_eq!(rt::budget_find_periodic(&hay, &nd), n);
+        for &pos in [0u64, 38u64, 40u64, 100_000u64, n - m].iter() {
+            hay[(pos + m - 9) as usize] = 0x61;
+            assert_eq!(rt::budget_find_periodic(&hay, &nd), pos);
+            hay[(pos + m - 9) as usize] = 0x62;
+        }
+        // Single-byte periodic needle against ("a"*4095 + "b") blocks, miss then hit at end.
+        // Single-byte periodic needle against ("a"*4095 + "b") blocks, miss then hit at end.
+        let mut ah: Vec<u8> = vec![0x61; (m * 10) as usize];
+        let an: Vec<u8> = vec![0x61; m as usize];
+        for k in 0u64..10 {
+            ah[(k * m + m - 1) as usize] = 0x62;
+        }
+        assert_eq!(rt::budget_find_periodic(&ah, &an), m * 10);
+        ah[(m * 10 - 1) as usize] = 0x61;
+        assert_eq!(rt::budget_find_periodic(&ah, &an), m * 9);
+        // 32-byte SIMD tail (match 44, 16th reject at 30) and scalar tail (match 40, 16th at 38).
+        // 32-byte SIMD tail (match 44, 16th reject at 30) and scalar tail (match 40, 16th at 38).
+        let mut sh: Vec<u8> = rt::make_ab(71);
+        let mut snd: Vec<u8> = rt::make_ab(24);
+        snd[11] = 0x61;
+        sh[55] = 0x61;
+        assert_eq!(rt::budget_find_periodic(&sh, &snd), 44);
+        sh[55] = 0x62;
+        sh[51] = 0x61;
+        let hs: Str = rt::bytes_into_str(sh)?;
+        let ns: Str = rt::bytes_into_str(snd)?;
+        assert_eq!(rt::text::find(&hs, &ns)?, 40);
+        assert!(rt::text::contains(&hs, &ns) && rt::text::find_sub_in(&hs, 0, 71, &ns) == Some(40));
+        assert!(matches!(rt::text::find_sub_in(&hs, 0, 60, &ns), None));
+        // Amortized gate: sparse and back-to-back non-overlapping near-misses stay on SIMD.
+        // Amortized gate: sparse and back-to-back non-overlapping near-misses stay on SIMD.
+        assert!(!rt::should_use_two_way(15, 4096, 14));
+        assert!(!rt::should_use_two_way(16, 35, 15 * 36));
+        assert!(!rt::should_use_two_way(100, 35, 100 * 50 * 40));
+        assert!(rt::should_use_two_way(16, 17, 30));
+        assert!(rt::should_use_two_way(16, 4096, 30));
+        let mut log_b: Bytes = Bytes::with_capacity(2000);
+        for _ in 0u64..20 {
+            rt::push_bytes(
+                &mut log_b,
+                "GET /api/v1/users/seat HTTP/1.1 200\n".as_bytes(),
+            );
+        }
+        let target: &[u8] = b"GET /api/v1/users/seen HTTP/1.1 200";
+        let hit_at: u64 = log_b.len() as u64;
+        rt::push_bytes(
+            &mut log_b,
+            "GET /api/v1/users/seen HTTP/1.1 200\n".as_bytes(),
+        );
+        let log_v: Vec<u8> = log_b;
+        assert_eq!(
+            rt::budget_find_periodic(&(&log_v)[..hit_at as usize], target),
+            hit_at
+        );
+        assert_eq!(rt::budget_find_periodic(&log_v, target), hit_at);
+        Ok(())
+    });
+}

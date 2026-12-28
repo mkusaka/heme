@@ -49,7 +49,7 @@ impl Poll for Live {
     }
     /// A blocking wait inside a task scope also ends, early and like `EINTR` with whatever is
     /// ready (often nothing), once that scope or an enclosing one is cancelled, and in a scope
-    /// already cancelled it blocks at most 20 ms: see [[system_wait_cancellable]].
+    /// already cancelled it blocks at most 20 ms: see [[system_wait_rescued]].
     fn wait(
         &self,
         p: &mut Poller,

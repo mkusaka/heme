@@ -669,6 +669,49 @@ pub(crate) fn restore_path(
     }
 }
 
+/// Effective nesting depth added by `steps`: every slice splices into its parent array via
+/// [[splice_array]] instead of adding a container level.
+pub(crate) fn effective_path_depth(steps: &[PathStep]) -> u64 {
+    let mut depth: u64 = 0;
+    for i in 0..steps.len() as u64 {
+        match steps[i as usize] {
+            PathStep::Range { .. } => {}
+            PathStep::Key(_) | PathStep::Idx { .. } | PathStep::NaN | PathStep::Raw(_) => {
+                depth += 1;
+            }
+        }
+    }
+    depth
+}
+
+/// Applies `value` along `steps` after the caller has guarded `value` against
+/// `MAX_TREE_DEPTH - effective_path_depth(steps)`; `take_path` checks `steps.len()`.
+pub(crate) fn edit_path_guarded(
+    base: Value,
+    steps: &[PathStep],
+    value: Option<Value>,
+) -> Result<Value, Fault> {
+    let mut frames = Vec::new();
+    let end_14__ = 'defer_14: {
+        let mode = if matches!(value, None) {
+            LeafEdit::Remove
+        } else {
+            LeafEdit::Replace
+        };
+        let old_leaf = match take_path(base, steps, &mut frames, mode) {
+            Ok(v) => v,
+            Err(err) => {
+                drop_opt_value_iter(value);
+                break 'defer_14 Err(err);
+            }
+        };
+        drop_value_iter(old_leaf);
+        restore_path(steps, &mut frames, value)
+    };
+    drop_write_frames_iter(&mut frames);
+    end_14__
+}
+
 pub(crate) fn edit_path(
     base: Value,
     steps: &[PathStep],
@@ -681,12 +724,7 @@ pub(crate) fn edit_path(
     }
     let checked: Option<Value> = match value {
         Some(v) => {
-            let eff_steps =
-                if !steps.is_empty() && matches!(steps[steps.len() - 1], PathStep::Range { .. }) {
-                    steps.len() as u64 - 1
-                } else {
-                    steps.len() as u64
-                };
+            let eff_steps = effective_path_depth(steps);
             let lim = MAX_TREE_DEPTH - eff_steps;
             let over = if lim < FAST_WALK_DEPTH {
                 has_depth_at_least(&v, lim + 1)
@@ -713,22 +751,7 @@ pub(crate) fn edit_path(
         }
         None => None,
     };
-    let mut frames = Vec::new();
-    let end_13__ = 'defer_13: {
-        let mode = if matches!(checked, None) {
-            LeafEdit::Remove
-        } else {
-            LeafEdit::Replace
-        };
-        let old_leaf = match take_path(base, steps, &mut frames, mode) {
-            Ok(v) => v,
-            Err(e) => break 'defer_13 Err(e),
-        };
-        drop_value_iter(old_leaf);
-        restore_path(steps, &mut frames, checked)
-    };
-    drop_write_frames_iter(&mut frames);
-    end_13__
+    edit_path_guarded(base, steps, checked)
 }
 
 pub(crate) fn path_set(v: Value, steps: &[PathStep], at: u64, x: Value) -> Result<Value, Fault> {
@@ -910,18 +933,18 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
         frames: Vec::new(),
         leaves: Vec::new(),
     }];
-    let end_18__ = 'defer_18: {
+    let end_19__ = 'defer_19: {
         while !levels.is_empty() {
             let mut level = levels.pop().expect("pop of an empty buffer");
             let at = level.at;
             let first = level.next;
             if first == level.end {
-                let end_20__: rt::Flow<
+                let end_21__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     rt::Jump,
-                > = 'defer_20: {
+                > = 'defer_21: {
                     node = match remove_keys(
                         std::mem::replace(&mut node, Value::Null),
                         &ordered,
@@ -929,7 +952,7 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
                         at,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_21 rt::Flow::Return(Err(e)),
                     };
                     if !levels.is_empty() {
                         let from = levels[levels.len() - 1].at;
@@ -939,14 +962,14 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
                             Some(std::mem::replace(&mut node, Value::Null)),
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_21 rt::Flow::Return(Err(e)),
                         };
                     }
-                    break 'defer_20 rt::Flow::Loop(rt::Jump::Continue);
+                    break 'defer_21 rt::Flow::Loop(rt::Jump::Continue);
                 };
                 drop_write_frames_iter(&mut level.frames);
-                match end_20__ {
-                    rt::Flow::Return(v) => break 'defer_18 v,
+                match end_21__ {
+                    rt::Flow::Return(v) => break 'defer_19 v,
                     rt::Flow::Loop(rt::Jump::Break) => unreachable!(),
                     rt::Flow::Loop(rt::Jump::Continue) => continue,
                 }
@@ -973,13 +996,13 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
             if next == first + 1 {
                 node = match path_del(node, steps, at) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_18 Err(e),
+                    Err(e) => break 'defer_19 Err(e),
                 };
                 continue;
             }
             let below = shared_steps(&ordered[first as usize], &ordered[(next - 1) as usize]);
             let mut frames = Vec::new();
-            let end_22__: rt::Flow<_, _, std::convert::Infallible, rt::Jump> = 'defer_22: {
+            let end_23__: rt::Flow<_, _, std::convert::Infallible, rt::Jump> = 'defer_23: {
                 rt::Flow::Value({
                     node = match take_path(
                         std::mem::replace(&mut node, Value::Null),
@@ -988,7 +1011,7 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
                         LeafEdit::Descend,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_22 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_23 rt::Flow::Return(Err(e)),
                     };
                     if matches!(node, Value::Null) {
                         // Nothing to delete below a null: put it back, or leave a missing key missing.
@@ -998,9 +1021,9 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
                             None,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_22 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_23 rt::Flow::Return(Err(e)),
                         };
-                        break 'defer_22 rt::Flow::Loop(rt::Jump::Continue);
+                        break 'defer_23 rt::Flow::Loop(rt::Jump::Continue);
                     }
                     levels.push_grown(DeletionLevel {
                         at: below,
@@ -1012,9 +1035,9 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
                 })
             };
             drop_write_frames_iter(&mut frames);
-            match end_22__ {
+            match end_23__ {
                 rt::Flow::Value(()) => {}
-                rt::Flow::Return(v) => break 'defer_18 v,
+                rt::Flow::Return(v) => break 'defer_19 v,
                 rt::Flow::Loop(rt::Jump::Break) => unreachable!(),
                 rt::Flow::Loop(rt::Jump::Continue) => continue,
             }
@@ -1025,7 +1048,7 @@ pub(crate) fn delete_paths(base: Value, paths: Vec<Path>) -> Result<Value, Fault
         let mut level = levels.pop().expect("pop of an empty buffer");
         drop_write_frames_iter(&mut level.frames);
     }
-    end_18__
+    end_19__
 }
 
 /// Deletes the keys `ordered[leaves[..]].steps[at]` from `owner`, all resolved before any goes.

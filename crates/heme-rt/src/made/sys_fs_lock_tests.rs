@@ -72,21 +72,3 @@ pub(crate) fn lock_error(path: &str) -> Option<IoError> {
         Err(error) => Some(error),
     }
 }
-
-// std/sys/fs/lock_tests.blood
-#[cfg(test)]
-#[cfg(test)]
-pub(crate) fn nonblocking_lock_error(path: &str) -> Option<IoError> {
-    match 'try_1: {
-        if let Some(guard) = match rt::sys::fs::try_lock_path(path, Kind::Exclusive) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        } {
-            guard.release();
-        }
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(error) => Some(error),
-    }
-}

@@ -1,7 +1,7 @@
 # hjq
 
 Port of `bjq` (`apps/bjq`, which uses `pkg/regex` and `std/cli`) at the pinned commit, translated by `blood2rs`. The reference is
-Blood v0.0.23, which itself targets jq 1.8. Only `Cargo.toml`, the head of `src/root.rs`, and `src/bin.rs` are written by hand,
+Blood v0.0.25, which itself targets jq 1.8. Only `Cargo.toml`, the head of `src/root.rs`, and `src/bin.rs` are written by hand,
 and the places under "Hand edits". Each file of Blood is the Rust file of the same name: `eval/owned.blood` is `src/eval/owned.rs`, and `cli_tests.blood`
 is `src/tests/cli.rs`. `src/expanded` holds what Blood's `@cli.Command` and `@Name` write.
 
@@ -72,21 +72,24 @@ instructions of `bjq`, with it 23 did, before the changes to the translator.
 
 | Upstream | Rust (`src/tests`) | Tests |
 | --- | --- | --- |
-| `builtins_tests.blood` | `builtins.rs` | 26 |
+| `builtins_tests.blood` | `builtins.rs` | 27 |
 | `cli_path_fidelity_tests.blood` | `cli_path_fidelity.rs` | 1 |
 | `cli_tests.blood` | `cli.rs` | 30 |
-| `engine_tests.blood` | `engine.rs` | 45 |
+| `engine_tests.blood` | `engine.rs` | 48 |
 | `execution_tests.blood` | `execution.rs` | 24 |
-| `fast_array_whole_tests.blood` | `fast_array_whole.rs` | 5 |
+| `fast_array_whole_tests.blood` | `fast_array_whole.rs` | 6 |
 | `language_tests.blood` | `language.rs` | 46 |
 | `path_generator_tests.blood` | `path_generator.rs` | 8 |
-| `path_tests.blood` | `path.rs` | 14 |
+| `path_tests.blood` | `path.rs` | 17 |
 | `perf_mode_b_tests.blood` | `perf_mode_b.rs` | 11 |
 | `read_origin_tests.blood` | `read_origin.rs` | 12 |
 | `stdlib_tests.blood` | `stdlib.rs` | 24 |
 | `test_support_tests.blood` | `test_support.rs` | helpers |
+| `scalar_eval_tests.blood` | `scalar_eval.rs` | 1 |
+| `projection_owned_modules_tests.blood` | `projection_owned_modules.rs` | 8 |
+| `add_fold_tests.blood` | `add_fold.rs` | 3 |
 
-246 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test. Both limits of `@budget` (allocations and steps) are checked. No test has a seed.
+266 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test. Both limits of `@budget` (allocations and steps) are checked. No test has a seed.
 
 ## Checks
 

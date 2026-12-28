@@ -585,150 +585,6 @@ pub fn push_str_bytes_with(out: &mut Bytes, bytes: &[u8], options: PutStrOptions
     rt::push_byte(out, b'"');
 }
 
-// std/json.blood
-/// The rest of a wrapped variant that holds nothing, `{"Name":` already read: an object whose
-/// members are all skipped, then the `}` closing the wrapper. `depth` is the enum's own reading
-/// depth and `name` the enum's name, which a missing `{` reports. Every derived enum shares this
-/// one reader instead of spelling a scan for each such variant; its errors are the ones that
-/// scan gave.
-pub fn skip_unit_variant(bytes: &[u8], at: &mut u64, depth: u64, name: &str) -> Result<(), Bad> {
-    let n: u64 = bytes.len() as u64;
-    let p: u64 = rt::json::skip_ws(bytes, *at);
-    if p < n && bytes[p as usize] == b'{' {
-        if depth >= rt::json::MAX_DEPTH - 1 {
-            return Err(rt::json_bad_depth(p, true));
-        }
-        *at = p + 1;
-    } else {
-        let start: u64 = *at;
-        let t: rt::json::Token = <rt::json::Token as rt::Json>::from_json_at(bytes, at, 0)?;
-        if !matches!(t, rt::json::Token::Open) {
-            return Err(Bad {
-                at: start,
-                field: None,
-                expected: rt::owned(&name),
-                found: t,
-            });
-        }
-    }
-    {
-        let mut i: u64 = 0;
-        loop {
-            let start: u64 = *at;
-            let dp: u64 = rt::json::skip_ws(bytes, *at);
-            let got: rt::json::Token = if dp < n && bytes[dp as usize] == b',' {
-                *at = dp + 1;
-                rt::json::Token::Comma
-            } else if dp < n && bytes[dp as usize] == b'}' {
-                *at = dp + 1;
-                rt::json::Token::Close
-            } else if dp < n && bytes[dp as usize] == b'"' {
-                rt::json::Token::Str
-            } else {
-                rt::json::lex(bytes, at)
-            };
-            let go: bool = match got {
-                rt::json::Token::Close => false,
-                rt::json::Token::Comma => {
-                    if i > 0 {
-                        true
-                    } else {
-                        return Err(Bad {
-                            at: start,
-                            field: None,
-                            expected: Str::lit("a key or `}`"),
-                            found: got,
-                        });
-                    }
-                }
-                rt::json::Token::Str => {
-                    if i == 0 {
-                        *at = start;
-                        true
-                    } else {
-                        return Err(Bad {
-                            at: start,
-                            field: None,
-                            expected: Str::lit("a key or `}`"),
-                            found: got,
-                        });
-                    }
-                }
-                rt::json::Token::End | rt::json::Token::Other => {
-                    return Err(Bad {
-                        at: rt::json::skip_ws(bytes, start),
-                        field: None,
-                        expected: Str::lit("a JSON value"),
-                        found: got,
-                    });
-                }
-                other => {
-                    return Err(Bad {
-                        at: start,
-                        field: None,
-                        expected: Str::lit("a key or `}`"),
-                        found: other,
-                    });
-                }
-            };
-            if !go {
-                break;
-            }
-            let ks: u64 = rt::json::skip_ws(bytes, *at);
-            let k_tok: rt::json::Token = rt::json::lex(bytes, at);
-            if !matches!(k_tok, rt::json::Token::Str) {
-                if ks < n && bytes[ks as usize] == b'"' {
-                    return Err(rt::json_bad_str_at(bytes, ks, "str", Surrogates::Replace));
-                }
-                return Err(Bad {
-                    at: ks,
-                    field: None,
-                    expected: Str::lit("str"),
-                    found: k_tok,
-                });
-            }
-            let klo: u64 = ks + 1;
-            let khi: u64 = *at - 1;
-            if rt::bytes::find_byte(bytes, klo, khi, b'\\') < khi
-                || !rt::bytes::is_ascii(&bytes[klo as usize..khi as usize])
-            {
-                *at = ks;
-                let _ = <Str as rt::Json>::from_json_at(bytes, at, 0)?;
-            }
-            if *at < n && bytes[*at as usize] == b':' {
-                *at += 1;
-            } else {
-                let cs: u64 = *at;
-                let c: rt::json::Token = rt::lex_punct_token(bytes, at)?;
-                if !matches!(c, rt::json::Token::Colon) {
-                    return Err(Bad {
-                        at: cs,
-                        field: None,
-                        expected: Str::lit("`:`"),
-                        found: c,
-                    });
-                }
-            }
-            rt::json::skip_value_at(bytes, at, depth + 2)?;
-            {
-                i = i + 1;
-                continue;
-            };
-        }
-    }
-    let cs: u64 = *at;
-    let c: rt::json::Token = rt::lex_punct_token(bytes, at)?;
-    if !matches!(c, rt::json::Token::Close) {
-        return Err(Bad {
-            at: cs,
-            field: None,
-            expected: Str::lit("`}`"),
-            found: c,
-        });
-    };
-    Ok(())
-}
-
 // std/json/parse.blood
 /// End of the run of ASCII digits at `start`: peels up to two 8-byte SWAR words inline and sends
 /// runs past 16 digits or within 15 bytes of EOF to `digit_run_end_slow`.
@@ -1110,6 +966,16 @@ pub fn is_ws(c: u8) -> bool {
     c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
 }
 
+// std/json/emit.blood
+/// Largest per-level indentation width `std.json.PrettyOptions.indent` honors before clamping,
+/// preventing an untrusted or huge indent value from causing unbounded output allocation or CPU work.
+pub const MAX_PRETTY_INDENT: u64 = 256;
+
+// std/json/emit.blood
+/// Hard ceiling (64 MiB) on the default output budget used when `PrettyOptions.max_output == 0`,
+/// preventing hostile depth × indent amplification from exhausting memory.
+pub const DEFAULT_MAX_PRETTY_OUTPUT: u64 = 67_108_864;
+
 // std/json/parse.blood
 /// Returns `End` if `bytes[pos..]` is a valid truncated string under `surrogates`, else `fallback`.
 #[cold]
@@ -1125,15 +991,188 @@ pub(crate) fn bad_str_token(
     }
 }
 
-// std/json/emit.blood
-/// Largest per-level indentation width `std.json.PrettyOptions.indent` honors before clamping,
-/// preventing an untrusted or huge indent value from causing unbounded output allocation or CPU work.
-pub const MAX_PRETTY_INDENT: u64 = 256;
+// std/json.blood
+/// The rest of a wrapped variant that holds nothing, `{"Name":` already read: an object whose
+/// members are all skipped, then the `}` closing the wrapper. `depth` is the enum's own reading
+/// depth and `name` the enum's name, which a missing `{` reports. Every derived enum shares this
+/// one reader instead of spelling a scan for each such variant; its errors are the ones that
+/// scan gave.
+pub fn skip_unit_variant(bytes: &[u8], at: &mut u64, depth: u64, name: &str) -> Result<(), Bad> {
+    let n: u64 = bytes.len() as u64;
+    let p: u64 = rt::json::skip_ws(bytes, *at);
+    if p < n && bytes[p as usize] == b'{' {
+        if depth >= rt::json::MAX_DEPTH - 1 {
+            return Err(rt::json_bad_depth(p, true));
+        }
+        *at = p + 1;
+    } else {
+        let start: u64 = *at;
+        let t: rt::json::Token = <rt::json::Token as rt::Json>::from_json_at(bytes, at, 0)?;
+        if !matches!(t, rt::json::Token::Open) {
+            return Err(Bad {
+                at: start,
+                field: None,
+                expected: rt::owned(&name),
+                found: t,
+            });
+        }
+    }
+    {
+        let mut i: u64 = 0;
+        loop {
+            let start: u64 = *at;
+            let dp: u64 = rt::json::skip_ws(bytes, *at);
+            let got: rt::json::Token = if dp < n && bytes[dp as usize] == b',' {
+                *at = dp + 1;
+                rt::json::Token::Comma
+            } else if dp < n && bytes[dp as usize] == b'}' {
+                *at = dp + 1;
+                rt::json::Token::Close
+            } else if dp < n && bytes[dp as usize] == b'"' {
+                rt::json::Token::Str
+            } else {
+                rt::json::lex(bytes, at)
+            };
+            let go: bool = match got {
+                rt::json::Token::Close => false,
+                rt::json::Token::Comma => {
+                    if i > 0 {
+                        true
+                    } else {
+                        return Err(Bad {
+                            at: start,
+                            field: None,
+                            expected: Str::lit("a key or `}`"),
+                            found: got,
+                        });
+                    }
+                }
+                rt::json::Token::Str => {
+                    if i == 0 {
+                        *at = start;
+                        true
+                    } else {
+                        return Err(Bad {
+                            at: start,
+                            field: None,
+                            expected: Str::lit("a key or `}`"),
+                            found: got,
+                        });
+                    }
+                }
+                rt::json::Token::End | rt::json::Token::Other => {
+                    return Err(Bad {
+                        at: rt::json::skip_ws(bytes, start),
+                        field: None,
+                        expected: Str::lit("a JSON value"),
+                        found: got,
+                    });
+                }
+                other => {
+                    return Err(Bad {
+                        at: start,
+                        field: None,
+                        expected: Str::lit("a key or `}`"),
+                        found: other,
+                    });
+                }
+            };
+            if !go {
+                break;
+            }
+            let ks: u64 = rt::json::skip_ws(bytes, *at);
+            let k_tok: rt::json::Token = rt::json::lex(bytes, at);
+            if !matches!(k_tok, rt::json::Token::Str) {
+                if ks < n && bytes[ks as usize] == b'"' {
+                    return Err(rt::json_bad_str_at(bytes, ks, "str", Surrogates::Replace));
+                }
+                return Err(Bad {
+                    at: ks,
+                    field: None,
+                    expected: Str::lit("str"),
+                    found: k_tok,
+                });
+            }
+            let klo: u64 = ks + 1;
+            let khi: u64 = *at - 1;
+            if rt::bytes::find_byte(bytes, klo, khi, b'\\') < khi
+                || !rt::bytes::is_ascii(&bytes[klo as usize..khi as usize])
+            {
+                *at = ks;
+                let _ = <Str as rt::Json>::from_json_at(bytes, at, 0)?;
+            }
+            if *at < n && bytes[*at as usize] == b':' {
+                *at += 1;
+            } else {
+                let cs: u64 = *at;
+                let c: rt::json::Token = rt::lex_punct_token(bytes, at)?;
+                if !matches!(c, rt::json::Token::Colon) {
+                    return Err(Bad {
+                        at: cs,
+                        field: None,
+                        expected: Str::lit("`:`"),
+                        found: c,
+                    });
+                }
+            }
+            rt::json::skip_value_at(bytes, at, depth + 2)?;
+            {
+                i = i + 1;
+                continue;
+            };
+        }
+    }
+    let cs: u64 = *at;
+    let c: rt::json::Token = rt::lex_punct_token(bytes, at)?;
+    if !matches!(c, rt::json::Token::Close) {
+        return Err(Bad {
+            at: cs,
+            field: None,
+            expected: Str::lit("`}`"),
+            found: c,
+        });
+    };
+    Ok(())
+}
 
 // std/json/emit.blood
-/// Hard ceiling (64 MiB) on the default output budget used when `PrettyOptions.max_output == 0`,
-/// preventing hostile depth × indent amplification from exhausting memory.
-pub const DEFAULT_MAX_PRETTY_OUTPUT: u64 = 67_108_864;
+/// Writes `x` as serde_json writes an `f32` (the `zmij` crate's `format_finite`): the shortest
+/// decimal that reads back as `x` as an `f32`, the nearest of those, plain from `0.000001` up to
+/// 13 integer digits (`-65.61361`), else `1.5e-7` / `1e+13`; NaN and the infinities write `null`.
+#[inline]
+#[cfg(test)]
+pub fn put_f32(out: &mut [u8], at: &mut u64, x: f32) {
+    let bits: u64 = x.to_bits() as u64;
+    let neg: bool = (bits >> 31) != 0;
+    let ieee_exp: u64 = (bits >> 23) & 0xff;
+    let ieee_mant: u64 = bits & 0x7f_ffff;
+    if ieee_exp == 0xff {
+        rt::put_null(out, at);
+        return;
+    }
+    if ieee_exp == 0 && ieee_mant == 0 {
+        let (z0, _, _, zlen): (u64, u64, u64, u64) = rt::dbx_sign(neg, 0x30_2e30, 0, 0, 3);
+        rt::put_packed(out, at, z0, 0, 0, zlen);
+        return;
+    }
+    let (d0, d1, klen, e): (u64, u64, u64, i64) = rt::zmij32_digits(ieee_exp, ieee_mant);
+    let point: i64 = e.wrapping_add(klen as i64);
+    if point > 0 && klen <= 8 && point < klen as i64 {
+        let dot: u64 = point as u64;
+        let sh: u64 = (dot << 3u64) & 63;
+        let mask: u64 = 1u64.wrapping_shl(sh as u32).wrapping_sub(1);
+        let p0: u64 = (d0 & mask) | 46u64.wrapping_shl(sh as u32) | ((d0 & !mask) << 8u64);
+        let p1: u64 = (d0 >> 56u64) | (d1 << 8u64);
+        let (w0, w1, w2, total): (u64, u64, u64, u64) =
+            rt::dbx_sign(neg, p0, p1, 0, klen.wrapping_add(1));
+        rt::put_packed(out, at, w0, w1, w2, total);
+        return;
+    }
+    let (p0, p1, p2, len): (u64, u64, u64, u64) =
+        rt::dbx_layout(d0, d1, 0, klen, point, 13, 5, true);
+    let (w0, w1, w2, total): (u64, u64, u64, u64) = rt::dbx_sign(neg, p0, p1, p2, len);
+    rt::put_packed(out, at, w0, w1, w2, total);
+}
 
 // std/json.blood
 /// One piece of JSON text. [[std.json.lex]] returns `End` between tokens at end of input

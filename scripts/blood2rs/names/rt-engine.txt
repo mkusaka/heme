@@ -18,9 +18,6 @@ std.SecureMap.get_cloned
 std.SecureMap.get_cloned_str
 std.SecureMap.contains
 std.SecureMap.contains_str
-std.SecureMap.contains_slice
-std.SecureMap.index_of
-std.SecureMap.index_of_str
 std.SecureMap.index_of_str_opt
 std.SecureMap.index_of_slice
 std.SecureMap.index_of_slice_opt

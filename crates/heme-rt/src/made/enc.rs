@@ -24,6 +24,14 @@ pub const HEX_VALUES: [u8; 256] = [
 ];
 
 // std/enc/base64.blood
+/// Decodes strict RFC 4648 base64 `s` under `alphabet` into an owned `Vec<u8>` in one
+/// allocation: [[std.enc.base64_decode_into]] without a caller-supplied buffer.
+#[inline]
+pub fn base64_decode_vec(s: &[u8], alphabet: Base64) -> Result<Vec<u8>, Malformed> {
+    rt::enc::base64_decode_vec_with(s, alphabet, Base64Mode::Strict)
+}
+
+// std/enc/base64.blood
 /// Appends the base64 decoding of `s` to `out` under `alphabet` and `mode`, returning bytes added.
 /// On malformed input `out` may contain a decoded prefix. In `Lenient` mode, decoding stops at the
 /// first `=`, non-zero unused trailing bits are ignored, and a single valid trailing digit fails
@@ -60,6 +68,58 @@ pub fn base64_decode_with(
         return Err(Malformed { at: bad_at });
     }
     Ok(written)
+}
+
+// std/enc/base64.blood
+/// Encodes `bytes` in RFC 4648 base64 directly into `out[0..]` without allocating, returning bytes
+/// written (counterpart to [[std.enc.base64_decode_into]]). Requires `out` to hold at least
+/// [[std.enc.base64_encoded_len]]`(bytes.len, alphabet)` bytes; any bytes past the written prefix
+/// are left untouched.
+#[inline]
+pub fn base64_encode_into(bytes: &[u8], alphabet: Base64, out: &mut [u8]) -> u64 {
+    assert!(out.len() as u64 >= rt::enc::base64_encoded_len(bytes.len() as u64, alphabet));
+    let len: u64 = bytes.len() as u64;
+    if len == 0 {
+        return 0;
+    }
+    let groups: u64 = len / 3;
+    let rest: u64 = len - groups * 3;
+    let pads: bool = rt::base64_pads(alphabet);
+    let is_std: bool = rt::base64_is_standard(alphabet);
+    let add: u64 = groups * 4
+        + (if rest == 0 {
+            0
+        } else if pads {
+            4
+        } else {
+            rest + 1
+        });
+    let done: u64 = if groups >= 4 && len >= 16 {
+        rt::enc_b64_bulk(bytes, groups, out, is_std)
+    } else {
+        0
+    };
+    if done < groups || rest > 0 {
+        rt::enc_b64_scalar(bytes, done, groups, rest, rt::b64_flags(pads, is_std), out);
+    }
+    add
+}
+
+// std/enc/base64.blood
+/// Exact byte length of `len` bytes encoded under `alphabet`, without writing. Traps on `u64`
+/// overflow.
+#[inline]
+pub fn base64_encoded_len(len: u64, alphabet: Base64) -> u64 {
+    let groups: u64 = len / 3;
+    let rest: u64 = len - groups * 3;
+    let tail: u64 = if rest == 0 {
+        0
+    } else if rt::base64_pads(alphabet) {
+        4
+    } else {
+        rest + 1
+    };
+    groups * 4 + tail
 }
 
 // std/enc/hex.blood
@@ -219,6 +279,19 @@ pub fn push_percent(s: &mut Str, x: &str, set: PercentSet) {
         return;
     }
     rt::percent_encode_escaped(s, bytes, first, set);
+}
+
+// std/enc/base64.blood
+/// Decodes base64 `s` under `alphabet` and `mode` into an owned `Vec<u8>` in one allocation:
+/// [[std.enc.base64_decode_with]] without a caller-supplied buffer.
+pub fn base64_decode_vec_with(
+    s: &[u8],
+    alphabet: Base64,
+    mode: Base64Mode,
+) -> Result<Vec<u8>, Malformed> {
+    let mut out: Vec<u8> = Vec::new();
+    let _ = rt::enc::base64_decode_with(s, alphabet, mode, &mut out)?;
+    Ok(out)
 }
 
 // std/enc/hex.blood

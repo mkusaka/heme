@@ -375,3 +375,96 @@ fn std_os_physical_path_resolves_files_dirs_symlinks_dot_segments_and_errors() {
         }
     });
 }
+
+// std/sys/fs/os_tests.blood
+#[test]
+#[cfg(test)]
+fn fs_copy_file_copies_linux_virtual_files_and_empty_files_without_losing_bytes() {
+    rt::testing::check(|| {
+        if !cfg!(target_os = "linux") {
+            return Ok(());
+        }
+        {
+            let _layer_3 = rt::sys::SystemFs::provide();
+            let _layer_4 = rt::sys::SystemEnv::provide();
+
+            let td = rt::TempDir::with_prefix("fs_copy_virtual")?;
+            let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+            let td = &mut *td_scope;
+            let base = rt::TempDir::path(td);
+            let flavor = rt::path::host_flavor();
+            let dst = rt::path::join_in(flavor, &base, "out");
+            let empty_src = rt::path::join_in(flavor, &base, "empty");
+            rt::sys::fs::write(&empty_src, &Vec::new())?;
+            rt::sys::write_text(&dst, "OLD_DATA_TO_REPLACE")?;
+            assert_eq!(rt::sys::fs::copy_file(&empty_src, &dst)?, 0);
+            assert!(rt::sys::fs::read(&dst)?.is_empty());
+            // /proc/self/* stays available even under procfs subset=pid (matching sibling std tests).
+            // /proc/self/* stays available even under procfs subset=pid (matching sibling std tests).
+            let cmdline_want = rt::sys::fs::read("/proc/self/cmdline")?;
+            assert!(!cmdline_want.is_empty());
+            rt::sys::write_text(&dst, "OLD_DATA_TO_REPLACE")?;
+            assert_eq!(
+                rt::sys::fs::copy_file("/proc/self/cmdline", &dst)?,
+                cmdline_want.len() as u64
+            );
+            assert!(rt::sys::fs::read(&dst)? == cmdline_want);
+            let status_n = rt::sys::fs::copy_file("/proc/self/status", &dst)?;
+            let status_got = rt::sys::fs::read(&dst)?;
+            assert!(status_n > 0);
+            assert_eq!(status_got.len() as u64, status_n);
+            assert!(status_got.starts_with(b"Name:\t"));
+            // Global /proc and /sys entries may be absent or restricted in minimal containers; skip
+            // only NotFound/Denied/NotPermitted on the initial probe, never errors from
+            // Fs.copy_file itself.
+            // Global /proc and /sys entries may be absent or restricted in minimal containers; skip
+            // only NotFound/Denied/NotPermitted on the initial probe, never errors from
+            // Fs.copy_file itself.
+            for &path in ["/proc/version", "/proc/sys/kernel/ostype"].iter() {
+                match rt::sys::fs::read(path) {
+                    Ok(want) => {
+                        assert!(!want.is_empty());
+                        assert_eq!(rt::sys::fs::copy_file(path, &dst)?, want.len() as u64);
+                        assert!(rt::sys::fs::read(&dst)? == want);
+                    }
+                    Err(e) => {
+                        if !matches!(
+                            e.kind,
+                            IoKind::NotFound | IoKind::Denied | IoKind::NotPermitted
+                        ) {
+                            return Err(e.into());
+                        }
+                    }
+                }
+            }
+            // These entries can change between reads (cpu MHz, hotplug, MTU); check length only.
+            // These entries can change between reads (cpu MHz, hotplug, MTU); check length only.
+            for &path in [
+                "/proc/cpuinfo",
+                "/sys/devices/system/cpu/online",
+                "/sys/class/net/lo/mtu",
+            ]
+            .iter()
+            {
+                match rt::sys::fs::read(path) {
+                    Ok(probe) => {
+                        assert!(!probe.is_empty());
+                        let copied_n = rt::sys::fs::copy_file(path, &dst)?;
+                        let got = rt::sys::fs::read(&dst)?;
+                        assert!(copied_n > 0);
+                        assert_eq!(got.len() as u64, copied_n);
+                    }
+                    Err(e) => {
+                        if !matches!(
+                            e.kind,
+                            IoKind::NotFound | IoKind::Denied | IoKind::NotPermitted
+                        ) {
+                            return Err(e.into());
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    });
+}

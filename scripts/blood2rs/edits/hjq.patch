@@ -1,47 +1,49 @@
+--- a/builtins/dates.rs
++++ b/builtins/dates.rs
+@@ -137,5 +137,5 @@
+     let mut val: i64 = 0;
+     let mut left: u64 = width;
+-    loop {
++    while true {
+         val = val * 10 + (s.as_bytes()[cur as usize] - 48) as i64;
+         cur += 1;
 --- a/eval/binary.rs
 +++ b/eval/binary.rs
-@@ -419,12 +419,6 @@
-         Node::Var(index) => {
-             // SAFETY: nothing here changes `vars`.
--            apply_single_lhs_into(
--                ast,
--                op,
--                left,
--                unsafe { rt::held(&ast.vars[*index as usize].value) },
--                input,
--                out,
--            )?;
-+            let value = unsafe { rt::held(&ast.vars[*index as usize].value) };
-+            apply_single_lhs_into(ast, op, left, value, input, out)?;
-             return Ok(());
-         }
+@@ -362,6 +362,6 @@
+         return Ok(Some(res));
+     }
+-    // SAFETY: nothing here changes `nodes`.
+     if matches!(op, BinOp::Alt)
++        // SAFETY: nothing here changes `nodes`.
+         && let Node::Field { name, optional } = unsafe { rt::held(&ast.nodes[left.raw as usize]) }
+     {
 --- a/eval/owned.rs
 +++ b/eval/owned.rs
-@@ -388,5 +388,5 @@
+@@ -487,5 +487,5 @@
      ast: &mut Ast,
      start: NodeId,
 -    input: Value,
 +    mut input: Value,
      out: &mut Vec<Value>,
  ) -> Result<(), Fault> {
-@@ -401,9 +401,9 @@
+@@ -500,9 +500,9 @@
                      rt::Flow::Value({
                          if let Err(err) = eval_into(ast, cond, &input, &mut conds) {
 -                            drop_value_iter(input);
 +                            drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                             break 'defer_16 rt::Flow::Return(Err(err.clone()));
+                             break 'defer_21 rt::Flow::Return(Err(err.clone()));
                          }
                          if conds.is_empty() {
 -                            drop_value_iter(input);
 +                            drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                             break 'defer_16 rt::Flow::Return(Ok(()));
+                             break 'defer_21 rt::Flow::Return(Ok(()));
                          }
-@@ -420,5 +420,5 @@
+@@ -519,5 +519,5 @@
                              };
                              if let Err(err) = eval_into(ast, branch, &input, out) {
 -                                drop_value_iter(input);
 +                                drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                                 break 'defer_16 rt::Flow::Return(Err(err));
+                                 break 'defer_21 rt::Flow::Return(Err(err));
                              }
 --- a/fast/stream/identity.rs
 +++ b/fast/stream/identity.rs
@@ -54,7 +56,7 @@
      let n: u64 = doc.len() as u64;
 --- a/main.rs
 +++ b/main.rs
-@@ -646,5 +646,5 @@
+@@ -668,5 +668,5 @@
      }
      if matches!(cfg.show, Show::Build) {
 -        write_stdout(b"hjq: Blood native\n")?;
@@ -63,28 +65,28 @@
      }
 --- a/paths/assign.rs
 +++ b/paths/assign.rs
-@@ -561,5 +561,5 @@
+@@ -541,5 +541,5 @@
      op: AssignOp,
      rhs: NodeId,
 -    input: Value,
 +    mut input: Value,
      out: &mut Vec<Value>,
  ) -> Result<(), Fault> {
-@@ -577,5 +577,5 @@
+@@ -557,5 +557,5 @@
                  rt::Flow::Value({
                      if rv.is_empty() {
 -                        drop_value_iter(input);
 +                        drop_value_iter(std::mem::replace(&mut input, Value::Null));
                          match raise_held(ast, &mut held) {
                              Ok(v) => v,
-@@ -593,5 +593,5 @@
+@@ -573,5 +573,5 @@
                              out.push_grown(built);
                          }
 -                        drop_value_iter(input);
 +                        drop_value_iter(std::mem::replace(&mut input, Value::Null));
                          match raise_held(ast, &mut held) {
                              Ok(v) => v,
-@@ -754,8 +754,9 @@
+@@ -734,8 +734,9 @@
              }
              // SAFETY: nothing here changes `nodes`.
 +            let node = unsafe { rt::held(&ast.nodes[target.raw as usize]) };
@@ -97,9 +99,9 @@
                  let can_fast_2: bool = match &input {
 --- a/paths/edit.rs
 +++ b/paths/edit.rs
-@@ -923,5 +923,10 @@
+@@ -946,5 +946,10 @@
                      rt::Jump,
-                 > = 'defer_20: {
+                 > = 'defer_21: {
 -                    node = match remove_keys(node, &ordered, &level.leaves, at) {
 +                    node = match remove_keys(
 +                        std::mem::replace(&mut node, Value::Null),
@@ -108,15 +110,15 @@
 +                        at,
 +                    ) {
                          Ok(v) => v,
-                         Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
-@@ -932,5 +937,5 @@
+                         Err(e) => break 'defer_21 rt::Flow::Return(Err(e)),
+@@ -955,5 +960,5 @@
                              &(&ordered[(level.end - 1) as usize].steps)[from as usize..at as usize],
                              &mut level.frames,
 -                            Some(node),
 +                            Some(std::mem::replace(&mut node, Value::Null)),
                          ) {
                              Ok(v) => v,
-@@ -978,5 +983,5 @@
+@@ -1001,5 +1006,5 @@
                  rt::Flow::Value({
                      node = match take_path(
 -                        node,
@@ -125,7 +127,7 @@
                          &mut frames,
 --- a/tests/cli.rs
 +++ b/tests/cli.rs
-@@ -1018,5 +1018,5 @@
+@@ -1024,5 +1024,5 @@
                  ],
              )?;
 -            assert!(bc_c == 0 && bc_o == "hjq: Blood native\n" && bc_e == "");
@@ -134,14 +136,14 @@
                  "",
 --- a/tests/language.rs
 +++ b/tests/language.rs
-@@ -58,4 +58,6 @@
+@@ -64,4 +64,6 @@
  }
  
 +// Blood has the statement that is never reached, too.
 +#[allow(unreachable_code)]
  pub(crate) fn expect_eval(filter: &str, input: &str, want: &str) -> Result<(), Fault> {
      let got = match run_filter(filter, input, true) {
-@@ -1697,21 +1699,35 @@
+@@ -1703,21 +1705,35 @@
  }
  
 +/// Runs a test whose calls go deep. Blood runs it on the main thread, whose stack `ensure_stack` lets grow; a thread of Rust's
@@ -192,7 +194,7 @@
 +        });
      });
  }
-@@ -1719,37 +1735,39 @@
+@@ -1725,37 +1741,39 @@
  #[test]
  fn recursion_reaches_jq_s_depths_then_stops_as_a_typed_fault() {
 -    rt::testing::check(|| {

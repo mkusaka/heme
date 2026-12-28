@@ -283,7 +283,7 @@ let ranges: Vec<SliceRange> = split_line_slices(window, workers);
 if ranges.is_empty() {
 return Ok(Vec::new());
 }
-let limit_one: bool = !opts.stats && !opts.json && (opts.quiet || matches!(opts.mode, Mode::List) || matches!(opts.mode, Mode::FilesWithoutMatch));
+let limit_one: bool = quits_on_first_match(opts);
 let render_lines: bool = !matches!(shape, Shape::Quiet) && (matches!(opts.mode, Mode::Lines) || opts.json);
 let spans: bool = needs_spans(opts, color);
 let need_lines: bool = render_lines && (opts.line_number || opts.json);
@@ -440,6 +440,9 @@ pub(crate) nl_count: u64,
 pub(crate) matched_lines: u64,
 pub(crate) matches: u64,
 pub(crate) first_full_end: u64,
+/// Absolute file offset right after the last matched line in this window, or `0` when none
+/// matched, `count_only` skipped line offsets, or scanning is deferred to `emit_pread_prefix`.
+pub(crate) last_match_end: u64,
 pub(crate) direct_out: Bytes,
 pub(crate) buf: Bytes,
 pub(crate) local_start: u64,
@@ -448,7 +451,14 @@ pub(crate) scan: Scan,
 }
 
 pub(crate) fn pread_empty(real_start: u64, real_end: u64, errno_code: i32, saw_nul: bool) -> PreadRes {
-PreadRes { errno_code, saw_nul, real_start, real_end, direct_out: Bytes::new(), buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: saw_nul }, nl_count: 0, matched_lines: 0, matches: 0, first_full_end: 0, local_start: 0, local_end: 0 }
+PreadRes { errno_code, saw_nul, real_start, real_end, last_match_end: 0, direct_out: Bytes::new(), buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: saw_nul }, nl_count: 0, matched_lines: 0, matches: 0, first_full_end: 0, local_start: 0, local_end: 0 }
+}
+
+#[inline]
+pub(crate) fn advance_last_match_end(st: &mut StreamState, end: u64) {
+if end > st.last_match_end {
+st.last_match_end = end;
+}
 }
 
 #[derive(Debug)]
@@ -458,6 +468,7 @@ pub(crate) out: Bytes,
 pub(crate) matched_lines: u64,
 pub(crate) matches: u64,
 pub(crate) first_full_end: u64,
+pub(crate) last_match_end: u64,
 }
 
 /// Shared 16 KiB line-aligned scan+render loop so `Scan` stays L1-hot on dense `--json`/`-o`/`--color`.
@@ -467,6 +478,7 @@ out.clear();
 let mut ml_sum: u64 = 0;
 let mut mc_sum: u64 = 0;
 let mut ffe: u64 = 0;
+let mut lfe: u64 = 0;
 let mut cur_ln: u64 = first_line;
 let mut pos: u64 = 0;
 while pos < sl.len() as u64 {
@@ -486,7 +498,7 @@ Ok(Ok(match scan_block(sub, opts, engine, limit, spans) { Ok(v) => v, Err(e) => 
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let found: Scan = match found_res {
 Ok(f) => f,
-Err(code) => return RenderedPart { errno_code: code, out: Bytes::new(), matched_lines: 0, matches: 0, first_full_end: 0 },
+Err(code) => return RenderedPart { errno_code: code, out: Bytes::new(), matched_lines: 0, matches: 0, first_full_end: 0, last_match_end: 0 },
 };
 let fl: u64 = found.lines.len() as u64;
 if fl > 0 {
@@ -507,6 +519,7 @@ est
 bytes_reserve(&mut out, cap);
 }
 }
+lfe = pos + found.lines[(fl - 1) as usize].full_end;
 ml_sum += fl;
 if spans {
 mc_sum += submatch_total_for(&found, suppress_zero_span_floor(opts));
@@ -518,7 +531,12 @@ cur_ln += count_byte_avx2(sub, NL);
 }
 pos = sub_end;
 }
-RenderedPart { out, matched_lines: ml_sum, matches: mc_sum, first_full_end: ffe, errno_code: 0 }
+let last_match_end: u64 = if ml_sum > 0 {
+real_start + lfe
+} else {
+0
+};
+RenderedPart { out, matched_lines: ml_sum, matches: mc_sum, first_full_end: ffe, last_match_end, errno_code: 0 }
 }
 
 pub(crate) fn run_one_pread_job(job: PreadJob, path: &[u8], opts: &Options, engine: &Engine, reuse_buf: Bytes, reuse_out: Bytes) -> (PreadRes, Bytes, Bytes) {
@@ -629,7 +647,12 @@ rout.clear();
 return match scan_human_block(slice, path, 1, opts, engine, None, rout) {
 Ok((hh, rendered)) => {
 let (dout, kout) = split_out_buf(rendered);
-(PreadRes { real_start, real_end, matched_lines: hh.matched_lines, first_full_end: hh.last_full_end, direct_out: dout, buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, nl_count: 0, matches: 0, local_start: 0, local_end: 0 }, keep_recycled_buf(buf), kout)
+let last_match_end: u64 = if hh.matched_lines > 0 {
+real_start + hh.last_full_end
+} else {
+0
+};
+(PreadRes { real_start, real_end, matched_lines: hh.matched_lines, first_full_end: hh.last_full_end, last_match_end, direct_out: dout, buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, nl_count: 0, matches: 0, local_start: 0, local_end: 0 }, keep_recycled_buf(buf), kout)
 },
 Err(Errno { code }) => (pread_empty(real_start, real_end, code, false), keep_recycled_buf(buf), Bytes::new()),
 };
@@ -640,7 +663,7 @@ if rp.errno_code != 0 {
 return (pread_empty(real_start, real_end, rp.errno_code, false), keep_recycled_buf(buf), keep_recycled_buf(rp.out));
 }
 let (dout, kout) = split_out_buf(rp.out);
-return (PreadRes { real_start, real_end, matched_lines: rp.matched_lines, matches: rp.matches, first_full_end: rp.first_full_end, direct_out: dout, buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, nl_count: 0, local_start: 0, local_end: 0 }, keep_recycled_buf(buf), kout);
+return (PreadRes { real_start, real_end, matched_lines: rp.matched_lines, matches: rp.matches, first_full_end: rp.first_full_end, last_match_end: rp.last_match_end, direct_out: dout, buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, nl_count: 0, local_start: 0, local_end: 0 }, keep_recycled_buf(buf), kout);
 }
 if job.keep_scan && !job.is_context && !job.limit_one {
 let nl_count: u64 = if job.need_lines {
@@ -653,7 +676,7 @@ Ok(c) => c > 0,
 Err(Errno { code }) => return (pread_empty(real_start, real_end, code, false), keep_recycled_buf(buf), rout),
 };
 if has_one {
-return (PreadRes { real_start, real_end, nl_count, matched_lines: 1, direct_out: Bytes::new(), buf, local_start, local_end, scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, matches: 0, first_full_end: 0 }, Bytes::new(), rout);
+return (PreadRes { real_start, real_end, nl_count, matched_lines: 1, last_match_end: 0, direct_out: Bytes::new(), buf, local_start, local_end, scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, matches: 0, first_full_end: 0 }, Bytes::new(), rout);
 }
 let mut r: PreadRes = pread_empty(real_start, real_end, 0, false);
 r.nl_count = nl_count;
@@ -677,6 +700,11 @@ found.lines[0].full_end
 } else {
 0
 };
+let last_match_end: u64 = if matched_lines > 0 {
+real_start + found.lines[(matched_lines - 1) as usize].full_end
+} else {
+0
+};
 let nl_count: u64 = if job.need_lines {
 count_byte_avx2(slice, NL)
 } else {
@@ -692,18 +720,19 @@ let (fl, tpos) = tail_lines_start(slice, opts.before);
 if fl == opts.before && (job.need_lines || tpos > 0) && slice.len() as u64 - tpos <= RENDER_SUB_CHUNK {
 let mut tbuf: Bytes = Bytes::with_capacity((slice.len() as u64 - tpos) as usize);
 rt::push_bytes(&mut tbuf, &slice[tpos as usize..slice.len()]);
-return (PreadRes { real_start, real_end, nl_count, first_full_end: tpos, direct_out: tbuf, buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, matched_lines: 0, matches: 0, local_start: 0, local_end: 0 }, keep_recycled_buf(buf), rout);
+return (PreadRes { real_start, real_end, nl_count, first_full_end: tpos, last_match_end: 0, direct_out: tbuf, buf: Bytes::new(), scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, matched_lines: 0, matches: 0, local_start: 0, local_end: 0 }, keep_recycled_buf(buf), rout);
 }
-return (PreadRes { real_start, real_end, nl_count, direct_out: Bytes::new(), buf, local_start, local_end, scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, matched_lines: 0, matches: 0, first_full_end: 0 }, Bytes::new(), rout);
+return (PreadRes { real_start, real_end, nl_count, last_match_end: 0, direct_out: Bytes::new(), buf, local_start, local_end, scan: Scan { lines: Vec::new(), binary: false }, errno_code: 0, saw_nul: false, matched_lines: 0, matches: 0, first_full_end: 0 }, Bytes::new(), rout);
 }
 if job.keep_scan && matched_lines > 0 {
-(PreadRes { real_start, real_end, nl_count, matched_lines, matches, first_full_end, direct_out: Bytes::new(), buf, local_start, local_end, scan: found, errno_code: 0, saw_nul: false }, Bytes::new(), rout)
+(PreadRes { real_start, real_end, nl_count, matched_lines, matches, first_full_end, last_match_end, direct_out: Bytes::new(), buf, local_start, local_end, scan: found, errno_code: 0, saw_nul: false }, Bytes::new(), rout)
 } else {
 let mut r: PreadRes = pread_empty(real_start, real_end, 0, false);
 r.nl_count = nl_count;
 r.matched_lines = matched_lines;
 r.matches = matches;
 r.first_full_end = first_full_end;
+r.last_match_end = last_match_end;
 (r, keep_recycled_buf(buf), rout)
 }
 }
@@ -888,8 +917,12 @@ let mut ro: Bytes = reuse_out;
 ro.clear();
 if is_direct_human(opts, color, shape) {
 return match scan_human_block(sl, path, first_line, opts, engine, None, ro) {
-Ok((hh, out)) => RenderedPart { out, matched_lines: hh.matched_lines, matches: 0, first_full_end: 0, errno_code: 0 },
-Err(Errno { code }) => RenderedPart { errno_code: code, out: Bytes::new(), matched_lines: 0, matches: 0, first_full_end: 0 },
+Ok((hh, out)) => RenderedPart { out, matched_lines: hh.matched_lines, matches: 0, first_full_end: 0, last_match_end: if hh.matched_lines > 0 {
+real_start + hh.last_full_end
+} else {
+0
+}, errno_code: 0 },
+Err(Errno { code }) => RenderedPart { errno_code: code, out: Bytes::new(), matched_lines: 0, matches: 0, first_full_end: 0, last_match_end: 0 },
 };
 }
 render_subchunks(sl, first_line, true, real_start, path, opts, engine, color, None, needs_spans(opts, color), ro)
@@ -907,6 +940,7 @@ continue;
 }
 hits_sum += results[k as usize].matched_lines;
 matches_sum += results[k as usize].matches;
+advance_last_match_end(st, results[k as usize].last_match_end);
 if results[k as usize].matched_lines == 0 && results[k as usize].buf.is_empty() && ctx_is_idle(ctx, cur_line) {
 if opts.before == 0 {
 cur_line = if exact_ln {
@@ -981,6 +1015,9 @@ first_lines.push(cur_line);
 if results[k as usize].matched_lines > 0 {
 hit_wins += 1;
 }
+if !render_lines || pre_rendered {
+advance_last_match_end(st, results[k as usize].last_match_end);
+}
 wave_hits += results[k as usize].matched_lines;
 wave_matches += results[k as usize].matches;
 cur_line += results[k as usize].nl_count;
@@ -1011,7 +1048,7 @@ let out_m: Mutex<PreadBufPool> = rt::Mutex::new(std::mem::replace(out_pool, Prea
 let parts: Vec<RenderedPart> = if count <= 14 {
 rt::tasks::run_workers::<RenderedPart>(count, |idx| {
 if results[idx as usize].matched_lines == 0 {
-return RenderedPart { out: Bytes::new(), matched_lines: 0, matches: 0, first_full_end: 0, errno_code: 0 };
+return RenderedPart { out: Bytes::new(), matched_lines: 0, matches: 0, first_full_end: 0, last_match_end: 0, errno_code: 0 };
 }
 let reuse_out: Bytes = if has_out {
 rt::sure(out_m.with(|p: &mut PreadBufPool| -> Result<_, std::convert::Infallible> { Ok(p.take()) }))
@@ -1045,6 +1082,7 @@ return Err(Errno { code: rp.errno_code });
 }
 wave_hits += rp.matched_lines;
 wave_matches += rp.matches;
+advance_last_match_end(st, rp.last_match_end);
 if opts.json || opts.stats {
 st.bytes_printed += stats_visible_len(&rp.out, color && !opts.json);
 }
@@ -1066,6 +1104,7 @@ let found: Scan = scan_block(sl, opts, e, None, spans)?;
 let fl: u64 = found.lines.len() as u64;
 if fl > 0 {
 wave_hits += fl;
+advance_last_match_end(st, results[k as usize].real_start + found.lines[(fl - 1) as usize].full_end);
 if spans {
 wave_matches += submatch_total_for(&found, suppress_zero_span_floor(opts));
 }
@@ -1082,6 +1121,7 @@ return Err(Errno { code: rp.errno_code });
 }
 wave_hits += rp.matched_lines;
 wave_matches += rp.matches;
+advance_last_match_end(st, rp.last_match_end);
 if opts.json || opts.stats {
 st.bytes_printed += stats_visible_len(&rp.out, color && !opts.json);
 }
@@ -1257,7 +1297,7 @@ Ok(Some(total))
 pub fn par_pread_file(path: &[u8], opts: &Options, e: &Engine, workers: u64, origin: PathOrigin, carry: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, paint: &Paint, shape: Shape, fd: Fd, raw_fd: i32, size: u64, sink_mode: SinkMode) -> Result<FileHit, rt::OneOf2<Errno, NotFound>> {
 carry.clear();
 let color: bool = paint.fmt.color;
-let limit_one: bool = !opts.stats && !opts.json && (opts.quiet || matches!(opts.mode, Mode::List) || matches!(opts.mode, Mode::FilesWithoutMatch));
+let limit_one: bool = quits_on_first_match(opts);
 let count_only: bool = is_count_only(opts);
 let is_context: bool = matches!(shape, Shape::Context);
 let render_lines: bool = !matches!(shape, Shape::Quiet) && (matches!(opts.mode, Mode::Lines) || opts.json);
@@ -1371,24 +1411,45 @@ if results[k as usize].real_end > next_off {
 next_off = results[k as usize].real_end;
 }
 }
-let nul_ahead: bool = hold > 0 && first_nul_k == results.len() as u64 && has_nul_at(raw_fd, next_off, hold, size, carry).map_err(rt::OneOf2::A)?;
+// Even with `hold == 0`, an unaligned `next_off` enters the next `READ_BLOCK`; peek its
+// remainder so a NUL in that same 64 KiB block is seen before committing (matching `-j1`).
+let rem_next: u64 = next_off % READ_BLOCK;
+let peek_len: u64 = if hold > 0 {
+hold
+} else if !skip_nul && rem_next != 0 {
+READ_BLOCK - rem_next
+} else {
+0
+};
+let nul_ahead: bool = peek_len > 0 && first_nul_k == results.len() as u64 && has_nul_at(raw_fd, next_off, peek_len, size, carry).map_err(rt::OneOf2::A)?;
 if first_nul_k < results.len() as u64 || nul_ahead {
 // A held-back file resumes at the wave's start: the serial stream holds back too.
 let mut commit_n: u64 = 0;
+let mut resume_off: u64 = wave_off;
 if first_nul_k >= 2 && hold == 0 {
-let floor_64k: u64 = (results[(first_nul_k - 1) as usize].real_end / READ_BLOCK) * READ_BLOCK;
-let mut m: u64 = first_nul_k - 1;
-while m > 0 {
-if results[(m - 1) as usize].real_end <= floor_64k {
-commit_n = m;
+// A skipped non-first window (line spanning the whole window) reports
+// `real_end == nom_end`, which can precede an earlier window's `real_end`.
+let mut clean_end: u64 = wave_off;
+for k in 0..first_nul_k {
+if results[k as usize].real_end > clean_end {
+clean_end = results[k as usize].real_end;
+}
+}
+let floor_64k: u64 = (clean_end / READ_BLOCK) * READ_BLOCK;
+let mut prefix_end: u64 = wave_off;
+for k in 0..(first_nul_k - 1) {
+if results[k as usize].real_end > prefix_end {
+prefix_end = results[k as usize].real_end;
+}
+if prefix_end > floor_64k {
 break;
 }
-m -= 1;
+commit_n = k + 1;
+resume_off = prefix_end;
 }
 }
-let mut resume_off: u64 = wave_off;
 if commit_n > 0 {
-if limit_one && check_limit_one_hit(&results, commit_n, count_only, results[(commit_n - 1) as usize].real_end, &mut st) {
+if limit_one && check_limit_one_hit(&results, commit_n, count_only, resume_off, &mut st) {
 return finish_stream_ok(path, opts, e, st, size, sink, ctx, paint, shape, sink_mode);
 }
 if !limit_one {
@@ -1401,7 +1462,6 @@ st.matched_lines += ch;
 st.matches += cm;
 st.line_no = cl;
 }
-resume_off = results[(commit_n - 1) as usize].real_end;
 }
 let _ = fd.lseek(resume_off as i64, rt::os::SEEK_SET).map_err(rt::OneOf2::A)?;
 st.base = resume_off;

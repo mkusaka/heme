@@ -1,7 +1,7 @@
 # hsort
 
 Port of `bsort` 0.1.1 (`apps/bsort`) at the pinned commit, translated by `blood2rs`: GNU-style `sort` with `LC_ALL=C` semantics.
-The reference is Blood v0.0.23. Only `Cargo.toml`, the head of `src/root.rs`, `src/bin.rs`, and the places in `scripts/blood2rs/edits/hsort.patch` are written by hand. Each file of
+The reference is Blood v0.0.25. Only `Cargo.toml`, the head of `src/root.rs`, `src/bin.rs`, and the places in `scripts/blood2rs/edits/hsort.patch` are written by hand. Each file of
 Blood is the Rust file of the same name.
 
 ## Blood's design
@@ -42,10 +42,10 @@ Blood is the Rust file of the same name.
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `bsort_tests.blood` | `src/tests/bsort.rs` | 41 |
+| `bsort_tests.blood` | `src/tests/bsort.rs` | 44 |
 | `cli_path_fidelity_tests.blood` | `src/tests/cli_path_fidelity.rs` | 2 |
 
-43 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test.
+46 upstream tests, 1 without a Rust test ("small files, empty inputs, and short stdin defer Tasks.width until the parallel threshold": it puts a layer in place of `Tasks`, which has no place for one here), 0 Rust tests without an upstream test.
 
 ## Checks
 

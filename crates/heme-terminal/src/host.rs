@@ -1609,24 +1609,18 @@ return false;
 pub const CLIPBOARD_MAX_BYTES: u64 = 16_777_216;
 
 /// `ESC ] 52 ; c ; <base64 of text> BEL` wrapped for `mux` passthrough (tmux doubled-ESC DCS or
-/// GNU screen 252-byte chunked DCS). Returns `""` when `text.len > CLIPBOARD_MAX_BYTES`.
+/// GNU screen 252-byte chunked DCS). Returns `""` when `text.len() > CLIPBOARD_MAX_BYTES`.
 pub fn clip_seq_for(text: &str, mux: Mux) -> Str {
 if text.len() as u64 > CLIPBOARD_MAX_BYTES {
 return Str::new();
 }
-let b64_len: u64 = ((text.len() as u64 + 2) / 3) * 4;
-let mut raw: Str = Str::with_capacity((b64_len + 8) as usize);
-raw.push_str("\u{1b}]52;c;");
 let tbs = text.as_bytes();
-rt::enc::push_base64(&mut raw, tbs, tbs.len() as u64, Base64::Standard);
-raw.push_str("\u{07}");
-if matches!(mux, Mux::None) || matches!(mux, Mux::Zellij) {
-return raw;
+let cap = clipboard_sequence_size(tbs.len() as u64, mux).unwrap_or(0);
+let mut out = Bytes::with_capacity(cap as usize);
+if !write_clipboard_target(&mut out, ClipboardTarget::Clipboard, tbs, mux) {
+return Str::new();
 }
-let rbs = raw.as_bytes();
-let mut wrapped: Bytes = Bytes::with_capacity(rbs.len() + 32);
-write_passthrough(&mut wrapped, rbs, mux);
-rt::text::from_utf8_lossy(&wrapped)
+rt::bytes::bytes_::into_str_lossy(out)
 }
 
 /// `ESC ] 52 ; c ; <base64 of text> BEL`: the sequence that puts `text` on the terminal's

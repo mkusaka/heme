@@ -80,3 +80,21 @@ fn std_bytes_mask64_variants_find_byte3_store_u_16_32_64_le_slice_and_maskcarrie
         }
     });
 }
+
+// std/simd_tests.blood
+#[test]
+#[cfg(test)]
+fn in_range_traps_requires_violation_when_lo_exceeds_hi() {
+    rt::testing::check(|| {
+        rt::simd_tests::trap_req(|| {
+            let _ = U8x16::splat(0).in_range(10, 5);
+        });
+        rt::simd_tests::trap_req(|| {
+            let _ = U8x32::splat(0).in_range(10, 5);
+        });
+        rt::simd_tests::trap_req(|| {
+            let _ = U8x64::splat(0).in_range(10, 5);
+        });
+        Ok(())
+    });
+}

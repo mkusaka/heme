@@ -43,7 +43,6 @@ pub use special::{erf, erfc};
 pub use trig::{cos, sin, sin_cos, tan};
 
 pub(crate) const INF: u64 = 0x7ff0_0000_0000_0000;
-pub(crate) const SIGN: u64 = 1 << 63;
 
 pub(crate) fn two_sum64(a: f64, b: f64) -> (f64, f64) {
     let s: f64 = a + b;

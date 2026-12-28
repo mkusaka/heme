@@ -62,7 +62,7 @@ rt::json_derive_open_object(v0, v1, v2, "Sample")?;
 let mut v21: bool = true;
 let mut v22: u64 = 0;
 loop {
-let v23: u64 = match rt::json_derive_scan_next_field(v0, v1, v21, b"\x05\0round\x03\x01seq\x07\x02wall_ns\x0e\x03peak_rss_bytes\x07\x04user_ns\x06\x05sys_ns\x0c\x06minor_faults\x0c\x07major_faults\r\x08voluntary_csw\x0f\tinvoluntary_csw\t\nexit_code\x0b\x0bpredecessor\x02\x0chw\x0f\rhw_time_enabled\x0f\x0ehw_time_running\r\x0fhw_mux_status\x0b\x10page_faults", &mut v22)? {
+let v23: u64 = match rt::json_derive_scan_next_field(v0, v1, v21, b"\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\r\0\0\0\0\0\0\0\0\0\0\0b\0\x16\0\0\0\0\0\x0f\x01\0\0\0\0\0\0~\0\0\x007\0E\0\0\0 \x01\0\0\0\0S\0\x08\x001\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0s\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0@\x01\0\0\0\0&\0\0\0\0\0\0\0\x0b\x01\x01\0/\0\x05\0round\x03\x01seq\x07\x02wall_ns\x0e\x03peak_rss_bytes\x07\x04user_ns\x06\x05sys_ns\x0c\x06minor_faults\x0c\x07major_faults\r\x08voluntary_csw\x0f\tinvoluntary_csw\t\nexit_code\x0b\x0bpredecessor\x02\x0chw\x0f\rhw_time_enabled\x0f\x0ehw_time_running\r\x0fhw_mux_status\x0b\x10page_faults", &mut v22)? {
 None => break,
 Some(v23) => {
 v21 = false;
@@ -367,7 +367,7 @@ rt::json_derive_open_object(v0, v1, v2, "HwStats")?;
 let mut v9: bool = true;
 let mut v10: u64 = 0;
 loop {
-let v11: u64 = match rt::json_derive_scan_next_field(v0, v1, v9, b"\x13\0instructions_median\r\x01cycles_median\x14\x02branch_misses_median\x03\x03ipc\x12\x04instructions_ratio", &mut v10)? {
+let v11: u64 = match rt::json_derive_scan_next_field(v0, v1, v9, b"\0\x13\0instructions_median\r\x01cycles_median\x14\x02branch_misses_median\x03\x03ipc\x12\x04instructions_ratio", &mut v10)? {
 None => break,
 Some(v11) => {
 v9 = false;
@@ -507,7 +507,7 @@ rt::json_derive_open_object(v0, v1, v2, "ParityRecord")?;
 let mut v14: bool = true;
 let mut v15: u64 = 0;
 loop {
-let v16: u64 = match rt::json_derive_scan_next_field(v0, v1, v14, b"\x07\0checked\x06\x01status\x10\x02matches_baseline\t\x03exit_code\x0c\x04stdout_bytes\r\x05stdout_blake3\x06\x06sorted\x06\x07reason\x0b\x08parity_hash\x06\tdigest", &mut v15)? {
+let v16: u64 = match rt::json_derive_scan_next_field(v0, v1, v14, b"\x05i\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0$\0=\0T\0\0\0\0\0L\0\0\0\x12\0\0\0\0\0\0\0\\\0\0\0\0\0/\0\0\0\x01\0\n\0\x07\0checked\x06\x01status\x10\x02matches_baseline\t\x03exit_code\x0c\x04stdout_bytes\r\x05stdout_blake3\x06\x06sorted\x06\x07reason\x0b\x08parity_hash\x06\tdigest", &mut v15)? {
 None => break,
 Some(v16) => {
 v14 = false;
@@ -742,7 +742,7 @@ rt::json_derive_open_object(v0, v1, v2, "BinaryMeta")?;
 let mut v21: bool = true;
 let mut v22: u64 = 0;
 loop {
-let v23: u64 = match rt::json_derive_scan_next_field(v0, v1, v21, b"\x04\0path\x06\x01format\x04\x02arch\n\x03file_bytes\x0e\x04stripped_bytes\n\x05text_bytes\x0b\x06debug_bytes\x0b\x07is_stripped\x07\x08linkage\x0b\tneeded_libs\x08\nisa_tool\t\x0bzmm_insns\t\x0cymm_insns\x0c\rdisasm_lines\x08\x0eisa_note\x0f\x0fdep_isa_scanned\x10\x10dep_isa_findings", &mut v22)? {
+let v23: u64 = match rt::json_derive_scan_next_field(v0, v1, v21, b"\x06\0\0\0\0\0\0\0\0%\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0!\0\0\0\x02\x01\0\0\x1b\x01W\0w\0\0\0\0\x001\0J\0\0\0\0\0\0\0\0\0\r\x01m\0\0\0\0\0\x15\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0`\0=\0\x0f\0\x01\0\0\x006\x01\0\0\0\0\0\0\x07\0\0\0\0\0\0\0\0\0\0\0\x04\0path\x06\x01format\x04\x02arch\n\x03file_bytes\x0e\x04stripped_bytes\n\x05text_bytes\x0b\x06debug_bytes\x0b\x07is_stripped\x07\x08linkage\x0b\tneeded_libs\x08\nisa_tool\t\x0bzmm_insns\t\x0cymm_insns\x0c\rdisasm_lines\x08\x0eisa_note\x0f\x0fdep_isa_scanned\x10\x10dep_isa_findings", &mut v22)? {
 None => break,
 Some(v23) => {
 v21 = false;
@@ -1363,7 +1363,7 @@ if !v24 {
 let mut v25: bool = v21 == 0;
 let mut v26: u64 = 0;
 loop {
-let v27: u64 = match match rt::json_derive_next_field(v0, v1, v25, b"\x04\0runs\x08\x01median_s\x05\x02mad_s\n\x03ci95_low_s\x0b\x04ci95_high_s\x06\x05mean_s\x08\x06stddev_s\x05\x07min_s\x05\x08max_s\x05\tiqr_s\x05\np25_s\x05\x0bp75_s\x05\x0cp95_s\x06\rcv_pct\x0c\x0eoutliers_low\r\x0foutliers_high", &mut v26) { Ok(v) => v, Err(e) => break 'try_5 Err(e) } {
+let v27: u64 = match match rt::json_derive_next_field(v0, v1, v25, b"\x05\0\0$\0C\0\x07\0X\0\x01\0_\0f\0\0\0\0\0m\0\x18\0Q\0\0\0\0\0\0\0\x11\x001\0J\0\0\09\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0u\0\0\0\0\0\x03\x01\x04\0runs\x08\x01median_s\x05\x02mad_s\n\x03ci95_low_s\x0b\x04ci95_high_s\x06\x05mean_s\x08\x06stddev_s\x05\x07min_s\x05\x08max_s\x05\tiqr_s\x05\np25_s\x05\x0bp75_s\x05\x0cp95_s\x06\rcv_pct\x0c\x0eoutliers_low\r\x0foutliers_high", &mut v26) { Ok(v) => v, Err(e) => break 'try_5 Err(e) } {
 None => break,
 Some(v27) => {
 v25 = false;
@@ -1429,13 +1429,13 @@ v22 = 16;
 }
 if v21 & 65535 != 65535 {
 v22 = (65535 ^ v21 & 65535).trailing_zeros() as u64;
-break 'try_5 Err(rt::json_derive_bad_missing(v3, b"\x03\0u64\x03\x01f64\x03\x02f64\x03\x03f64\x03\x04f64\x03\x05f64\x03\x06f64\x03\x07f64\x03\x08f64\x03\tf64\x03\nf64\x03\x0bf64\x03\x0cf64\x03\rf64\x03\x0eu64\x03\x0fu64", v22));
+break 'try_5 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0u64\x03\x01f64\x03\x02f64\x03\x03f64\x03\x04f64\x03\x05f64\x03\x06f64\x03\x07f64\x03\x08f64\x03\tf64\x03\nf64\x03\x0bf64\x03\x0cf64\x03\rf64\x03\x0eu64\x03\x0fu64", v22));
 }
 }
 Ok(())
 } { v23 = Some(v24.clone()); }
 match v23 {
-Some(v24) => return Err(rt::json_derive_bad_in_slot(v24, b"\x04\0runs\x08\x01median_s\x05\x02mad_s\n\x03ci95_low_s\x0b\x04ci95_high_s\x06\x05mean_s\x08\x06stddev_s\x05\x07min_s\x05\x08max_s\x05\tiqr_s\x05\np25_s\x05\x0bp75_s\x05\x0cp95_s\x06\rcv_pct\x0c\x0eoutliers_low\r\x0foutliers_high", v22)),
+Some(v24) => return Err(rt::json_derive_bad_in_slot(v24, b"\x05\0\0$\0C\0\x07\0X\0\x01\0_\0f\0\0\0\0\0m\0\x18\0Q\0\0\0\0\0\0\0\x11\x001\0J\0\0\09\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0u\0\0\0\0\0\x03\x01\x04\0runs\x08\x01median_s\x05\x02mad_s\n\x03ci95_low_s\x0b\x04ci95_high_s\x06\x05mean_s\x08\x06stddev_s\x05\x07min_s\x05\x08max_s\x05\tiqr_s\x05\np25_s\x05\x0bp75_s\x05\x0cp95_s\x06\rcv_pct\x0c\x0eoutliers_low\r\x0foutliers_high", v22)),
 None => {},
 }
 }
@@ -1535,7 +1535,7 @@ rt::json_derive_open_object(v0, v1, v2, "ResourceStats")?;
 let mut v20: bool = true;
 let mut v21: u64 = 0;
 loop {
-let v22: u64 = match rt::json_derive_scan_next_field(v0, v1, v20, b"\x15\0peak_rss_median_bytes\x0c\x01peak_rss_kib\x0c\x02peak_rss_mib\x12\x03peak_rss_min_bytes\x12\x04peak_rss_max_bytes\n\x05max_rss_kb\x0e\x06user_median_ms\r\x07sys_median_ms\x13\x08minor_faults_median\x13\tmajor_faults_median\x14\nvoluntary_csw_median\x16\x0binvoluntary_csw_median\x12\x0cpage_faults_median\x14\rpeak_rss_floor_bytes\x11\x0erss_probe_samples\n\x0frss_method", &mut v21)? {
+let v22: u64 = match rt::json_derive_scan_next_field(v0, v1, v20, b"\x05\x18\0&\0G\x01_\x01x\0\x1c\x02\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x07\x01\x1c\x011\x01\0\0\x01\0\0\0\0\0\\\0\0\0\0\x004\0H\0h\0s\x01\t\x02\0\0\0\0\x15\0peak_rss_median_bytes\x0c\x01peak_rss_kib\x0c\x02peak_rss_mib\x12\x03peak_rss_min_bytes\x12\x04peak_rss_max_bytes\n\x05max_rss_kb\x0e\x06user_median_ms\r\x07sys_median_ms\x13\x08minor_faults_median\x13\tmajor_faults_median\x14\nvoluntary_csw_median\x16\x0binvoluntary_csw_median\x12\x0cpage_faults_median\x14\rpeak_rss_floor_bytes\x11\x0erss_probe_samples\n\x0frss_method", &mut v21)? {
 None => break,
 Some(v22) => {
 v20 = false;
@@ -1864,7 +1864,7 @@ rt::json_derive_open_object(v0, v1, v2, "CommandReport")?;
 let mut v25: bool = true;
 let mut v26: u64 = 0;
 loop {
-let v27: u64 = match rt::json_derive_scan_next_field(v0, v1, v25, b"\x05\0index\x04\x01name\x07\x02command\x0b\x03is_baseline\x0c\x04disqualified\x06\x05parity\x06\x06binary\x05\x07stats\t\x08resources\x02\thw\x07\nspeedup\x05\x0bwelch\x08\x0cwarnings\x07\rsamples\x05\x0ebytes\x0b\x0fmib_per_sec\n\x10mb_per_sec\x0b\x11coded_bytes\x05\x12ratio\x0e\x13size_delta_pct\t\x14samples_s", &mut v26)? {
+let v27: u64 = match rt::json_derive_scan_next_field(v0, v1, v25, b"\x06(\x01\0\0$\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0a\0:\0B\0/\x01\x08\0\x01\0{\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0?\x01\0\0X\0\x02\x01h\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0I\0\0\0\0\0\0\0\0\0\0\0\x1b\x01\x0e\0\0\0\0\0\0\0\0\0r\x002\0\0\0\0\0\0\0\0\0\x0f\x01\0\0\0\0T\0\0\0\x17\0\x05\0index\x04\x01name\x07\x02command\x0b\x03is_baseline\x0c\x04disqualified\x06\x05parity\x06\x06binary\x05\x07stats\t\x08resources\x02\thw\x07\nspeedup\x05\x0bwelch\x08\x0cwarnings\x07\rsamples\x05\x0ebytes\x0b\x0fmib_per_sec\n\x10mb_per_sec\x0b\x11coded_bytes\x05\x12ratio\x0e\x13size_delta_pct\t\x14samples_s", &mut v26)? {
 None => break,
 Some(v27) => {
 v25 = false;
@@ -2361,7 +2361,7 @@ if !v13 {
 let mut v14: bool = v11 == 0;
 let mut v15: u64 = 0;
 loop {
-let v16: u64 = match match rt::json_derive_next_field(v0, v1, v14, b"\x06\0t_stat\x02\x01df\x07\x02p_value\x0b\x03significant\x03\x04n_a\x03\x05n_b", &mut v15) { Ok(v) => v, Err(e) => break 'try_9 Err(e) } {
+let v16: u64 = match match rt::json_derive_next_field(v0, v1, v14, b"\x04\0\0\0\0\0\0\0\0\0\0\t\0\x01\0\r\0\x16\0#\0(\0\0\0\0\0\0\0\0\0\0\0\x06\0t_stat\x02\x01df\x07\x02p_value\x0b\x03significant\x03\x04n_a\x03\x05n_b", &mut v15) { Ok(v) => v, Err(e) => break 'try_9 Err(e) } {
 None => break,
 Some(v16) => {
 v14 = false;
@@ -2424,11 +2424,11 @@ v12 = 6;
 }
 if v11 & 63 != 63 {
 v12 = (63 ^ v11 & 63).trailing_zeros() as u64;
-break 'try_9 Err(rt::json_derive_bad_missing(v3, b"\x03\0f64\x03\x01f64\x03\x02f64\x04\x03bool\x03\x04u64\x03\x05u64", v12));
+break 'try_9 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0f64\x03\x01f64\x03\x02f64\x04\x03bool\x03\x04u64\x03\x05u64", v12));
 }
 }
 Ok(())
-}.map_err(|v13| rt::json_derive_bad_in_slot(v13, b"\x06\0t_stat\x02\x01df\x07\x02p_value\x0b\x03significant\x03\x04n_a\x03\x05n_b", v12))?;
+}.map_err(|v13| rt::json_derive_bad_in_slot(v13, b"\x04\0\0\0\0\0\0\0\0\0\0\t\0\x01\0\r\0\x16\0#\0(\0\0\0\0\0\0\0\0\0\0\0\x06\0t_stat\x02\x01df\x07\x02p_value\x0b\x03significant\x03\x04n_a\x03\x05n_b", v12))?;
 let v13: bool = v10 & 8 != 0;
 Ok(WelchTest { t_stat: v5, df: v6, p_value: v7, significant: v13, n_a: v8, n_b: v9 })
 }
@@ -2504,7 +2504,7 @@ rt::json_derive_open_object(v0, v1, v2, "HostInfo")?;
 let mut v18: bool = true;
 let mut v19: u64 = 0;
 loop {
-let v20: u64 = match rt::json_derive_scan_next_field(v0, v1, v18, b"\x02\0os\x06\x01kernel\x04\x02arch\x03\x03cpu\x05\x04cores\x07\x05load_1m\x11\x06loadavg_before_1m\x0f\x07loadavg_peak_1m\x10\x08loadavg_after_1m\t\tsteal_pct\x0c\ncpu_governor\n\x0bsmt_active\x03\x0cthp\x15\rrunner_policy_version", &mut v19)? {
+let v20: u64 = match rt::json_derive_scan_next_field(v0, v1, v18, b"\x05\0\0\0\0\0\0\0\0\0\0\0\0\x08\x01\0\0\0\0\0\0L\0\0\0\0\0w\0\0\0\0\0\0\0\0\0\0\0\x01\0\x05\0\r\0\x18\0\0\0(\0i\0\x1f\0\0\0^\0\x03\x01\x13\0;\0\x02\0os\x06\x01kernel\x04\x02arch\x03\x03cpu\x05\x04cores\x07\x05load_1m\x11\x06loadavg_before_1m\x0f\x07loadavg_peak_1m\x10\x08loadavg_after_1m\t\tsteal_pct\x0c\ncpu_governor\n\x0bsmt_active\x03\x0cthp\x15\rrunner_policy_version", &mut v19)? {
 None => break,
 Some(v20) => {
 v18 = false;
@@ -2816,7 +2816,7 @@ rt::json_derive_open_object(v0, v1, v2, "ConfigSummary")?;
 let mut v26: bool = true;
 let mut v27: u64 = 0;
 loop {
-let v28: u64 = match rt::json_derive_scan_next_field(v0, v1, v26, b"\x06\0warmup\x04\x01runs\x05\x02order\x04\x03seed\x05\x04shell\x06\x05verify\x0b\x06verify_sort\x0e\x07ignore_failure\x03\x08cwd\n\tstdin_file\x02\nhw\x08\x0bmax_load\x06\x0clocked\n\rpinned_cpu\x0b\x0eparity_hash\x08\x0fisa_mode\x08\x10isa_deps\x04\x11tier\n\x12cpu_target\x05\x13bytes\r\x14strict_hw_mux\x0e\x15ingested_jsonl", &mut v27)? {
+let v28: u64 = match rt::json_derive_scan_next_field(v0, v1, v26, b"\x06\0\08\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0#\0.\x01o\0\x12\x01\0\0\0\0M\0+\0\x0f\0\0\0\x1c\x01D\x01{\x005\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0H\0\0\0\0\0\t\0g\0]\0\0\0\0\0\x16\0\0\0\0\0\0\0\0\0\0\0\x01\0\x1c\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x08\x01\0\0\0\0\0\0Y\0\0\0\"\x01\x06\0warmup\x04\x01runs\x05\x02order\x04\x03seed\x05\x04shell\x06\x05verify\x0b\x06verify_sort\x0e\x07ignore_failure\x03\x08cwd\n\tstdin_file\x02\nhw\x08\x0bmax_load\x06\x0clocked\n\rpinned_cpu\x0b\x0eparity_hash\x08\x0fisa_mode\x08\x10isa_deps\x04\x11tier\n\x12cpu_target\x05\x13bytes\r\x14strict_hw_mux\x0e\x15ingested_jsonl", &mut v27)? {
 None => break,
 Some(v28) => {
 v26 = false;
@@ -3475,7 +3475,7 @@ if !v21 {
 let mut v22: bool = v18 == 0;
 let mut v23: u64 = 0;
 loop {
-let v24: u64 = match match rt::json_derive_next_field(v0, v1, v22, b"\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", &mut v23) { Ok(v) => v, Err(e) => break 'try_13 Err(e) } {
+let v24: u64 = match match rt::json_derive_next_field(v0, v1, v22, b"\x05;\0\0\0\0\0\0\0\0\0B\0Y\0)\0\x16\0\0\0\0\0\0\0|\0\0\0\x08\0\x01\0\0\0\0\0\0\0I\0f\0\x08\x01P\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0q\0\x0e\0\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", &mut v23) { Ok(v) => v, Err(e) => break 'try_13 Err(e) } {
 None => break,
 Some(v24) => {
 v22 = false;
@@ -3559,13 +3559,13 @@ v19 = 14;
 }
 if v18 & 16383 != 16383 {
 v19 = (16383 ^ v18 & 16383).trailing_zeros() as u64;
-break 'try_13 Err(rt::json_derive_bad_missing(v3, b"\x03\0u64\x03\x01str\x10\x02ComparisonStatus\x03\x03f64\x03\x04f64\x03\x05f64\x03\x06f64\x03\x07f64\x03\x08f64\x04\tbool\x03\nf64\x13\x0bComparisonDirection\x04\x0cbool\x03\rstr", v19));
+break 'try_13 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0u64\x03\x01str\x10\x02ComparisonStatus\x03\x03f64\x03\x04f64\x03\x05f64\x03\x06f64\x03\x07f64\x03\x08f64\x04\tbool\x03\nf64\x13\x0bComparisonDirection\x04\x0cbool\x03\rstr", v19));
 }
 }
 Ok(())
 } { v20 = Some(v21.clone()); }
 match v20 {
-Some(v21) => return Err(rt::json_derive_bad_in_slot(v21, b"\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", v19)),
+Some(v21) => return Err(rt::json_derive_bad_in_slot(v21, b"\x05;\0\0\0\0\0\0\0\0\0B\0Y\0)\0\x16\0\0\0\0\0\0\0|\0\0\0\x08\0\x01\0\0\0\0\0\0\0I\0f\0\x08\x01P\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0q\0\x0e\0\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", v19)),
 None => {},
 }
 }
@@ -3748,7 +3748,7 @@ if !v13 {
 let mut v14: bool = v10 == 0;
 let mut v15: u64 = 0;
 loop {
-let v16: u64 = match match rt::json_derive_next_field(v0, v1, v14, b"\x08\0baseline\x16\x01fail_on_regression_pct\x0b\x02regressions\x06\x03failed\x04\x04rows", &mut v15) { Ok(v) => v, Err(e) => break 'try_15 Err(e) } {
+let v16: u64 = match match rt::json_derive_next_field(v0, v1, v14, b"\0\x08\0baseline\x16\x01fail_on_regression_pct\x0b\x02regressions\x06\x03failed\x04\x04rows", &mut v15) { Ok(v) => v, Err(e) => break 'try_15 Err(e) } {
 None => break,
 Some(v16) => {
 v14 = false;
@@ -3803,13 +3803,13 @@ v11 = 5;
 }
 if v10 & 29 != 29 {
 v11 = (29 ^ v10 & 29).trailing_zeros() as u64;
-break 'try_15 Err(rt::json_derive_bad_missing(v3, b"\x03\0str\x03\x02u64\x04\x03bool\x03\x04Vec", v11));
+break 'try_15 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0str\x03\x02u64\x04\x03bool\x03\x04Vec", v11));
 }
 }
 Ok(())
 } { v12 = Some(v13.clone()); }
 match v12 {
-Some(v13) => return Err(rt::json_derive_bad_in_slot(v13, b"\x08\0baseline\x16\x01fail_on_regression_pct\x0b\x02regressions\x06\x03failed\x04\x04rows", v11)),
+Some(v13) => return Err(rt::json_derive_bad_in_slot(v13, b"\0\x08\0baseline\x16\x01fail_on_regression_pct\x0b\x02regressions\x06\x03failed\x04\x04rows", v11)),
 None => {},
 }
 }
@@ -3884,7 +3884,7 @@ rt::json_derive_open_object(v0, v1, v2, "SuiteReport")?;
 let mut v18: bool = true;
 let mut v19: u64 = 0;
 loop {
-let v20: u64 = match rt::json_derive_scan_next_field(v0, v1, v18, b"\x06\0schema\x07\x01version\x04\x02host\x06\x03config\x0e\x04parity_checked\t\x05parity_ok\x07\x06results\n\x07comparison\x07\x08caveats\x0e\thw_mux_min_pct\r\nhw_mux_status\x10\x0bpublication_tier\x0c\x0ctier_reasons\x05\rnotes", &mut v19)? {
+let v20: u64 = match rt::json_derive_scan_next_field(v0, v1, v18, b"\x05\x01\0i\0\0\0\0\0\0\0\0\0\0\0P\0\0\0;\0\0\x000\0\0\0\t\0\0\0\0\0\0\0\0\0\0\0\x18\0D\0\0\0\0\0\n\x01\0\0\0\0\x12\0\0\0\x18\x01 \0Y\0x\0\x06\0schema\x07\x01version\x04\x02host\x06\x03config\x0e\x04parity_checked\t\x05parity_ok\x07\x06results\n\x07comparison\x07\x08caveats\x0e\thw_mux_min_pct\r\nhw_mux_status\x10\x0bpublication_tier\x0c\x0ctier_reasons\x05\rnotes", &mut v19)? {
 None => break,
 Some(v20) => {
 v18 = false;

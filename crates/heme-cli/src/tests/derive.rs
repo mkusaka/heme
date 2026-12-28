@@ -1264,3 +1264,78 @@ fn help_for_tuple_variants_lists_the_held_command_s_arguments_and_no_field_numbe
         Ok(())
     });
 }
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HiddenChild {
+    /// List entries.
+    List,
+    /// Purge entries.
+    Purge,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum HiddenVerb {
+    /// Run normally.
+    Run,
+    /// Explicitly visible.
+    Shown,
+    /// Hidden unit.
+    Secret,
+    /// Hidden struct.
+    Inspect(bool),
+    /// Hidden tuple.
+    Wrap(TupleOwner),
+    /// Hidden aliased.
+    Debug,
+    /// Nested group.
+    Group(HiddenChild),
+}
+
+#[test]
+fn hidden_subcommand_variants_stay_out_of_short_and_long_help_show_in_all_and_still_parse() {
+    rt::testing::check(|| {
+        let short = said_page::<HiddenVerb>("-h");
+        let long = said_page::<HiddenVerb>("--help");
+        let all = said_page::<HiddenVerb>("--help-all");
+        for page in [short.clone(), long.clone()].iter() {
+            assert!(page.contains("  run"));
+            assert!(page.contains("  shown"));
+            assert!(page.contains("  group"));
+            assert!(!page.contains("secret"));
+            assert!(!page.contains("inspect"));
+            assert!(!page.contains("wrap"));
+            assert!(!page.contains("debug"));
+            assert!(!page.contains("dbg"));
+        }
+        assert!(short.contains("Run 'hidden-verb --help' for the full reference."));
+        assert!(long.contains("Run 'hidden-verb --help-all' to include hidden options."));
+        assert!(all.contains("  secret"));
+        assert!(all.contains("  inspect"));
+        assert!(all.contains("  wrap"));
+        assert!(all.contains("  debug, dbg"));
+        let group_short = said_page::<HiddenVerb>("group -h");
+        let group_long = said_page::<HiddenVerb>("group --help");
+        let group_all = said_page::<HiddenVerb>("group --help-all");
+        assert!(group_short.contains("  list"));
+        assert!(!group_short.contains("purge"));
+        assert!(group_long.contains("  list"));
+        assert!(!group_long.contains("purge"));
+        assert!(group_all.contains("  purge"));
+        assert!(matches!(
+            parsed::<HiddenVerb>("secret")?,
+            HiddenVerb::Secret
+        ));
+        assert!(
+            matches!(parsed::<HiddenVerb>("inspect --verbose")?, HiddenVerb::Inspect(verbose) if verbose)
+        );
+        assert!(
+            matches!(parsed::<HiddenVerb>("wrap --owner me")?, HiddenVerb::Wrap(o) if o.owner == "me")
+        );
+        assert!(matches!(parsed::<HiddenVerb>("debug")?, HiddenVerb::Debug));
+        assert!(matches!(parsed::<HiddenVerb>("dbg")?, HiddenVerb::Debug));
+        assert!(
+            matches!(parsed::<HiddenVerb>("group purge")?, HiddenVerb::Group(c) if matches!(c, HiddenChild::Purge))
+        );
+        Ok(())
+    });
+}

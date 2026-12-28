@@ -8,10 +8,12 @@ pub(crate) struct BinStep {
     pub right: NodeId,
 }
 
+#[inline]
 pub(crate) fn is_short_circuit_op(op: BinOp) -> bool {
     matches!(op, BinOp::Alt) || matches!(op, BinOp::And) || matches!(op, BinOp::Or)
 }
 
+#[inline]
 pub(crate) fn lhs_atom_frame_pure(ast: &Ast, id: NodeId) -> bool {
     match ast.nodes[id.raw as usize] {
         Node::Literal(..)
@@ -23,6 +25,7 @@ pub(crate) fn lhs_atom_frame_pure(ast: &Ast, id: NodeId) -> bool {
     }
 }
 
+#[inline]
 pub(crate) fn lhs_frame_pure(ast: &Ast, id: NodeId) -> bool {
     if lhs_atom_frame_pure(ast, id) {
         return true;
@@ -39,55 +42,96 @@ pub(crate) fn lhs_frame_pure(ast: &Ast, id: NodeId) -> bool {
     false
 }
 
-pub(crate) fn try_apply_simple_lhs_into(
+/// Resolves a [[lhs_atom_frame_pure]] node (`.`, literal, `$var`, or `.field`) to a borrowed
+/// `Value` without cloning and passes it to `f`. Returns `.None` when an optional `.field?`
+/// misses on a non-object. Kept non-`@inline` because `f` is invoked in multiple arms (and
+/// `try_apply_simple_lhs_one` keeps its direct match to avoid closure dispatch on hot binary ops).
+pub(crate) fn with_borrowed_atom<E>(
+    ast: &Ast,
+    id: NodeId,
+    input: &Value,
+    mut f: impl FnMut(&Value) -> Result<Option<Value>, E>,
+) -> Result<Option<Value>, rt::OneOf2<E, Fault>> {
+    match &ast.nodes[id.raw as usize] {
+        Node::Literal(value) => Ok(f(value).map_err(rt::OneOf2::A)?),
+        Node::Var(index) => Ok(f(&ast.vars[*index as usize].value).map_err(rt::OneOf2::A)?),
+        Node::EnvVar { levels, slot } => {
+            let fr = frame_at(ast, *levels);
+            if *slot >= ast.frames[fr as usize].vars.len() as u64 {
+                return Err(rt::OneOf2::B(runtime("internal: unbound variable")));
+            }
+            Ok(f(&ast.frames[fr as usize].vars[*slot as usize]).map_err(rt::OneOf2::A)?)
+        }
+        Node::Identity => Ok(f(input).map_err(rt::OneOf2::A)?),
+        Node::Field { name, optional } => match input {
+            Value::Object(obj) => match json_obj_find_idx(obj, name) {
+                Some(i) => Ok(f(&obj.values[i as usize]).map_err(rt::OneOf2::A)?),
+                None => Ok(f(&Value::Null).map_err(rt::OneOf2::A)?),
+            },
+            Value::Null => Ok(f(&Value::Null).map_err(rt::OneOf2::A)?),
+            _ => {
+                if !*optional {
+                    fail_field(input, name).map_err(rt::OneOf2::B)?;
+                }
+                Ok(None)
+            }
+        },
+        _ => Err(rt::OneOf2::B(runtime(
+            "internal: non-atom in with_borrowed_atom",
+        ))),
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum SimpleLhs {
+    Done(Option<Value>),
+    Rem(NodeId),
+}
+
+pub(crate) fn try_apply_simple_lhs_one(
     ast: &Ast,
     op: BinOp,
     left: NodeId,
     rhs: &Value,
     input: &Value,
-    out: &mut Vec<Value>,
-) -> Result<Option<NodeId>, Fault> {
-    let mut cur: NodeId = left;
+) -> Result<SimpleLhs, Fault> {
+    let mut cur = left;
     loop {
         match &ast.nodes[cur.raw as usize] {
-            Node::Literal(value) => {
-                out.push_grown(binary(op, value, rhs)?);
-                return Ok(None);
-            }
+            Node::Literal(value) => return Ok(SimpleLhs::Done(Some(binary(op, value, rhs)?))),
             Node::Var(index) => {
-                out.push_grown(binary(op, &ast.vars[*index as usize].value, rhs)?);
-                return Ok(None);
+                return Ok(SimpleLhs::Done(Some(binary(
+                    op,
+                    &ast.vars[*index as usize].value,
+                    rhs,
+                )?)));
             }
             Node::EnvVar { levels, slot } => {
                 let fr = frame_at(ast, *levels);
                 if *slot >= ast.frames[fr as usize].vars.len() as u64 {
                     return Err(runtime("internal: unbound variable"));
                 }
-                out.push_grown(binary(
+                return Ok(SimpleLhs::Done(Some(binary(
                     op,
                     &ast.frames[fr as usize].vars[*slot as usize],
                     rhs,
-                )?);
-                return Ok(None);
+                )?)));
             }
-            Node::Identity => {
-                out.push_grown(binary(op, input, rhs)?);
-                return Ok(None);
-            }
+            Node::Identity => return Ok(SimpleLhs::Done(Some(binary(op, input, rhs)?))),
             Node::Field { name, optional } => {
-                match input {
+                return Ok(SimpleLhs::Done(match input {
                     Value::Object(obj) => match json_obj_find_idx(obj, name) {
-                        Some(i) => out.push_grown(binary(op, &obj.values[i as usize], rhs)?),
-                        None => out.push_grown(binary(op, &Value::Null, rhs)?),
+                        Some(i) => Some(binary(op, &obj.values[i as usize], rhs)?),
+                        None => Some(binary(op, &Value::Null, rhs)?),
                     },
-                    Value::Null => out.push_grown(binary(op, &Value::Null, rhs)?),
+                    Value::Null => Some(binary(op, &Value::Null, rhs)?),
                     _ => {
                         if !*optional {
                             fail_field(input, name)?;
                         }
+                        None
                     }
-                }
-                return Ok(None);
+                }));
             }
             Node::Binary {
                 op: BinOp::Alt,
@@ -100,8 +144,7 @@ pub(crate) fn try_apply_simple_lhs_into(
                             Some(i) => {
                                 let fv = &obj.values[i as usize];
                                 if truthy(fv) {
-                                    out.push_grown(binary(op, fv, rhs)?);
-                                    return Ok(None);
+                                    return Ok(SimpleLhs::Done(Some(binary(op, fv, rhs)?)));
                                 }
                                 cur = *alt_r;
                             }
@@ -117,51 +160,52 @@ pub(crate) fn try_apply_simple_lhs_into(
                                 cur = *alt_r;
                             } else {
                                 fail_field(input, name)?;
-                                return Ok(None);
+                                return Ok(SimpleLhs::Done(None));
                             }
                         }
                     }
                 } else {
-                    return Ok(Some(cur));
+                    return Ok(SimpleLhs::Rem(cur));
                 }
             }
-            _ => return Ok(Some(cur)),
+            _ => return Ok(SimpleLhs::Rem(cur)),
         }
     }
 }
 
-pub(crate) fn apply_pure_lhs_into(
+#[inline]
+pub(crate) fn apply_pure_lhs_one(
     ast: &Ast,
     op: BinOp,
     left: NodeId,
     rhs: &Value,
     input: &Value,
-    out: &mut Vec<Value>,
-) -> Result<(), Fault> {
-    let _ = try_apply_simple_lhs_into(ast, op, left, rhs, input, out)?;
-    Ok(())
+) -> Result<Option<Value>, Fault> {
+    match try_apply_simple_lhs_one(ast, op, left, rhs, input)? {
+        SimpleLhs::Done(v) => Ok(v),
+        SimpleLhs::Rem(_) => Err(runtime("internal: non-pure lhs in apply_pure_lhs_one")),
+    }
 }
 
-/// Evaluates `left op rhs` for a single borrowed `rhs` without cloning operands when `left` is
-/// a simple reference (`.field`, `.`, literal, `$var`).
-pub(crate) fn apply_single_lhs_into(
+/// Evaluates a `Flow.Single` `left op rhs` for a single borrowed `rhs` without cloning operands
+/// when `left` is a simple reference (`.field`, `.`, literal, `$var`, or `.field // ...`).
+pub(crate) fn apply_single_lhs_one(
     ast: &mut Ast,
     op: BinOp,
     left: NodeId,
     rhs: &Value,
     input: &Value,
-    out: &mut Vec<Value>,
-) -> Result<(), Fault> {
-    match try_apply_simple_lhs_into(ast, op, left, rhs, input, out)? {
-        Some(rem) => {
-            let mut lefts: Vec<Value> = Vec::new();
-            eval_into(ast, rem, input, &mut lefts)?;
-            for i in 0..lefts.len() as u64 {
-                out.push_grown(binary(op, &lefts[i as usize], rhs)?);
-            }
-            Ok(())
+) -> Result<Option<Value>, Fault> {
+    match try_apply_simple_lhs_one(ast, op, left, rhs, input)? {
+        SimpleLhs::Done(v) => Ok(v),
+        SimpleLhs::Rem(rem) => {
+            let Some(lv) = eval_one(ast, rem, input)? else {
+                return Ok(None);
+            };
+            let mut lv_scope = Scoped::new(lv, drop_value_iter);
+            let lv = &mut *lv_scope;
+            Ok(Some(binary(op, lv, rhs)?))
         }
-        None => Ok(()),
     }
 }
 
@@ -284,51 +328,182 @@ pub(crate) fn compare_self(op: BinOp, v: &Value) -> Value {
     })
 }
 
-/// Evaluates a single non-nested binary node: `//`, `and`, `or` evaluate left-to-right with
-/// short-circuiting; all other binary operators evaluate **RHS outer, LHS inner** matching
-/// jq 1.7 (so `(1,2)+(10,20)` yields `11,12,21,22`, and `(1/0)+empty` yields nothing).
-pub(crate) fn eval_binary_node_into(
+/// Evaluates a `Flow.Single`, non-deeply-left-nested binary node without temporary buffers:
+/// `//`, `and`, `or` short-circuit left-to-right; strict operators evaluate RHS before LHS
+/// (so `(1/0) + empty` yields nothing).
+pub(crate) fn eval_binary_node_one(
     ast: &mut Ast,
     id: NodeId,
     op: BinOp,
     left: NodeId,
     right: NodeId,
     input: &Value,
-    out: &mut Vec<Value>,
-) -> Result<(), Fault> {
-    let same_read: bool =
-        id.raw < ast.same_read_eq.len() as u64 && ast.same_read_eq[id.raw as usize];
-    if same_read {
-        if matches!(ast.nodes[right.raw as usize], Node::Identity) {
-            out.push_grown(compare_self(op, input));
-        } else {
-            // Evaluate `right` once in jq's RHS-outer order so optionality
-            // keeps its exact fault/empty outcome even when `left` and `right`
-            // differ in `?`. Once `right` yields a value, every step succeeded,
-            // so `left` would succeed on the exact same location.
-            let mut selected = Vec::new();
-            let end_7__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_7: {
-                rt::Flow::Value({
-                    match eval_into(ast, right, input, &mut selected) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_7 rt::Flow::Return(Err(e)),
-                    };
-                    if !selected.is_empty() {
-                        out.push_grown(compare_self(op, &selected[0]));
-                    }
-                })
-            };
-            drain_buf_iter(&mut selected);
-            match end_7__ {
-                rt::Flow::Value(()) => {}
-                rt::Flow::Return(v) => return v,
-            }
+) -> Result<Option<Value>, Fault> {
+    if id.raw < ast.same_read_eq.len() as u64 && ast.same_read_eq[id.raw as usize] {
+        // Evaluate `right` once in jq's RHS-outer order so optionality keeps its exact
+        // fault/empty outcome even when `left` and `right` differ in `?`.
+        if lhs_atom_frame_pure(ast, right) {
+            return Ok(with_borrowed_atom(
+                ast,
+                right,
+                input,
+                |rv| -> Result<_, std::convert::Infallible> { Ok(Some(compare_self(op, rv))) },
+            )
+            .map_err(|e| match e {
+                rt::OneOf2::A(e) => match e {},
+                rt::OneOf2::B(e) => e,
+            })?);
         }
-        return Ok(());
+        let Some(rv) = eval_one(ast, right, input)? else {
+            return Ok(None);
+        };
+        let res = compare_self(op, &rv);
+        drop_value_iter(rv);
+        return Ok(Some(res));
     }
     if matches!(op, BinOp::Alt)
-        && let Node::Field { ref name, optional } = ast.nodes[left.raw as usize]
+        // SAFETY: nothing here changes `nodes`.
+        && let Node::Field { name, optional } = unsafe { rt::held(&ast.nodes[left.raw as usize]) }
     {
+        return Ok(match input {
+            Value::Object(obj) => match json_obj_find_idx(obj, name) {
+                Some(i) => {
+                    let fv = &obj.values[i as usize];
+                    if truthy(fv) {
+                        Some(clone_value(fv))
+                    } else {
+                        eval_one(ast, right, input)?
+                    }
+                }
+                None => eval_one(ast, right, input)?,
+            },
+            Value::Null => eval_one(ast, right, input)?,
+            _ => {
+                if *optional {
+                    eval_one(ast, right, input)?
+                } else {
+                    fail_field(input, name)?;
+                    None
+                }
+            }
+        });
+    }
+    if is_short_circuit_op(op) {
+        let Some(lv) = eval_one(ast, left, input)? else {
+            return Ok(if matches!(op, BinOp::Alt) {
+                eval_one(ast, right, input)?
+            } else {
+                None
+            });
+        };
+        let lt = truthy(&lv);
+        if matches!(op, BinOp::Alt) {
+            if lt {
+                return Ok(Some(lv));
+            }
+            drop_value_iter(lv);
+            return eval_one(ast, right, input);
+        }
+        drop_value_iter(lv);
+        if matches!(op, BinOp::And) && !lt {
+            return Ok(Some(Value::Bool(false)));
+        }
+        if matches!(op, BinOp::Or) && lt {
+            return Ok(Some(Value::Bool(true)));
+        }
+        let Some(rv) = eval_one(ast, right, input)? else {
+            return Ok(None);
+        };
+        let rt = truthy(&rv);
+        drop_value_iter(rv);
+        return Ok(Some(Value::Bool(rt)));
+    }
+    if matches!(op, BinOp::Add)
+        && let Node::Literal(Value::Str(prefix_s)) = &ast.nodes[left.raw as usize]
+        && let Node::Pipe {
+            left: inner_l,
+            right: inner_r,
+        } = &ast.nodes[right.raw as usize]
+        && matches!(
+            ast.nodes[inner_r.raw as usize],
+            Node::Call {
+                op: Builtin::Tostring,
+                arg: None
+            }
+        )
+    {
+        if let Some(loc) = resolve_env_var_ref(ast, *inner_l) {
+            let (fr, slot) = loc;
+            return Ok(Some(Value::Str(format_prefixed_value_str(
+                prefix_s,
+                &ast.frames[fr as usize].vars[slot as usize],
+            ))));
+        }
+    }
+    // SAFETY: nothing here changes `nodes`.
+    match unsafe { rt::held(&ast.nodes[right.raw as usize]) } {
+        Node::Literal(value) => return apply_single_lhs_one(ast, op, left, value, input),
+        Node::Var(index) => {
+            return apply_single_lhs_one(
+                ast,
+                op,
+                left,
+                // SAFETY: nothing here changes `vars`.
+                unsafe { rt::held(&ast.vars[*index as usize].value) },
+                input,
+            );
+        }
+        Node::EnvVar { levels, slot } if lhs_frame_pure(ast, left) => {
+            let fr = frame_at(ast, *levels);
+            if *slot >= ast.frames[fr as usize].vars.len() as u64 {
+                return Err(runtime("internal: unbound variable"));
+            }
+            return apply_pure_lhs_one(
+                ast,
+                op,
+                left,
+                &ast.frames[fr as usize].vars[*slot as usize],
+                input,
+            );
+        }
+        Node::Identity => return apply_single_lhs_one(ast, op, left, input, input),
+        Node::Field { name, optional } => {
+            return Ok(match input {
+                Value::Object(obj) => match json_obj_find_idx(obj, name) {
+                    Some(i) => apply_single_lhs_one(ast, op, left, &obj.values[i as usize], input)?,
+                    None => apply_single_lhs_one(ast, op, left, &Value::Null, input)?,
+                },
+                Value::Null => apply_single_lhs_one(ast, op, left, &Value::Null, input)?,
+                _ => {
+                    if !*optional {
+                        fail_field(input, name)?;
+                    }
+                    None
+                }
+            });
+        }
+        _ => {}
+    }
+    // Includes `.EnvVar` when `left` is not frame-pure: `eval_one` clones it before `left` can
+    // push onto `ast.frames`.
+    let Some(rv) = eval_one(ast, right, input)? else {
+        return Ok(None);
+    };
+    let mut rv_scope = Scoped::new(rv, drop_value_iter);
+    let rv = &mut *rv_scope;
+    apply_single_lhs_one(ast, op, left, rv, input)
+}
+
+/// Evaluates a `Flow.Generator` `//` node (the only multi-output binary operator that `plan_flow`
+/// does not mark `Flow.Product`).
+pub(crate) fn eval_alt_gen_into(
+    ast: &mut Ast,
+    left: NodeId,
+    right: NodeId,
+    input: &Value,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    if let Node::Field { ref name, optional } = ast.nodes[left.raw as usize] {
         match input {
             Value::Object(obj) => match json_obj_find_idx(obj, name) {
                 Some(i) => {
@@ -352,142 +527,21 @@ pub(crate) fn eval_binary_node_into(
         }
         return Ok(());
     }
-    if is_short_circuit_op(op) {
-        let mut lefts: Vec<Value> = Vec::new();
-        let end_8__: rt::Flow<
-            std::convert::Infallible,
-            _,
-            std::convert::Infallible,
-            std::convert::Infallible,
-        > = 'defer_8: {
-            let mut held = eval_held(ast, left, input, &mut lefts);
-            let end_9__: rt::Flow<
-                std::convert::Infallible,
-                _,
-                std::convert::Infallible,
-                std::convert::Infallible,
-            > = 'defer_9: {
-                match apply_short_circuit_into(ast, op, &lefts, right, input, &mut held, out) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_9 rt::Flow::Return(Err(e)),
-                };
-                match raise_held(ast, &mut held) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_9 rt::Flow::Return(Err(e)),
-                };
-                break 'defer_9 rt::Flow::Return(Ok(()));
+    let mut lefts = Vec::new();
+    let end_6__ = {
+        let mut held = eval_held(ast, left, input, &mut lefts);
+        let end_7__ = 'defer_7: {
+            match apply_short_circuit_into(ast, BinOp::Alt, &lefts, right, input, &mut held, out) {
+                Ok(v) => v,
+                Err(e) => break 'defer_7 Err(e),
             };
-            drop_held_fault(&mut held);
-            match end_9__ {
-                rt::Flow::Return(v) => break 'defer_8 rt::Flow::Return(v),
-            }
+            raise_held(ast, &mut held)
         };
-        drain_buf_iter(&mut lefts);
-        match end_8__ {
-            rt::Flow::Return(v) => return v,
-        }
-    }
-    if matches!(op, BinOp::Add)
-        && let Node::Literal(Value::Str(prefix_s)) = &ast.nodes[left.raw as usize]
-        && let Node::Pipe {
-            left: inner_l,
-            right: inner_r,
-        } = &ast.nodes[right.raw as usize]
-        && matches!(
-            ast.nodes[inner_r.raw as usize],
-            Node::Call {
-                op: Builtin::Tostring,
-                arg: None
-            }
-        )
-    {
-        if let Some(loc) = resolve_env_var_ref(ast, *inner_l) {
-            let (fr, slot) = loc;
-            out.push_grown(Value::Str(format_prefixed_value_str(
-                prefix_s,
-                &ast.frames[fr as usize].vars[slot as usize],
-            )));
-            return Ok(());
-        }
-    }
-    // SAFETY: nothing here changes `nodes`.
-    match unsafe { rt::held(&ast.nodes[right.raw as usize]) } {
-        Node::Literal(value) => {
-            apply_single_lhs_into(ast, op, left, value, input, out)?;
-            return Ok(());
-        }
-        Node::Var(index) => {
-            // SAFETY: nothing here changes `vars`.
-            let value = unsafe { rt::held(&ast.vars[*index as usize].value) };
-            apply_single_lhs_into(ast, op, left, value, input, out)?;
-            return Ok(());
-        }
-        Node::EnvVar { levels, slot } => {
-            let fr = frame_at(ast, *levels);
-            if *slot >= ast.frames[fr as usize].vars.len() as u64 {
-                return Err(runtime("internal: unbound variable"));
-            }
-            if lhs_frame_pure(ast, left) {
-                apply_pure_lhs_into(
-                    ast,
-                    op,
-                    left,
-                    &ast.frames[fr as usize].vars[*slot as usize],
-                    input,
-                    out,
-                )?;
-                return Ok(());
-            }
-            let rv = clone_value(&ast.frames[fr as usize].vars[*slot as usize]);
-            let mut rv_scope = Scoped::new(rv, drop_value_iter);
-            let rv = &mut *rv_scope;
-            apply_single_lhs_into(ast, op, left, rv, input, out)?;
-            return Ok(());
-        }
-        Node::Identity => {
-            apply_single_lhs_into(ast, op, left, input, input, out)?;
-            return Ok(());
-        }
-        Node::Field { name, optional } => {
-            match input {
-                Value::Object(obj) => match json_obj_find_idx(obj, name) {
-                    Some(i) => {
-                        apply_single_lhs_into(ast, op, left, &obj.values[i as usize], input, out)?
-                    }
-                    None => apply_single_lhs_into(ast, op, left, &Value::Null, input, out)?,
-                },
-                Value::Null => apply_single_lhs_into(ast, op, left, &Value::Null, input, out)?,
-                _ => {
-                    if !*optional {
-                        fail_field(input, name)?;
-                    }
-                }
-            }
-            return Ok(());
-        }
-        _ => {}
-    }
-    let mut rights: Vec<Value> = Vec::new();
-    eval_into(ast, right, input, &mut rights)?;
-    if rights.is_empty() {
-        return Ok(());
-    }
-    if rights.len() == 1 {
-        apply_single_lhs_into(ast, op, left, &rights[0], input, out)?;
-        return Ok(());
-    }
-    let mut lefts: Vec<Value> = Vec::new();
-    eval_into(ast, left, input, &mut lefts)?;
-    if lefts.is_empty() {
-        return Ok(());
-    }
-    for r in 0..rights.len() as u64 {
-        let rv = &rights[r as usize];
-        for l in 0..lefts.len() as u64 {
-            out.push_grown(binary(op, &lefts[l as usize], rv)?);
-        }
-    }
-    Ok(())
+        drop_held_fault(&mut held);
+        end_7__
+    };
+    drain_buf_iter(&mut lefts);
+    end_6__
 }
 
 /// Evaluates a contiguous non-short-circuit slice `steps[lo..hi]` (`steps[hi-1]` applied first,
@@ -624,7 +678,7 @@ pub(crate) fn eval_binary_into(
     // short-circuit left segments; an empty strict RHS clears the entire sub-chain at `hi`.
     let n: u64 = steps.len() as u64;
     let mut r_pool: Vec<Value> = Vec::new();
-    let end_21__ = 'defer_21: {
+    let end_17__ = 'defer_17: {
         let mut r_spans: Vec<Span> = Vec::new();
         let mut hi: u64 = 0;
         while hi < n {
@@ -632,7 +686,7 @@ pub(crate) fn eval_binary_into(
                 let s: u64 = r_pool.len() as u64;
                 match eval_into(ast, steps[hi as usize].right, input, &mut r_pool) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_21 Err(e),
+                    Err(e) => break 'defer_17 Err(e),
                 };
                 let e: u64 = r_pool.len() as u64;
                 if e == s {
@@ -643,12 +697,12 @@ pub(crate) fn eval_binary_into(
             hi += 1;
         }
         if hi == 0 {
-            break 'defer_21 Ok(());
+            break 'defer_17 Ok(());
         }
         let mut lefts: Vec<Value> = Vec::new();
-        let end_23__ = {
+        let end_19__ = {
             let mut held: Option<HeldFault> = None;
-            let end_24__ = 'defer_24: {
+            let end_20__ = 'defer_20: {
                 let mut r_idx: u64 = r_spans.len() as u64;
                 if hi == n {
                     if !is_short_circuit_op(steps[(n - 1) as usize].op)
@@ -674,20 +728,20 @@ pub(crate) fn eval_binary_into(
                                 ast, step.op, &lefts, step.right, input, &mut held, out,
                             ) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_24 Err(e),
+                                Err(e) => break 'defer_20 Err(e),
                             };
                             match raise_held(ast, &mut held) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_24 Err(e),
+                                Err(e) => break 'defer_20 Err(e),
                             };
-                            break 'defer_24 Ok(());
+                            break 'defer_20 Ok(());
                         }
                         let mut next: Vec<Value> = Vec::new();
                         if let Err(err) = apply_short_circuit_into(
                             ast, step.op, &lefts, step.right, input, &mut held, &mut next,
                         ) {
                             drain_buf_iter(&mut next);
-                            break 'defer_24 Err(err);
+                            break 'defer_20 Err(err);
                         }
                         drain_buf_iter(&mut lefts);
                         lefts = next;
@@ -700,20 +754,20 @@ pub(crate) fn eval_binary_into(
                         if hi == 0 {
                             match apply_strict_span_into(step.op, &lefts, &r_pool, sp, out) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_24 Err(e),
+                                Err(e) => break 'defer_20 Err(e),
                             };
                             match raise_held(ast, &mut held) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_24 Err(e),
+                                Err(e) => break 'defer_20 Err(e),
                             };
-                            break 'defer_24 Ok(());
+                            break 'defer_20 Ok(());
                         }
                         let mut next: Vec<Value> = Vec::new();
                         if let Err(err) =
                             apply_strict_span_into(step.op, &lefts, &r_pool, sp, &mut next)
                         {
                             drain_buf_iter(&mut next);
-                            break 'defer_24 Err(err);
+                            break 'defer_20 Err(err);
                         }
                         drain_buf_iter(&mut lefts);
                         lefts = next;
@@ -726,13 +780,13 @@ pub(crate) fn eval_binary_into(
                 raise_held(ast, &mut held)
             };
             drop_held_fault(&mut held);
-            end_24__
+            end_20__
         };
         drain_buf_iter(&mut lefts);
-        end_23__
+        end_19__
     };
     drain_buf_iter(&mut r_pool);
-    end_21__
+    end_17__
 }
 
 /// Short-circuiting `//`, `and`, and `or` matching jq 1.7: `false and (1/0)` -> `false`,

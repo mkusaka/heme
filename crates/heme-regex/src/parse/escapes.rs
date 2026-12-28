@@ -38,10 +38,12 @@ Err(Refused { from, to: p.at, why: Str::lit("a property needs `}`") })
 
 /// An escape at the cursor, as the scalars it matches. Every general category comes from the
 /// pinned `DerivedGeneralCategory.txt`, so an unknown one is refused instead of guessed.
-/// `\p{...}`/`\P{...}` fold before negation under `(?i)` (matching standalone and `[...]`).
+/// `\p{...}`/`\P{...}` fold before negation under `(?i)` (matching standalone and `[...]`),
+/// except in PCRE mode where `(?i)` widens only `Lu`/`Ll`/`Lt` to `LC` and leaves others exact.
 /// Single-scalar escapes such as `\x6A` fold when `fold_scalar` is true (or per-item/range
 /// inside `pat_class`), while `\d`, `\w`, and `\s` stay exact. Inside a class under `-P`
-/// (`fold_scalar` false), `\0`..`\7` read up to three octal digits and `\8`/`\9` are digits.
+/// (`fold_scalar` false), `\b` is backspace (U+0008), `\0`..`\7` read up to three octal
+/// digits, and `\8`/`\9` are digits.
 pub(crate) fn pat_escape(p: &mut Parser, u: &Unicode, fold_scalar: bool) -> Result<ClassItem, Refused> {
 let from: u64 = p.at;
 p.at = p.at + 1;
@@ -99,10 +101,18 @@ return Err(Refused { from, to: p.at, why: Str::lit("Unicode property escape is n
 // `Cs` names only UTF-16 surrogates, which no UTF-8 text can spell: Rust `regex-syntax`
 // refuses the name in either polarity (`\p{Cs}`, `\P{Cs}`, `\p{^Cs}`), while PCRE2
 // accepts the code.
-if !p.pcre_mode && pat_gc_mask(p, &prop) == GC_CS {
+let gc = pat_gc_mask(p, &prop);
+if !p.pcre_mode && gc == GC_CS {
 return Err(Refused { from, to: p.at, why: Str::lit("no Unicode property or script is called that") });
 }
-let mut s: Set = pat_general(p, &prop, u)?;
+// PCRE2 10.45+ maps `Lu`, `Ll`, and `Lt` to `LC` under `(?i)` instead of case-folding
+// properties, so non-cased categories (e.g. `Mn`) and scripts never pick up fold twins.
+let pcre_cased = p.pcre_mode && p.flags.icase && (gc == GC_LU || gc == gc_mask("Ll") || gc == GC_LT);
+let mut s: Set = pat_general(p, if pcre_cased {
+"LC"
+} else {
+&prop
+}, u)?;
 let mut from_script: bool = false;
 if s.ranges.is_empty() {
 if p.builtin {
@@ -129,7 +139,6 @@ p.ascii_fast = false;
 if !p.flags.icase {
 // Smart case follows the resolved category, so `\p{Uppercase_Letter}`, `\p{lu}`,
 // `\p{gc=Lu}` and `\p{Is_Lu}` all count exactly as `\p{Lu}` does.
-let gc: u64 = pat_gc_mask(p, &prop);
 if gc == GC_LU || gc == GC_LT {
 p.has_upper = true;
 } else if from_script {
@@ -139,7 +148,11 @@ p.has_upper = true;
 }
 }
 }
-let folded: Set = pat_folded(p, &s, u)?;
+let folded: Set = if p.pcre_mode {
+s
+} else {
+pat_folded(p, &s, u)?
+};
 Ok(ClassItem { set: if neg {
 pat_complement(&folded)
 } else {
@@ -200,6 +213,9 @@ pat_complement(&s)
 s
 };
 Ok(ClassItem { set: out_w, is_scalar: false })
+} else if p.pcre_mode && !fold_scalar && b == b'b' {
+pat_note_scalar(p, 8);
+Ok(ClassItem { set: pat_one(8), is_scalar: true })
 } else if b == 98 || b == 66 || b == 65 || b == 122 || b == 90 || b == 121 || b == 89 || (!p.pcre_mode && (b == 60 || b == 62)) {
 Err(Refused { from, to: p.at, why: Str::lit("this escape is refused; only classes, `$` and `(?!X)` are read") })
 } else if p.pcre_mode && !fold_scalar && b >= 48 && b <= 57 {
@@ -309,7 +325,8 @@ pat_check_scalar(start, p.at, value)
 }
 
 /// The scalar an escape names: `\a \n \r \t \f \v \0`, `\xHH`, `\x{H..H}`, `\uHHHH`,
-/// `\u{H..H}`, `\UHHHHHHHH`, `\U{H..H}`, or ASCII punctuation/whitespace itself.
+/// `\u{H..H}`, `\UHHHHHHHH`, `\U{H..H}`, PCRE-only `\e` and `\cX`, or ASCII
+/// punctuation/whitespace itself.
 pub(crate) fn pat_escape_scalar(p: &mut Parser, b: u8) -> Result<u64, Refused> {
 if b == 97 {
 Ok(7)
@@ -325,6 +342,23 @@ Ok(12)
 Ok(11)
 } else if b == 48 {
 Ok(0)
+} else if p.pcre_mode && b == b'e' {
+Ok(27)
+} else if p.pcre_mode && b == b'c' {
+if p.at >= p.text.len() as u64 {
+return Err(Refused { from: p.at - 2, to: p.at, why: Str::lit("`\\c` must be followed by a printable ASCII character") });
+}
+let next = p.text.as_bytes()[p.at as usize];
+let Some(ctrl) = pcre_control_byte(next) else {
+let step = if next >= 128 {
+rt::text::scalar_len(next)
+} else {
+1
+};
+return Err(Refused { from: p.at - 2, to: p.at + step, why: Str::lit("`\\c` must be followed by a printable ASCII character") });
+};
+p.at += 1;
+Ok(ctrl as u64)
 } else if b == b'x' || b == b'u' || b == b'U' {
 pat_hex(p, b)
 } else if b < 128 && !b.is_ascii_alphabetic() && !b.is_ascii_digit() {

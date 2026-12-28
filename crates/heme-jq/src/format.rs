@@ -840,19 +840,49 @@ pub(crate) fn push_underflow_sci(
     push_sci(out, neg, &rounded, b'E', new_decpt - 1, false);
 }
 
-/// A number exactly as the input wrote it, except when decNumber re-lays it out (`1.10e2` ->
-/// `110`, `1e-7` -> `1E-7`, `0.0000001` -> `1E-7`, `0.0000000` -> `0E-7`).
+#[derive(Debug)]
+pub(crate) enum DirectNum {
+    Slice(u64),
+    Lit(Str),
+    Reformat,
+}
+
+/// Classifies a stored number's bytes without decNumber reformatting when it is a computed
+/// (`+`-prefixed) number, a `NaN`/`inf` sentinel, or an already-canonical literal.
+#[inline]
+pub(crate) fn classify_direct_number(data: &[u8]) -> DirectNum {
+    if !data.is_empty() && data[0] == b'+' {
+        if rt::bytes::eq(data, b"+nan") {
+            return DirectNum::Lit(Str::lit("null"));
+        }
+        if rt::bytes::eq(data, b"+inf") {
+            return DirectNum::Lit(Str::lit("1.7976931348623157e+308"));
+        }
+        if rt::bytes::eq(data, b"+-inf") {
+            return DirectNum::Lit(Str::lit("-1.7976931348623157e+308"));
+        }
+        return DirectNum::Slice(1);
+    }
+    if rt::bytes::eq(data, b"NaN") {
+        return DirectNum::Lit(Str::lit("null"));
+    }
+    if !needs_dec_reformat(data, 0, data.len() as u64) {
+        return DirectNum::Slice(0);
+    }
+    DirectNum::Reformat
+}
+
 pub(crate) fn format_prefixed_value_str(prefix_s: &str, val: &Value) -> Str {
     match val {
         Value::Str(sv) => return rt::str_concat(prefix_s, sv),
         Value::Number(nv) => {
             let t = &nv.text;
-            if !t.is_empty() && t.as_bytes()[0] == b'+' {
-                if t != "+nan" && t != "+inf" && t != "+-inf" {
-                    return rt::str_concat(prefix_s, &t[1..t.len()]);
+            match classify_direct_number(t.as_bytes()) {
+                DirectNum::Lit(s) => return rt::str_concat(prefix_s, &s),
+                DirectNum::Slice(off) => {
+                    return rt::str_concat(prefix_s, &t[off as usize..t.len()]);
                 }
-            } else if t != "NaN" && !needs_dec_reformat(t.as_bytes(), 0, t.len() as u64) {
-                return rt::str_concat(prefix_s, t);
+                DirectNum::Reformat => {}
             }
         }
         _ => {}
@@ -877,30 +907,19 @@ pub(crate) fn format_prefixed_value_str(prefix_s: &str, val: &Value) -> Str {
     bytes_to_str(&b).unwrap_or_default()
 }
 
+/// A number exactly as the input wrote it, except when decNumber re-lays it out (`1.10e2` ->
+/// `110`, `1e-7` -> `1E-7`, `0.0000001` -> `1E-7`, `0.0000000` -> `0E-7`).
 pub(crate) fn push_number_bytes(out: &mut Bytes, data: &[u8]) {
-    if !data.is_empty() && data[0] == b'+' {
-        if rt::bytes::eq(data, b"+nan") {
-            rt::push_bytes(out, "null".as_bytes());
+    match classify_direct_number(data) {
+        DirectNum::Lit(s) => {
+            rt::push_bytes(out, s.as_bytes());
             return;
         }
-        if rt::bytes::eq(data, b"+inf") {
-            rt::push_bytes(out, "1.7976931348623157e+308".as_bytes());
+        DirectNum::Slice(off) => {
+            rt::push_bytes(out, &data[off as usize..data.len()]);
             return;
         }
-        if rt::bytes::eq(data, b"+-inf") {
-            rt::push_bytes(out, "-1.7976931348623157e+308".as_bytes());
-            return;
-        }
-        rt::push_bytes(out, &data[1..data.len()]);
-        return;
-    }
-    if rt::bytes::eq(data, b"NaN") {
-        rt::push_bytes(out, "null".as_bytes());
-        return;
-    }
-    if !needs_dec_reformat(data, 0, data.len() as u64) {
-        rt::push_bytes(out, data);
-        return;
+        DirectNum::Reformat => {}
     }
     let neg: bool = data[0] == b'-';
     let sci: SciNum = parse_sci(data, if neg { 1 } else { 0 }, false);
@@ -1049,6 +1068,25 @@ pub(crate) fn double_text(x: f64) -> Str {
 
 /// `v` as compact JSON text: what `tostring` answers for a non-string and what `tojson` answers.
 pub(crate) fn to_json_text(v: &Value) -> Str {
+    match v {
+        Value::Null => return Str::lit("null"),
+        Value::Bool(value) => {
+            return if *value {
+                Str::lit("true")
+            } else {
+                Str::lit("false")
+            };
+        }
+        Value::Number(nv) => {
+            let t = &nv.text;
+            match classify_direct_number(t.as_bytes()) {
+                DirectNum::Lit(s) => return s,
+                DirectNum::Slice(off) => return Str::from(&t[off as usize..t.len()]),
+                DirectNum::Reformat => {}
+            }
+        }
+        _ => {}
+    }
     let mut out: Bytes = Bytes::with_capacity(64);
     render(
         v,

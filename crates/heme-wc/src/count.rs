@@ -567,18 +567,7 @@ pub fn probe_path(path: &[u8]) -> Sized {
 /// What standard input reports: `fstat(0)`'s size for the print width, and the bytes left from
 /// its current offset for a byte-only count, so `bwc -c < huge` never reads a byte.
 pub fn probe_stdin() -> Sized {
-    let fd: Fd = rt::os::from_raw(0);
-    let st: Option<Stat> = match 'try_4: {
-        Ok(Some(match rt::sys::fs::stat_fd(fd) {
-            Ok(v) => v,
-            Err(e) => break 'try_4 Err(e),
-        }))
-    } {
-        Ok(v) => v,
-        Err(IoError { .. }) => None,
-    };
-    let _handed_back: i32 = rt::os::into_raw(fd);
-    match st {
+    match rt::sys::stdin_stat() {
         Some(value) => {
             let regular: bool = matches!(value.kind, FileKind::File);
             let pos: u64 = if regular { current_offset() } else { 0 };
@@ -615,10 +604,10 @@ pub fn current_offset() -> u64 {
 /// while reading `1\n`) are rejected via `fstatfs(2)` so they are counted by reading.
 pub(crate) fn raw_size_holds(raw: i32) -> Option<u64> {
     let fd: Fd = rt::os::from_raw(raw);
-    let st_opt: Option<CStat> = match 'try_5: {
+    let st_opt: Option<CStat> = match 'try_4: {
         Ok(Some(match fd.fstat() {
             Ok(v) => v,
-            Err(e) => break 'try_5 Err(e),
+            Err(e) => break 'try_4 Err(e),
         }))
     } {
         Ok(v) => v,
@@ -650,17 +639,17 @@ pub(crate) fn raw_size_holds(raw: i32) -> Option<u64> {
 /// descriptor does not seek or its stat size is not what a read answers, and the count reads.
 pub(crate) fn rest_to_end(raw: i32) -> Option<u64> {
     let fd: Fd = rt::os::from_raw(raw);
-    let rest: Option<u64> = match 'try_6: {
+    let rest: Option<u64> = match 'try_5: {
         let cur: u64 = match rt::Fd::lseek(fd, 0, rt::os::SEEK_CUR) {
             Ok(v) => v,
-            Err(e) => break 'try_6 Err(e),
+            Err(e) => break 'try_5 Err(e),
         };
         Ok(if matches!(raw_size_holds(raw), None) {
             None
         } else {
             let end: u64 = match rt::Fd::lseek(fd, 0, rt::os::SEEK_END) {
                 Ok(v) => v,
-                Err(e) => break 'try_6 Err(e),
+                Err(e) => break 'try_5 Err(e),
             };
             Some(if end > cur { end - cur } else { 0 })
         })

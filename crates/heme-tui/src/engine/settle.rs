@@ -763,6 +763,13 @@ let changed = rt.caps.apply_event(ev);
 apply_caps(rt, old_color, changed);
 None
 },
+heme_terminal::Event::KittyFlags(_) | heme_terminal::Event::DeviceAttrs => {
+let old_color = rt.caps.color;
+if rt.caps.apply_event(ev) {
+apply_caps(rt, old_color, true);
+}
+None
+},
 heme_terminal::Event::Background { light, rgb } => {
 note_background(rt, light, rgb);
 None

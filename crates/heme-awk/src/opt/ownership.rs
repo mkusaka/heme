@@ -378,6 +378,132 @@ fv_last[r as usize] = lp;
 (fi_first, fi_last, ff_first, ff_last, fv_first, fv_last)
 }
 
+pub(crate) const CONCAT_TAKE_SCAN_LIMIT: u64 = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScalarSlot {
+Global(u32),
+Local(u32),
+}
+
+pub(crate) fn is_straight_line_stop(kind: IrKind) -> bool {
+match kind {
+IrKind::Nop | IrKind::ConstI | IrKind::ConstF | IrKind::ConstS | IrKind::ConstU | IrKind::MovI | IrKind::MovF | IrKind::MovV | IrKind::I2F | IrKind::F2I | IrKind::V2I | IrKind::V2F | IrKind::I2V | IrKind::F2V | IrKind::ToStr | IrKind::PinV | IrKind::AddI | IrKind::SubI | IrKind::MulI | IrKind::DivModF | IrKind::AddF | IrKind::SubF | IrKind::MulF | IrKind::NegF | IrKind::PowF | IrKind::ConcatAppend | IrKind::ConcatTake | IrKind::CmpI | IrKind::CmpF | IrKind::CmpV | IrKind::CmpFieldNum | IrKind::LdG | IrKind::StG | IrKind::LdL | IrKind::StL | IrKind::LdSpec | IrKind::StSpec | IrKind::LdFldV | IrKind::LdFldNum | IrKind::StFld | IrKind::IncFld | IrKind::ArrLd | IrKind::ArrSt | IrKind::ArrAdd | IrKind::ArrIn | IrKind::ArrDel | IrKind::ArrDelAll | IrKind::ArrLen | IrKind::MatchConst | IrKind::MatchDyn | IrKind::CallBuiltin => false,
+_ => true,
+}
+}
+
+/// True when `target` is definitely overwritten in the same straight-line block after `start`
+/// with no intervening read of `target`, and `loaded_v` feeds a consuming `ConcatTake` LHS first.
+pub(crate) fn slot_overwritten_after_concat(insts: &Vec<IrInst>, start: u64, target: ScalarSlot, loaded_v: u32) -> bool {
+let n = insts.len() as u64;
+let end = if n - start > CONCAT_TAKE_SCAN_LIMIT {
+start + CONCAT_TAKE_SCAN_LIMIT
+} else {
+n
+};
+let mut saw_concat = false;
+for j in start..end {
+let ins = insts[j as usize];
+if is_straight_line_stop(ins.kind) {
+return false;
+}
+match target {
+ScalarSlot::Global(slot) => match ins.kind {
+IrKind::LdG => if ins.a == slot {
+return false;
+},
+IrKind::ArrLen => if (ins.flags & 3) == ARR_KIND_GLOBAL && ins.a == slot {
+return false;
+},
+IrKind::StG => if ins.dst == slot {
+return saw_concat && (ins.flags & 0x0f) == BANK_V;
+},
+_ => {},
+},
+ScalarSlot::Local(slot) => match ins.kind {
+IrKind::LdL => if ins.a == slot {
+return false;
+},
+IrKind::ArrLen => if (ins.flags & 3) == ARR_KIND_LOCAL && ins.a == slot {
+return false;
+},
+IrKind::StL => if ins.dst == slot {
+return saw_concat;
+},
+_ => {},
+},
+}
+if matches!(ins.kind, IrKind::ConcatTake) && ins.a == loaded_v && (ins.flags & 1) != 0 {
+saw_concat = true;
+} else if !saw_concat {
+let (db, dr) = inst_def_bank_reg(ins);
+if db == BANK_V && dr == loaded_v {
+return false;
+}
+}
+}
+false
+}
+
+/// True when `v` is definitely overwritten in the same straight-line block starting at `start`
+/// before any read of `v`.
+pub(crate) fn vreg_overwritten_before_read(ctx: &OptCtx, fi: u64, start: u64, v: u32, ui: &mut Vec<u32>, uf: &mut Vec<u32>, uv: &mut Vec<u32>) -> bool {
+let n = ctx.funcs[fi as usize].insts.len() as u64;
+let end = if n - start > CONCAT_TAKE_SCAN_LIMIT {
+start + CONCAT_TAKE_SCAN_LIMIT
+} else {
+n
+};
+if uv.is_empty() {
+*ui = vec![0; ctx.funcs[fi as usize].n_i as u64 as usize];
+*uf = vec![0; ctx.funcs[fi as usize].n_f as u64 as usize];
+*uv = vec![0; ctx.funcs[fi as usize].n_v as u64 as usize];
+}
+let vi = v as u64;
+for j in start..end {
+let ins = ctx.funcs[fi as usize].insts[j as usize];
+if is_straight_line_stop(ins.kind) {
+return false;
+}
+uv[vi as usize] = 0;
+sub_uses_in_inst(ctx, ins, ui, uf, uv);
+if uv[vi as usize] != 0 {
+return false;
+}
+let (db, dr) = inst_def_bank_reg(ins);
+if db == BANK_V && dr == v {
+return true;
+}
+}
+false
+}
+
+/// Moves a scalar out of its global, local, or loop-carried vreg when it feeds a `ConcatTake`
+/// LHS and the same slot is unconditionally overwritten before any intervening read, keeping
+/// `StrPool` refcount at 1 across multi-operand appends like `s = s $1 "\n"` and inlined locals.
+pub(crate) fn mark_concat_load_takes(ctx: &mut OptCtx, fi: u64) {
+let n = ctx.funcs[fi as usize].insts.len() as u64;
+let mut ui: Vec<u32> = Vec::new();
+let mut uf: Vec<u32> = Vec::new();
+let mut uv: Vec<u32> = Vec::new();
+for i in 0..n {
+let ins = ctx.funcs[fi as usize].insts[i as usize];
+match ins.kind {
+IrKind::LdG => if ins.flags == BANK_V && !is_pure_num_type(ctx.global_ty[ins.a as u64 as usize]) && slot_overwritten_after_concat(&ctx.funcs[fi as usize].insts, i + 1, ScalarSlot::Global(ins.a), ins.dst) {
+ctx.funcs[fi as usize].insts[i as usize].flags = BANK_V | LOAD_TAKE;
+},
+IrKind::LdL => if ins.flags == BANK_V && slot_overwritten_after_concat(&ctx.funcs[fi as usize].insts, i + 1, ScalarSlot::Local(ins.a), ins.dst) {
+ctx.funcs[fi as usize].insts[i as usize].flags = BANK_V | LOAD_TAKE;
+},
+IrKind::ConcatTake => if (ins.flags & 1) == 0 && ins.a != ins.b && (ins.dst == ins.a || vreg_overwritten_before_read(ctx, fi, i + 1, ins.a, &mut ui, &mut uf, &mut uv)) {
+ctx.funcs[fi as usize].insts[i as usize].flags = ins.flags | 1;
+},
+_ => {},
+}
+}
+}
+
 pub(crate) fn pass8_ownership_and_pin(ctx: &mut OptCtx, fi: u64) -> Result<(), CompileError> {
 let n: u64 = ctx.funcs[fi as usize].insts.len() as u64;
 if n == 0 {
@@ -435,6 +561,7 @@ ctx.funcs[fi as usize].insts[(j + 1) as usize] = mk_ir(IrKind::StG, BANK_V, i2.d
 }
 }
 }
+mark_concat_load_takes(ctx, fi);
 // Step 8b: Whole-program-dead `sprintf` + `print` fusion.
 let nl: u64 = ctx.funcs[fi as usize].local_names.len() as u64;
 let mut local_reads: Vec<u32> = vec![0; nl as usize];

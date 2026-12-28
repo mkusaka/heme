@@ -286,12 +286,13 @@ impl StreamReader {
 /// Pull the next complete record into `sink` with zero premature `on_field` callbacks on
 /// incomplete trailing rows.
 pub fn scan_row<S: FieldSink>(&mut self, sink: &mut S) -> Result<StreamStep, Error> {
+let unesc = unescape_mode(sink);
 if !self.probe_active {
 if let Some(row) = { let o = self.opts; cursor_try_plain_row(&mut self.cur, &*self.buf, o, true, sink) } {
 return Ok(StreamStep::Row(row));
 }
 }
-if sink.unescape() && self.ubuf.scratch.is_empty() {
+if matches!(unesc, Unescape::Decode) && self.ubuf.scratch.is_empty() {
 grow_scratch(&mut self.ubuf.scratch, SCRATCH_INIT);
 }
 let mut pending = stream_state_new();
@@ -300,7 +301,7 @@ match step {
 StreamStep::Row(row) => {
 let data = &self.buf[..];
 let sc = &mut self.ubuf.scratch[..];
-{ let o = self.opts; flush_buf(&mut pending, sink, data, o, sc, &mut self.ubuf.overflow) };
+{ let o = self.opts; flush_buf(&mut pending, sink, data, o, unesc, sc, &mut self.ubuf.overflow) };
 FieldSink::on_row(sink, row);
 Ok(StreamStep::Row(row))
 },
@@ -313,21 +314,25 @@ impl StreamReader {
 /// Drain every complete record currently buffered in `r` into `sink` using the unified linear
 /// 64-byte SIMD scanner, compacting consumed bytes.
 pub fn drain_sink<S: FieldSink>(&mut self, sink: &mut S) -> Result<ScanStats, Error> {
-compact_reader(self);
-if self.buf.is_empty() {
-return Ok(ScanStats { rows: 0, fields: 0, line: self.cur.line });
+{ let unesc = unescape_mode(sink); drain_sink_with(self, sink, unesc) }
 }
-let res = { let line = self.cur.line; let base_offset = self.base_offset; let o = self.opts; let eof = self.eof; scan_stream(&*self.buf, sink, line, base_offset, o, &mut self.ubuf, &mut self.state, eof) }?;
+}
+
+pub(crate) fn drain_sink_with<S: FieldSink>(r: &mut StreamReader, sink: &mut S, unesc: Unescape) -> Result<ScanStats, Error> {
+compact_reader(r);
+if r.buf.is_empty() {
+return Ok(ScanStats { rows: 0, fields: 0, line: r.cur.line });
+}
+let res = { let line = r.cur.line; let base_offset = r.base_offset; let o = r.opts; let eof = r.eof; scan_stream(&*r.buf, sink, line, base_offset, o, unesc, &mut r.ubuf, &mut r.state, eof) }?;
 if res.consumed > 0 {
-rt::own_mut(&mut self.buf).drain(..res.consumed as usize);
-self.base_offset += res.consumed;
-reset_cursor(&mut self.cur, 0, res.line);
-self.probe_active = false;
-self.plain_checked = 0;
-self.plain_dirty = false;
+rt::own_mut(&mut r.buf).drain(..res.consumed as usize);
+r.base_offset += res.consumed;
+reset_cursor(&mut r.cur, 0, res.line);
+r.probe_active = false;
+r.plain_checked = 0;
+r.plain_dirty = false;
 }
-Ok(ScanStats { rows: res.rows, fields: res.fields, line: self.cur.line })
-}
+Ok(ScanStats { rows: res.rows, fields: res.fields, line: r.cur.line })
 }
 
 impl StreamReader {
@@ -363,21 +368,22 @@ Count,
 
 #[inline(always)]
 pub(crate) fn feed_chunk<S: FieldSink>(r: &mut StreamReader, chunk: &[u8], sink: &mut S, delivery: Delivery) -> Result<ScanStats, Error> {
+let unesc = unescape_mode(sink);
 let mut from: u64 = 0;
-let head = feed_carry(r, chunk, sink, delivery, &mut from)?;
+let head = feed_carry(r, chunk, sink, delivery, unesc, &mut from)?;
 if from == chunk.len() as u64 {
 return Ok(head);
 }
-feed_direct(r, &chunk[from as usize..chunk.len()], sink, delivery, head)
+feed_direct(r, &chunk[from as usize..chunk.len()], sink, delivery, unesc, head)
 }
 
 /// Finish only the pending row. On return `direct` points to the first
 /// record we can borrow from this chunk, or its end when all bytes were used.
 #[inline]
-pub(crate) fn feed_carry<S: FieldSink>(r: &mut StreamReader, chunk: &[u8], sink: &mut S, delivery: Delivery, direct: &mut u64) -> Result<ScanStats, Error> {
+pub(crate) fn feed_carry<S: FieldSink>(r: &mut StreamReader, chunk: &[u8], sink: &mut S, delivery: Delivery, unesc: Unescape, direct: &mut u64) -> Result<ScanStats, Error> {
 *direct = chunk.len() as u64;
 if chunk.is_empty() {
-return r.drain_sink(sink);
+return drain_sink_with(r, sink, unesc);
 }
 compact_reader(r);
 let mut total_rows: u64 = 0;
@@ -386,7 +392,7 @@ let mut chunk_off: u64 = 0;
 // Pathological options (delimiter/quote is newline): fall back to buffered drain.
 if !can_probe(r.opts) {
 rt::push_bytes(rt::own_mut(&mut r.buf), chunk);
-return r.drain_sink(sink);
+return drain_sink_with(r, sink, unesc);
 }
 // If a previous chunk left an incomplete row in `r.buf`, complete ONLY that straddling row
 // by copying just its finishing bytes from `chunk`, then scan the rest of `chunk` zero-copy.
@@ -437,7 +443,7 @@ r.plain_dirty = true;
 }
 }
 }
-if sink.unescape() && r.ubuf.scratch.is_empty() {
+if matches!(unesc, Unescape::Decode) && r.ubuf.scratch.is_empty() {
 grow_scratch(&mut r.ubuf.scratch, SCRATCH_INIT);
 }
 // A pull may have left several complete rows, or appended bytes
@@ -445,7 +451,7 @@ grow_scratch(&mut r.ubuf.scratch, SCRATCH_INIT);
 if !r.probe_active || r.probe_at != r.buf.len() as u64 {
 { let held_1 = std::rc::Rc::clone(&r.buf); seed_probe(r, &*held_1, 0) };
 if !r.probe_active {
-let d = r.drain_sink(sink)?;
+let d = drain_sink_with(r, sink, unesc)?;
 total_rows += d.rows;
 total_fields += d.fields;
 if !r.buf.is_empty() {
@@ -467,7 +473,7 @@ let mut got: Option<Row> = None;
 {
 let data = &r.buf[..];
 let sc = &mut r.ubuf.scratch[..];
-got = { let line = r.cur.line; let plan = scan_plan(r.cur.line, r.base_offset); let o = r.opts; finish_cold_step(data, 0, 0, 0, line, true, plan, o, &mut r.state, sink, sc, &mut r.ubuf.overflow) }?;
+got = { let line = r.cur.line; let plan = scan_plan(r.cur.line, r.base_offset); let o = r.opts; finish_cold_step(data, 0, 0, 0, line, true, plan, o, unesc, &mut r.state, sink, sc, &mut r.ubuf.overflow) }?;
 }
 match got {
 Some(row) => {
@@ -486,7 +492,7 @@ None => {
 // than dropping `chunk[take_end..]`, and leave nothing for the direct pass.
 rt::push_bytes(rt::own_mut(&mut r.buf), &chunk[take_end as usize..chunk.len()]);
 r.plain_dirty = true;
-let d = r.drain_sink(sink)?;
+let d = drain_sink_with(r, sink, unesc)?;
 total_rows += d.rows;
 total_fields += d.fields;
 chunk_off = chunk.len() as u64;
@@ -507,7 +513,7 @@ pub(crate) fn tail_has_no_cr(data: &[u8], end: u64, has_cr: bool) -> bool {
 !has_cr || end == data.len() as u64 || rt::bytes::find_byte(data, end, data.len() as u64, b'\r') == data.len() as u64
 }
 
-pub(crate) fn feed_direct<S: FieldSink>(r: &mut StreamReader, rem: &[u8], sink: &mut S, delivery: Delivery, head: ScanStats) -> Result<ScanStats, Error> {
+pub(crate) fn feed_direct<S: FieldSink>(r: &mut StreamReader, rem: &[u8], sink: &mut S, delivery: Delivery, unesc: Unescape, head: ScanStats) -> Result<ScanStats, Error> {
 let qch = r.opts.quote;
 let sn = if rem.len() < 256 {
 rem.len() as u64
@@ -569,11 +575,11 @@ let safe = match 'try_2: {
 Ok((match count_only(rem, 0, r.cur.line, r.opts, false, &LazyLinePolicy {  }) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).consumed)
 } { Ok(v) => v, Err(Error::UnclosedQuote { .. } | Error::BareQuote { .. } | Error::TrailingAfterQuote { .. } | Error::FieldTooLarge { .. } | Error::TooManyFields { .. }) => 0, };
 if safe > 0 {
-let pr = { let data = &rem[..safe as usize]; let line = r.cur.line; let base_offset = r.base_offset; let o = r.opts; scan_stream(data, sink, line, base_offset, o, &mut r.ubuf, &mut r.state, true) }?;
+let pr = { let data = &rem[..safe as usize]; let line = r.cur.line; let base_offset = r.base_offset; let o = r.opts; scan_stream(data, sink, line, base_offset, o, unesc, &mut r.ubuf, &mut r.state, true) }?;
 return Ok(finish_direct(r, rem, head, pr));
 }
 }
-{ let line = r.cur.line; let base_offset = r.base_offset; let o = r.opts; scan_stream(rem, sink, line, base_offset, o, &mut r.ubuf, &mut r.state, false) }?
+{ let line = r.cur.line; let base_offset = r.base_offset; let o = r.opts; scan_stream(rem, sink, line, base_offset, o, unesc, &mut r.ubuf, &mut r.state, false) }?
 };
 Ok(finish_direct(r, rem, head, res))
 }
@@ -594,11 +600,12 @@ ScanStats { rows: head.rows + res.rows, fields: head.fields + res.fields, line: 
 impl StreamReader {
 /// Mark EOF and flush any remaining trailing record into `sink`.
 pub fn finish_sink<S: FieldSink>(&mut self, sink: &mut S) -> Result<ScanStats, Error> {
+let unesc = unescape_mode(sink);
 self.eof = true;
 self.probe_active = false;
 self.plain_checked = 0;
 self.plain_dirty = false;
-self.drain_sink(sink)
+drain_sink_with(self, sink, unesc)
 }
 }
 
@@ -1119,8 +1126,9 @@ impl StreamReader {
 /// quoted LF batches through [[QuotedSink]] (zero span buffering, skipping unselected columns),
 /// falling back to the regular parser on declined fast paths, CR, split rows, or errors.
 pub fn feed_projected<S: QuotedSink + PlainSink + FieldSink>(&mut self, chunk: &[u8], sink: &mut S) -> Result<ScanStats, Error> {
+let unesc = unescape_mode(sink);
 let mut from: u64 = 0;
-let head = feed_carry(self, chunk, sink, Delivery::Fields, &mut from)?;
+let head = feed_carry(self, chunk, sink, Delivery::Fields, unesc, &mut from)?;
 if from == chunk.len() as u64 {
 return Ok(head);
 }
@@ -1153,10 +1161,10 @@ return Ok(acc);
 }
 // Drain any remaining complete rows (or CR/error tail) via scan_core so
 // chunks ending on a row boundary leave zero unconsumed rows in r.buf.
-return feed_direct(self, rem, sink, Delivery::Fields, acc);
+return feed_direct(self, rem, sink, Delivery::Fields, unesc, acc);
 }
 }
-feed_direct(self, data, sink, Delivery::Fields, head)
+feed_direct(self, data, sink, Delivery::Fields, unesc, head)
 }
 }
 

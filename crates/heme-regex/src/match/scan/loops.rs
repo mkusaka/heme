@@ -217,11 +217,10 @@ if let Some(td) = &m.teddy {
 return matches!(match_un_teddy(m, td, d, from, true), FwdStep::Match(_));
 }
 if inner_ready(m.inner, d, from) {
-let hit: u64 = inner_find_hit(m.inner, d, from);
+let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, from);
 if hit >= d.len() as u64 {
 return false;
 }
-let floor: u64 = inner_start_floor(m.inner, d, from, hit);
 let step: FwdStep = if m.un.direct.len() >= 512 {
 match_un_inner_seeded_direct(m, d, floor, hit, true)
 } else {
@@ -745,7 +744,7 @@ d.len() as u64
 };
 while i < d.len() as u64 {
 if s <= start_w && i >= scan_lim {
-let hit: u64 = inner_find_hit(m.inner, d, i);
+let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, i);
 if hit >= d.len() as u64 {
 return FwdStep::NoMatch;
 }
@@ -756,7 +755,6 @@ hit.wrapping_sub(min_b).wrapping_add(1)
 } else {
 d.len() as u64
 };
-let floor: u64 = inner_start_floor(m.inner, d, i, hit);
 if floor > i {
 un_jump_direct(m, d, floor, two_starts, &mut s, &mut i, &mut win_lo);
 }
@@ -789,12 +787,11 @@ let mut next_hit: u64 = first_hit;
 let track_win: bool = !is_bool;
 while i < d.len() as u64 {
 if s <= start_w && i.wrapping_add(min_b) > next_hit {
-let hit: u64 = inner_find_hit(m.inner, d, i);
+let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, i);
 if hit >= d.len() as u64 {
 return FwdStep::NoMatch;
 }
 next_hit = hit;
-let floor: u64 = inner_start_floor(m.inner, d, i, hit);
 if floor > i {
 un_jump_direct(m, d, floor, two_starts, &mut s, &mut i, &mut win_lo);
 }
@@ -830,12 +827,11 @@ let mut next_hit: u64 = first_hit;
 let track_win: bool = !is_bool;
 while i < d.len() as u64 {
 if s <= start_w && i.wrapping_add(min_b) > next_hit {
-let hit: u64 = inner_find_hit(m.inner, d, i);
+let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, i);
 if hit >= d.len() as u64 {
 return FwdStep::NoMatch;
 }
 next_hit = hit;
-let floor: u64 = inner_start_floor(m.inner, d, i, hit);
 if floor > i {
 un_jump_compact(m, d, floor, start, start_w, &mut s, &mut i, &mut win_lo);
 }

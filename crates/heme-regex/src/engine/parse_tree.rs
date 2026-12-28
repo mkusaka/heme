@@ -842,6 +842,33 @@ pat_token_gap(p);
 Ok(v)
 }
 
+/// Parses a named word boundary at `{` (`open`) into its kind and the byte offset past `}`.
+pub(crate) fn pat_named_word_bound(text: &str, open: u64) -> Option<(WordBoundKind, u64)> {
+if open >= text.len() as u64 || text.as_bytes()[open as usize] != b'{' {
+return None;
+}
+let mut end = open + 1;
+while end < text.len() as u64 && end - open <= 11 && text.as_bytes()[end as usize] != b'}' {
+end += 1;
+}
+if end >= text.len() as u64 || text.as_bytes()[end as usize] != b'}' {
+return None;
+}
+let name = &text[(open + 1) as usize..end as usize];
+let kind: WordBoundKind = if name == "start" {
+WordBoundKind::Start
+} else if name == "end" {
+WordBoundKind::End
+} else if name == "start-half" {
+WordBoundKind::StartHalf
+} else if name == "end-half" {
+WordBoundKind::EndHalf
+} else {
+return None;
+};
+Some((kind, end + 1))
+}
+
 /// One atom at the cursor, which is never `(` or `)`.
 pub(crate) fn pat_atom(p: &mut Parser, u: &Unicode) -> Result<u64, Refused> {
 let b: u8 = pat_peek(p);
@@ -916,26 +943,9 @@ WordBoundKind::End
 // rg's extended word boundaries: `\b{start}`, `\b{end}`, `\b{start-half}` and
 // `\b{end-half}`. Any other brace stays the repetition it always was (`\b{2}`).
 if nb == 98 && pat_peek(p) == 123 {
-let open: u64 = p.at;
-let mut end: u64 = open + 1;
-while end < p.text.len() as u64 && end - open <= 11 && p.text.as_bytes()[end as usize] != 125 {
-end = end + 1;
-}
-if end < p.text.len() as u64 && p.text.as_bytes()[end as usize] == 125 {
-let name = &p.text[(open + 1) as usize..end as usize];
-if name == "start" {
-kind = WordBoundKind::Start;
-p.at = end + 1;
-} else if name == "end" {
-kind = WordBoundKind::End;
-p.at = end + 1;
-} else if name == "start-half" {
-kind = WordBoundKind::StartHalf;
-p.at = end + 1;
-} else if name == "end-half" {
-kind = WordBoundKind::EndHalf;
-p.at = end + 1;
-}
+if let Some((named_kind, next)) = pat_named_word_bound(&p.text, p.at) {
+kind = named_kind;
+p.at = next;
 }
 }
 return pat_checked_part(p, Part::WordBound { set: id, kind }, from);

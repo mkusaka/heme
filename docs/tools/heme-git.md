@@ -23,7 +23,7 @@ Only in the tests:
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `pkg/git/repo_tests.blood` | `src/git/tests/repo.rs` | 12 |
+| `pkg/git/repo_tests.blood` | `src/git/tests/repo.rs` | 13 of 14; the other needs `git.status` and `git.refs`, which no tool uses |
 | `pkg/git/index/index_tests.blood` | `src/gitindex/tests/index.rs` | 47 |
 
 ## Checks

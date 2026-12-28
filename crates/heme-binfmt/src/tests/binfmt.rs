@@ -12,6 +12,8 @@ use crate::tests_patch_miss::*;
 use crate::tests_patch::*;
 #[allow(unused_imports)]
 use crate::tests_pe_rva::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 /// One refusal a test's own fixture plumbing can raise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1393,6 +1395,8 @@ assert_eq!(signed.signature.dataoff, 0x480);
 assert_eq!(signed.signature.pages, 1);
 assert_eq!(signed.signature.datasize, 20 + 88 + 17 + 32);
 assert_eq!(signed.image.len() as u64, 0x480 + signed.signature.datasize);
+let flags_off: u64 = 0x480 + CS_SUPERBLOB_HEADER_LEN + CS_CD_FLAGS_OFF;
+assert!(u32_be(&signed.image, flags_off) == Some(CS_ADHOC | CS_LINKER_SIGNED));
 let verified: VerifiedSignature = match verify_adhoc(&signed.image) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert_eq!(&*verified.identifier, "com.example.tool");
 assert_eq!(verified.pages, 1);
@@ -2685,16 +2689,16 @@ assert!(matches!(hq.kind, IsaKind::Sse42));
 let pcmpistri: IsaScan = scan_x86_64(b"\x66\x0f\x3a\x63\xc0\x01");
 let hpi: IsaHit = match pcmpistri.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert!(matches!(hpi.kind, IsaKind::Sse42));
-// Unrecognised 0F 38/0F 3A opcodes stay non-baseline without claiming to be SSE4.1.
+// Legacy AES-NI, PCLMULQDQ and SHA-NI report their own non-baseline variants.
 let aes: IsaScan = scan_x86_64(b"\x66\x0f\x38\xdc\xc0");
 let ha: IsaHit = match aes.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
-assert!(matches!(ha.kind, IsaKind::LegacyExt));
+assert!(matches!(ha.kind, IsaKind::Aes));
 let pclmul: IsaScan = scan_x86_64(b"\x66\x0f\x3a\x44\xc0\x00");
 let hpcl: IsaHit = match pclmul.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
-assert!(matches!(hpcl.kind, IsaKind::LegacyExt));
+assert!(matches!(hpcl.kind, IsaKind::Pclmul));
 let sha: IsaScan = scan_x86_64(b"\x0f\x38\xc8\xc0");
 let hsha: IsaHit = match sha.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
-assert!(matches!(hsha.kind, IsaKind::LegacyExt));
+assert!(matches!(hsha.kind, IsaKind::Sha));
 assert!(!is_baseline_compatible(&popcnt));
 Ok(())
 });
@@ -3369,8 +3373,6 @@ let datasize: u64 = sb_len + pad;
 set_u32_le(&mut padded, sig_cmd + LINKEDIT_DATA_DATASIZE_OFF, datasize as u32);
 let linkedit_size: u64 = dataoff + datasize - 0x400;
 set_u64_le(&mut padded, linkedit_cmd + SEGMENT64_FILESIZE_OFF, linkedit_size);
-// Match Apple `ld` (`CS_LINKER_SIGNED | CS_ADHOC`).
-set_u32_be(&mut padded, cd + CS_CD_FLAGS_OFF, 0x0002_0002);
 refresh_fixture_page0(&mut padded, dataoff, slot);
 let verified: VerifiedSignature = match verify_adhoc(&padded) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert_eq!(verified.dataoff, dataoff);
@@ -3592,7 +3594,7 @@ t.into_vec()
 
 /// `dyld_exported_symbols` decodes `LC_DYLD_EXPORTS_TRIE`, `LC_DYLD_INFO`, and
 /// `LC_DYLD_INFO_ONLY`, allows a coexisting zero-size export range, respects `slice_offset`, and
-/// fails closed with `.None` on cyclic, over-deep, truncated, or malformed tries.
+/// fails closed with `.None` on cyclic, truncated, or malformed tries.
 #[test]
 fn macho64_dyld_exported_symbols_walks_valid_tries_and_rejects_malformed_ones() {
 rt::testing::check(|| {
@@ -3635,7 +3637,7 @@ let mut both_bad: Vec<u8> = rt::clone_vec(&both_ok_v);
 set_u32_le(&mut both_bad, MACH_HEADER_LEN + DYLD_INFO_EXPORT_OFF, 0x100);
 set_u32_le(&mut both_bad, MACH_HEADER_LEN + DYLD_INFO_EXPORT_SIZE_OFF, trie.len() as u64 as u32);
 assert!(matches!(parse_macho64(&both_bad), None));
-let bad_tries: Vec<Vec<u8>> = vec![vec![0, 1, 97, 0, 0], vec![0, 1, 97, 0, 5, 0, 1, 98, 0, 0], vec![0], vec![0, 1, 97], vec![0, 1, 97, 0, 0x80], vec![0, 1, 0, 4, 0, 0], vec![0, 1, 97, 0, 99], vec![5, 0, 0], vec![1, 0, 0], vec![3, 0, 1, 2, 0]];
+let bad_tries: Vec<Vec<u8>> = vec![vec![0, 1, 97, 0, 0], vec![0, 1, 97, 0, 5, 0, 1, 98, 0, 0], vec![0], vec![0, 1, 97], vec![0, 1, 97, 0, 0x80], vec![0, 1, 97, 0, 99], vec![5, 0, 0], vec![1, 0, 0], vec![3, 0, 1, 2, 0]];
 for bt in bad_tries.iter() {
 let img: Vec<u8> = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, bt, bt.len() as u64 as u32);
 assert!(matches!(dyld_exported_symbols(&img, &macho_ok(&img)?), None));
@@ -3654,11 +3656,15 @@ deep.push_u8(0);
 }); push_uleb128(&mut deep, v) };
 d += 1;
 }
+deep.push_u8(2);
 deep.push_u8(0);
+deep.push_u8(0x10);
 deep.push_u8(0);
-let deep_v: Vec<u8> = deep.into_vec();
-let deep_img: Vec<u8> = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, &deep_v, deep_v.len() as u64 as u32);
-assert!(matches!(dyld_exported_symbols(&deep_img, &macho_ok(&deep_img)?), None));
+let deep_v = deep.into_vec();
+let deep_img = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, &deep_v, deep_v.len() as u64 as u32);
+let deep_syms = match dyld_exported_symbols(&deep_img, &macho_ok(&deep_img)?) { Some(v) => v, None => return Err(TestError::Bad.into()) };
+assert_eq!(deep_syms.len() as u64, 1);
+assert_eq!(deep_syms[0].len() as u64, 130);
 Ok(())
 });
 }
@@ -4340,9 +4346,9 @@ Ok(())
 }
 
 #[test]
-fn defined_external_symbols_rejects_oversized_symbol_name_and_cumulative_alias_overflow() {
+fn defined_external_symbols_accepts_long_names_and_rejects_cumulative_alias_overflow() {
 rt::testing::check(|| {
-// 1 nlist_64 (16B) at offset 0 + 4098B strtab (NUL + 4097 's' + NUL) at offset 16
+// 1 nlist_64 (16B) at offset 0 + 4099B strtab (NUL + 4097 's' + NUL) at offset 16
 let mut b = Bytes::with_capacity(4200);
 rt::push_bytes(&mut b, &1u32.to_le_bytes()); // n_strx = 1
 rt::push_byte(&mut b, 0x0F); // N_EXT | N_SECT
@@ -4359,7 +4365,9 @@ let mut f: Mach64File = macho_ok(&base_img)?;
 f.slice_offset = 0;
 f.slice_size = b.len() as u64;
 f.symtab = Some(Symtab { symoff: 0, nsyms: 1, stroff: 16, strsize: 4099 });
-assert!(matches!(defined_external_symbols(&b, &f), None));
+let long_syms = match defined_external_symbols(&b, &f) { Some(v) => v, None => return Err(TestError::Bad.into()) };
+assert_eq!(long_syms.len() as u64, 1);
+assert_eq!(long_syms[0].len() as u64, 4097);
 // 1025 aliased entries pointing to a 4096-byte symbol (> 4 MiB total)
 let mut a = Bytes::with_capacity(21_000);
 for _ in 0u64..1025 {
@@ -4378,6 +4386,125 @@ rt::push_byte(&mut a, 0);
 f.slice_size = a.len() as u64;
 f.symtab = Some(Symtab { symoff: 0, nsyms: 1025, stroff, strsize: 4098 });
 assert!(matches!(defined_external_symbols(&a, &f), None));
+Ok(())
+});
+}
+
+pub(crate) fn trie_exports(trie: &[u8]) -> Option<Vec<Str>> {
+let img = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, trie, trie.len() as u64 as u32);
+let file = parse_macho64(&img)?;
+dyld_exported_symbols(&img, &file)
+}
+
+#[test]
+fn macho64_exports_handle_large_valid_tables_while_enforcing_scaled_output_budgets() {
+rt::testing::check(|| {
+let mut f = macho_ok(&macho_fixture(0, false))?;
+f.slice_offset = 0;
+// 500 distinct 9,000-byte names (4.5 MB > 4 MiB floor) in LC_SYMTAB.
+let mut s = ByteSink::with_capacity(4_510_000);
+for i in 0..500u64 {
+{ let at = s.reserve(16); put_nlist64(&mut s, at, (1 + i * 9001) as u32, 0x0F, 1, 0) };
+}
+let pad: Vec<u8> = vec![b's'; 8998];
+s.push_u8(0);
+for i in 0..500u64 {
+s.push_bytes(&pad);
+s.push_u8((97 + i / 26) as u8);
+s.push_u8((97 + i % 26) as u8);
+s.push_u8(0);
+}
+f.slice_size = s.len();
+f.symtab = Some(Symtab { symoff: 0, nsyms: 500, stroff: 8000, strsize: 4_500_501 });
+let syms = match defined_external_symbols(s.view(), &f) { Some(v) => v, None => return Err(TestError::Bad.into()) };
+assert_eq!(syms.len() as u64, 500);
+assert_eq!(syms[0].len() as u64, 9000);
+assert!(syms[0] != syms[499]);
+// Scaled symtab cap: 4 aliases of 1.5 MiB (6 MiB) pass; 5 (7.5 MiB > 4 * 1.5 MiB) fail.
+let one_len: u64 = 1_572_864;
+let mut al = ByteSink::with_capacity(one_len + 128);
+for _ in 0..5u64 {
+{ let at = al.reserve(16); put_nlist64(&mut al, at, 1, 0x0F, 1, 0) };
+}
+al.push_u8(0);
+al.push_bytes(&vec![b'x'; one_len as usize]);
+al.push_u8(0);
+f.slice_size = al.len();
+f.symtab = Some(Symtab { symoff: 0, nsyms: 4, stroff: 80, strsize: (one_len + 2) as u32 });
+assert_eq!(defined_external_symbols(al.view(), &f).unwrap_or_else(|| Vec::new()).len() as u64, 4);
+f.symtab = Some(Symtab { symoff: 0, nsyms: 5, stroff: 80, strsize: (one_len + 2) as u32 });
+assert!(matches!(defined_external_symbols(al.view(), &f), None));
+// Strict export trie: 66,608 nodes (> 65,536) and 66,000 * 67 = 4,422,000 B (> 4 MiB).
+let mut t = ByteSink::with_capacity(600_000);
+t.push_u8(0);
+t.push_u8(1);
+t.push_bytes(&vec![b'p'; 64]);
+t.push_u8(0);
+push_uleb128_3(&mut t, 70);
+t.push_u8(0);
+t.push_u8(6);
+for g in 0..6u64 {
+t.push_u8((1 + g) as u8);
+t.push_u8(0);
+push_uleb128_3(&mut t, 102 + g * 502);
+}
+for g in 0..6u64 {
+t.push_u8(0);
+t.push_u8(100);
+for b in 0..100u64 {
+t.push_u8((1 + b) as u8);
+t.push_u8(0);
+push_uleb128_3(&mut t, 3_114 + (g * 100 + b) * 552);
+}
+}
+for br in 0..600u64 {
+t.push_u8(0);
+t.push_u8(110);
+for l in 0..110u64 {
+t.push_u8((1 + l) as u8);
+t.push_u8(0);
+push_uleb128_3(&mut t, 334_314 + (br * 110 + l) * 4);
+}
+}
+for _ in 0..66_000u64 {
+t.push_u8(2);
+t.push_u8(0);
+t.push_u8(0x10);
+t.push_u8(0);
+}
+let tsyms = match trie_exports(&t.into_vec()) { Some(v) => v, None => return Err(TestError::Bad.into()) };
+assert_eq!(tsyms.len() as u64, 66_000);
+assert_eq!(tsyms[0].len() as u64, 67);
+// Scaled trie cap (~300 KB * 16 = ~4.8 MB): 15 leaves (4.5 MB) pass, 17 (5.1 MB) fail.
+assert_eq!(trie_exports(&broom_export_trie(300_000, 1, 15)).unwrap_or_else(|| Vec::new()).len() as u64, 15);
+assert!(matches!(trie_exports(&broom_export_trie(300_000, 1, 17)), None));
+// Invalid UTF-8 charges decoded length (400 * 4096 * 3 > 4 MiB); overscanning fails.
+let mut bad_u = broom_export_trie(4096, 2, 200);
+for k in 2..4098u64 {
+bad_u[k as usize] = 0xFF;
+}
+assert!(matches!(trie_exports(&bad_u), None));
+let overscan: [u8; 20] = [0, 2, 97, 0, 8, 98, 0, 11, 10, 8, 1, 7, 8, 1, 99, 99, 99, 99, 0, 0];
+assert!(matches!(trie_exports(&overscan), None));
+Ok(())
+});
+}
+
+#[test]
+fn macho64_dyld_exported_symbols_accepts_empty_label_edges_and_rejects_empty_edge_cycles() {
+rt::testing::check(|| {
+// 0: "_foo" -> 8; 8: "" -> 17, "bar" -> 28; 17: "" -> 21;
+// 21: term(0x00, 0x10), "x" -> 32; 28: term(0x00, 0x20); 32: term(0x10, 0x10, 0x20).
+let shared: [u8; 37] = [0, 1, b'_', b'f', b'o', b'o', 0, 8, 0, 2, 0, 17, b'b', b'a', b'r', 0, 28, 0, 1, 0, 21, 2, 0x00, 0x10, 1, b'x', 0, 32, 2, 0x00, 0x20, 0, 3, 0x10, 0x10, 0x20, 0];
+assert!(trie_exports(&shared) == Some(vec![Str::lit("_foo"), Str::lit("_foox"), Str::lit("_foobar")]));
+// Root empty-label edge into a non-terminal leaf and into a terminal leaf.
+assert!(trie_exports(&[0, 1, 0, 4, 0, 0]) == Some(Vec::new()));
+assert!(trie_exports(&[0, 1, 0, 4, 2, 0x00, 0x10, 0]) == Some(vec![Str::new()]));
+// Self-loop, 2-node cycle, shared DAG target, truncated offset, and bad terminal flags.
+let bad: Vec<Vec<u8>> = vec![vec![0, 1, 0, 0], vec![0, 1, 0, 4, 0, 1, 0, 0], vec![0, 2, 0, 6, 0, 6, 0, 0], vec![0, 1, 0], vec![0, 1, 0, 4, 2, 0x18, 0x10, 0]];
+for bt in bad.iter() {
+assert!(matches!(trie_exports(bt), None));
+}
 Ok(())
 });
 }

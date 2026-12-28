@@ -87,3 +87,31 @@ fn rng_range_u64_matches_rng_below_and_handles_full_u64_span_and_invalid_bounds(
         Ok(())
     });
 }
+
+// std/rand_tests.blood
+#[test]
+#[cfg(test)]
+fn std_rand_below_fails_eio_on_short_or_oversized_random_bytes_reads() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::RandBelowFill::provide(0);
+
+            assert_eq!(rt::rand::below(rt::rand::Bound(3))?, 0);
+        }
+        for &bad_len in [9u64, 0u64, 7u64].iter() {
+            {
+                let _layer_3 = rt::RandBelowWrongLen::provide(bad_len, 0, 0);
+
+                assert!(rt::rand_below_fails_eio(rt::rand::Bound(3)));
+            }
+        }
+        for &bad_len in [17u64, 15u64].iter() {
+            {
+                let _layer_5 = rt::RandBelowWrongLen::provide(8, 0xff, bad_len);
+
+                assert!(rt::rand_below_fails_eio(rt::rand::Bound(3)));
+            }
+        }
+        Ok(())
+    });
+}

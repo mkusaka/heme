@@ -16,14 +16,7 @@ impl EnvPatch {
 impl EnvPatch {
     /// Appends a validated `Set(key, value)` operation.
     pub fn set(self, key: &str, value: &str) -> Result<EnvPatch, Malformed> {
-        rt::env_validate_key_str(key)?;
-        rt::env_validate_value_str(value)?;
-        let mut out: EnvPatch = self;
-        out.ops.push(EnvPatchOp::Set {
-            key: rt::env_bytes_from_str(key),
-            value: rt::env_bytes_from_str(value),
-        });
-        Ok(out)
+        self.set_bytes(key.as_bytes(), value.as_bytes())
     }
 }
 
@@ -47,11 +40,13 @@ impl EnvPatch {
     /// Appends an `Unset(key)` operation. Invalid keys cannot match any valid `EnvMap` entry and are
     /// skipped so the patch never stores an illegal name.
     pub fn unset(self, key: &str) -> EnvPatch {
-        if !rt::env_key_str_ok(key) {
+        let key_bytes = key.as_bytes();
+        if !rt::env_key_bytes_ok(key_bytes) {
             return self;
         }
         let mut out: EnvPatch = self;
-        out.ops.push(EnvPatchOp::Unset(rt::env_bytes_from_str(key)));
+        out.ops
+            .push(EnvPatchOp::Unset(rt::env_bytes_from_slice(key_bytes)));
         out
     }
 }

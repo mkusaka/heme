@@ -29,24 +29,25 @@ algebra/set_ops_tests.blood:232	part	std.Set.difference
 algebra/set_ops_tests.blood:264	part	std.Set.difference
 algebra/set_ops_tests.blood:275	part	std.Set.difference
 algebra/set_ops_tests.blood:306	part	std.Set.append
-arena_tests.blood:104	part	std.arena.SlabArena.new
-arena_tests.blood:146	part	std.arena.Arena.with_capacity
-arena_tests.blood:170	part	std.arena.SlabArena.new
-arena_tests.blood:195	part	std.arena.SlabArena.with_min_bytes
+arena_tests.blood:110	part	std.arena.Arena.filled
+arena_tests.blood:145	part	std.arena.SlabArena.new
+arena_tests.blood:187	part	std.arena.Arena.with_capacity
 arena_tests.blood:211	part	std.arena.SlabArena.new
-arena_tests.blood:234	part	std.arena.SlabArena.new
-arena_tests.blood:249	part	std.arena.Arena.new
-arena_tests.blood:337	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-arena_tests.blood:345	part	std.arena.Arena.new
-arena_tests.blood:405	part	std.arena.Arena.new
-arena_tests.blood:474	part	std.arena.Arena.new
-arena_tests.blood:502	part	std.arena.Arena.new
-arena_tests.blood:727	part	std.arena.narrow_u8
-arena_tests.blood:800	part	std.arena.Arena.new
-arena_tests.blood:873	part	std.arena.Arena.filled
-arena_tests.blood:897	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-arena_tests.blood:1036	part	std.arena.Arena.new
-arena_tests.blood:1177	part	std.arena.Arena.new
+arena_tests.blood:236	part	std.arena.SlabArena.with_min_bytes
+arena_tests.blood:252	part	std.arena.SlabArena.new
+arena_tests.blood:275	part	std.arena.SlabArena.new
+arena_tests.blood:290	part	std.arena.Arena.new
+arena_tests.blood:378	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+arena_tests.blood:386	part	std.arena.Arena.new
+arena_tests.blood:446	part	std.arena.Arena.new
+arena_tests.blood:515	part	std.arena.Arena.new
+arena_tests.blood:543	part	std.arena.Arena.new
+arena_tests.blood:768	part	std.arena.narrow_u8
+arena_tests.blood:841	part	std.arena.Arena.new
+arena_tests.blood:914	part	std.arena.Arena.filled
+arena_tests.blood:938	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+arena_tests.blood:1077	part	std.arena.Arena.new
+arena_tests.blood:1218	part	std.arena.Arena.new
 asserts_tests.blood:11	part	std.test.assert_msg_tag
 bind/bind_tests.blood:14	-	The converter has no rule yet for something in this test.
 bind/bind_tests.blood:39	part	std.bind.reader
@@ -233,37 +234,40 @@ cli/derive_tests.blood:2035	-	It tests what Blood's compiler derives while it co
 cli/derive_tests.blood:2061	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 cli/derive_tests.blood:2256	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 cli/derive_tests.blood:2266	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+cli/derive_tests.blood:2293	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+cli/derive_tests.blood:2337	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+cli/derive_tests.blood:2433	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 cli/internal/internal_tests.blood:47	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 cli/internal/internal_tests.blood:140	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-compress/deflate_tests.blood:975	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:993	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:1018	-	The converter has no rule yet for something in this test.
-compress/deflate_tests.blood:1114	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:1245	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:1285	part	std.compress.deflate.adler32_from
-compress/deflate_tests.blood:1303	part	std.compress.deflate.COMPACT_DIST_BITS
-compress/deflate_tests.blood:1416	part	std.compress.deflate.huffman_lengths_fast
-compress/deflate_tests.blood:1484	part	std.compress.deflate.BitWriter.new
-compress/deflate_tests.blood:1591	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:1688	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:1828	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:1909	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:2074	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:2169	-	The converter has no rule yet for something in this test.
-compress/deflate_tests.blood:2336	part	std.compress.deflate.DIST_BASE
-compress/deflate_tests.blood:2464	part	std.compress.deflate.deflate
-compress/deflate_tests.blood:2476	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:2495	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:2522	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:2616	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:2656	part	std.compress.deflate.BLOCK
-compress/deflate_tests.blood:2720	part	std.compress.deflate.CompressScratch.new
-compress/deflate_tests.blood:2820	part	std.compress.deflate.CompressScratch.new
-compress/deflate_tests.blood:2928	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
-compress/deflate_tests.blood:3016	part	std.compress.deflate.CompressScratch.new
-compress/deflate_tests.blood:3249	part	std.compress.deflate.CompressScratch.new
-compress/deflate_tests.blood:3417	-	The converter has no rule yet for something in this test.
-compress/deflate_tests.blood:3529	part	std.compress.deflate.CompressScratch.new
+compress/deflate_tests.blood:983	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1001	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1026	-	The converter has no rule yet for something in this test.
+compress/deflate_tests.blood:1122	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1253	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1293	part	std.compress.deflate.adler32_from
+compress/deflate_tests.blood:1311	part	std.compress.deflate.COMPACT_DIST_BITS
+compress/deflate_tests.blood:1424	part	std.compress.deflate.huffman_lengths_fast
+compress/deflate_tests.blood:1492	part	std.compress.deflate.BitWriter.new
+compress/deflate_tests.blood:1599	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1696	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1836	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:1917	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:2082	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:2177	-	The converter has no rule yet for something in this test.
+compress/deflate_tests.blood:2344	part	std.compress.deflate.DIST_BASE
+compress/deflate_tests.blood:2472	part	std.compress.deflate.deflate
+compress/deflate_tests.blood:2484	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:2503	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:2530	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:2624	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:2664	part	std.compress.deflate.BLOCK
+compress/deflate_tests.blood:2728	part	std.compress.deflate.CompressScratch.new
+compress/deflate_tests.blood:2828	part	std.compress.deflate.CompressScratch.new
+compress/deflate_tests.blood:2912	part	std.compress.deflate.DEFAULT_MAX_BLOCKS
+compress/deflate_tests.blood:3000	part	std.compress.deflate.CompressScratch.new
+compress/deflate_tests.blood:3233	part	std.compress.deflate.CompressScratch.new
+compress/deflate_tests.blood:3401	-	The converter has no rule yet for something in this test.
+compress/deflate_tests.blood:3513	part	std.compress.deflate.CompressScratch.new
 compress/gzip_tests.blood:111	part	std.compress.gzip.DEFAULT_MAX_OUT
 compress/gzip_tests.blood:139	part	std.compress.deflate.inflate_raw
 compress/gzip_tests.blood:161	part	std.compress.gzip.Decoder.finish
@@ -276,35 +280,37 @@ compress/gzip_tests.blood:255	part	std.compress.gzip.decompress
 compress/gzip_tests.blood:261	part	std.compress.gzip.DEFAULT_MAX_OUT
 compress/gzip_tests.blood:298	part	std.compress.gzip.Decoder.finish
 compress/gzip_tests.blood:317	part	std.compress.gzip.Decoder.finish
-compress/gzip_tests.blood:341	part	std.compress.gzip.READ_CHUNK
-compress/gzip_tests.blood:372	part	std.compress.gzip.decompress_fd
-compress/gzip_tests.blood:405	part	std.compress.gzip.Decoder.is_finished
-compress/gzip_tests.blood:439	part	std.compress.gzip.Decoder.staged_input
-compress/gzip_tests.blood:470	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:494	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:510	part	std.compress.gzip.decompress
-compress/gzip_tests.blood:523	part	std.compress.gzip.Decoder.finish
-compress/gzip_tests.blood:559	part	std.compress.gzip.decompress
-compress/gzip_tests.blood:578	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:727	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:746	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:797	part	std.compress.gzip.decompress
-compress/gzip_tests.blood:810	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:828	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:889	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:1031	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:1087	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:1269	part	std.compress.gzip.Decoder.finish
-compress/gzip_tests.blood:1337	part	std.compress.gzip.Decoder.finish
-compress/gzip_tests.blood:1462	part	std.compress.gzip.DEFAULT_MAX_OUT
-compress/gzip_tests.blood:1495	part	std.compress.gzip.Decoder.finish
-compress/gzip_tests.blood:1672	part	std.compress.deflate.reverse_bits
-compress/gzip_tests.blood:2108	part	std.compress.gzip.compress
-compress/gzip_tests.blood:2129	part	std.compress.gzip.compress
-compress/gzip_tests.blood:2193	part	std.compress.gzip.compress
-compress/gzip_tests.blood:2225	part	std.compress.gzip.compress_into
-compress/gzip_tests.blood:2317	part	std.compress.deflate.CompressScratch.new
-compress/gzip_tests.blood:2384	part	std.compress.deflate.CompressScratch.new
+compress/gzip_tests.blood:341	part	std.compress.gzip.Decoder.finish
+compress/gzip_tests.blood:382	part	std.compress.gzip.Decoder.finish
+compress/gzip_tests.blood:450	part	std.compress.gzip.READ_CHUNK
+compress/gzip_tests.blood:481	part	std.compress.gzip.decompress_fd
+compress/gzip_tests.blood:514	part	std.compress.gzip.Decoder.is_finished
+compress/gzip_tests.blood:548	part	std.compress.gzip.Decoder.staged_input
+compress/gzip_tests.blood:579	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:603	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:619	part	std.compress.gzip.decompress
+compress/gzip_tests.blood:632	part	std.compress.gzip.Decoder.finish
+compress/gzip_tests.blood:668	part	std.compress.gzip.decompress
+compress/gzip_tests.blood:687	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:836	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:855	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:906	part	std.compress.gzip.decompress
+compress/gzip_tests.blood:919	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:937	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:998	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:1140	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:1196	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:1378	part	std.compress.gzip.Decoder.finish
+compress/gzip_tests.blood:1446	part	std.compress.gzip.Decoder.finish
+compress/gzip_tests.blood:1571	part	std.compress.gzip.DEFAULT_MAX_OUT
+compress/gzip_tests.blood:1604	part	std.compress.gzip.Decoder.finish
+compress/gzip_tests.blood:1781	part	std.compress.deflate.reverse_bits
+compress/gzip_tests.blood:2237	part	std.compress.gzip.compress
+compress/gzip_tests.blood:2258	part	std.compress.gzip.compress
+compress/gzip_tests.blood:2322	part	std.compress.gzip.compress
+compress/gzip_tests.blood:2354	part	std.compress.gzip.compress_into
+compress/gzip_tests.blood:2446	part	std.compress.deflate.CompressScratch.new
+compress/gzip_tests.blood:2513	part	std.compress.deflate.CompressScratch.new
 compress/zstd_decode_audit_tests.blood:5	part	std.compress.zstd.fse_read_counts_i16
 compress/zstd_decode_audit_tests.blood:31	part	std.compress.zstd.huff_4stream_small
 compress/zstd_decode_audit_tests.blood:79	part	std.compress.gzip.Decoder.push_bounded
@@ -356,39 +362,39 @@ compress/zstd_dict_tests.blood:3207	part	std.compress.zstd.decompress
 compress/zstd_dict_tests.blood:3307	part	std.compress.zstd.SEQ_CORRUPT_BC
 compress/zstd_dict_tests.blood:3481	part	std.compress.zstd.SEQ_CORRUPT_BC
 compress/zstd_dict_tests.blood:3621	part	std.compress.zstd.SEQ_CORRUPT_BC
-compress/zstd_tests.blood:1152	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:1187	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:1251	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:1381	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:1467	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:1516	part	std.compress.gzip.Decoder.finish
-compress/zstd_tests.blood:1572	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:1611	part	std.compress.gzip.Decoder.finish
-compress/zstd_tests.blood:1656	part	std.compress.zstd.decompress
-compress/zstd_tests.blood:1704	part	std.compress.zstd.LL_BASE
-compress/zstd_tests.blood:1754	part	std.compress.zstd.LL_BASE
-compress/zstd_tests.blood:1887	part	std.compress.zstd.PREDEF_ENC_LL
-compress/zstd_tests.blood:1988	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:2086	part	std.compress.zstd.SEQ_TABLES_LEN
-compress/zstd_tests.blood:2199	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:2269	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:2337	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:2432	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:2520	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:2594	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:2641	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:2696	part	std.compress.gzip.Decoder.bytes_out
-compress/zstd_tests.blood:2782	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:2921	part	std.compress.gzip.Decoder.bytes_out
-compress/zstd_tests.blood:3046	part	std.compress.gzip.Decoder.finish
-compress/zstd_tests.blood:3163	part	std.compress.gzip.Decoder.finish
-compress/zstd_tests.blood:3247	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:3357	part	std.compress.zstd.BLOCK_MAX
-compress/zstd_tests.blood:3486	part	std.compress.zstd.CompressScratch.new
-compress/zstd_tests.blood:3518	part	std.compress.zstd.DEFAULT_MAX_OUT
-compress/zstd_tests.blood:3567	part	std.compress.gzip.Decoder.finish
-compress/zstd_tests.blood:3625	part	std.compress.zstd.fse_normalize
-compress/zstd_tests.blood:3666	part	std.compress.zstd.SEQ_TABLES_LEN
+compress/zstd_tests.blood:1174	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:1209	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:1273	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:1403	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:1489	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:1538	part	std.compress.gzip.Decoder.finish
+compress/zstd_tests.blood:1594	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:1633	part	std.compress.gzip.Decoder.finish
+compress/zstd_tests.blood:1678	part	std.compress.zstd.decompress
+compress/zstd_tests.blood:1726	part	std.compress.zstd.LL_BASE
+compress/zstd_tests.blood:1776	part	std.compress.zstd.LL_BASE
+compress/zstd_tests.blood:1909	part	std.compress.zstd.PREDEF_ENC_LL
+compress/zstd_tests.blood:2010	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:2108	part	std.compress.zstd.SEQ_TABLES_LEN
+compress/zstd_tests.blood:2221	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:2291	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:2359	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:2454	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:2542	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:2616	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:2663	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:2718	part	std.compress.gzip.Decoder.bytes_out
+compress/zstd_tests.blood:2804	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:2943	part	std.compress.gzip.Decoder.bytes_out
+compress/zstd_tests.blood:3068	part	std.compress.gzip.Decoder.finish
+compress/zstd_tests.blood:3185	part	std.compress.gzip.Decoder.finish
+compress/zstd_tests.blood:3269	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:3379	part	std.compress.zstd.BLOCK_MAX
+compress/zstd_tests.blood:3507	part	std.compress.zstd.CompressScratch.new
+compress/zstd_tests.blood:3539	part	std.compress.zstd.DEFAULT_MAX_OUT
+compress/zstd_tests.blood:3588	part	std.compress.gzip.Decoder.finish
+compress/zstd_tests.blood:3646	part	std.compress.zstd.fse_normalize
+compress/zstd_tests.blood:3687	part	std.compress.zstd.SEQ_TABLES_LEN
 core_tests.blood:4	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 core_tests.blood:68	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 cpu_tests.blood:3	part	std.cpu.has_avx512_bitalg
@@ -503,16 +509,16 @@ crypto/ed25519_tests.blood:228	part	std.crypto.FE_ONE
 crypto/ed25519_tests.blood:257	part	std.crypto.ed25519_create_key_file
 crypto/ed25519_tests.blood:283	part	std.crypto.ED_B_ODD
 crypto/ed25519_tests.blood:342	part	std.crypto.ED_B_ODD
-crypto/ed25519_tests.blood:454	part	std.crypto.ED_B128_ODD
-crypto/ed25519_tests.blood:493	part	std.crypto.FE_ONE
-crypto/ed25519_tests.blood:536	part	std.crypto.FE_NEG_ONE
-crypto/ed25519_tests.blood:553	part	std.crypto.ed25519_keygen
-crypto/ed25519_tests.blood:566	part	std.crypto.ed25519_public
-crypto/ed25519_tests.blood:623	part	std.crypto.ed25519_verify
-crypto/ed25519_tests.blood:676	part	std.crypto.ed25519_sign_bytes
-crypto/ed25519_tests.blood:704	part	std.crypto.ed25519_keygen
-crypto/ed25519_tests.blood:735	part	std.crypto.FE_ONE
-crypto/ed25519_tests.blood:797	part	std.crypto.ED_B_ODD
+crypto/ed25519_tests.blood:533	part	std.crypto.ED_B128_ODD
+crypto/ed25519_tests.blood:572	part	std.crypto.FE_ONE
+crypto/ed25519_tests.blood:615	part	std.crypto.FE_NEG_ONE
+crypto/ed25519_tests.blood:632	part	std.crypto.ed25519_keygen
+crypto/ed25519_tests.blood:645	part	std.crypto.ed25519_public
+crypto/ed25519_tests.blood:702	part	std.crypto.ed25519_verify
+crypto/ed25519_tests.blood:755	part	std.crypto.ed25519_sign_bytes
+crypto/ed25519_tests.blood:783	part	std.crypto.ed25519_keygen
+crypto/ed25519_tests.blood:814	part	std.crypto.FE_ONE
+crypto/ed25519_tests.blood:876	part	std.crypto.ED_B_ODD
 crypto/hkdf_tests.blood:73	part	std.crypto.hkdf_sha256_expand
 crypto/hkdf_tests.blood:98	part	std.crypto.hkdf_sha384_expand
 crypto/hkdf_tests.blood:128	part	std.crypto.hkdf_sha256_extract
@@ -687,7 +693,6 @@ enc_tests.blood:1228	part	std.enc.push_percent_decode_form_lossy
 enc_tests.blood:1297	-	Tests `std.enc.push_percent` and `std.enc.base64_str`, which this version of heme-rt does not have.
 enc_tests.blood:1332	part	std.text.from_hex
 enc_tests.blood:1365	part	std.enc.base64_decode_vec
-enc_tests.blood:1443	part	std.enc.base64_encoded_len
 enc_tests.blood:1563	part	std.enc.base64_decode_into
 enc_tests.blood:1568	part	std.enc.base64_str
 enc_tests.blood:1625	part	std.enc.base64_decode_into
@@ -752,7 +757,7 @@ gen_tests.blood:259	part	std.Gen.Memory
 gen_tests.blood:280	part	std.Gen.Memory
 gen_tests.blood:308	part	std.Gen.Memory
 gen_tests.blood:327	part	std.Gen.Memory
-gen_tests.blood:364	part	std.Gen.Memory
+gen_tests.blood:377	part	std.Gen.Memory
 hash_tests.blood:51	part	std.hash.Blake3
 hash_tests.blood:66	part	std.hash.Blake3
 hash_tests.blood:74	part	std.hash.Blake3
@@ -818,40 +823,40 @@ hot_tests.blood:738	inside	std.rt.OffPoolTasks
 hot_tests.blood:913	-	The converter has no rule yet for something in this test.
 hot_tests.blood:980	inside	std.hot.box_drop
 hot_tests.blood:1054	inside	std.hot.hot_box_tag
-hot_tests.blood:1069	inside	std.hot.box_into_inner
-hot_tests.blood:1106	inside	std.hot.box_into_inner
-hot_tests.blood:1123	inside	std.hot.box_drop
+hot_tests.blood:1078	inside	std.hot.box_into_inner
+hot_tests.blood:1123	inside	std.hot.box_into_inner
 hot_tests.blood:1140	inside	std.hot.box_drop
-hot_tests.blood:1155	inside	std.hot.box_drop
-hot_tests.blood:1191	inside	std.hot.box_drop
-hot_tests.blood:1226	inside	std.hot.box_drop
-hot_tests.blood:1285	inside	std.hot.box_drop
-hot_tests.blood:1346	inside	std.hot.FnToken.hex
+hot_tests.blood:1157	inside	std.hot.box_drop
+hot_tests.blood:1172	inside	std.hot.box_drop
+hot_tests.blood:1208	inside	std.hot.box_drop
+hot_tests.blood:1243	inside	std.hot.box_drop
+hot_tests.blood:1302	inside	std.hot.box_drop
 hot_tests.blood:1363	inside	std.hot.FnToken.hex
-hot_tests.blood:1394	inside	std.hot.FnToken.of
-hot_tests.blood:1412	inside	std.hot.box_put
-hot_tests.blood:1478	inside	std.hot.box_drop
-hot_tests.blood:1544	-	The converter has no rule yet for something in this test.
-hot_tests.blood:1679	part	std.test.expect_clean
-hot_tests.blood:1690	inside	std.hot.try_box_into_inner
-hot_tests.blood:1737	-	The converter has no rule yet for something in this test.
-hot_tests.blood:1751	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-hot_tests.blood:1787	inside	std.hot.box_into_inner
-hot_tests.blood:1801	inside	std.hot.box_new_shared
-hot_tests.blood:1816	inside	std.hot.box_into_inner
-hot_tests.blood:1866	-	The converter has no rule yet for something in this test.
-hot_tests.blood:1910	inside	std.hot.box_into_inner
-hot_tests.blood:1971	inside	std.hot.box_into_inner
-hot_tests.blood:1991	inside	std.hot.box_into_inner
-hot_tests.blood:2088	inside	std.hot.box_new
-hot_tests.blood:2147	inside	std.hot.box_into_inner
-hot_tests.blood:2223	inside	std.hot.box_into_inner
-hot_tests.blood:2303	inside	std.hot.box_drop
-hot_tests.blood:2373	inside	std.hot.HOT_LEASE_NODE_BYTES
-hot_tests.blood:2408	inside	std.hot.HOT_LEASE_UNWIND_ABI
-hot_tests.blood:2487	inside	std.hot.HOT_LEASE_UNWIND_ABI
-hot_tests.blood:2560	inside	std.hot.HOT_LEASE_UNWIND_ABI
-hot_tests.blood:2661	inside	std.hot.HOT_LEASE_NODE_ENTRY
+hot_tests.blood:1380	inside	std.hot.FnToken.hex
+hot_tests.blood:1411	inside	std.hot.FnToken.of
+hot_tests.blood:1429	inside	std.hot.box_put
+hot_tests.blood:1495	inside	std.hot.box_drop
+hot_tests.blood:1561	-	The converter has no rule yet for something in this test.
+hot_tests.blood:1696	part	std.test.expect_clean
+hot_tests.blood:1707	inside	std.hot.try_box_into_inner
+hot_tests.blood:1754	-	The converter has no rule yet for something in this test.
+hot_tests.blood:1768	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+hot_tests.blood:1804	inside	std.hot.box_into_inner
+hot_tests.blood:1818	inside	std.hot.box_new_shared
+hot_tests.blood:1833	inside	std.hot.box_into_inner
+hot_tests.blood:1883	-	The converter has no rule yet for something in this test.
+hot_tests.blood:1927	inside	std.hot.box_into_inner
+hot_tests.blood:1988	inside	std.hot.box_into_inner
+hot_tests.blood:2008	inside	std.hot.box_into_inner
+hot_tests.blood:2105	inside	std.hot.box_new
+hot_tests.blood:2164	inside	std.hot.box_into_inner
+hot_tests.blood:2240	inside	std.hot.box_into_inner
+hot_tests.blood:2320	inside	std.hot.box_drop
+hot_tests.blood:2390	inside	std.hot.HOT_LEASE_NODE_BYTES
+hot_tests.blood:2425	inside	std.hot.HOT_LEASE_UNWIND_ABI
+hot_tests.blood:2504	inside	std.hot.HOT_LEASE_UNWIND_ABI
+hot_tests.blood:2577	inside	std.hot.HOT_LEASE_UNWIND_ABI
+hot_tests.blood:2678	inside	std.hot.HOT_LEASE_NODE_ENTRY
 io_tests.blood:515	part	std.io.StdinLineReader.line
 io_tests.blood:545	part	std.io.StdinLineReader.line
 io_tests.blood:1315	part	std.io.StdoutWriter.finish
@@ -904,13 +909,19 @@ json/derive_fields_tests.blood:67	part	std.get_u32_slow
 json/derive_fields_tests.blood:74	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 json/derive_fields_tests.blood:82	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 json/derive_fields_tests.blood:89	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:57	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:74	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:97	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:124	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:155	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:188	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-json/derive_runtime_tests.blood:214	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_fields_tests.blood:104	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_fields_tests.blood:121	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:58	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:75	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:98	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:139	part	std.json_derive_table_push
+json/derive_runtime_tests.blood:175	part	std.json_derive_table_push
+json/derive_runtime_tests.blood:211	part	std.json_derive_table_push
+json/derive_runtime_tests.blood:288	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:319	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:352	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:378	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/derive_runtime_tests.blood:417	part	std.json.Value.from_i64
 json/doc_tests.blood:339	part	std.json.Doc.parse_bytes
 json/doc_tests.blood:354	part	std.json.Doc.parse_bytes
 json/doc_tests.blood:440	part	std.json.Doc.parse_bytes
@@ -1035,6 +1046,13 @@ json/rename_all_fields_tests.blood:110	-	It tests what Blood's compiler derives 
 json/rename_all_fields_tests.blood:145	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 json/rename_all_fields_tests.blood:192	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 json/rename_all_fields_tests.blood:345	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+json/schema_tests.blood:251	part	std.json.JsonSchema
+json/schema_tests.blood:273	part	std.json.JsonSchema
+json/schema_tests.blood:318	part	std.json.JsonSchema
+json/schema_tests.blood:358	part	std.json.JsonSchema
+json/schema_tests.blood:381	part	std.json.JsonSchema
+json/schema_tests.blood:413	part	std.json.JsonSchema
+json/schema_tests.blood:532	part	std.json.JsonSchema
 json/value_tests.blood:10	part	std.json.ObjectBuilder.finish
 json/value_tests.blood:74	part	std.json.Bad.format_in
 json/value_tests.blood:130	part	std.json.Bad.location
@@ -1199,17 +1217,17 @@ json_tests.blood:2154	part	std.unescape_str_body
 json_tests.blood:2188	part	std.json.key_str
 log_tests.blood:4	part	std.log.Level.as_str
 log_tests.blood:16	part	std.log.SpanId.as_u64
-log_tests.blood:53	part	std.log.SpanContext.is_sampled
-log_tests.blood:73	part	std.log.Field.key
-log_tests.blood:95	part	std.log.SpanId.from_u64
-log_tests.blood:110	part	std.Log.Null
-log_tests.blood:311	part	std.Log.span
-log_tests.blood:343	part	std.Log.debug
-log_tests.blood:386	part	std.Log.span_at
-log_tests.blood:412	part	std.Log.debug
-log_tests.blood:436	part	std.Log.info
-log_tests.blood:488	part	std.Log.Null
-log_tests.blood:530	part	std.Log.info
+log_tests.blood:67	part	std.log.SpanContext.child
+log_tests.blood:128	part	std.log.Field.key
+log_tests.blood:150	part	std.log.SpanId.from_u64
+log_tests.blood:165	part	std.Log.Null
+log_tests.blood:366	part	std.Log.span
+log_tests.blood:398	part	std.Log.debug
+log_tests.blood:441	part	std.Log.span_at
+log_tests.blood:467	part	std.Log.debug
+log_tests.blood:491	part	std.Log.info
+log_tests.blood:543	part	std.Log.Null
+log_tests.blood:585	part	std.Log.info
 map/ordered_tests.blood:164	part	std.OrderedMap
 map/ordered_tests.blood:186	part	std.OrderedMap.for_each
 map/ordered_tests.blood:232	part	std.OrderedMap.capacity
@@ -1218,6 +1236,7 @@ map/ordered_tests.blood:263	part	std.OrderedMap.capacity
 map/ordered_tests.blood:305	part	std.OrderedMap.get_cloned
 map/ordered_tests.blood:352	part	std.OrderedMap.capacity
 map/ordered_tests.blood:392	part	std.OrderedMap.for_each
+map/ordered_tests.blood:396	part	std.OrderedMap.capacity
 map/secure_tests.blood:88	part	std.SecureMap.get
 map/secure_tests.blood:136	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 map/secure_tests.blood:176	part	std.SecureMap.get
@@ -1242,28 +1261,30 @@ map/secure_tests.blood:1302	-	It tests what Blood's compiler derives while it co
 map/secure_tests.blood:1362	part	std.SecureMap.ensure_str
 map/secure_tests.blood:1423	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 math/float_scratch_tests.blood:76	part	std.big_div_small
-math_tests.blood:836	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:902	part	std.f32.fract
-math_tests.blood:975	part	std.f32.round_ties_even
-math_tests.blood:1004	part	std.f32.PI
-math_tests.blood:1098	part	std.f64.HALF_PI
-math_tests.blood:1168	part	std.f32.HALF_PI
-math_tests.blood:1302	part	std.f64.E
-math_tests.blood:1369	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:1439	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:1644	part	std.f32.MIN_POSITIVE
-math_tests.blood:1700	part	std.f32.clamp
-math_tests.blood:1760	part	std.f32.rem_euclid
-math_tests.blood:1865	-	The converter does not translate this test correctly yet. rustc says: mismatched types.
-math_tests.blood:2199	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:2234	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:2270	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:2322	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:2349	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:2370	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-math_tests.blood:2426	part	std.f32.lerp
-math_tests.blood:2542	part	std.f32.lerp
-math_tests.blood:2589	part	std.f32.lerp
+math_tests.blood:889	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:955	part	std.f32.fract
+math_tests.blood:1028	part	std.f32.round_ties_even
+math_tests.blood:1091	part	std.f64.MIN_POSITIVE
+math_tests.blood:1143	part	std.f32.PI
+math_tests.blood:1237	part	std.f64.HALF_PI
+math_tests.blood:1307	part	std.f32.HALF_PI
+math_tests.blood:1399	part	std.f32.sin_cos
+math_tests.blood:1490	part	std.f64.E
+math_tests.blood:1557	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:1627	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:1832	part	std.f32.MIN_POSITIVE
+math_tests.blood:1888	part	std.f32.clamp
+math_tests.blood:1948	part	std.f32.rem_euclid
+math_tests.blood:2081	-	The converter does not translate this test correctly yet. rustc says: mismatched types.
+math_tests.blood:2415	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:2446	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:2482	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:2534	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:2561	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:2582	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+math_tests.blood:2638	part	std.f32.lerp
+math_tests.blood:2754	part	std.f32.lerp
+math_tests.blood:2801	part	std.f32.lerp
 mem/box_tests.blood:7	-	Its subject is `std.Box`; heme-rt uses the `Box` of Rust.
 mem/box_tests.blood:16	-	Its subject is `std.Box`; heme-rt uses the `Box` of Rust.
 mem/box_tests.blood:32	-	Its subject is `std.Box`; heme-rt uses the `Box` of Rust.
@@ -1316,22 +1337,22 @@ meta/derive_array_tests.blood:473	-	It tests what Blood's compiler derives while
 meta/derive_tests.blood:5	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/derive_tests.blood:59	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/derive_tests.blood:97	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:216	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:279	-	The converter has no rule yet for something in this test.
-meta/derive_tests.blood:354	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:382	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:558	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:611	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:670	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:731	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:857	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:907	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:968	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:1023	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:1062	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:1079	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:1094	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
-meta/derive_tests.blood:1098	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:217	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:280	-	The converter has no rule yet for something in this test.
+meta/derive_tests.blood:355	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:383	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:559	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:612	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:671	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:732	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:858	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:908	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:969	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:1024	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:1063	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:1080	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:1095	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/derive_tests.blood:1099	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/dispatch_tests.blood:67	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/dispatch_tests.blood:82	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/dispatch_tests.blood:97	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
@@ -1351,6 +1372,8 @@ meta/dispatch_tests.blood:508	-	It tests what Blood's compiler derives while it 
 meta/dispatch_tests.blood:535	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/dispatch_tests.blood:559	-	The converter has no rule yet for something in this test.
 meta/dispatch_tests.blood:645	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/dispatch_tests.blood:663	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+meta/dispatch_tests.blood:704	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/walk_tests.blood:71	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/walk_tests.blood:99	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 meta/walk_tests.blood:138	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
@@ -1416,11 +1439,11 @@ os/net_tests.blood:1089	part	std.os.sockaddr_decode
 os/net_tests.blood:1130	part	std.os.bind
 os/poll_entry_tests.blood:61	part	std.os.machine_arch
 os/poll_entry_tests.blood:72	part	std.os.host_arch
-os/poll_entry_tests.blood:106	part	std.os.uname_arch
-os/poll_entry_tests.blood:120	part	std.os.uname_arch
-os/poll_entry_tests.blood:125	inside	std.rt.win_proc_arch_word
-os/poll_entry_tests.blood:141	part	std.os.tcp_listen
-os/sys_abi_tests.blood:1155	-	Tests sockets (`accept` and `send_all`), which this version of heme-rt does not have.
+os/poll_entry_tests.blood:83	part	std.os.uname_arch
+os/poll_entry_tests.blood:97	part	std.os.uname_arch
+os/poll_entry_tests.blood:103	inside	std.rt.win_proc_arch_word
+os/poll_entry_tests.blood:119	part	std.os.tcp_listen
+os/sys_abi_tests.blood:1157	-	Tests sockets (`accept` and `send_all`), which this version of heme-rt does not have.
 os/unix_tests.blood:75	part	std.sys.Unix
 os/unix_tests.blood:114	part	std.sys.Unix
 os/unix_tests.blood:132	part	std.os.unix_accept
@@ -1434,17 +1457,18 @@ os/unix_tests.blood:565	part	std.sys.Unix
 os/unix_tests.blood:580	part	std.sys.Unix
 os/unix_tests.blood:591	part	std.sys.Unix
 os_sys_soundness_tests.blood:116	inside	std.rt.win_rmdir
+os_sys_soundness_tests.blood:499	part	std.os.Libc.shutdown
 os_tests.blood:703	part	std.os_tests.os_test_state_get
 parse_tests.blood:550	part	std.i32.unsigned_abs
 parse_tests.blood:1221	-	Its subject is the checked types `std.NonZeroU*` and `std.NonMaxU*`. No tool names them; only the inside of std (threads, log, arena) does, and that part is not translated.
 parse_tests.blood:1241	-	Its subject is the checked types `std.NonZeroU*` and `std.NonMaxU*`. No tool names them; only the inside of std (threads, log, arena) does, and that part is not translated.
 patch/field_patch_tests.blood:11	part	std.FieldPatch.apply
 path/os_path_tests.blood:144	part	std.path.OsPath.to_cstr
-path_tests.blood:968	part	std.path.with_extension
-path_tests.blood:1101	part	std.path.win_mkdir_ends
-path_tests.blood:1167	part	std.path.win_mkdir_ends
-path_tests.blood:1192	part	std.path.win_has_parent_segment
-path_tests.blood:1216	part	std.path.win_mkdir_ends
+path_tests.blood:1004	part	std.path.with_extension
+path_tests.blood:1137	part	std.path.win_mkdir_ends
+path_tests.blood:1203	part	std.path.win_mkdir_ends
+path_tests.blood:1228	part	std.path.win_has_parent_segment
+path_tests.blood:1252	part	std.path.win_mkdir_ends
 perf/bench_tests.blood:4	part	std.perf.ratio_ci_95
 perf/bench_tests.blood:39	part	std.perf.ratio_ci_95
 perf/bench_tests.blood:85	part	std.perf.BENCH_MAX_WARMUP_BATCHES
@@ -1568,22 +1592,22 @@ rt/arena_tests.blood:133	inside	std.rt.ARENA_TAIL_TAG
 rt/arena_tests.blood:158	inside	std.rt.STATE_ARENA_BASE
 rt/arena_tests.blood:174	inside	std.rt.STATE_ARENA_BASE
 rt/arena_tests.blood:197	inside	std.rt.ARENA_TAIL_BYTES
-rt/arena_tests.blood:207	inside	std.rt.STATE_ARENA_BASE
-rt/arena_tests.blood:222	inside	std.rt.ARENA_TAIL_BYTES
-rt/arena_tests.blood:236	inside	std.rt.block_fresh
-rt/arena_tests.blood:246	inside	std.rt.STATE_ARENA_BASE
-rt/arena_tests.blood:271	inside	std.rt.ARENA_SLAB_BYTES
-rt/arena_tests.blood:286	inside	std.rt.arena_release
-rt/arena_tests.blood:311	inside	std.rt.STATE_ARENA_BASE
-rt/arena_tests.blood:324	inside	std.rt.ARENA_TAIL_BYTES
-rt/arena_tests.blood:353	inside	std.rt.ARENA_TAIL_BYTES
-rt/arena_tests.blood:410	inside	std.rt.ARENA_SLAB_BYTES
-rt/arena_tests.blood:506	inside	std.rt.ARENA_SLAB_BYTES
-rt/arena_tests.blood:542	inside	std.rt.ARENA_SLAB_BYTES
-rt/arena_tests.blood:656	inside	std.rt.RtSys.mmap
-rt/arena_tests.blood:701	inside	std.rt.slab_align
-rt/arena_tests.blood:724	inside	std.rt.ARENA_MMAP_HDR_BYTES
-rt/arena_tests.blood:809	inside	std.rt.OffPoolTasks
+rt/arena_tests.blood:208	inside	std.rt.STATE_ARENA_BASE
+rt/arena_tests.blood:223	inside	std.rt.ARENA_TAIL_BYTES
+rt/arena_tests.blood:237	inside	std.rt.block_fresh
+rt/arena_tests.blood:247	inside	std.rt.STATE_ARENA_BASE
+rt/arena_tests.blood:272	inside	std.rt.ARENA_SLAB_BYTES
+rt/arena_tests.blood:287	inside	std.rt.arena_release
+rt/arena_tests.blood:312	inside	std.rt.STATE_ARENA_BASE
+rt/arena_tests.blood:325	inside	std.rt.ARENA_TAIL_BYTES
+rt/arena_tests.blood:354	inside	std.rt.ARENA_TAIL_BYTES
+rt/arena_tests.blood:411	inside	std.rt.ARENA_SLAB_BYTES
+rt/arena_tests.blood:507	inside	std.rt.ARENA_SLAB_BYTES
+rt/arena_tests.blood:543	inside	std.rt.ARENA_SLAB_BYTES
+rt/arena_tests.blood:657	inside	std.rt.RtSys.mmap
+rt/arena_tests.blood:702	inside	std.rt.slab_align
+rt/arena_tests.blood:725	inside	std.rt.ARENA_MMAP_HDR_BYTES
+rt/arena_tests.blood:810	inside	std.rt.OffPoolTasks
 rt/args_tests.blood:73	inside	std.rt.check_lossy
 rt/args_tests.blood:108	inside	std.rt.RtSys.mmap
 rt/args_tests.blood:153	inside	std.rt.STATE_ARGC
@@ -1749,16 +1773,17 @@ rt/buf_tests.blood:3969	inside	std.rt.PROF_CTL_EXIT_REG
 rt/buf_tests.blood:3992	inside	std.rt.STATE_BUFFER_COPIES
 rt/buf_tests.blood:4061	inside	std.rt.BUF_CACHE_CLASSES
 rt/buf_tests.blood:4118	inside	std.rt.BOX_FREE_16_BATCH_CAP
-rt/buf_tests.blood:4208	inside	std.rt.BOX_FREE_16_CAP
-rt/buf_tests.blood:4262	inside	std.rt.c_string
-rt/buf_tests.blood:4355	inside	std.rt.CACHE_ALLOC_FAST_MASK
-rt/buf_tests.blood:4415	inside	std.rt.PROF_FP_MAX_SPAN
-rt/buf_tests.blood:4475	inside	std.rt.PROF_CTL_LIVE
-rt/buf_tests.blood:4648	inside	std.rt.POOL_PAGE_BYTES
-rt/buf_tests.blood:4721	inside	std.rt.PROF_LOCK_FROZEN_STATE
-rt/buf_tests.blood:4747	inside	std.rt.PROF_CTL_RETAIN
-rt/buf_tests.blood:4805	inside	std.rt.PROF_CTL_SITES
-rt/buf_tests.blood:4855	inside	std.rt.PROF_LIVE_SHARDS
+rt/buf_tests.blood:4229	inside	std.rt.BOX_FREE_16_CAP
+rt/buf_tests.blood:4295	inside	std.rt.c_string
+rt/buf_tests.blood:4388	inside	std.rt.CACHE_ALLOC_FAST_MASK
+rt/buf_tests.blood:4448	inside	std.rt.PROF_FP_MAX_SPAN
+rt/buf_tests.blood:4508	inside	std.rt.PROF_CTL_LIVE
+rt/buf_tests.blood:4681	inside	std.rt.POOL_PAGE_BYTES
+rt/buf_tests.blood:4754	inside	std.rt.PROF_LOCK_FROZEN_STATE
+rt/buf_tests.blood:4780	inside	std.rt.PROF_CTL_RETAIN
+rt/buf_tests.blood:4838	inside	std.rt.PROF_CTL_SITES
+rt/buf_tests.blood:4888	inside	std.rt.PROF_LIVE_SHARDS
+rt/buf_tests.blood:4930	inside	std.rt.RtSys.mmap
 rt/cont_tests.blood:4	inside	std.rt.CONT_FRAME_ALIGN
 rt/cont_tests.blood:43	inside	std.rt.CONT_PAYLOAD_OFF
 rt/cont_tests.blood:72	inside	std.rt.CONT_ROOT_ENV
@@ -1821,7 +1846,6 @@ rt/futex_tests.blood:139	inside	std.rt.wait_action_after
 rt/futex_tests.blood:153	inside	std.rt.WAIT_FALLBACK_INIT_NS
 rt/futex_tests.blood:189	inside	std.rt.WAIT_FALLBACK_INIT_NS
 rt/futex_tests.blood:281	inside	std.rt.wait_budget_charge
-rt/futex_tests.blood:310	inside	std.rt.wait_budget_charge
 rt/futex_tests.blood:329	inside	std.rt.WAIT_FALLBACK_INIT_NS
 rt/futex_tests.blood:356	inside	std.rt.WAIT_STALLED_RETRY_LIMIT
 rt/futex_tests.blood:374	inside	std.rt.DARWIN_WAIT_MAX_NS
@@ -1843,16 +1867,28 @@ rt/guard_tests.blood:268	inside	std.rt.guard_trapped
 rt/guard_tests.blood:280	inside	std.rt.guard_trapped
 rt/guard_tests.blood:291	inside	std.rt.guard_faulted
 rt/guard_tests.blood:302	inside	std.rt.buf_alloc_checked
-rt/guard_tests.blood:353	inside	std.rt.guard_recycle
-rt/guard_tests.blood:367	-	The converter has no rule yet for something in this test.
-rt/guard_tests.blood:406	inside	std.rt.GUARD_KNOBS_CAP_SHIFT
-rt/guard_tests.blood:425	inside	std.rt.GUARD_DEFAULT_QUARANTINE
-rt/guard_tests.blood:467	-	The converter has no rule yet for something in this test.
-rt/guard_tests.blood:502	-	The converter has no rule yet for something in this test.
-rt/guard_tests.blood:529	-	The converter has no rule yet for something in this test.
-rt/guard_tests.blood:561	-	The converter has no rule yet for something in this test.
-rt/guard_tests.blood:630	inside	std.rt.GUARD_CTL_PAGE_BYTES
-rt/guard_tests.blood:712	inside	std.rt.RtSys.mmap
+rt/guard_tests.blood:406	inside	std.rt.guard_recycle
+rt/guard_tests.blood:428	-	The converter has no rule yet for something in this test.
+rt/guard_tests.blood:465	inside	std.rt.guard
+rt/guard_tests.blood:491	inside	std.rt.GUARD_CTL_BYTES
+rt/guard_tests.blood:522	inside	std.rt.GUARD_CTL_RING_HEAD
+rt/guard_tests.blood:562	inside	std.rt.GUARD_CTL_RING_HEAD
+rt/guard_tests.blood:575	inside	std.rt.GUARD_CTL_RING_LIVE
+rt/guard_tests.blood:594	inside	std.rt.RtSys.mmap
+rt/guard_tests.blood:618	inside	std.rt.GUARD_CTL_RING_HEAD
+rt/guard_tests.blood:642	inside	std.rt.GUARD_KNOBS_CAP_SHIFT
+rt/guard_tests.blood:661	inside	std.rt.GUARD_DEFAULT_QUARANTINE
+rt/guard_tests.blood:703	-	The converter has no rule yet for something in this test.
+rt/guard_tests.blood:738	-	The converter has no rule yet for something in this test.
+rt/guard_tests.blood:765	-	The converter has no rule yet for something in this test.
+rt/guard_tests.blood:797	-	The converter has no rule yet for something in this test.
+rt/guard_tests.blood:866	inside	std.rt.GUARD_CTL_PAGE_BYTES
+rt/guard_tests.blood:948	inside	std.rt.guard
+rt/guard_tests.blood:1004	inside	std.rt.guard
+rt/guard_tests.blood:1036	inside	std.rt.guard
+rt/guard_tests.blood:1052	inside	std.rt.guard
+rt/guard_tests.blood:1069	inside	std.rt.GUARD_CTL_BYTES
+rt/guard_tests.blood:1089	inside	std.rt.RtSys.mmap
 rt/interrupt_tests.blood:4	inside	std.hot.TLS_HELD_HOT_LEASE
 rt/interrupt_tests.blood:14	inside	std.rt.CONT_STATE_INTERRUPTED
 rt/interrupt_tests.blood:53	inside	std.rt.TLS_MASK_DEPTH
@@ -1883,6 +1919,7 @@ rt/io_tests.blood:120	inside	std.rt.diag_prepare
 rt/io_tests.blood:136	inside	std.rt.rt_free
 rt/io_tests.blood:146	inside	std.rt.diag_location
 rt/io_tests.blood:181	inside	std.rt.rt_io_fork_probe
+rt/io_tests.blood:199	inside	std.rt.SITE_LOCATED
 rt/lent_token_tests.blood:125	part	std.os.unix_listen
 rt/lent_token_tests.blood:142	inside	std.rt.lent_all_back
 rt/lent_token_tests.blood:151	inside	std.rt.lent_all_back
@@ -1968,15 +2005,17 @@ rt/slab_tests.blood:537	inside	std.rt.SLAB_ALL_CLASSES
 rt/slab_tests.blood:576	inside	std.rt.ROOT_CSTR_SHIFT
 rt/slab_tests.blood:597	inside	std.rt.ROOT_COMPTIME_CC_CACHE
 rt/slab_tests.blood:647	inside	std.rt.TLS_BOX_DEPTH_16
-rt/slab_tests.blood:686	inside	std.rt.BLK_WORKER_BIT
-rt/slab_tests.blood:707	inside	std.rt.OffPoolTasks
-rt/slab_tests.blood:746	inside	std.rt.SLAB_BYTES
-rt/slab_tests.blood:781	inside	std.rt.ROOT_PAGE_BYTES
-rt/slab_tests.blood:815	inside	std.rt.ROOT_PAGE_BYTES
-rt/slab_tests.blood:855	inside	std.rt.BUF_CACHE_EXT_BYTES
-rt/slab_tests.blood:919	inside	std.rt.BOX_CACHE_DEPTH
-rt/slab_tests.blood:978	inside	std.rt.BOX_CACHE_DRAIN
-rt/slab_tests.blood:1027	inside	std.rt.POOL_WORKER_BIT
+rt/slab_tests.blood:691	inside	std.rt.BLK_WORKER_BIT
+rt/slab_tests.blood:712	inside	std.rt.OffPoolTasks
+rt/slab_tests.blood:751	inside	std.rt.SLAB_BYTES
+rt/slab_tests.blood:786	inside	std.rt.ROOT_PAGE_BYTES
+rt/slab_tests.blood:820	inside	std.rt.ROOT_PAGE_BYTES
+rt/slab_tests.blood:860	inside	std.rt.BUF_CACHE_EXT_BYTES
+rt/slab_tests.blood:924	inside	std.rt.BOX_CACHE_DEPTH
+rt/slab_tests.blood:983	inside	std.rt.BOX_CACHE_DRAIN
+rt/slab_tests.blood:1032	inside	std.rt.POOL_WORKER_BIT
+rt/slab_tests.blood:1078	inside	std.rt.RtSys.mmap
+rt/slab_tests.blood:1119	inside	std.rt.RtSys.mmap
 rt/slab_torture_tests.blood:562	inside	std.rt.st_assert_child
 rt/slab_torture_tests.blood:567	inside	std.rt.st_assert_child
 rt/slab_torture_tests.blood:572	inside	std.rt.st_assert_child
@@ -2017,142 +2056,149 @@ rt/sync_tests.blood:1247	inside	std.rt.OffPoolTasks
 rt/sync_tests.blood:1400	inside	std.rt.OffPoolTasks
 rt/sync_tests.blood:1505	inside	std.rt.OffPoolTasks
 rt/sync_tests.blood:1690	inside	std.rt.OffPoolTasks
-rt/sync_tests.blood:1972	inside	A17WaitUnwindChild.setjmp
-rt/sync_tests.blood:2281	inside	std.rt.recovery_race_status
-rt/sync_tests.blood:2285	inside	std.rt.recovery_race_status
-rt/sync_tests.blood:2289	inside	std.rt.recovery_race_status
-rt/sync_tests.blood:2293	inside	std.rt.recovery_race_status
-rt/sync_tests.blood:2297	inside	std.rt.recovery_race_status
-rt/sync_tests.blood:2301	inside	std.rt.recovery_race_status
-rt/sync_tests.blood:2327	inside	std.rt.OffPoolTasks
-rt/sync_tests.blood:2413	inside	std.rt.DQ_BUSY
-rt/sync_tests.blood:2525	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:2587	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:2615	inside	std.rt.RtSys.mmap
-rt/sync_tests.blood:2690	-	The converter has no rule yet for something in this test.
-rt/sync_tests.blood:2805	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:2895	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:3064	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:3132	inside	std.rt.SCOPE_NODE_UNLINKED
-rt/sync_tests.blood:3835	inside	std.rt.sync02_run_child
-rt/sync_tests.blood:3843	inside	std.rt.sync02_run_child
-rt/sync_tests.blood:3852	inside	std.rt.sync02_run_child
-rt/sync_tests.blood:3857	inside	std.rt.sync02_run_child
-rt/sync_tests.blood:3891	inside	std.rt.place_wake_ns
-rt/sync_tests.blood:3900	inside	std.rt.sync02_run_child
-rt/sync_tests.blood:3995	inside	std.rt.pool_done_at
-rt/sync_tests.blood:4051	inside	std.rt.BNODE_BYTES
-rt/sync_tests.blood:4133	inside	std.rt.HELP_DEPTH_MAX
-rt/sync_tests.blood:4266	inside	std.rt.LIVE_COUNT
-rt/sync_tests.blood:4297	inside	std.rt.BNODE_BYTES
-rt/sync_tests.blood:4454	inside	std.rt.BNODE_BYTES
-rt/sync_tests.blood:4612	inside	std.rt.OffPoolTasks
-rt/sync_tests.blood:4691	inside	std.rt.DQ_BOTTOM
-rt/sync_tests.blood:4775	inside	std.rt.BLK_DONE_WAKE_OFF
-rt/sync_tests.blood:4788	inside	std.rt.DQ_RING
-rt/sync_tests.blood:4832	inside	std.rt.DQ_BOTTOM
-rt/sync_tests.blood:4901	inside	std.rt.DQ_BOTTOM
-rt/sync_tests.blood:4981	inside	std.rt.BLK_WORKER_BIT
-rt/sync_tests.blood:5018	-	The converter has no rule yet for something in this test.
-rt/sync_tests.blood:5287	inside	std.rt.h1_run_child
-rt/sync_tests.blood:5291	inside	std.rt.h1_run_child
-rt/sync_tests.blood:5295	inside	std.rt.h1_run_child
-rt/sync_tests.blood:5299	inside	std.rt.h1_run_child
-rt/sync_tests.blood:5303	inside	std.rt.h1_run_child
-rt/sync_tests.blood:5307	inside	std.rt.h1_run_child
-rt/sync_tests.blood:5317	inside	std.rt.DQ_WAKE
-rt/sync_tests.blood:5371	-	The converter has no rule yet for something in this test.
-rt/sync_tests.blood:5407	inside	std.rt.DQ_WAKE
-rt/sync_tests.blood:5442	inside	std.rt.DQ_BOTTOM
-rt/sync_tests.blood:5529	inside	std.rt.r5_worker_abort_and_dead_child
-rt/sync_tests.blood:5554	inside	std.rt.OffPoolTasks
-rt/sync_tests.blood:5631	inside	std.rt.BNODE_BYTES
-rt/sync_tests.blood:6021	inside	std.rt.r6_worker_abort_and_fallback_child
-rt/sync_tests.blood:6029	inside	std.rt.r7_replacement_handshake_child
-rt/sync_tests.blood:6079	inside	std.rt.OffPoolTasks
-rt/sync_tests.blood:6101	inside	std.rt.BNODE_BYTES
-rt/sync_tests.blood:6133	inside	std.rt.BNODE_BYTES
-rt/sync_tests.blood:6439	inside	std.rt.r8_retirement_quiescence_and_handoff_child
-rt/sync_tests.blood:6674	inside	std.rt.r9_rollback_and_per_job_recovery_child
-rt/sync_tests.blood:6827	inside	std.rt.r10_pending_respawn_accounting_child
-rt/sync_tests.blood:6865	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:6941	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:6968	inside	std.rt.BLK_BUDGET_OFF
-rt/sync_tests.blood:7251	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:7317	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:7485	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:7796	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:7882	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:7970	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8043	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8194	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8261	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8284	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8307	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8535	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8596	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8670	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8693	inside	std.rt.CGROUP_PIDS_FALLBACK
-rt/sync_tests.blood:8838	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:8932	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:9132	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:9265	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:9395	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:9429	inside	std.rt.blocking_run_inline
-rt/sync_tests.blood:9439	inside	std.rt.blocking_fork
-rt/sync_tests.blood:9657	inside	std.rt.RtSys.mmap
-rt/sync_tests.blood:9721	inside	std.rt.POOL_PAGE_BYTES
-rt/sync_tests.blood:9742	inside	std.rt.INJ_RING_OFF
-rt/sync_tests.blood:9763	inside	std.rt.pool_p_held_acq
-rt/sync_tests.blood:9778	inside	std.rt.DQ_SEARCHING
-rt/sync_tests.blood:9791	inside	std.rt.POOL_DEAD_OFF
-rt/sync_tests.blood:9814	inside	std.rt.CLOTMON_STATE_DISARMED
-rt/sync_tests.blood:9850	inside	std.rt.DQ_WAIT_LIVE
-rt/sync_tests.blood:9877	inside	std.rt.BLK_BUDGET_OFF
-rt/sync_tests.blood:9901	inside	std.rt.BLK_WORKER_BIT
-rt/sync_tests.blood:9983	inside	std.rt.BLK_WORKER_BIT
-rt/sync_tests.blood:10069	inside	std.rt.DQ_WAIT_SEQ
-rt/sync_tests.blood:10113	inside	std.rt.DQ_WAKE
-rt/sync_tests.blood:10218	inside	std.rt.DQ_BOTTOM
-rt/sync_tests.blood:10428	inside	std.rt.DQ_BUSY
-rt/sync_tests.blood:10569	inside	std.rt.spawn_room_burst_run_child
-rt/sync_tests.blood:10575	inside	std.rt.JOB_CODE
-rt/sync_tests.blood:10635	inside	std.rt.DQ_WAKE
-rt/sync_tests.blood:10782	inside	std.rt.pool_fork_trap_ok
-rt/sync_tests.blood:10790	inside	std.rt.TLS_WIN_THREAD_HANDLE
-rt/sync_tests.blood:10803	inside	std.rt.RtSys.mmap
-rt/sync_tests.blood:10847	inside	std.rt.BLK_BUDGET_OFF
-rt/sync_tests.blood:10988	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:11011	inside	std.rt.BLK_BUDGET_OFF
-rt/sync_tests.blood:11162	inside	std.rt.pool_clotmon_ctl_snap
-rt/sync_tests.blood:11190	inside	std.rt.CH_BOOTING_OFF
-rt/sync_tests.blood:11274	inside	std.rt.pool_carrier_limit
-rt/sync_tests.blood:11311	inside	std.rt.CH_BOOTING_OFF
-rt/sync_tests.blood:11414	inside	std.rt.POOL_CHUNKS_ACTIVE_OFF
-rt/sync_tests.blood:11491	inside	A17WaitUnwindChild.alarm
-rt/sync_tests.blood:11517	inside	ThreadSys.self_id
-rt/sync_tests.blood:11538	part	std.os.eprint
-rt/sync_tests.blood:11595	inside	std.rt.BLK_TOKEN_PASSIVE_BIT
-rt/sync_tests.blood:11738	inside	std.rt.BLK_BUDGET_OFF
-rt/sync_tests.blood:11837	inside	std.rt.ONCE_SPIN_BEFORE_PARK
-rt/sync_tests.blood:11845	inside	std.rt.spin_pause_capped_steps
-rt/sync_tests.blood:11856	inside	std.rt.spin_pause_max_exceeds_zero_budget
-rt/sync_tests.blood:11876	inside	std.rt.spin_hint_budget_exact
-rt/sync_tests.blood:11883	inside	std.rt.spin_hint_budget_under
-rt/sync_tests.blood:12117	inside	std.rt.cgroup_probe_with_fixture
-rt/sync_tests.blood:12133	inside	std.rt.cgroup_mixed_entries
-rt/sync_tests.blood:12156	inside	std.rt.cgroup_ok_entry
-rt/sync_tests.blood:12211	inside	std.rt.CGROUP_PIDS_FALLBACK
-rt/sync_tests.blood:12329	part	std.os.nproc_soft_limit
-rt/sync_tests.blood:12446	inside	std.rt.arena_overflow_segments
-rt/sync_tests.blood:12527	inside	std.rt.CG_ABSENT
-rt/sync_tests.blood:12660	inside	std.rt.CGROUP_READ_MAX
-rt/sync_tests.blood:12738	inside	std.rt.CGROUP_READ_MAX
-rt/sync_tests.blood:12792	inside	std.rt.CGROUP_MOUNTINFO_READ_CAP
-rt/sync_tests.blood:12835	inside	std.rt.CG_OK
-rt/sync_tests.blood:13105	inside	std.rt.cgroup_limits
-rt/sync_tests.blood:13441	inside	std.rt.CLOTMON_STATE_ARMED_IDLE
-rt/sync_tests.blood:13812	inside	std.rt.BLK_WORKER_BIT
+rt/sync_tests.blood:1973	inside	A17WaitUnwindChild.setjmp
+rt/sync_tests.blood:2282	inside	std.rt.recovery_race_status
+rt/sync_tests.blood:2286	inside	std.rt.recovery_race_status
+rt/sync_tests.blood:2290	inside	std.rt.recovery_race_status
+rt/sync_tests.blood:2294	inside	std.rt.recovery_race_status
+rt/sync_tests.blood:2298	inside	std.rt.recovery_race_status
+rt/sync_tests.blood:2302	inside	std.rt.recovery_race_status
+rt/sync_tests.blood:2328	inside	std.rt.OffPoolTasks
+rt/sync_tests.blood:2414	inside	std.rt.DQ_BUSY
+rt/sync_tests.blood:2527	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:2589	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:2617	inside	std.rt.RtSys.mmap
+rt/sync_tests.blood:2692	-	The converter has no rule yet for something in this test.
+rt/sync_tests.blood:2807	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:2897	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:3066	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:3134	inside	std.rt.SCOPE_NODE_UNLINKED
+rt/sync_tests.blood:3837	inside	std.rt.sync02_run_child
+rt/sync_tests.blood:3845	inside	std.rt.sync02_run_child
+rt/sync_tests.blood:3854	inside	std.rt.sync02_run_child
+rt/sync_tests.blood:3859	inside	std.rt.sync02_run_child
+rt/sync_tests.blood:3893	inside	std.rt.place_wake_ns
+rt/sync_tests.blood:3902	inside	std.rt.sync02_run_child
+rt/sync_tests.blood:3997	inside	std.rt.pool_done_at
+rt/sync_tests.blood:4053	inside	std.rt.BNODE_BYTES
+rt/sync_tests.blood:4135	inside	std.rt.HELP_DEPTH_MAX
+rt/sync_tests.blood:4268	inside	std.rt.LIVE_COUNT
+rt/sync_tests.blood:4299	inside	std.rt.BNODE_BYTES
+rt/sync_tests.blood:4456	inside	std.rt.BNODE_BYTES
+rt/sync_tests.blood:4614	inside	std.rt.OffPoolTasks
+rt/sync_tests.blood:4693	inside	std.rt.DQ_BOTTOM
+rt/sync_tests.blood:4777	inside	std.rt.BLK_DONE_WAKE_OFF
+rt/sync_tests.blood:4790	inside	std.rt.DQ_RING
+rt/sync_tests.blood:4834	inside	std.rt.DQ_BOTTOM
+rt/sync_tests.blood:4903	inside	std.rt.DQ_BOTTOM
+rt/sync_tests.blood:4983	inside	std.rt.BLK_WORKER_BIT
+rt/sync_tests.blood:5020	-	The converter has no rule yet for something in this test.
+rt/sync_tests.blood:5289	inside	std.rt.h1_run_child
+rt/sync_tests.blood:5293	inside	std.rt.h1_run_child
+rt/sync_tests.blood:5297	inside	std.rt.h1_run_child
+rt/sync_tests.blood:5301	inside	std.rt.h1_run_child
+rt/sync_tests.blood:5305	inside	std.rt.h1_run_child
+rt/sync_tests.blood:5309	inside	std.rt.h1_run_child
+rt/sync_tests.blood:5319	inside	std.rt.DQ_WAKE
+rt/sync_tests.blood:5373	-	The converter has no rule yet for something in this test.
+rt/sync_tests.blood:5409	inside	std.rt.DQ_WAKE
+rt/sync_tests.blood:5444	inside	std.rt.DQ_BOTTOM
+rt/sync_tests.blood:5531	inside	std.rt.r5_worker_abort_and_dead_child
+rt/sync_tests.blood:5556	inside	std.rt.OffPoolTasks
+rt/sync_tests.blood:5633	inside	std.rt.BNODE_BYTES
+rt/sync_tests.blood:6023	inside	std.rt.r6_worker_abort_and_fallback_child
+rt/sync_tests.blood:6031	inside	std.rt.r7_replacement_handshake_child
+rt/sync_tests.blood:6081	inside	std.rt.OffPoolTasks
+rt/sync_tests.blood:6103	inside	std.rt.BNODE_BYTES
+rt/sync_tests.blood:6135	inside	std.rt.BNODE_BYTES
+rt/sync_tests.blood:6441	inside	std.rt.r8_retirement_quiescence_and_handoff_child
+rt/sync_tests.blood:6676	inside	std.rt.r9_rollback_and_per_job_recovery_child
+rt/sync_tests.blood:6829	inside	std.rt.r10_pending_respawn_accounting_child
+rt/sync_tests.blood:6867	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:6943	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:6970	inside	std.rt.BLK_BUDGET_OFF
+rt/sync_tests.blood:7253	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:7319	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:7487	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:7798	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:7884	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:7972	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8045	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8196	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8263	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8286	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8309	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8537	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8598	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8672	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8695	inside	std.rt.CGROUP_PIDS_FALLBACK
+rt/sync_tests.blood:8840	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:8934	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:9134	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:9267	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:9397	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:9431	inside	std.rt.blocking_run_inline
+rt/sync_tests.blood:9441	inside	std.rt.blocking_fork
+rt/sync_tests.blood:9659	inside	std.rt.RtSys.mmap
+rt/sync_tests.blood:9723	inside	std.rt.POOL_PAGE_BYTES
+rt/sync_tests.blood:9744	inside	std.rt.INJ_RING_OFF
+rt/sync_tests.blood:9765	inside	std.rt.pool_p_held_acq
+rt/sync_tests.blood:9780	inside	std.rt.DQ_SEARCHING
+rt/sync_tests.blood:9793	inside	std.rt.POOL_DEAD_OFF
+rt/sync_tests.blood:9816	inside	std.rt.CLOTMON_STATE_DISARMED
+rt/sync_tests.blood:9852	inside	std.rt.DQ_WAIT_LIVE
+rt/sync_tests.blood:9879	inside	std.rt.BLK_BUDGET_OFF
+rt/sync_tests.blood:9903	inside	std.rt.BLK_WORKER_BIT
+rt/sync_tests.blood:9985	inside	std.rt.BLK_WORKER_BIT
+rt/sync_tests.blood:10071	inside	std.rt.DQ_WAIT_SEQ
+rt/sync_tests.blood:10115	inside	std.rt.DQ_WAKE
+rt/sync_tests.blood:10220	inside	std.rt.DQ_BOTTOM
+rt/sync_tests.blood:10433	inside	std.rt.DQ_BUSY
+rt/sync_tests.blood:10574	inside	std.rt.spawn_room_burst_run_child
+rt/sync_tests.blood:10580	inside	std.rt.JOB_CODE
+rt/sync_tests.blood:10640	inside	std.rt.DQ_WAKE
+rt/sync_tests.blood:10787	inside	std.rt.pool_fork_trap_ok
+rt/sync_tests.blood:10795	inside	std.rt.TLS_WIN_THREAD_HANDLE
+rt/sync_tests.blood:10808	inside	std.rt.RtSys.mmap
+rt/sync_tests.blood:10852	inside	std.rt.BLK_BUDGET_OFF
+rt/sync_tests.blood:10993	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:11016	inside	std.rt.BLK_BUDGET_OFF
+rt/sync_tests.blood:11167	inside	std.rt.pool_clotmon_ctl_snap
+rt/sync_tests.blood:11195	inside	std.rt.CH_BOOTING_OFF
+rt/sync_tests.blood:11279	inside	std.rt.pool_carrier_limit
+rt/sync_tests.blood:11316	inside	std.rt.CH_BOOTING_OFF
+rt/sync_tests.blood:11419	inside	std.rt.POOL_CHUNKS_ACTIVE_OFF
+rt/sync_tests.blood:11496	inside	A17WaitUnwindChild.alarm
+rt/sync_tests.blood:11522	inside	ThreadSys.self_id
+rt/sync_tests.blood:11543	part	std.os.eprint
+rt/sync_tests.blood:11600	inside	std.rt.BLK_TOKEN_PASSIVE_BIT
+rt/sync_tests.blood:11743	inside	std.rt.BLK_BUDGET_OFF
+rt/sync_tests.blood:11835	inside	std.rt.ONCE_SPIN_BEFORE_PARK
+rt/sync_tests.blood:11843	inside	std.rt.spin_pause_capped_steps
+rt/sync_tests.blood:11854	inside	std.rt.spin_pause_max_exceeds_zero_budget
+rt/sync_tests.blood:11880	inside	std.rt.spin_hint_budget_fits
+rt/sync_tests.blood:11887	inside	std.rt.spin_hint_budget_too_small
+rt/sync_tests.blood:11914	inside	std.rt.counted_helper_budget_exact
+rt/sync_tests.blood:11929	inside	std.rt.BLK_LOCK_OFF
+rt/sync_tests.blood:12062	inside	std.rt.diag_write
+rt/sync_tests.blood:12324	inside	std.rt.cgroup_probe_with_fixture
+rt/sync_tests.blood:12340	inside	std.rt.cgroup_mixed_entries
+rt/sync_tests.blood:12363	inside	std.rt.cgroup_ok_entry
+rt/sync_tests.blood:12418	inside	std.rt.CGROUP_PIDS_FALLBACK
+rt/sync_tests.blood:12581	part	std.os.nproc_soft_limit
+rt/sync_tests.blood:12698	inside	std.rt.arena_overflow_segments
+rt/sync_tests.blood:12779	inside	std.rt.CG_ABSENT
+rt/sync_tests.blood:12920	inside	std.rt.CGROUP_READ_MAX
+rt/sync_tests.blood:12998	inside	std.rt.CGROUP_READ_MAX
+rt/sync_tests.blood:13052	inside	std.rt.CGROUP_MOUNTINFO_READ_CAP
+rt/sync_tests.blood:13095	inside	std.rt.CG_OK
+rt/sync_tests.blood:13365	inside	std.rt.cgroup_limits
+rt/sync_tests.blood:13701	inside	std.rt.CLOTMON_STATE_ARMED_IDLE
+rt/sync_tests.blood:14072	inside	std.rt.BLK_WORKER_BIT
+rt/sync_tests.blood:14081	inside	std.rt.RtSys.mmap
+rt/sync_tests.blood:14362	inside	std.rt.RtSys.mmap
+rt/sync_tests.blood:14530	inside	std.rt.BLOCKING_ENTRY_ARG
+rt/sync_tests.blood:14675	inside	std.rt.BLOCKING_ENTRY_ARG
 rt/term_exit/win_exit_tests.blood:16	inside	std.rt.ROOT_SLAB_L1
 rt/term_exit/win_exit_tests.blood:28	inside	std.rt.TWX_HEADER_BYTES
 rt/term_exit/win_exit_tests.blood:47	inside	std.rt.TWX_ARMED
@@ -2197,22 +2243,24 @@ sim/env_tests.blood:354	part	std.sim.Env.check_exact
 sim/env_tests.blood:373	part	std.sys.Net
 sim/env_tests.blood:432	part	SimEnvStore
 sim/env_tests.blood:468	part	std.sys.Net
-sim/env_tests.blood:521	part	std.sys.Net
-sim/env_tests.blood:547	part	std.sys.Net
-sim/env_tests.blood:562	part	std.sys.Net
-sim/env_tests.blood:587	part	std.sys.Net
-sim/env_tests.blood:604	part	SimTapeStore
-sim/env_tests.blood:616	part	std.sys.Net
-sim/env_tests.blood:662	part	SimTapeStore
-sim/env_tests.blood:687	part	SimTapeStore
-sim/env_tests.blood:707	part	std.sys.Net
-sim/env_tests.blood:753	part	std.sys.Net
-sim/env_tests.blood:799	part	std.sys.Net
-sim/env_tests.blood:835	part	std.sys.Net
-sim/env_tests.blood:855	part	SimRandom
-sim/env_tests.blood:896	part	SimRandom
-sim/env_tests.blood:931	part	SimRandom
-sim/env_tests.blood:941	part	SimRandom
+sim/env_tests.blood:513	part	std.sys.Net
+sim/env_tests.blood:539	part	std.sys.Net
+sim/env_tests.blood:554	part	std.sys.Net
+sim/env_tests.blood:579	part	std.sys.Net
+sim/env_tests.blood:597	part	SimTapeStore
+sim/env_tests.blood:609	part	std.sys.Net
+sim/env_tests.blood:655	part	SimTapeStore
+sim/env_tests.blood:713	part	SimTapeStore
+sim/env_tests.blood:746	part	std.sys.Net
+sim/env_tests.blood:792	part	std.sys.Net
+sim/env_tests.blood:838	part	std.sys.Net
+sim/env_tests.blood:874	part	std.sys.Net
+sim/env_tests.blood:893	inside	PoolTasks
+sim/env_tests.blood:940	inside	PoolTasks
+sim/env_tests.blood:971	part	SimTapeStore
+sim/env_tests.blood:1005	part	SimRandom
+sim/env_tests.blood:1040	part	SimRandom
+sim/env_tests.blood:1050	part	SimRandom
 sim/net_tests.blood:106	part	std.sys.Net
 sim/net_tests.blood:171	part	std.sys.Net
 sim/net_tests.blood:229	part	std.sys.Net
@@ -2275,8 +2323,8 @@ simd_tests.blood:2151	-	heme-simd has no vectors of floats; no tool uses them.
 simd_tests.blood:2236	-	heme-simd has no vectors of floats; no tool uses them.
 simd_tests.blood:2266	-	heme-simd has no vectors of floats; no tool uses them.
 simd_tests.blood:2358	-	heme-simd has no vectors of floats; no tool uses them.
-simd_tests.blood:2378	-	heme-simd has masks of 16, 32 and 64 lanes; no tool uses others.
-simd_tests.blood:2405	-	heme-simd has no vectors of floats; no tool uses them.
+simd_tests.blood:2386	-	heme-simd has masks of 16, 32 and 64 lanes; no tool uses others.
+simd_tests.blood:2413	-	heme-simd has no vectors of floats; no tool uses them.
 slice_tests.blood:1799	part	std.slice.sort_indexed_by
 slice_tests.blood:1937	inside	std.rt.rt_slice_mut_at
 slice_tests.blood:1962	inside	std.rt.rt_slice_mut_at
@@ -2317,6 +2365,7 @@ soa_tests.blood:684	-	It tests what Blood's compiler derives while it compiles. 
 soa_tests.blood:697	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 soa_tests.blood:709	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
 soa_tests.blood:723	-	It tests what Blood's compiler derives while it compiles. The converter writes that for the types of the programs.
+sort_tests.blood:884	inside	std.rt.rt_slice_mut_at
 sync/atomic_tests.blood:7	-	The converter does not translate this test correctly yet. rustc says: memory fences cannot have `Relaxed` ordering.
 sync/atomic_tests.blood:33	inside	std.sync.atomic_addr_of
 sync/atomic_tests.blood:61	inside	std.sync.Atomic for this type
@@ -2473,7 +2522,7 @@ sync/mutex_tests.blood:1368	-	The converter has no rule yet for something in thi
 sync/mutex_tests.blood:1477	-	The converter has no rule yet for something in this test.
 sync/mutex_tests.blood:1522	-	The converter does not translate this test correctly yet. rustc says: can't compare `&mut T` with `T`.
 sync/mutex_tests.blood:1596	-	The converter has no rule yet for something in this test.
-sync/mutex_tests.blood:1611	inside	std.rt.mutex_lock_raw
+sync/mutex_tests.blood:1611	inside	std.rt.mutex_raw_swap_lock_linked
 sync/semaphore_tests.blood:85	inside	std.sync.Semaphore.acquire
 sync/semaphore_tests.blood:129	inside	std.sync.Semaphore.available_permits
 sync/semaphore_tests.blood:167	-	The converter has no rule yet for something in this test.
@@ -2612,7 +2661,14 @@ sys/dns_tests.blood:427	part	std.sys.Dns.Live
 sys/dns_tests.blood:472	part	std.sys.Dns.Memory
 sys/dns_tests.blood:545	part	std.sys.Dns.Live
 sys/env_tests.blood:255	inside	std.rt.OffPoolTasks
-sys/fs_tests.blood:1509	inside	std.rt.read_map
+sys/fs/lock_tests.blood:501	-	The converter has no rule yet for something in this test.
+sys/fs/lock_tests.blood:538	-	The converter has no rule yet for something in this test.
+sys/fs/lock_tests.blood:598	-	The converter has no rule yet for something in this test.
+sys/fs/lock_tests.blood:668	-	The converter has no rule yet for something in this test.
+sys/fs/lock_tests.blood:713	-	The converter has no rule yet for something in this test.
+sys/fs/lock_tests.blood:785	-	The converter has no rule yet for something in this test.
+sys/fs/os_tests.blood:421	part	std.os.read
+sys/fs_tests.blood:1527	inside	std.rt.read_map
 sys/ip_tests.blood:88	part	std.sys.IpAddr.parse
 sys/ip_tests.blood:98	part	std.sys.IpAddr.parse
 sys/ip_tests.blood:162	part	std.sys.IpAddr.parse
@@ -2643,36 +2699,38 @@ sys/net_tests.blood:885	part	std.sys.Net
 sys/net_tests.blood:1011	part	std.sim.SimNet
 sys/net_tests.blood:1130	part	std.sim.SimTapeStore
 sys/net_tests.blood:1184	part	std.sys.Net
-sys/net_tests.blood:1364	part	std.sys.Net
-sys/net_tests.blood:1407	part	std.sim.SimTapeStore
-sys/net_tests.blood:1476	part	std.os.htonl
-sys/net_tests.blood:1553	part	std.sys.Net
-sys/net_tests.blood:1671	part	std.sim.SimTapeStore
-sys/net_tests.blood:1745	part	std.sys.Net
-sys/net_tests.blood:1908	part	std.sim.SimTapeStore
-sys/net_tests.blood:2009	part	std.sim.SimTapeStore
-sys/net_tests.blood:2473	part	std.sys.Net
-sys/net_tests.blood:2487	part	std.sys.Net
-sys/net_tests.blood:2570	part	std.sys.Net
-sys/net_tests.blood:2658	part	std.sys.Net
-sys/net_tests.blood:2795	part	std.sys.Net
-sys/net_tests.blood:2826	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
-sys/net_tests.blood:2865	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
-sys/net_tests.blood:2889	part	std.sys.Net
-sys/net_tests.blood:2916	part	std.sys.Net
-sys/net_tests.blood:2950	part	std.sys.Net
-sys/net_tests.blood:2971	part	std.sys.Net
-sys/net_tests.blood:3003	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
-sys/net_tests.blood:3020	part	std.sys.Net
+sys/net_tests.blood:1309	part	std.sys.Net
+sys/net_tests.blood:1426	part	std.sys.Net.Live
+sys/net_tests.blood:1469	part	std.sim.SimTapeStore
+sys/net_tests.blood:1529	part	std.sys.Net.set_broadcast
+sys/net_tests.blood:1571	part	std.os.htonl
+sys/net_tests.blood:1648	part	std.sys.Net
+sys/net_tests.blood:1766	part	std.sim.SimTapeStore
+sys/net_tests.blood:1840	part	std.sys.Net
+sys/net_tests.blood:2003	part	std.sim.SimTapeStore
+sys/net_tests.blood:2104	part	std.sim.SimTapeStore
+sys/net_tests.blood:2568	part	std.sys.Net
+sys/net_tests.blood:2582	part	std.sys.Net
+sys/net_tests.blood:2665	part	std.sys.Net
+sys/net_tests.blood:2753	part	std.sys.Net
+sys/net_tests.blood:2890	part	std.sys.Net
+sys/net_tests.blood:2921	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
+sys/net_tests.blood:2960	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
+sys/net_tests.blood:2984	part	std.sys.Net
+sys/net_tests.blood:3011	part	std.sys.Net
 sys/net_tests.blood:3045	part	std.sys.Net
-sys/net_tests.blood:3065	part	std.sys.Net
-sys/net_tests.blood:3079	part	std.net_wait_slice_ns
-sys/net_tests.blood:3116	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
-sys/net_tests.blood:3187	part	std.sys.Net
-sys/net_tests.blood:3212	part	std.sys.Net
-sys/net_tests.blood:3243	part	std.sys.Net
-sys/net_tests.blood:3276	part	std.sys.Net
-sys/net_tests.blood:3312	part	std.sys.Net
+sys/net_tests.blood:3066	part	std.sys.Net
+sys/net_tests.blood:3098	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
+sys/net_tests.blood:3115	part	std.sys.Net
+sys/net_tests.blood:3140	part	std.sys.Net
+sys/net_tests.blood:3160	part	std.sys.Net
+sys/net_tests.blood:3174	part	std.net_wait_slice_ns
+sys/net_tests.blood:3211	-	The converter has no rule yet for the way in which this test runs its tasks (`race`, `all`, a scope with a limit of time or of tasks).
+sys/net_tests.blood:3282	part	std.sys.Net
+sys/net_tests.blood:3307	part	std.sys.Net
+sys/net_tests.blood:3338	part	std.sys.Net
+sys/net_tests.blood:3371	part	std.sys.Net
+sys/net_tests.blood:3407	part	std.sys.Net
 sys/net_vectored_sendfile_tests.blood:199	part	std.sys.Net
 sys/net_vectored_sendfile_tests.blood:217	part	std.sys.Net
 sys/net_vectored_sendfile_tests.blood:302	part	std.sys.Net
@@ -2697,8 +2755,9 @@ sys/pal/win/host/console_write_tests.blood:216	part	std.win_console_write_next
 sys/pal/win/host/console_write_tests.blood:303	part	std.win_console_write_drive
 sys/pal/win/host/console_write_tests.blood:547	part	std.win_console_chunk_len
 sys/pal/win/host/console_write_tests.blood:692	part	std.win_console_write_clear_stale_in
-sys/pal/win/host/console_write_tests.blood:747	part	std.WIN_INVALID_HANDLE
-sys/pal/win/host/console_write_tests.blood:809	inside	std.rt.OffPoolTasks
+sys/pal/win/host/console_write_tests.blood:743	part	std.WIN_INVALID_HANDLE
+sys/pal/win/host/console_write_tests.blood:805	inside	std.rt.OffPoolTasks
+sys/pal/win/host/random_tests.blood:6	part	std.win_random_into
 sys/pal/win/io_tests.blood:5	part	std.win_nofollow_errno
 sys/pal/win/io_tests.blood:68	part	std.win_overlapped_complete
 sys/pal/win/io_tests.blood:119	part	std.WIN_ERR_SHARING_VIOLATION
@@ -2710,8 +2769,8 @@ sys/pal/win/io_tests.blood:521	part	std.win_open_defer_trunc
 sys/pal/win/io_tests.blood:555	part	std.WIN_ERR_CALL_NOT_IMPLEMENTED
 sys/pal/win/io_tests.blood:569	part	std.win_truncate_plan_from_std_sizes
 sys/pal/win/io_tests.blood:1703	part	std.win_flock_plan
-sys/pal/win/io_tests.blood:1776	part	std.os.WIN_FD_FLAG_RDWR
-sys/pal/win/io_tests.blood:1872	part	std.sys.Threads.Live
+sys/pal/win/io_tests.blood:2500	part	std.os.WIN_FD_FLAG_RDWR
+sys/pal/win/io_tests.blood:2596	part	std.sys.Threads.Live
 sys/pal/win/net_tests.blood:17	inside	std.rt.win_wsa_waker_open_pair
 sys/pal/win/net_tests.blood:148	inside	std.rt.wfd_close_raw
 sys/pal/win/paths_tests.blood:73	part	std.sys.canon_rel_path
@@ -2721,6 +2780,10 @@ sys/pal/win/paths_tests.blood:321	part	std.sys.win_encode_wide_path_into
 sys/pal/win/paths_tests.blood:373	part	std.sys.win_encode_wide_path_into
 sys/pal/win/paths_tests.blood:414	part	std.sys.win_encode_wide_path_into
 sys/pal/win/paths_tests.blood:482	part	std.sys.win_encode_wide_nul_into
+sys/pal/win/rename_tests.blood:49	part	std.win_rename_has_dot_leaf
+sys/pal/win/rename_tests.blood:81	part	std.win_rename_classify_same_entry
+sys/pal/win/rename_tests.blood:182	part	std.win_rename_classify_posix_gle
+sys/pal/win/rename_tests.blood:677	part	std.win_rename_has_dot_leaf
 sys/pal/win/tls_roots_tests.blood:27	part	std.sys.win_classify_eku_oids
 sys/pal/win/tls_roots_tests.blood:68	part	std.sys.WIN_MAX_CERT_DER_BYTES
 sys/pal/win/tls_roots_tests.blood:103	part	std.sys.win_classify_root
@@ -2741,10 +2804,11 @@ sys/pal/win/tls_roots_tests.blood:518	part	std.sys.win_eku_state
 sys/poll_tests.blood:1368	inside	std.rt.cancel_poll_wake_cell
 sys/poll_tests.blood:1468	inside	std.rt.cancel_poll_wake_cell
 sys/poll_tests.blood:1598	part	std.sim.SimPoll
-sys/poll_tests.blood:2050	inside	std.rt.cancel_poll_wake_cell
+sys/poll_tests.blood:2052	inside	std.rt.WAIT_FALLBACK_INIT_NS
+sys/poll_tests.blood:2187	inside	std.rt.cancel_poll_wake_cell
 sys/process_tests.blood:1347	part	std.sys.Net
 sys/process_tests.blood:1389	part	std.sys.Net
-sys/process_tests.blood:3980	part	std.winp_validate_env_wtf8
+sys/process_tests.blood:3996	part	std.winp_validate_env_wtf8
 sys/sh_tests.blood:42	part	std.sys.ShBuilder.begin
 sys/sh_tests.blood:58	part	std.sys.ShBuilder.begin
 sys/sh_tests.blood:80	part	std.sys.ShBuilder.begin
@@ -2771,28 +2835,19 @@ sys/socket_addr_tests.blood:163	part	std.sys.Ipv6Addr.from_octets
 sys/socket_addr_tests.blood:195	part	std.sys.SocketAddr.parse_bytes
 sys/socket_addr_tests.blood:319	part	std.sys.SocketAddr.from_dns
 sys/socket_addr_tests.blood:347	part	std.sys.SocketAddr.parse
-sys/swep_tests.blood:4	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:19	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:36	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:94	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:107	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:117	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:131	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:144	inside	std.rt.SWEP_STEP_DOWN_PPM
-sys/swep_tests.blood:160	inside	std.rt.SwepConfig.default
-sys/swep_tests.blood:178	inside	std.rt.divmod_u128
-sys/telemetry_tests.blood:26	part	std.sys.parse_cgroup_cpu_max
-sys/telemetry_tests.blood:52	part	std.sys.parse_cgroup_stat_field
-sys/telemetry_tests.blood:70	part	std.sys.parse_cgroup_pids_max
-sys/telemetry_tests.blood:88	part	std.sys.parse_psi_some_avg10_bp
-sys/telemetry_tests.blood:113	part	std.sys.TelemetrySnapshot.set_steal_since
-sys/telemetry_tests.blood:135	part	std.sys.telemetry_mul_div
-sys/telemetry_tests.blood:159	part	std.sys.effective_entitlement
-sys/telemetry_tests.blood:180	part	std.sys.hard_carrier_cap
-sys/telemetry_tests.blood:231	part	std.sys.HostTelemetry
-sys/telemetry_tests.blood:235	part	std.sys.HostTelemetry.Live
-sys/telemetry_tests.blood:258	part	std.sys.HostTelemetry.Live
-sys/telemetry_tests.blood:326	part	std.sys.TelemetrySnapshot.set_steal_since
+sys/telemetry_tests.blood:31	part	std.sys.parse_cgroup_cpu_max
+sys/telemetry_tests.blood:57	part	std.sys.parse_cgroup_stat_field
+sys/telemetry_tests.blood:75	part	std.sys.parse_cgroup_pids_max
+sys/telemetry_tests.blood:93	part	std.sys.parse_psi_some_avg10_bp
+sys/telemetry_tests.blood:118	part	std.sys.TelemetrySnapshot.set_steal_since
+sys/telemetry_tests.blood:140	part	std.sys.telemetry_mul_div
+sys/telemetry_tests.blood:164	part	std.sys.effective_entitlement
+sys/telemetry_tests.blood:185	part	std.sys.hard_carrier_cap
+sys/telemetry_tests.blood:236	part	std.sys.HostTelemetry
+sys/telemetry_tests.blood:240	part	std.sys.HostTelemetry.Live
+sys/telemetry_tests.blood:263	part	std.sys.HostTelemetry.Live
+sys/telemetry_tests.blood:331	part	std.sys.TelemetrySnapshot.set_steal_since
+sys/telemetry_tests.blood:357	inside	TelemetryFifo.mkfifo
 sys/thread_tests.blood:245	part	std.sys.Threads.Denied
 sys/thread_tests.blood:249	part	std.sys.Threads.Live
 sys/thread_tests.blood:297	part	std.sys.Threads.Live
@@ -2818,16 +2873,17 @@ sys/timer_heap_tests.blood:288	part	std.sys.TimerHeap.due_of
 sys/timer_heap_tests.blood:326	part	std.sys.TimerHeap.pop_due
 sys/timer_heap_tests.blood:351	part	std.sim.SimTapeStore
 sys/tls_roots_tests.blood:26	part	std.posix_tls_roots
-sys/tls_roots_tests.blood:65	part	std.posix_tls_roots
-sys/tls_roots_tests.blood:79	part	std.posix_tls_roots
-sys/tls_roots_tests.blood:89	part	std.posix_tls_roots
-sys/tls_roots_tests.blood:120	part	std.posix_tls_roots
-sys/tls_roots_tests.blood:146	part	std.posix_tls_roots
-sys/tls_roots_tests.blood:159	part	std.MAX_TLS_ROOT_DIR_BYTES
-sys/tls_roots_tests.blood:212	part	std.tls_roots_is_absent
-sys/tls_roots_tests.blood:243	part	std.MAX_TLS_ROOT_DIR_FILES
-sys/tls_roots_tests.blood:276	part	std.sys.TlsRoots.Live
-sys/tls_roots_tests.blood:303	part	std.sys.TlsRoots
+sys/tls_roots_tests.blood:51	part	std.posix_tls_roots
+sys/tls_roots_tests.blood:98	part	std.posix_tls_roots
+sys/tls_roots_tests.blood:112	part	std.posix_tls_roots
+sys/tls_roots_tests.blood:122	part	std.posix_tls_roots
+sys/tls_roots_tests.blood:153	part	std.posix_tls_roots
+sys/tls_roots_tests.blood:179	part	std.posix_tls_roots
+sys/tls_roots_tests.blood:192	part	std.MAX_TLS_ROOT_DIR_BYTES
+sys/tls_roots_tests.blood:245	part	std.tls_roots_is_absent
+sys/tls_roots_tests.blood:276	part	std.MAX_TLS_ROOT_DIR_FILES
+sys/tls_roots_tests.blood:309	part	std.sys.TlsRoots.Live
+sys/tls_roots_tests.blood:336	part	std.sys.TlsRoots
 sys/unix_tests.blood:13	part	std.sys.Net
 sys/unix_tests.blood:70	part	std.sys.Net
 sys/unix_tests.blood:115	part	std.sys.Net
@@ -2914,6 +2970,7 @@ sys/width_ctl_tests.blood:1781	inside	std.rt.WidthController.new
 sys/width_ctl_tests.blood:1916	part	std.json.format_pretty
 sys/width_ctl_tests.blood:1935	inside	std.rt.WidthController.new
 sys/width_ctl_tests.blood:2037	inside	std.rt.WidthController.new
+sys/win_process/drain_race_tests.blood:334	part	std.WINP_MAX_CANCEL_TAIL_READS
 sys_host_tests.blood:122	part	std.sys.Net
 sys_host_tests.blood:137	part	std.sys.Net
 sys_time_tests.blood:12	part	std.win_console_chunk_len
@@ -2947,23 +3004,24 @@ tape_tests.blood:4	-	The converter has no rule yet for something in this test.
 tape_tests.blood:41	inside	std.sync.Shared
 tape_tests.blood:50	-	The converter has no rule yet for something in this test.
 tape_tests.blood:199	part	std.tape.decode_token
-tape_tests.blood:232	part	std.tape.shortlex_lt
-tape_tests.blood:243	part	std.Tape.leave
-tape_tests.blood:256	part	std.tape.delete_span
-tape_tests.blood:279	part	std.Tape.used_draws
-tape_tests.blood:305	part	std.Tape.assume
-tape_tests.blood:343	part	std.Tape.enter
-tape_tests.blood:493	-	The converter does not translate this test correctly yet. rustc says: field `bias_edges` of struct `tape::Tape` is private.
-tape_tests.blood:519	-	The converter does not translate this test correctly yet. rustc says: fields `bad`, `rng`, `mode`, `bias_edges` and `shown` of struct `tape::Tape` are private.
-tape_tests.blood:570	part	std.tape.zeros
-tape_tests.blood:594	part	std.Tape.set_tracing
-tape_tests.blood:630	-	The converter has no rule yet for something in this test.
-tape_tests.blood:759	-	The converter has no rule yet for something in this test.
-tape_tests.blood:833	-	The converter has no rule yet for something in this test.
-tape_tests.blood:867	part	std.Gen.Memory
-tape_tests.blood:1053	-	The converter has no rule yet for something in this test.
-tape_tests.blood:1224	inside	std.rt.prop_slot_open
-tape_tests.blood:1284	part	std.os.eprint
+tape_tests.blood:232	part	std.tape.replay_token
+tape_tests.blood:279	part	std.tape.shortlex_lt
+tape_tests.blood:290	part	std.Tape.leave
+tape_tests.blood:303	part	std.tape.delete_span
+tape_tests.blood:326	part	std.Tape.used_draws
+tape_tests.blood:352	part	std.Tape.assume
+tape_tests.blood:390	part	std.Tape.enter
+tape_tests.blood:540	-	The converter does not translate this test correctly yet. rustc says: field `bias_edges` of struct `tape::Tape` is private.
+tape_tests.blood:566	-	The converter does not translate this test correctly yet. rustc says: fields `bad`, `rng`, `mode`, `bias_edges` and `shown` of struct `tape::Tape` are private.
+tape_tests.blood:617	part	std.tape.zeros
+tape_tests.blood:641	part	std.Tape.set_tracing
+tape_tests.blood:677	-	The converter has no rule yet for something in this test.
+tape_tests.blood:806	-	The converter has no rule yet for something in this test.
+tape_tests.blood:880	-	The converter has no rule yet for something in this test.
+tape_tests.blood:914	part	std.Gen.Memory
+tape_tests.blood:1100	-	The converter has no rule yet for something in this test.
+tape_tests.blood:1271	inside	std.rt.prop_slot_open
+tape_tests.blood:1331	part	std.os.eprint
 tasks_combinators_tests.blood:32	inside	std.tasks.fiber_sleep
 tasks_combinators_tests.blood:86	inside	PoolTasks
 tasks_combinators_tests.blood:127	inside	std.tasks.fiber_sleep
@@ -3150,9 +3208,9 @@ tasks_tests.blood:5642	inside	PoolTasks
 test/layers_tests.blood:304	part	std.sys.TlsRoots
 test/layers_tests.blood:310	part	std.sys.TlsRoots
 test/layers_tests.blood:359	part	std.sim.SimClockStore
-test/temp_dir_tests.blood:596	-	The converter has no rule yet for something in this test.
-test/temp_dir_tests.blood:617	-	The converter has no rule yet for something in this test.
-test/temp_dir_tests.blood:639	-	The converter has no rule yet for something in this test.
+test/temp_dir_tests.blood:579	-	The converter has no rule yet for something in this test.
+test/temp_dir_tests.blood:600	-	The converter has no rule yet for something in this test.
+test/temp_dir_tests.blood:622	-	The converter has no rule yet for something in this test.
 test/trap_tests.blood:100	part	std.test.expect_clean
 test/trap_tests.blood:142	inside	std.rt.TRAP_ARENA_OUT_OF_MEMORY
 test/trap_tests.blood:239	part	std.test.trap_report_has_kind
@@ -3163,7 +3221,13 @@ test/trap_tests.blood:347	part	std.test.RecordAsserts
 text/builder_tests.blood:68	part	std.text.Builder.floor_char_boundary
 text/builder_tests.blood:156	part	std.text.Builder.push_show
 text/builder_tests.blood:229	part	std.text.Builder.floor_char_boundary
-text/f64_tests.blood:217	-	It compares two tables of constants that only the private float writer of `std` reads. The tests of `push_f64_shortest` cover the results.
+text/bytes_tests.blood:82	inside	std.rt.str_into_buf
+text/bytes_tests.blood:91	inside	std.rt.str_into_buf
+text/bytes_tests.blood:144	inside	std.rt.str_into_buf
+text/bytes_tests.blood:206	inside	std.rt.str_into_buf
+text/bytes_tests.blood:232	inside	std.rt.str_into_buf
+text/bytes_tests.blood:288	inside	std.rt.STR_CAP_BORROWED
+text/f64_tests.blood:219	-	It compares two tables of constants that only the private float writer of `std` reads. The tests of `push_f64_shortest` cover the results.
 text/ops_tests.blood:38	-	The test starts from a `str` whose bytes are not UTF-8. A `str` of Rust always is UTF-8, so that value cannot be made without undefined behavior. What a tool does with input that is not UTF-8 is covered by the tests of the byte functions and of the tool.
 text/utf8_tests.blood:57	-	The test starts from a `str` whose bytes are not UTF-8. A `str` of Rust always is UTF-8, so that value cannot be made without undefined behavior. What a tool does with input that is not UTF-8 is covered by the tests of the byte functions and of the tool.
 text/utf8_tests.blood:100	-	The test starts from a `str` whose bytes are not UTF-8. A `str` of Rust always is UTF-8, so that value cannot be made without undefined behavior. What a tool does with input that is not UTF-8 is covered by the tests of the byte functions and of the tool.
@@ -3317,13 +3381,14 @@ uuid_tests.blood:22	part	std.Uuid.v7
 uuid_tests.blood:34	part	std.Uuid.nil
 uuid_tests.blood:52	part	std.Uuid.parse
 uuid_tests.blood:85	part	std.Uuid.v4
-uuid_tests.blood:109	part	std.Uuid.after
-uuid_tests.blood:210	part	std.Uuid.after
-uuid_tests.blood:222	part	std.Uuid.nil
-uuid_tests.blood:286	part	std.Uuid.parse
-uuid_tests.blood:331	part	std.Uuid.push_text
-uuid_tests.blood:353	part	std.Uuid.nil
-uuid_tests.blood:384	part	std.Uuid.after
+uuid_tests.blood:115	part	std.Uuid.v4
+uuid_tests.blood:135	part	std.Uuid.after
+uuid_tests.blood:236	part	std.Uuid.after
+uuid_tests.blood:248	part	std.Uuid.nil
+uuid_tests.blood:312	part	std.Uuid.parse
+uuid_tests.blood:357	part	std.Uuid.push_text
+uuid_tests.blood:379	part	std.Uuid.nil
+uuid_tests.blood:410	part	std.Uuid.after
 vec/deque_tests.blood:39	part	std.VecDeque.back
 vec/deque_tests.blood:43	part	std.VecDeque.capacity
 vec/deque_tests.blood:69	part	std.VecDeque.back
@@ -3355,6 +3420,7 @@ vec_tests.blood:1341	inside	std.rt.rt_slice_mut_at
 vec_tests.blood:1429	inside	std.rt.rt_slice_mut_at
 vec_tests.blood:2089	inside	std.rt.rt_slice_mut_at
 vec_tests.blood:2213	-	It works out a value while it compiles, with a function that Rust does not run there.
+vec_tests.blood:2435	-	It asks for more memory than there is. A `Vec` of Rust ends the process then, which no test can catch.
 worklist_tests.blood:69	part	std.IdSet.DEFAULT_CAP
 worklist_tests.blood:73	part	std.IdSet.DEFAULT_CAP
 worklist_tests.blood:124	part	std.IdSet.contains

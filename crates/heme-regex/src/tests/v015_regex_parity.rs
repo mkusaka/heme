@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -11,9 +13,13 @@ use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_literal::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_pcre_regex::*;
 use crate::tests_v017_issue250::*;
 #[allow(unused_imports)]
 use crate::tests_v018_regex_fix::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 /// `pattern` compiled with **runtime** budgets (the shapes `bgrep` compiles), or `None`.
 pub(crate) fn v015_mat(pattern: &str) -> Option<Matcher> {
@@ -559,10 +567,14 @@ match v015_mat(&cls) {
 Some(mr) => { assert!(matches!(mr.wide, None)); },
 None => { assert!(false); },
 }
-// `-i` folds every arm into a multi-scalar class, so it is not a literal run either: the
-// pattern still compiles (through the PikeVM) but never builds the automaton.
+// Uniformly ASCII-folded `(?i)` uses the folded automaton, while mixed case sensitivity
+// stays off it because one automaton cannot fold only some ASCII letters.
 match v015_mat(&rt::text(&[&"(?i)", &v015_alt("tok", 70)])) {
-Some(mf) => { { assert!(matches!(mf.wide, None)); }; Ok(()) },
+Some(mf) => { assert!(matches!(mf.wide, Some(_))); },
+None => { assert!(false); },
+}
+match v015_mat(&rt::text(&[&"(?i:alpha)|", &v015_alt("tok", 70)])) {
+Some(mm) => { { assert!(matches!(mm.wide, None)); }; Ok(()) },
 None => { { assert!(false); }; Ok(()) },
 }
 });
@@ -594,12 +606,12 @@ let pat: Str = v015_alt("tok", 70);
 assert_eq!(&*v015_word_first_raw(&pat.clone(), b"tok0000"), "0-7");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), b"tok0000 "), "0-7");
 assert_eq!(&*v015_word_all_raw(&pat.clone(), b"tok0000 tok0001 tok0002"), "0-7,8-15,16-23");
-// `rg -w` finds nothing next to the stray byte, on either side and in both modes.
+// Unicode `-w` finds nothing next to the stray byte, even around a scoped `(?-u)`.
 let mut trailing: Bytes = v015_raw("tok0000", 0xff);
 let leading: Bytes = v015_raw_pre(0xff, "tok0000");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), &trailing), "none");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), &leading), "none");
-assert_eq!(&*v015_word_first_raw(&rt::text(&[&"(?-u)", &pat.clone()]), &trailing), "none");
+assert_eq!(&*v015_word_first_raw(&rt::text(&[&"(?:(?-u)", &pat.clone(), &")"]), &trailing), "none");
 // A refused start must not end the scan: the next arm still matches.
 rt::push_byte(&mut trailing, 32);
 rt::push_bytes(&mut trailing, "tok0001".as_bytes());

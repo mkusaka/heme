@@ -1,6 +1,16 @@
+--- a/color_caps.rs
++++ b/color_caps.rs
+@@ -792,5 +792,6 @@
+ /// Applies version-based explicit-width inference from `term_name` / `term_version`.
+ pub fn infer_explicit_width(&mut self) -> bool {
+-self.apply_term_width(&self.term_name, &self.term_version)
++let (name, version) = (self.term_name.clone(), self.term_version.clone());
++self.apply_term_width(&name, &version)
+ }
+ }
 --- a/tests/exit_ir_audit.rs
 +++ b/tests/exit_ir_audit.rs
-@@ -400,4 +400,5 @@
+@@ -408,4 +408,5 @@
  
  #[test]
 +#[ignore = "reads the LLVM IR that the compiler of Blood writes for its own sources; there is none of this crate"]
@@ -8,7 +18,7 @@
  rt::testing::check(|| {
 --- a/tests/exit_signal_r7.rs
 +++ b/tests/exit_signal_r7.rs
-@@ -769,5 +769,7 @@
+@@ -777,5 +777,7 @@
  let go_w: i32 = go.write;
  let end_30__ = 'defer_30: {
 -let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_30 Err(e) };
@@ -17,7 +27,7 @@
 +let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_30 Err(e) };
  if pid == 0 {
  r7_pty_child(master, slave, ready_r, ready_w, go_r, go_w);
-@@ -825,5 +827,7 @@
+@@ -833,5 +835,7 @@
  let fd: Fd = rt::os::from_raw(raw_fd);
  let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -26,7 +36,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -1116,5 +1120,7 @@
+@@ -1124,5 +1128,7 @@
  let ready_w: i32 = ready.write;
  let end_40__ = 'defer_40: {
 -let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_40 Err(e) };
@@ -37,7 +47,7 @@
  r11_pty_resume_child(master, slave, ready_r, ready_w);
 --- a/tests/r11.rs
 +++ b/tests/r11.rs
-@@ -921,5 +921,7 @@
+@@ -929,5 +929,7 @@
  2
  } else {
 -let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(Errno { .. }) => -1, };

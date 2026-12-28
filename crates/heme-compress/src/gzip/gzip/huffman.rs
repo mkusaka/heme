@@ -332,8 +332,8 @@ pub(crate) fn hdecode_slow(
     Err(Error::Corrupt)
 }
 
-/// Canonical one-bit walk for the 1..=7-bit code-length alphabet (only used at EOF when fewer
-/// than `cl_bits` bits remain).
+/// Canonical one-bit walk for the 1..=7-bit code-length alphabet, used when fewer than `cl_max`
+/// bits remain in the current chunk.
 pub(crate) fn cl_decode_slow(
     input: &[u8],
     bits: &mut Bits,
@@ -366,7 +366,8 @@ pub(crate) fn cl_decode_slow(
 
 /// Reads the dynamic-block code lengths (RFC 1951 section 3.2.7) using a 128-entry stack precode
 /// table (`<= 7` bits) and fills `lit` and `dist` in place with zero allocation. `.None` means the
-/// chunk ran out at EOF (the non-EOF caller guards on 4,096 staged bits).
+/// chunk ran out mid-header without modifying `lit` or `dist`; the caller keeps its saved `Bits`
+/// and retries on more input or fails `Error.Truncated` at EOF.
 pub(crate) fn dynamic_tables(
     input: &[u8],
     bits: &mut Bits,

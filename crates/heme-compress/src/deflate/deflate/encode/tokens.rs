@@ -222,7 +222,7 @@ pub(crate) fn ts_write_front(
     let base: u64 = ts.tok_off;
     let mut mark: u64 = 0;
     let mut done: u64 = 0;
-    while true {
+    loop {
         let nm: u64 = next[mark as usize] as u64;
         if nm <= mark || nm.wrapping_add(1) >= ts.mark_count {
             break;

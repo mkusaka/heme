@@ -735,7 +735,7 @@ pub(crate) fn parse_query_for_stack(
 pub(crate) fn finish_program(
     mut p: Parser,
     stack_bytes: u64,
-    libraries: Vec<OsPath>,
+    libraries: Vec<LibraryEntry>,
 ) -> Result<Ast, Fault> {
     p.skip();
     if p.at >= p.src.len() as u64 {

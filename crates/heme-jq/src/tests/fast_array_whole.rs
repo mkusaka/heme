@@ -1,5 +1,7 @@
 //! `apps/bjq/fast_array_whole_tests.blood`.
 #[allow(unused_imports)]
+use crate::tests_add_fold::*;
+#[allow(unused_imports)]
 use crate::tests_builtins::*;
 #[allow(unused_imports)]
 use crate::tests_cli::*;
@@ -18,7 +20,11 @@ use crate::tests_path_generator::*;
 #[allow(unused_imports)]
 use crate::tests_perf_mode_b::*;
 #[allow(unused_imports)]
+use crate::tests_projection_owned_modules::*;
+#[allow(unused_imports)]
 use crate::tests_read_origin::*;
+#[allow(unused_imports)]
+use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
@@ -1613,6 +1619,213 @@ fn fast_decimal_sort_by_key_sorted_identity_iterate_array_pair_type_recurse_setp
                         Str::lit("range(3) | . * \u{24}r")
                     ]
                 )? == (0, Str::lit("-0\n-0\n-0\n"), Str::new())
+            );
+            Ok(())
+        }
+    });
+}
+
+#[test]
+fn direct_object_and_array_projections_stream_arithmetic_comparisons_and_fallback_chains() {
+    rt::testing::check(|| {
+        let q = r#"{id: .id, mod3: (.id % 3), big: (.id > 10), kind: (.values // .meta // .data // "none" | type)}"#;
+        let cfmt = Format {
+            compact: true,
+            sorted: false,
+            zero: false,
+            indent: 2,
+            tab: false,
+            ascii: false,
+            color: false,
+            seq: false,
+        };
+        let opts = RunOptions {
+            fmt: cfmt,
+            style: EmitStyle::Json,
+            slurp: false,
+            unbuffered: false,
+            depth_cap: MAX_DOCUMENT_DEPTH,
+        };
+        assert!(matches!(
+            direct_plan(&parse_query(rt::owned(&q), Vec::new())?, opts),
+            DirectPlan::Fields(_)
+        ));
+        // Statically un-emittable modulo literals stay on the general plan instead of falling back per row.
+        for &bad_mod in ["{r: (.a % 2.0)}", "{r: (2.5 % .a)}", "{r: (.a % 0)}"].iter() {
+            assert!(matches!(
+                direct_plan(&parse_query(rt::owned(&bad_mod), Vec::new())?, opts),
+                DirectPlan::General
+            ));
+        }
+        assert!(matches!(
+            direct_plan(&parse_query(Str::lit("{r: (0 % .a)}"), Vec::new())?, opts),
+            DirectPlan::Fields(_)
+        ));
+        assert!(matches!(
+            direct_plan(&parse_query(Str::lit("{r: (1 % .a)}"), Vec::new())?, opts),
+            DirectPlan::Fields(_)
+        ));
+        {
+            let _layer_24 = rt::sys::MemFs::provide();
+
+            let rows = r#"{"id":1,"meta":{"s":1},"data":"v"}
+{"id":2,"values":[1,2]}
+{"id":-7,"data":"abc"}
+{"id":11,"values":false,"meta":null}
+{"id":12,"values":[1],"values":null,"data":0}
+{"id":13,"values":true}
+"#;
+            let want = r#"{"id":1,"mod3":1,"big":false,"kind":"object"}
+{"id":2,"mod3":2,"big":false,"kind":"array"}
+{"id":-7,"mod3":-1,"big":false,"kind":"string"}
+{"id":11,"mod3":2,"big":true,"kind":"string"}
+{"id":12,"mod3":0,"big":true,"kind":"number"}
+{"id":13,"mod3":1,"big":true,"kind":"boolean"}
+"#;
+            assert!(
+                cli_text(rows, &[Str::lit("-c"), rt::owned(&q)])?
+                    == (0, rt::owned(&want), Str::new())
+            );
+            // Flipped operands, negative divisor, float/null/zero-divisor fallbacks, and sorted keys.
+            assert!(
+                cli_text(
+                    r#"{"a":7}"#,
+                    &[
+                        Str::lit("-c"),
+                        Str::lit("{r: (.a % -3), f: (10 % .a), lt: (5 < .a), s: (10 - .a)}")
+                    ]
+                )? == (
+                    0,
+                    Str::lit("{\"r\":1,\"f\":3,\"lt\":true,\"s\":3}\n"),
+                    Str::new()
+                )
+            );
+            assert!(
+                cli_text(r#"{"a":5.9}"#, &[Str::lit("-c"), Str::lit("{r: (.a % 2)}")])?
+                    == (0, Str::lit("{\"r\":1}\n"), Str::new())
+            );
+            assert!(
+                cli_text(r#"{"a":-0}"#, &[Str::lit("-c"), Str::lit("{r: (.a % 3)}")])?
+                    == (0, Str::lit("{\"r\":0}\n"), Str::new())
+            );
+            assert_eq!(
+                cli_text(r#"{"a":1}"#, &[Str::lit("-c"), Str::lit("{r: (.a % 0)}")])?.0,
+                5
+            );
+            assert_eq!(
+                cli_text(r"{}", &[Str::lit("-c"), Str::lit("{r: (.a % 3)}")])?.0,
+                5
+            );
+            assert_eq!(
+                cli_text(r#"{"a":"x"}"#, &[Str::lit("-c"), Str::lit("{r: (.a + 1)}")])?.0,
+                5
+            );
+            assert!(
+                cli_text(
+                    r"{}",
+                    &[
+                        Str::lit("-c"),
+                        Str::lit("{r: (.a + 2), c: (.a < 0), t: (.a | type)}")
+                    ]
+                )? == (
+                    0,
+                    Str::lit("{\"r\":2,\"c\":true,\"t\":\"null\"}\n"),
+                    Str::new()
+                )
+            );
+            assert!(
+                cli_text(
+                    r#"{"a":5}"#,
+                    &[Str::lit("-cS"), Str::lit("{z: (.a % 2), a: (.a == 5)}")]
+                )? == (0, Str::lit("{\"a\":true,\"z\":1}\n"), Str::new())
+            );
+            // Fallback value semantics: trailing false/null preserved, short-circuit, container fallback, and arrays.
+            assert!(
+                cli_text(
+                    r#"{"a":null,"b":false}"#,
+                    &[
+                        Str::lit("-c"),
+                        Str::lit("{v: (.a // .b), t: (.a // .b | type)}")
+                    ]
+                )? == (0, Str::lit("{\"v\":false,\"t\":\"boolean\"}\n"), Str::new())
+            );
+            assert!(
+                cli_text(
+                    r#"{"a":false}"#,
+                    &[
+                        Str::lit("-c"),
+                        Str::lit(
+                            "{v: (.a // null), t: (.a // null | type), k: (.a // false // 9)}"
+                        )
+                    ]
+                )? == (
+                    0,
+                    Str::lit("{\"v\":null,\"t\":\"null\",\"k\":9}\n"),
+                    Str::new()
+                )
+            );
+            assert!(
+                cli_text(
+                    r#"{"a":1,"b":5}"#,
+                    &[Str::lit("-c"), Str::lit("{v: (.a // .b.c)}")]
+                )? == (0, Str::lit("{\"v\":1}\n"), Str::new())
+            );
+            assert!(
+                cli_text(
+                    r#"{"a":[1,2]}"#,
+                    &[Str::lit("-c"), Str::lit("{v: (.a // 0)}")]
+                )? == (0, Str::lit("{\"v\":[1,2]}\n"), Str::new())
+            );
+            assert!(
+                cli_text(
+                    r#"{"a":null}"#,
+                    &[Str::lit("-c"), Str::lit("{v: (.a // true // (1 / 0))}")]
+                )? == (0, Str::lit("{\"v\":true}\n"), Str::new())
+            );
+            assert!(
+                cli_text(
+                    r#"{"a":4,"b":"hi"}"#,
+                    &[Str::lit("-c"), Str::lit("[.a % 3, .a >= 4, (.b | type)]")]
+                )? == (0, Str::lit("[1,true,\"string\"]\n"), Str::new())
+            );
+            // Count-only array and slurp plans must not skip fallible arithmetic inside constructors.
+            assert!(
+                cli_text(r#"{"a":3}"#, &[Str::lit("-c"), Str::lit("{r: (0 % .a)}")])?
+                    == (0, Str::lit("{\"r\":0}\n"), Str::new())
+            );
+            assert_eq!(
+                cli_text(r#"[{"a":1}]"#, &[Str::lit("map({r: (.a % 0)}) | length")])?.0,
+                5
+            );
+            assert_eq!(
+                cli_text(
+                    r#"{"a":1}"#,
+                    &[Str::lit("-s"), Str::lit("map({r: (.a % 0)}) | length")]
+                )?
+                .0,
+                5
+            );
+            assert_eq!(
+                cli_text(r#"[{"a":0}]"#, &[Str::lit("map({r: (1 % .a)}) | length")])?.0,
+                5
+            );
+            assert_eq!(
+                cli_text(
+                    r#"{"a":0}"#,
+                    &[Str::lit("-s"), Str::lit("map({r: (1 % .a)}) | length")]
+                )?
+                .0,
+                5
+            );
+            assert_eq!(
+                cli_text(r"[{}]", &[Str::lit("map({r: (.a - 1)}) | length")])?.0,
+                5
+            );
+            assert!(
+                cli_text(
+                    r#"[{"a":1},{"a":2}]"#,
+                    &[Str::lit("map({c: (.a > 1), t: (.a | type)}) | length")]
+                )? == (0, Str::lit("2\n"), Str::new())
             );
             Ok(())
         }

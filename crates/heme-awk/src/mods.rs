@@ -13,6 +13,10 @@ pub use array::*;
 #[allow(non_snake_case)]
 #[path = "tests/array.rs"]
 mod tests_array;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/compound_assign.rs"]
+mod tests_compound_assign;
 #[path = "defs.rs"]
 mod defs;
 #[allow(unused_imports)]

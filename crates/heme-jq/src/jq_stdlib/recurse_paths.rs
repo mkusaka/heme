@@ -585,7 +585,7 @@ pub(crate) fn setpath_into(
     for k in 0..values.len() as u64 {
         for i in 0..paths.len() as u64 {
             let res = set_path_value(input, &paths[i as usize], &values[k as usize])?;
-            observe_setpath_depth(ast, input, &paths[i as usize], &values[k as usize]);
+            observe_setpath_depth(ast, &paths[i as usize], &values[k as usize]);
             out.push_grown(res);
         }
     }
@@ -593,7 +593,7 @@ pub(crate) fn setpath_into(
 }
 
 /// Owned `setpath(path; value)`: when both filters emit a single item (the common fold/reduce
-/// case), moves `input` and the value directly into `path_set` instead of deep-cloning `input`.
+/// case), moves `input` and the value directly into `edit_path_guarded` after guarding `val`.
 pub(crate) fn setpath_owned_into(
     ast: &mut Ast,
     path: NodeId,
@@ -602,56 +602,81 @@ pub(crate) fn setpath_owned_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let mut values: Vec<Value> = Vec::new();
-    if let Err(err) = eval_into(ast, value, &input, &mut values) {
-        drop_value_iter(input);
-        return Err(err.clone());
-    }
-    if values.is_empty() {
-        drop_value_iter(input);
-        return Ok(());
-    }
-    let mut paths: Vec<Value> = Vec::new();
-    if let Err(err) = eval_into(ast, path, &input, &mut paths) {
-        drop_value_iter(input);
-        return Err(err.clone());
-    }
-    if paths.is_empty() {
-        drop_value_iter(input);
-        return Ok(());
-    }
-    if values.len() == 1 && paths.len() == 1 {
-        let steps: Vec<PathStep> = match path_steps_of_value(&paths[0]) {
-            Ok(v) => v,
-            Err(err) => {
-                drop_value_iter(input);
-                return Err(err);
-            }
-        };
-        let val: Value = values.pop().expect("pop of an empty buffer");
-        observe_setpath_depth(ast, &input, &paths[0], &val);
-        let res: Value = path_set(input, &steps, 0, val)?;
-        out.push_grown(res);
-        return Ok(());
-    }
-    if let Err(err) = 'try_25: {
-        for k in 0..values.len() as u64 {
-            for i in 0..paths.len() as u64 {
-                let res: Value =
-                    match set_path_value(&input, &paths[i as usize], &values[k as usize]) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_25 Err(e),
-                    };
-                observe_setpath_depth(ast, &input, &paths[i as usize], &values[k as usize]);
-                out.push_grown(res);
-            }
+    let end_25__ = 'defer_25: {
+        if let Err(err) = eval_into(ast, value, &input, &mut values) {
+            drop_value_iter(input);
+            break 'defer_25 Err(err.clone());
         }
-        Ok(())
-    } {
-        drop_value_iter(input);
-        return Err(err);
-    }
-    drop_value_iter(input);
-    Ok(())
+        if values.is_empty() {
+            drop_value_iter(input);
+            break 'defer_25 Ok(());
+        }
+        let mut paths: Vec<Value> = Vec::new();
+        let end_26__ = 'defer_26: {
+            if let Err(err) = eval_into(ast, path, &input, &mut paths) {
+                drop_value_iter(input);
+                break 'defer_26 Err(err.clone());
+            }
+            if paths.is_empty() {
+                drop_value_iter(input);
+                break 'defer_26 Ok(());
+            }
+            if values.len() == 1 && paths.len() == 1 {
+                let steps: Vec<PathStep> = match path_steps_of_value(&paths[0]) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        drop_value_iter(input);
+                        break 'defer_26 Err(err.clone());
+                    }
+                };
+                if steps.len() as u64 > MAX_TREE_DEPTH {
+                    drop_value_iter(input);
+                    break 'defer_26 Err(runtime("Path too deep"));
+                }
+                let steps_view = &steps[..];
+                let val: Value = match graft_depth_guard(
+                    ast,
+                    values.pop().expect("pop of an empty buffer"),
+                    effective_path_depth(steps_view),
+                ) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        drop_value_iter(input);
+                        break 'defer_26 Err(err);
+                    }
+                };
+                let res: Value = match edit_path_guarded(input, steps_view, Some(val)) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_26 Err(e),
+                };
+                out.push_grown(res);
+                break 'defer_26 Ok(());
+            }
+            if let Err(err) = 'try_27: {
+                for k in 0..values.len() as u64 {
+                    for i in 0..paths.len() as u64 {
+                        let res: Value =
+                            match set_path_value(&input, &paths[i as usize], &values[k as usize]) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_27 Err(e),
+                            };
+                        observe_setpath_depth(ast, &paths[i as usize], &values[k as usize]);
+                        out.push_grown(res);
+                    }
+                }
+                Ok(())
+            } {
+                drop_value_iter(input);
+                break 'defer_26 Err(err);
+            }
+            drop_value_iter(input);
+            Ok(())
+        };
+        drain_buf_iter(&mut paths);
+        end_26__
+    };
+    drain_buf_iter(&mut values);
+    end_25__
 }
 
 /// One `setpath` result: the document is cloned once for this pair because `path_set` consumes

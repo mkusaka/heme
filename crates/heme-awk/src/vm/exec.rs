@@ -467,7 +467,11 @@ Val::uninit()
 };
 vm_set_vreg_non_rec(vm, v_base.wrapping_add(d), v);
 } else {
-let v: Val = { let src = vm.g_v[a as usize]; copy_slot(&mut vm.str_pool, src) };
+let v = if (ins.flags & LOAD_TAKE) != 0 {
+move_slot(&mut vm.g_v[a as usize])
+} else {
+{ let src = vm.g_v[a as usize]; copy_slot(&mut vm.str_pool, src) }
+};
 vm_set_vreg(vm, v_base.wrapping_add(d), v);
 }
 },
@@ -513,7 +517,7 @@ let d: u64 = vm_rw(&vm.prog, pc32, 0, ins.dst) as u64;
 let a: u64 = vm_rw(&vm.prog, pc32, 1, ins.a) as u64;
 if (ins.flags & VM_LDL_PEEK) != 0 {
 vm_op_ldl_peek(vm, v_base.wrapping_add(d), slot_base.wrapping_add(a));
-} else if !vm_op_ldl(vm, v_base.wrapping_add(d), slot_base.wrapping_add(a)) {
+} else if !vm_op_ldl(vm, v_base.wrapping_add(d), slot_base.wrapping_add(a), ins.flags) {
 return VmStep::Err;
 }
 },

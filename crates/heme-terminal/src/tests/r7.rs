@@ -7,9 +7,13 @@ use crate::tests_caps_encoder::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -28,6 +32,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_input::*;
 #[allow(unused_imports)]
@@ -48,6 +54,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]
@@ -646,24 +654,35 @@ Ok(())
 }
 
 #[test]
-fn r7_cell_lane_masks_derive_from_ui_tokens_and_omit_reserved_sgr_bits_4_and_6() {
+fn r7_cell_lane_masks_and_sgr_derive_from_ui_tokens_including_blink_hidden_and_overline() {
 rt::testing::check(|| {
 assert_eq!(GLYPH_POOL_INDEX_MASK, 0x7fff_ffff);
 assert_eq!((GLYPH_POOL_INDEX_MASK & GLYPH_POOL_BIT), 0);
 assert_eq!(pooled_glyph_index(GLYPH_POOL_BIT | 0x1234_5678), 0x1234_5678);
-let attr_union: u64 = (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_DIM | heme_ui_tokens::ATTR_ITALIC | heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL) as u64;
+assert_eq!(ATTR_BLINK.bits, 16);
+assert_eq!(ATTR_HIDDEN.bits, 64);
+assert_eq!(ATTR_OVERLINE.bits, 512);
+let attr_union = (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_DIM | heme_ui_tokens::ATTR_ITALIC | heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_BLINK | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_HIDDEN | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL | heme_ui_tokens::ATTR_OVERLINE) as u64;
 assert_eq!(ATTR_SGR, attr_union);
-assert_eq!(ATTR_SGR, 0x01af);
-assert_eq!((ATTR_SGR & 0x10), 0);
-assert_eq!((ATTR_SGR & 0x40), 0);
-assert_eq!(BLANK_ATTR_MASK, (heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL) as u64);
-assert_eq!(BLANK_ATTR_MASK, 0x01a8);
+assert_eq!(ATTR_SGR, 0x03ff);
+assert!((ATTR_SGR & ATTR_BLINK.bits as u64) != 0);
+assert!((ATTR_SGR & ATTR_HIDDEN.bits as u64) != 0);
+assert!((ATTR_SGR & ATTR_OVERLINE.bits as u64) != 0);
+assert_eq!(BLANK_ATTR_MASK, (heme_ui_tokens::ATTR_UNDERLINE | heme_ui_tokens::ATTR_REVERSE | heme_ui_tokens::ATTR_STRIKE | heme_ui_tokens::ATTR_UNDERCURL | heme_ui_tokens::ATTR_OVERLINE) as u64);
+assert_eq!(BLANK_ATTR_MASK, 0x03a8);
 assert_eq!(LINK_MASK, 0x3fff);
 assert_eq!(unpack_flags(pack_cell_a_flags(65, ATTR_NONE, 1, 0xffff)), 0x3fff);
-// Reserved bits 4 (16) and 6 (64) do not emit SGR 5 or 8.
-let mut e: Encoder = new_encoder(false);
-let mut out: Bytes = Bytes::with_capacity(32);
-write_sgr(&mut e, pack_cell_a(b'A' as u32, Attr { bits: 0x0050 }, 1), BLANK_B, &mut out);
+// SGR 5/8/53 are emitted for blink, hidden, and overline, and unassigned bits emit nothing.
+let mut e = new_encoder(false);
+let mut out = Bytes::with_capacity(32);
+write_sgr(&mut e, pack_cell_a(b'A' as u32, Attr { bits: ATTR_BLINK.bits | ATTR_HIDDEN.bits | ATTR_OVERLINE.bits }, 1), BLANK_B, &mut out);
+assert_eq!(&*r7_bytes_str(&out), "\u{1b}[0;5;8;53m");
+out.clear();
+write_sgr(&mut e, pack_cell_a(b'A' as u32, ATTR_NONE, 1), BLANK_B, &mut out);
+assert_eq!(&*r7_bytes_str(&out), "\u{1b}[0m");
+let mut e_unassigned = new_encoder(false);
+out.clear();
+write_sgr(&mut e_unassigned, pack_cell_a(b'A' as u32, Attr { bits: 0xfc00 }, 1), BLANK_B, &mut out);
 assert_eq!(&*r7_bytes_str(&out), "\u{1b}[0m");
 Ok(())
 });

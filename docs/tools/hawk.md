@@ -1,7 +1,7 @@
 # hawk
 
 Port of `bawk` 0.2.0 (`apps/bawk2`, which uses `pkg/regex`) at the pinned commit, translated by `blood2rs`: POSIX awk with
-the usual `func`, `**`, `-e`, `/dev/std*` and `-safe` additions. The reference is Blood v0.0.23. Only `Cargo.toml`, the head
+the usual `func`, `**`, `-e`, `/dev/std*` and `-safe` additions. The reference is Blood v0.0.25. Only `Cargo.toml`, the head
 of `src/lib.rs`, and `src/bin.rs` are written by hand. Each file of Blood is the Rust file of the same name; `src/expanded`
 holds what Blood's derives stand for.
 
@@ -73,16 +73,17 @@ Checked against `bawk`, and different from POSIX or from gawk:
 | `array_tests.blood` | `tests/array.rs` | 14 |
 | `fmt_tests.blood` | `tests/fmt.rs` | 11 |
 | `num_tests.blood` | `tests/num.rs` | 13 |
-| `opt_tests.blood` | `tests/opt.rs` | 27 |
+| `opt_tests.blood` | `tests/opt.rs` | 28 |
 | `parser_tests.blood` | `tests/parser.rs` | 9 |
 | `record_tests.blood` | `tests/record.rs` | 12 |
 | `regex_ere_tests.blood` | `tests/regex_ere.rs` | 13 |
 | `spine_tests.blood` | `tests/spine.rs` | 15 of 16 |
 | `streams_tests.blood` | `tests/streams.rs` | 10 |
 | `value_parity_tests.blood` | `tests/value_parity.rs` | 1 |
-| `vm_tests.blood` | `tests/vm.rs` | 38 |
+| `vm_tests.blood` | `tests/vm.rs` | 39 |
+| `compound_assign_tests.blood` | `tests/compound_assign.rs` | 4 |
 
-164 upstream tests, 163 with a passing Rust test. Without one: "derive_bytecode_tag fails with Refused on invalid targets".
+170 upstream tests, 169 with a passing Rust test. Without one: "derive_bytecode_tag fails with Refused on invalid targets".
 It calls a function that runs in Blood's compiler and checks that it refuses its input. The translation starts from what
 such functions produce, so there is nothing to call. All 7 limits of `@budget(max_heap_allocs)` are checked.
 

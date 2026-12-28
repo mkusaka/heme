@@ -133,6 +133,7 @@ type DirEntry
 type DirListing
 type Errno
 type Fd
+type FileId
 type FileKind
 type FileTime
 type FileTimes

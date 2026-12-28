@@ -265,3 +265,73 @@ Theme::Light => LIGHT_INKS[row as usize],
 };
 InkRow { bold, italic, ..r }
 }
+
+/// Color token identifier used by `TextStyle.color`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TokColor {
+pub ix: u16,
+}
+rt::shown_piece!(TokColor);
+impl std::fmt::Display for TokColor {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+write!(f, "TokColor {{ ix: {} }}", self.ix)
+}
+}
+impl rt::Hash for TokColor {
+fn hash(&self) -> u64 {
+(0xcbf2_9ce4_8422_2325u64 ^ rt::Hash::hash(&self.ix)).wrapping_mul(0x0000_0100_0000_01b3)
+}
+}
+
+/// Canonical ink color tokens.
+pub const TOK_INK_TEXT: TokColor = TokColor { ix: 5 };
+
+pub const TOK_INK_QUIET: TokColor = TokColor { ix: 6 };
+
+pub const TOK_INK_FAINT: TokColor = TokColor { ix: 7 };
+
+pub const TOK_INK_ACCENT: TokColor = TokColor { ix: 8 };
+
+pub const TOK_INK_LINK: TokColor = TokColor { ix: 9 };
+
+pub const TOK_INK_OK: TokColor = TokColor { ix: 10 };
+
+pub const TOK_INK_WARN: TokColor = TokColor { ix: 11 };
+
+pub const TOK_INK_DANGER: TokColor = TokColor { ix: 12 };
+
+/// Semantic font slot for styled text runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FontSlot {
+Ui,
+Display,
+Mono,
+Numeric,
+Serif,
+App(u8),
+}
+rt::shown_piece!(FontSlot);
+impl std::fmt::Display for FontSlot {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+FontSlot::Ui => f.write_str("FontSlot.Ui"),
+FontSlot::Display => f.write_str("FontSlot.Display"),
+FontSlot::Mono => f.write_str("FontSlot.Mono"),
+FontSlot::Numeric => f.write_str("FontSlot.Numeric"),
+FontSlot::Serif => f.write_str("FontSlot.Serif"),
+FontSlot::App(v0) => write!(f, "FontSlot.App {{ 0: {} }}", v0),
+}
+}
+}
+impl rt::Hash for FontSlot {
+fn hash(&self) -> u64 {
+match self {
+FontSlot::Ui => (0xcbf2_9ce4_8422_2325u64 ^ 0).wrapping_mul(0x0000_0100_0000_01b3),
+FontSlot::Display => (0xcbf2_9ce4_8422_2325u64 ^ 1).wrapping_mul(0x0000_0100_0000_01b3),
+FontSlot::Mono => (0xcbf2_9ce4_8422_2325u64 ^ 2).wrapping_mul(0x0000_0100_0000_01b3),
+FontSlot::Numeric => (0xcbf2_9ce4_8422_2325u64 ^ 3).wrapping_mul(0x0000_0100_0000_01b3),
+FontSlot::Serif => (0xcbf2_9ce4_8422_2325u64 ^ 4).wrapping_mul(0x0000_0100_0000_01b3),
+FontSlot::App(v0) => ((0xcbf2_9ce4_8422_2325u64 ^ 5).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(v0)).wrapping_mul(0x0000_0100_0000_01b3),
+}
+}
+}

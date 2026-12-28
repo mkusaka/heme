@@ -1230,3 +1230,360 @@ Ok(())
 }
 });
 }
+
+pub struct OverrideFdStatFs {
+dev_a: u64,
+lo_a: u64,
+hi_a: u64,
+dev_b: u64,
+lo_b: u64,
+hi_b: u64,
+}
+impl OverrideFdStatFs {
+pub fn provide(dev_a: u64, lo_a: u64, hi_a: u64, dev_b: u64, lo_b: u64, hi_b: u64) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { dev_a, lo_a, hi_a, dev_b, lo_b, hi_b });
+rt::sys::FS.provide(layer)
+}
+}
+impl rt::sys::Fs for OverrideFdStatFs {
+fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+rt::sys::fs::read(path)
+}
+/// Appends the whole file at `path` to `into`, so a caller reading many files reuses one
+/// buffer. A failure leaves the bytes and length of `into` as they were; its capacity may
+/// have grown.
+fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into(path, into)
+}
+fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+rt::sys::fs::read_text(path)
+}
+/// Replaces `path` with `bytes`. Under [[std.sys.SystemFs]], delegates to
+/// [[std.os.save_atomic]]: writes a sibling temporary file, flushes file data to stable
+/// storage (`fsync` or its platform equivalent), atomically renames it over `path`, and syncs
+/// the parent directory. On POSIX, replacing an existing regular file preserves its `0777`
+/// mode bits; creating a new file uses mode `0600` masked by `umask`.
+///
+/// [[std.sys.Fs.write_atomic]] also uses a sibling temporary file and atomic rename, but omits
+/// `fsync`, so use it for fast atomic replacement when power-loss durability is not required.
+/// [[std.sys.Fs.open]] (or [[std.sys.Fs.open_mode_os]]) with [[std.sys.Fs.write_all]] streams
+/// directly without temporary files or `fsync`. Use [[std.sys.Fs.write_durable]] for explicit
+/// [[std.os.SyncMode]] control.
+fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write(path, bytes)
+}
+/// What `dir` holds, without `.`, `..` or names that aren't UTF-8. [[std.sys.SystemFs]] sorts it
+/// by name.
+fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+rt::sys::fs::list(dir)
+}
+/// Lists `dir` as [[std.sys.Fs.list]] does, plus the raw bytes of any entry name that is not
+/// valid UTF-8 (`invalid`). UTF-8-only virtual layers inherit empty `invalid` via `list`.
+fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+rt::sys::fs::list_lossless(dir)
+}
+/// Metadata for `path` itself, the entry a symbolic link is rather than its target (`lstat`):
+/// a link answers `kind = FileKind.Symlink`, so a caller tells the two apart. [[std.sys.Fs.lstat]]
+/// spells the same guarantee for code where the `lstat` answer is the point.
+fn stat(&self, path: &str) -> Result<Stat, IoError> {
+rt::sys::fs::stat(path)
+}
+fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+let raw: i32 = fd.raw;
+let (dev, inode, inode_hi) = if raw == 10 {
+(self.dev_a, self.lo_a, self.hi_a)
+} else {
+(self.dev_b, self.lo_b, self.hi_b)
+};
+Ok(Stat { kind: FileKind::Other, len: 0, modified: Timestamp { ns: 0 }, inode, inode_hi, dev, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 })
+}
+fn remove(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove(path)
+}
+fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+rt::sys::fs::rename(from, to)
+}
+/// Creates `path` atomically with permission bits `mode` (masked by umask; e.g. `0o700` = `448`
+/// for private scratch directories). In-memory/simulated layers ignore POSIX mode bits.
+fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode(path, mode)
+}
+fn read_link(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::read_link(path)
+}
+/// Resolves `path` against the working directory, expanding symbolic links and folding `.`
+/// and `..`. Missing trailing components stay folded after their resolved prefix; an empty
+/// path or a missing component before `..` fails `NotFound`, a non-directory parent
+/// (including before `..`) fails `NotDir`, and a symlink cycle fails `ELOOP`. If the path
+/// or a link in its final component ends in a separator or a `.` component, resolving
+/// an existing non-directory fails `NotDir`.
+fn resolve(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::resolve(path)
+}
+/// Whether anything stands at `path` (`lstat`, so a dangling symlink counts). A missing
+/// entry, or a parent that is no directory, answers `false`; any other failure fails.
+fn exists(&self, path: &str) -> Result<bool, IoError> {
+rt::sys::fs::exists(path)
+}
+/// Makes the directory `path` and every missing one above it, like `mkdir -p`. A directory
+/// or symlink already standing at a step is fine; anything else in the way fails `Exists`.
+fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(path)
+}
+/// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
+/// symlink and never following it. A `path` that is already gone is done, not a failure.
+/// When removing an entry inside a directory fails, `IoError.path` names that entry.
+fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove_tree(path)
+}
+/// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+/// descriptor is close-on-exec, and `close` is the only way to give it back.
+fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+rt::sys::fs::open(path, how)
+}
+/// Reads once from `fd` onto the end of `into` (`std.bytes.Bytes.read_from_fd`): how many
+/// bytes landed, `0` at end of file.
+fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_some(fd, into)
+}
+/// Writes all of `bytes` to `fd`.
+fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+rt::sys::fs::write_all(fd, bytes)
+}
+/// Flushes `fd`'s written bytes as `how` asks (`std.os.sync_as`).
+fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+rt::sys::fs::sync(fd, how)
+}
+/// Takes the advisory lock `how` names on `fd`, or releases it (`Unlock`). A whole-file lock
+/// request replaces the previous whole-file mode for the same open file description; repeating
+/// a held mode does not stack another lock. Conversion between shared and exclusive need not be
+/// atomic: on Linux and Windows the previous lock may be released before the new mode is
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
+/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
+/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
+/// test a whole-file lock without waiting, open the file again and lock that descriptor with
+/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+rt::sys::fs::lock(fd, how)
+}
+/// The size in bytes of the file open as `fd` (`fstat`).
+fn size(&self, fd: Fd) -> Result<u64, IoError> {
+rt::sys::fs::size(fd)
+}
+/// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+/// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+/// fewer than `len` only at end of file. A failure leaves `into` as it was.
+fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_at(fd, at, len, into)
+}
+/// Writes all of `bytes` to the file open as `fd` starting at file offset `at` (`pwrite`, so
+/// the descriptor's own offset is neither read nor moved), returning `bytes.len` once all bytes
+/// have landed. Rejects `at > MAX_FILE_LEN`, `at + bytes.len > MAX_FILE_LEN`, `OpenHow.Append`
+/// (`Invalid` / `EINVAL`), and read-only descriptors (`io_of(EBADF)`).
+fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+rt::sys::fs::write_at(fd, at, bytes)
+}
+/// Cuts or extends the file open as `fd` to exactly `len` bytes (`ftruncate`); an
+/// extension reads back as zeros.
+fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+rt::sys::fs::truncate(fd, len)
+}
+/// Returns `(pid, nonce)` to seed exclusive sibling temp filenames beside `leaf` in
+/// [[std.sys.Fs.write_atomic]]: real `(getpid, temp_nonce)` on host filesystems and
+/// deterministic `(0, 0)` on virtual or simulated filesystems.
+fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+rt::sys::fs::temp_seed(leaf)
+}
+/// Copies the regular file at `from` to `to` under `opts`, answering the bytes copied.
+/// Never follows symlinks at either end, rejects self-copy/hardlinks, and publishes atomically.
+fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+rt::sys::fs::copy_file_with(from, to, opts)
+}
+/// Opaque [[std.sys.NativeFileFd]] witness carrying a non-owning borrow of `fd` when it names
+/// a real OS descriptor handled by [[std.sys.SystemFs]] (`Some`), or `None` for virtual,
+/// in-memory or simulated layers whose descriptors are not kernel file descriptors.
+fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+rt::sys::fs::native_fd(fd)
+}
+/// Whether the caller may create, write, rename and remove entries directly beneath
+/// this directory and its pinned subdirectories using native descriptor-relative calls.
+/// A reopened directory must match the still-open `dir` by file identity. Forwarding
+/// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+rt::sys::fs::allow_native_child_mutations(_dir)
+}
+/// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
+/// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
+/// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
+/// `std.sys.Fs` turns them off; only [[std.sys.SystemFs]] returns `Some`.
+fn native_watch_token(&self) -> Option<NativeWatchToken> {
+rt::sys::fs::native_watch_token()
+}
+fn close(&self, fd: Fd) -> Result<(), IoError> {
+rt::sys::fs::close(fd)
+}
+/// Opens lossless `OsPath` `path` as `how` asks with explicit POSIX permission bits `mode`
+/// when creating a new file (ignored on virtual/in-memory layers).
+fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+rt::sys::fs::open_mode_os(path, how, mode)
+}
+/// Appends the whole file at lossless `OsPath` `path` to `into`.
+fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into_os(path, into)
+}
+/// Durably writes `bytes` to lossless `OsPath` `path` (`save_atomic`).
+fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write_os(path, bytes)
+}
+/// Metadata for lossless `OsPath` `path` itself without following a final symbolic link (`lstat`).
+fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_os(path)
+}
+/// Metadata for lossless `OsPath` `path` following symbolic links (`stat`).
+fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_follow_os(path)
+}
+/// Whether anything stands at lossless `OsPath` `path` (`lstat`, so a dangling symlink counts).
+fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+rt::sys::fs::exists_os(path)
+}
+/// Removes the file, symlink, or empty directory at lossless `OsPath` `path`.
+fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::remove_os(path)
+}
+/// Atomically renames lossless `OsPath` `from` over `to`.
+fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::rename_os(from, to)
+}
+/// Hard-links lossless `OsPath` `from` to `to`, failing `Exists` if `to` already exists.
+fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::link_os(from, to)
+}
+/// Creates a symbolic link at `link` pointing to `target` (`symlinkat(2)` on POSIX). Fails
+/// `ENOSYS` on Windows, WASM, and virtual layers unless overridden (implemented by
+/// [[std.sys.MemFs]] and [[std.sys.SimFs]]).
+fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+rt::sys::fs::symlink(_target, link)
+}
+/// Creates directory at lossless `OsPath` `path` with permission bits `mode`.
+fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode_os(path, mode)
+}
+/// Flushes directory metadata at lossless `OsPath` `dir` (`""` means working directory `"."`).
+fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::sync_dir_os(dir)
+}
+/// Maps regular file at lossless `OsPath` `path` read-only as a linear `std.ReadMap`.
+fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_os(path)
+}
+/// Maps the regular file already open as `fd` read-only over that descriptor, without
+/// re-resolving any path (no TOCTOU): `SystemFs` maps it directly with one `fstat`, while
+/// `MemFs`/`SimFs` answer an owned point-in-time snapshot of the open descriptor's bytes.
+fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_fd(fd)
+}
+/// Maps the shared-memory regular file already open as `fd` read-only as an aliasing-safe
+/// `std.SharedReadMap`: another process may write the pages concurrently, so reads go only
+/// through bounds-checked atomic loads (`load_u32_le`, `load_u64_le`, `copy_out`).
+fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+rt::sys::fs::mmap_shm_ro_fd(fd)
+}
+/// Reads once from `fd` onto the end of `into`, appending at most `max_bytes` bytes even when
+/// `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately without
+/// reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap from
+/// EOF). On [[std.sys.SystemFs]], the single read requests
+/// `min(max_bytes, max(spare, std.sys.READ_SPARE), std.os.IO_MAX)` bytes (never reserving an
+/// unbounded `max_bytes` upfront and never consuming more than `max_bytes` from a non-seekable
+/// stream), reusing existing spare capacity without allocating when it already covers the
+/// request, retrying `EINTR`, and leaving `into`'s length and existing bytes unchanged on EOF
+/// or error (capacity may have grown). [[std.sys.SimFs]] and [[std.sys.MemFs]] read at most
+/// `min(max_bytes, std.sys.READ_SPARE)` bytes and advance the descriptor cursor by the exact
+/// count returned. Layers that do not override this op fail `std.os.ENOTSUP` (even when
+/// `max_bytes == 0`) rather than calling [[std.sys.Fs.read_some]] and truncating, which would
+/// discard unread bytes from a non-seekable stream.
+fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+}
+/// Atomically exchanges the directory entries at `from` and `to` without following a trailing
+/// symbolic link on either path (`renameat2(RENAME_EXCHANGE)` on Linux,
+/// `renameatx_np(RENAME_SWAP)` on macOS). Both paths must already exist on the same filesystem
+/// and may differ in kind (for example a regular file and a directory, or a file and a
+/// symbolic link). Exchanging an existing path with itself is a no-op; a missing path leaves
+/// the other untouched and fails `NotFound`. Never simulates exchange with a non-atomic
+/// multi-step rename: [[std.sys.SystemFs]] fails `std.os.ENOTSUP` on Windows, `std.os.ENOSYS`
+/// on WASM, and propagates unsupported-filesystem errors unchanged. Layers that do not
+/// override this op fail `std.os.ENOTSUP`.
+fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+rt::sys::fs::exchange(_from, _to)
+}
+/// Sets access and modification timestamps on `path`, following a trailing symbolic link
+/// (`utimensat(AT_FDCWD, path, times, 0)` on POSIX; `SetFileInformationByHandle(FileBasicInfo)`
+/// on Windows). Because [[std.sys.Stat]] exposes only `modified`, [[std.sys.MemFs]] and
+/// [[std.sys.SimFs]] accept `atime` and store only `mtime`. Both virtual layers use a
+/// deterministic counter updated only by `set_times*`, not wall-clock writes or truncates.
+/// Fails `ENOSYS` on WASM and on layers that do not override this op.
+fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times(path, _atime, _mtime)
+}
+/// Sets access and modification timestamps on `path` without following a trailing symbolic link
+/// (`utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW)` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`
+/// on Windows), so dangling symbolic links succeed. Fails `ENOSYS` on WASM and on layers that
+/// do not override this op.
+fn set_times_nofollow(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+}
+/// Sets access and modification timestamps on open descriptor `fd` (`futimens(2)` on POSIX;
+/// `SetFileInformationByHandle(FileBasicInfo)` with a `ReOpenFile` fallback on Windows). Works
+/// on read-only and directory descriptors on POSIX, Windows, [[std.sys.MemFs]], and
+/// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
+fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+}
+}
+
+#[test]
+fn fd_same_inode_compares_full_stat_file_id_and_rejects_unavailable_zero_inodes() {
+rt::testing::check(|| {
+{
+let _layer_107 = rt::sys::MemFs::provide();
+
+assert!(!fd_same_inode(-1, -1));
+assert!(fd_same_inode(10, 10));
+// Matching 128-bit identity, including dev == 0 with low-only or high-only inode.
+{
+let _layer_101 = OverrideFdStatFs::provide(0, 7, 0, 0, 7, 0);
+
+assert!(fd_same_inode(10, 11));
+}
+{
+let _layer_102 = OverrideFdStatFs::provide(0, 0, 5, 0, 0, 5);
+
+assert!(fd_same_inode(10, 11));
+}
+// Distinct high word or distinct device.
+{
+let _layer_103 = OverrideFdStatFs::provide(3, 7, 1, 3, 7, 2);
+
+assert!(!fd_same_inode(10, 11));
+}
+{
+let _layer_104 = OverrideFdStatFs::provide(3, 7, 0, 4, 7, 0);
+
+assert!(!fd_same_inode(10, 11));
+}
+// All-zero inode is unavailable even on a non-zero device, so two absent IDs do not match.
+{
+let _layer_105 = OverrideFdStatFs::provide(9, 0, 0, 9, 0, 0);
+
+assert!(!fd_same_inode(10, 11));
+}
+{
+let _layer_106 = OverrideFdStatFs::provide(0, 0, 0, 0, 0, 0);
+
+assert!(!fd_same_inode(10, 11));
+Ok(())
+}
+}
+});
+}

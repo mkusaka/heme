@@ -550,6 +550,106 @@ pub(crate) fn render_cluster(
     *side_at + (region_b1 - at)
 }
 
+/// Reconstructs changed-line masks from `diff_prepared` and runs `slide` across the shared merge
+/// window, letting changed runs move across pair-local trim and patience-anchor boundaries.
+pub(crate) fn aligned_changes(base: &[u8], lb: &Lines, side: &[u8], ls: &Lines) -> Vec<Change> {
+    let edits = diff_prepared(base, lb, side, ls);
+    let mut left: Vec<u8> = vec![KEEP; lb.len() as usize];
+    let mut right: Vec<u8> = vec![KEEP; ls.len() as usize];
+    for &e in edits.iter() {
+        match e.op {
+            EditOp::Equal => {}
+            EditOp::Delete => {
+                for k in e.a_start..e.a_start + e.a_len {
+                    left[k as usize] = DROP;
+                }
+            }
+            EditOp::Insert => {
+                for k in e.b_start..e.b_start + e.b_len {
+                    right[k as usize] = DROP;
+                }
+            }
+        }
+    }
+    slide(base, &lb.starts, &mut left, &right);
+    slide(side, &ls.starts, &mut right, &left);
+    let mut slid: Vec<Edit> = Vec::with_capacity(edits.len());
+    append_script(&mut slid, &left, &right, 0, 0);
+    changes_of(&slid)
+}
+
+/// Bytes of `tail` matching repeated cycles of `src` lines `[from, from + span)`.
+pub(crate) fn slide_tail_bytes(
+    src: &[u8],
+    starts: &[u64],
+    from: u64,
+    span: u64,
+    tail: &[u8],
+) -> u64 {
+    if span == 0 {
+        return 0;
+    }
+    let mut at: u64 = 0;
+    let mut step: u64 = 0;
+    while at < tail.len() as u64 {
+        let nl = rt::bytes::find_byte(tail, at, tail.len() as u64, b'\n');
+        let next = if nl < tail.len() as u64 {
+            nl + 1
+        } else {
+            tail.len() as u64
+        };
+        let idx = from + (step % span);
+        if !bytes_eq_inline(
+            &src[starts[idx as usize] as usize..starts[(idx + 1) as usize] as usize],
+            &tail[at as usize..next as usize],
+        ) {
+            break;
+        }
+        at = next;
+        step += 1;
+    }
+    at
+}
+
+/// Bytes of the shared suffix `tail` that a trailing pure insertion or deletion can slide across,
+/// matching `slide` on the untrimmed file without indexing the rest of `tail`.
+pub(crate) fn trailing_slide_bytes(
+    changes: &Vec<Change>,
+    base: &[u8],
+    lb: &Lines,
+    side: &[u8],
+    ls: &Lines,
+    tail: &[u8],
+) -> u64 {
+    if changes.is_empty() || tail.is_empty() {
+        return 0;
+    }
+    let last = changes[changes.len() - 1];
+    if last.b1 != lb.len() || last.s1 != ls.len() {
+        return 0;
+    }
+    if last.b0 == last.b1 {
+        return slide_tail_bytes(side, &ls.starts, last.s0, last.s1 - last.s0, tail);
+    }
+    if last.s0 == last.s1 {
+        return slide_tail_bytes(base, &lb.starts, last.b0, last.b1 - last.b0, tail);
+    }
+    0
+}
+
+/// Whether a single-side edit window `[p, base.len - s)` -> `[p, side.len - s)` trimmed by maximal
+/// common prefix `p` and complete-line suffix `s > 0` cannot slide past `base.len - s` under
+/// `slide`: a pure insertion or deletion is already at its rightmost anchor by maximality of `p`,
+/// and a one-line replacement stays pinned to its opposite changed line.
+pub(crate) fn pinned_window(base: &[u8], side: &[u8], p: u64, s: u64) -> bool {
+    let e = base.len() as u64 - s;
+    let f = side.len() as u64 - s;
+    if e == p || f == p {
+        return true;
+    }
+    one_line(&base[p as usize..e as usize]) && one_line(&side[p as usize..f as usize])
+}
+
 /// Splice two strictly disjoint single-side edit windows around an unchanged middle slice of `base`.
 pub(crate) fn disjoint_merge(
     base: &[u8],
@@ -618,17 +718,23 @@ pub fn merge_lines_3way(
     let pref_bt = snap_prefix_line(base, p_bt);
     let suf_bo = common_suffix_lines(base, ours, pref_bo);
     let suf_bt = common_suffix_lines(base, theirs, pref_bt);
-    if base.len() as u64 - suf_bo < pref_bt && base[(pref_bt - 1) as usize] == b'\n' {
+    if base.len() as u64 - suf_bo < pref_bt
+        && base[(pref_bt - 1) as usize] == b'\n'
+        && pinned_window(base, ours, pref_bo, suf_bo)
+    {
         return disjoint_merge(base, ours, pref_bo, suf_bo, theirs, pref_bt, suf_bt);
     }
-    if base.len() as u64 - suf_bt < pref_bo && base[(pref_bo - 1) as usize] == b'\n' {
+    if base.len() as u64 - suf_bt < pref_bo
+        && base[(pref_bo - 1) as usize] == b'\n'
+        && pinned_window(base, theirs, pref_bt, suf_bt)
+    {
         return disjoint_merge(base, theirs, pref_bt, suf_bt, ours, pref_bo, suf_bo);
     }
     let pref = pref_bo.min(pref_bt);
-    let suf = suf_bo.min(suf_bt);
-    let mb = &base[pref as usize..(base.len() as u64 - suf) as usize];
-    let mo = &ours[pref as usize..(ours.len() as u64 - suf) as usize];
-    let mt = &theirs[pref as usize..(theirs.len() as u64 - suf) as usize];
+    let mut suf = suf_bo.min(suf_bt);
+    let mut mb = &base[pref as usize..(base.len() as u64 - suf) as usize];
+    let mut mo = &ours[pref as usize..(ours.len() as u64 - suf) as usize];
+    let mut mt = &theirs[pref as usize..(theirs.len() as u64 - suf) as usize];
     let eol_src = if !ours.is_empty() {
         ours
     } else {
@@ -642,11 +748,27 @@ pub fn merge_lines_3way(
     if pref > 0 {
         rt::push_bytes(&mut out, &base[..pref as usize]);
     }
-    let lb = split_lines(mb);
-    let la = split_lines(mo);
-    let lt = split_lines(mt);
-    let ca = changes_of(&diff_prepared(mb, &lb, mo, &la));
-    let cb = changes_of(&diff_prepared(mb, &lb, mt, &lt));
+    let mut lb = split_lines(mb);
+    let mut la = split_lines(mo);
+    let mut lt = split_lines(mt);
+    let mut ca = aligned_changes(mb, &lb, mo, &la);
+    let mut cb = aligned_changes(mb, &lb, mt, &lt);
+    if suf > 0 {
+        let tail = &base[(base.len() as u64 - suf) as usize..base.len()];
+        let extra = trailing_slide_bytes(&ca, mb, &lb, mo, &la, tail)
+            .max(trailing_slide_bytes(&cb, mb, &lb, mt, &lt, tail));
+        if extra > 0 {
+            suf -= extra;
+            mb = &base[pref as usize..(base.len() as u64 - suf) as usize];
+            mo = &ours[pref as usize..(ours.len() as u64 - suf) as usize];
+            mt = &theirs[pref as usize..(theirs.len() as u64 - suf) as usize];
+            lb = split_lines(mb);
+            la = split_lines(mo);
+            lt = split_lines(mt);
+            ca = aligned_changes(mb, &lb, mo, &la);
+            cb = aligned_changes(mb, &lb, mt, &lt);
+        }
+    }
     let mut ours_slice = Bytes::new();
     let mut theirs_slice = Bytes::new();
     let mut conflicts: u64 = 0;

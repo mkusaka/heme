@@ -443,3 +443,306 @@ fn unit_implements_eq_ord_hash_and_default() {
         Ok(())
     });
 }
+
+// std/num_tests.blood
+#[test]
+#[cfg(test)]
+fn isqrt_and_checked_saturating_arithmetic_evaluate_in_const() {
+    rt::testing::check(|| {
+        assert!((*rt::num_tests::CONST_ISQRT_OK));
+        assert!((*rt::num_tests::CONST_CHECKED_SAT_OK));
+        Ok(())
+    });
+}
+
+// std/num_tests.blood
+#[test]
+#[cfg(test)]
+fn u8_and_u16_isqrt_are_exact_for_every_value() {
+    rt::testing::check(|| {
+        for n in 0u32..256 {
+            let r = rt::u8_::isqrt((n as u8)) as u32;
+            assert!(r * r <= n);
+            assert!((r + 1) * (r + 1) > n);
+        }
+        for n in 0u32..65536 {
+            let r = rt::u16_::isqrt((n as u16)) as u32;
+            assert!(r * r <= n);
+            assert!((r + 1) * (r + 1) > n);
+        }
+        Ok(())
+    });
+}
+
+// std/num_tests.blood
+#[test]
+#[cfg(test)]
+fn u32_and_u64_isqrt_match_square_and_power_of_two_boundaries() {
+    rt::testing::check(|| {
+        assert_eq!(rt::u32_::isqrt(0u32), 0);
+        assert_eq!(rt::u32_::isqrt(1u32), 1);
+        assert_eq!(rt::u32_::isqrt(3u32), 1);
+        assert_eq!(rt::u32_::isqrt(4u32), 2);
+        assert_eq!(rt::u32_::isqrt((65535u32 * 65535 - 1)), 65534);
+        assert_eq!(rt::u32_::isqrt((65535u32 * 65535)), 65535);
+        assert_eq!(rt::u32_::isqrt(u32::MAX), 65535);
+        let roots: [u64; 10] = [
+            1,
+            2,
+            3,
+            15,
+            255,
+            65535,
+            65536,
+            0x7fff_ffff,
+            0x8000_0000,
+            0xffff_ffff,
+        ];
+        for &k in roots.iter() {
+            let sq = k * k;
+            assert_eq!(rt::u64_::isqrt((sq - 1)), k - 1);
+            assert_eq!(rt::u64_::isqrt(sq), k);
+            assert_eq!(rt::u64_::isqrt((sq + 1)), k);
+        }
+        assert_eq!(rt::u64_::isqrt(0u64), 0);
+        assert_eq!(rt::u64_::isqrt((u64::MAX - 1)), 0xffff_ffff);
+        assert_eq!(rt::u64_::isqrt(u64::MAX), 0xffff_ffff);
+        for sh in 0u64..64 {
+            let p = 1u64 << sh;
+            let vals: [u64; 3] = [p - 1, p, p.saturating_add(1)];
+            for &n in vals.iter() {
+                let r = rt::u64_::isqrt(n);
+                assert_eq!(mul_hi(r, r), 0);
+                assert!(r.wrapping_mul(r) <= n);
+                if r < 0xffff_ffff {
+                    assert!((r + 1) * (r + 1) > n);
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+// std/num_tests.blood
+#[test]
+#[cfg(test)]
+fn checked_add_and_sub_and_i64_saturating_add_handle_boundaries() {
+    rt::testing::check(|| {
+        assert_eq!(
+            std::hint::black_box::<u8>(u8::MAX)
+                .checked_add(0)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            u8::MAX
+        );
+        assert!(
+            std::hint::black_box::<u8>(u8::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u8>(0)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u16>(u16::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u16>(0)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u32>(u32::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u32>(0)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u64>(u64::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<u64>(0)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i8>(i8::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i8>(i8::MIN)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i8>(i8::MIN)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i8>(i8::MAX)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert_eq!(
+            std::hint::black_box::<i8>(i8::MIN)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            -127
+        );
+        assert_eq!(
+            std::hint::black_box::<i8>(i8::MAX)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            126
+        );
+        assert!(
+            std::hint::black_box::<i16>(i16::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i16>(i16::MIN)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i16>(i16::MIN)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i16>(i16::MAX)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert_eq!(
+            std::hint::black_box::<i16>(i16::MIN)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            i16::MIN + 1
+        );
+        assert_eq!(
+            std::hint::black_box::<i16>(i16::MAX)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            i16::MAX - 1
+        );
+        assert!(
+            std::hint::black_box::<i32>(i32::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i32>(i32::MIN)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i32>(i32::MIN)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i32>(i32::MAX)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert_eq!(
+            std::hint::black_box::<i32>(i32::MIN)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            i32::MIN + 1
+        );
+        assert_eq!(
+            std::hint::black_box::<i32>(i32::MAX)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            i32::MAX - 1
+        );
+        assert!(
+            std::hint::black_box::<i64>(i64::MAX)
+                .checked_add(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i64>(i64::MIN)
+                .checked_add(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert_eq!(
+            std::hint::black_box::<i64>(i64::MIN)
+                .checked_add(i64::MAX)
+                .ok_or(Overflow {})
+                .unwrap_or(0),
+            -1
+        );
+        assert!(
+            std::hint::black_box::<i64>(i64::MIN)
+                .checked_sub(1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert!(
+            std::hint::black_box::<i64>(i64::MAX)
+                .checked_sub(-1)
+                .ok_or(Overflow {})
+                .is_err()
+        );
+        assert_eq!(
+            std::hint::black_box::<i64>(i64::MIN)
+                .checked_sub(i64::MIN)
+                .ok_or(Overflow {})
+                .unwrap_or(1),
+            0
+        );
+        assert_eq!(
+            std::hint::black_box::<i64>(i64::MAX).saturating_add(i64::MAX),
+            i64::MAX
+        );
+        assert_eq!(
+            std::hint::black_box::<i64>(i64::MIN).saturating_add(i64::MIN),
+            i64::MIN
+        );
+        Ok(())
+    });
+}

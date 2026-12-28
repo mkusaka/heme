@@ -64,7 +64,7 @@ No option is unimplemented.
 | `bbat_lex_tests.blood` | `tests/bbat_lex.rs` | 116 |
 | `cli_path_fidelity_tests.blood` | `tests/cli_path_fidelity.rs` | 2 |
 | `detect_git_tests.blood` | `tests/detect_git.rs` | 3 |
-| `io_pager_tests.blood` | `tests/io_pager.rs` | 18 |
+| `io_pager_tests.blood` | `tests/io_pager.rs` | 19 |
 
 All upstream tests are translated. None of them limits allocations. Tests that change signals, descriptors or the environment
 fork, so they need a process of their own, as `cargo nextest` gives them.

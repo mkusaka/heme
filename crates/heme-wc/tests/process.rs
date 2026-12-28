@@ -15,12 +15,17 @@ fn text(o: &Output) -> (Option<i32>, String, String) {
     (o.status.code(), s(&o.stdout), s(&o.stderr))
 }
 
-/// Runs `c` with descriptor `fd` closed.
-fn closing(mut c: Command, fd: i32) -> Output {
-    // SAFETY: close is async-signal-safe and touches only the child.
+/// Runs `c` with descriptor `fd` open in the wrong direction only.
+fn without(mut c: Command, fd: i32) -> Output {
+    // SAFETY: the calls are async-signal-safe and touches only the child.
     unsafe {
         c.pre_exec(move || {
-            libc::close(fd);
+            let how = if fd == 0 {
+                libc::O_WRONLY
+            } else {
+                libc::O_RDONLY
+            };
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), how), fd);
             Ok(())
         });
     }
@@ -28,8 +33,8 @@ fn closing(mut c: Command, fd: i32) -> Output {
 }
 
 #[test]
-fn closed_stdout_is_an_error() {
-    let o = closing(hwc(&["-c", "Cargo.toml"]), 1);
+fn an_unwritable_stdout_is_an_error() {
+    let o = without(hwc(&["-c", "Cargo.toml"]), 1);
     assert_eq!(
         text(&o),
         (
@@ -41,13 +46,13 @@ fn closed_stdout_is_an_error() {
 }
 
 #[test]
-fn closed_stdin_prints_a_zero_row() {
-    let o = closing(hwc(&[]), 0);
+fn an_unreadable_stdin_prints_a_zero_row() {
+    let o = without(hwc(&[]), 0);
     assert_eq!(
         text(&o),
         (
             Some(1),
-            "0 0 0\n".into(),
+            "      0       0       0\n".into(),
             "hwc: <stdin>: Bad file descriptor\n".into()
         )
     );

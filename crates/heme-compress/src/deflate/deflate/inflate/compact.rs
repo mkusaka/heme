@@ -197,7 +197,7 @@ pub(crate) fn decode_span_soa(
     let mut buffer = bits.buffer;
     let mut count = bits.count;
     let mut in_fast = fast_ok && at <= in_safe && pos <= out_safe;
-    while true {
+    loop {
         if count < 25 {
             if in_len >= 8 && at <= in_len.wrapping_sub(8) {
                 buffer |= load_u64_le(input, at) << (count & 63);

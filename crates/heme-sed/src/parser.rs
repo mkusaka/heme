@@ -417,7 +417,6 @@ return Ok(AddrKind::Line(first));
 }
 if c == b'$' {
 st.pos += 1;
-st.prog.uses_last_addr = true;
 return Ok(AddrKind::Last);
 }
 if c == b'/' {

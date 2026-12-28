@@ -25,7 +25,8 @@ Movbe,
 /// CRC32 (F2 0F 38 F0/F1).
 Crc32,
 /// SSE3: prefix-dependent 0F opcodes (`movsldup`, `movddup`, `movshdup`, `haddpd`, `haddps`,
-/// `hsubpd`, `hsubps`, `addsubpd`, `addsubps` and `lddqu`).
+/// `hsubpd`, `hsubps`, `addsubpd`, `addsubps`, `lddqu`) and x87 `fisttp` (`DB`/`DD`/`DF /1`
+/// with a memory ModRM operand).
 Sse3,
 /// SSSE3: the 66-prefixed horizontal-add, shuffle and sign opcodes of the 0F 38/0F 3A maps.
 Ssse3,
@@ -34,9 +35,17 @@ Ssse3,
 Sse41,
 /// SSE4.2: `pcmpgtq` and the `pcmpestri`/`pcmpestrm`/`pcmpistri`/`pcmpistrm` opcodes.
 Sse42,
-/// Any other 0F 38/0F 3A opcode not classified above (AES-NI, SHA, ADX, PCLMULQDQ, MMX
-/// SSSE3 and the remaining legacy-map extensions), 3DNow! (`0F 0F /r ib`), or SSE4a
-/// `EXTRQ`/`INSERTQ` (`66`/`F2 0F 78`/`79`), none of which is baseline.
+/// Legacy-encoded AES-NI (`66 0F 38 DB..DF`, `66 0F 3A DF`); VEX `vaes*` stays [[IsaKind.Vex]].
+Aes,
+/// Legacy-encoded PCLMULQDQ (`66 0F 3A 44`); VEX `vpclmulqdq` stays [[IsaKind.Vex]].
+Pclmul,
+/// Legacy-encoded SHA-NI (`0F 38 C8..CD`, `0F 3A CC`, no mandatory prefix).
+Sha,
+/// Legacy-encoded ADX (`adcx` `66 0F 38 F6`, `adox` `F3 0F 38 F6`).
+Adx,
+/// Any other 0F 38/0F 3A opcode not classified above (MMX SSSE3, wrong-prefix encodings, and
+/// the remaining legacy-map extensions), 3DNow! (`0F 0F /r ib`), SSE4a `EXTRQ`/`INSERTQ`
+/// (`66`/`F2 0F 78`/`79`), or AMD XOP (`8F` maps 8 to 10), none of which is baseline.
 LegacyExt,
 }
 rt::shown_piece!(IsaKind);
@@ -57,6 +66,10 @@ IsaKind::Sse3 => f.write_str("IsaKind.Sse3"),
 IsaKind::Ssse3 => f.write_str("IsaKind.Ssse3"),
 IsaKind::Sse41 => f.write_str("IsaKind.Sse41"),
 IsaKind::Sse42 => f.write_str("IsaKind.Sse42"),
+IsaKind::Aes => f.write_str("IsaKind.Aes"),
+IsaKind::Pclmul => f.write_str("IsaKind.Pclmul"),
+IsaKind::Sha => f.write_str("IsaKind.Sha"),
+IsaKind::Adx => f.write_str("IsaKind.Adx"),
 IsaKind::LegacyExt => f.write_str("IsaKind.LegacyExt"),
 }
 }
@@ -147,9 +160,10 @@ pub opcode: u32,
 // Bit flags: 1=other legacy, 2=66, 4=F2, 8=F3, 16=67, 32=REX, 64=REX.W.
 pub(crate) const X86_PREFIX_LUT: [u8; 256] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 32, 32, 32, 32, 32, 32, 32, 32, 96, 96, 96, 96, 96, 96, 96, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-// 1..5=fixed len, 6=op16?3:5, 7=addr32?5:9, 8=rexw?9:(op16?3:5), 9=ModRM, 10=ModRM+1,
-// 11=ModRM+(op16?2:4), 12=0xF6, 13=0xF7, 14=0x0F, 15=0xC5, 16=0xC4, 17=0x62.
-pub(crate) const X86_OP1_LUT: [u8; 256] = [9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 2, 6, 9, 14, 9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 2, 6, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 9, 17, 9, 9, 9, 9, 9, 6, 11, 2, 10, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 10, 11, 10, 10, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9, 1, 1, 1, 1, 1, 7, 7, 7, 7, 1, 1, 1, 1, 2, 6, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 8, 8, 8, 8, 8, 8, 8, 8, 10, 10, 3, 1, 16, 15, 10, 11, 4, 1, 3, 1, 1, 2, 1, 1, 9, 9, 9, 9, 2, 2, 9, 1, 9, 9, 9, 9, 9, 9, 9, 9, 2, 2, 2, 2, 2, 2, 2, 2, 5, 5, 9, 2, 1, 1, 1, 1, 9, 1, 9, 9, 1, 1, 12, 13, 1, 1, 1, 1, 1, 1, 9, 9];
+// 0=invalid in baseline 64-bit mode, 1..5=fixed len, 6=op16?3:5, 7=addr32?5:9,
+// 8=rexw?9:(op16?3:5), 9=ModRM, 10=ModRM+1, 11=ModRM+(op16?2:4), 12=0xF6, 13=0xF7, 14=0x0F,
+// 15=0xC5, 16=0xC4, 17=0x62, 18=0x8F (POP r/m or XOP), 19=0xDB/0xDD/0xDF (x87 / FISTTP).
+pub(crate) const X86_OP1_LUT: [u8; 256] = [9, 9, 9, 9, 2, 6, 0, 0, 9, 9, 9, 9, 2, 6, 0, 14, 9, 9, 9, 9, 2, 6, 0, 0, 9, 9, 9, 9, 2, 6, 0, 0, 9, 9, 9, 9, 2, 6, 9, 0, 9, 9, 9, 9, 2, 6, 9, 0, 9, 9, 9, 9, 2, 6, 9, 0, 9, 9, 9, 9, 2, 6, 9, 0, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 17, 9, 9, 9, 9, 9, 6, 11, 2, 10, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 10, 11, 0, 10, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 18, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 7, 7, 7, 7, 1, 1, 1, 1, 2, 6, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 8, 8, 8, 8, 8, 8, 8, 8, 10, 10, 3, 1, 16, 15, 10, 11, 4, 1, 3, 1, 1, 2, 0, 1, 9, 9, 9, 9, 0, 0, 0, 1, 9, 9, 9, 19, 9, 19, 9, 19, 2, 2, 2, 2, 2, 2, 2, 2, 5, 5, 0, 2, 1, 1, 1, 1, 9, 1, 9, 9, 1, 1, 12, 13, 1, 1, 1, 1, 1, 1, 9, 9];
 
 // 0=ModRM, 1=ModRM+1, 2=len 2, 3=len 6, 4=SSE3 ModRM, 5=0x38/0x3A, 6=0xB8/0xBC/0xBD, 7=0x78/0x79 (SSE4a).
 pub(crate) const X86_OP2_LUT: [u8; 256] = [0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 0, 2, 0, 0, 2, 1, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 0, 2, 5, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 2, 7, 7, 0, 0, 4, 4, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 0, 1, 0, 0, 0, 2, 2, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 1, 0, 6, 6, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 2, 2, 2, 2, 2, 2, 2, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -187,8 +201,69 @@ ins
 }
 }
 
+/// Decodes `0x8F`: `ModRM.reg == 0` is baseline `pop r/m`, map `8`..`10` is AMD XOP (`imm8`,
+/// no immediate, or `imm32`, flagged `LegacyExt`), and other second bytes (`reg == 4` or reserved
+/// XOP maps `11`..`31`) are undefined opcodes.
+pub(crate) fn decode_escape_8f(code: &[u8], p: u64, prefix: u64, rem: u64) -> Instr {
+if p + 1 >= code.len() as u64 {
+return Instr { len: 0, kind: None, opcode: 0x8F };
+}
+let b1 = code[(p + 1) as usize];
+let map = b1 & 0x1F;
+if map < 8 {
+if (b1 & 0x38) != 0 {
+return Instr { len: 0, kind: None, opcode: 0x8F };
+}
+let m = modrm_bytes(code, p + 1);
+if m == 0 {
+return Instr { len: 0, kind: None, opcode: 0x8F };
+}
+return cap_x86_len(Instr { len: prefix + 1 + m, kind: None, opcode: 0x8F }, rem);
+}
+if map > 10 || p + 3 >= code.len() as u64 {
+return Instr { len: 0, kind: None, opcode: 0x8F };
+}
+let opcode = code[(p + 3) as usize];
+let m = modrm_bytes(code, p + 4);
+if m == 0 {
+return Instr { len: 0, kind: None, opcode: opcode as u32 };
+}
+let imm: u64 = if map == 8 {
+1
+} else if map == 10 {
+4
+} else {
+0
+};
+let ins = Instr { len: prefix + 4 + m + imm, kind: Some(IsaKind::LegacyExt), opcode: opcode as u32 };
+cap_x86_len(ins, rem)
+}
+
+/// Decodes x87 escapes `DB`, `DD`, and `DF`, flagging memory-operand `/1` encodings (`fisttp`,
+/// SSE3) while keeping register forms such as `DB C8..CF` (`fcmovne`) and other `/reg` arms clean.
+pub(crate) fn decode_x87_escape(code: &[u8], p: u64, prefix: u64, rem: u64) -> Instr {
+let op = code[p as usize];
+let m = modrm_bytes(code, p + 1);
+if m == 0 {
+return Instr { len: 0, kind: None, opcode: op as u32 };
+}
+let modrm = code[(p + 1) as usize];
+let kind: Option<IsaKind> = if modrm < 0xC0 && ((modrm >> 3) & 7) == 1 {
+Some(IsaKind::Sse3)
+} else {
+None
+};
+cap_x86_len(Instr { len: prefix + 1 + m, kind, opcode: op as u32 }, rem)
+}
+
 #[cold]
-pub(crate) fn decode_escape(code: &[u8], p: u64, prefix: u64, rem: u64, op: u8, tag: u8, pflags: u8) -> Instr {
+pub(crate) fn decode_escape(code: &[u8], p: u64, prefix: u64, rem: u64, tag: u8, pflags: u8) -> Instr {
+if tag == 18 {
+return decode_escape_8f(code, p, prefix, rem);
+}
+if tag == 19 {
+return decode_x87_escape(code, p, prefix, rem);
+}
 let rexw: bool = (pflags & 64) != 0;
 let has66: bool = (pflags & 2) != 0;
 let prefixes: X86Prefixes = X86Prefixes { op16: has66 && !rexw, has66, hasf2: (pflags & 4) != 0, hasf3: (pflags & 8) != 0, rexw, addr32: (pflags & 16) != 0 };
@@ -240,7 +315,6 @@ Some(IsaKind::Evex)
 } else {
 None
 };
-let _ = op;
 cap_x86_len(Instr { len: prefix + 5 + extra, kind, opcode: opcode as u32 }, rem)
 }
 
@@ -280,8 +354,11 @@ p = p.wrapping_add(1);
 }
 let prefix: u64 = p.wrapping_sub(at);
 let tag: u8 = X86_OP1_LUT[op as u64 as usize];
+if tag == 0 {
+return Instr { len: 0, kind: None, opcode: op as u32 };
+}
 if tag >= 14 {
-return decode_escape(code, p, prefix, rem, op, tag, pflags);
+return decode_escape(code, p, prefix, rem, tag, pflags);
 }
 let op16: bool = (pflags & 66) == 2;
 let body: u64 = if tag >= 9 {
@@ -534,9 +611,13 @@ pub(crate) fn is_sse41_3a(op3: u8) -> bool {
 }
 
 /// The feature a legacy 0F 38 or 0F 3A opcode needs. MOVBE and CRC32 share F0/F1 and differ only
-/// by the F2 prefix; SSSE3, SSE4.1 and SSE4.2 live in these maps, and every opcode this cannot
-/// name individually is reported as [[IsaKind.LegacyExt]] rather than mislabelled SSE4.1.
+/// by the F2 prefix; SSSE3, SSE4.1, SSE4.2, AES-NI, PCLMULQDQ, SHA-NI and ADX live in these maps
+/// and require exact mandatory prefixes, and every opcode this cannot name individually is
+/// reported as [[IsaKind.LegacyExt]] rather than mislabelled.
 pub(crate) fn classify_legacy_map(map: u8, op3: u8, prefixes: X86Prefixes) -> Option<IsaKind> {
+let only66 = prefixes.has66 && !prefixes.hasf2 && !prefixes.hasf3;
+let onlyf3 = prefixes.hasf3 && !prefixes.has66 && !prefixes.hasf2;
+let no_prefix = !prefixes.has66 && !prefixes.hasf2 && !prefixes.hasf3;
 if map == 0x38 {
 if op3 == 0xF0 || op3 == 0xF1 {
 if prefixes.hasf2 {
@@ -544,24 +625,42 @@ return Some(IsaKind::Crc32);
 }
 return Some(IsaKind::Movbe);
 }
-if prefixes.has66 && (op3 <= 0x0B || (op3 >= 0x1C && op3 <= 0x1E)) {
+if op3 == 0xF6 && (only66 || onlyf3) {
+return Some(IsaKind::Adx);
+}
+if only66 && op3 >= 0xDB && op3 <= 0xDF {
+return Some(IsaKind::Aes);
+}
+if no_prefix && op3 >= 0xC8 && op3 <= 0xCD {
+return Some(IsaKind::Sha);
+}
+if only66 && (op3 <= 0x0B || (op3 >= 0x1C && op3 <= 0x1E)) {
 return Some(IsaKind::Ssse3);
 }
-if prefixes.has66 && op3 == 0x37 {
+if only66 && op3 == 0x37 {
 return Some(IsaKind::Sse42);
 }
-if prefixes.has66 && is_sse41_38(op3) {
+if only66 && is_sse41_38(op3) {
 return Some(IsaKind::Sse41);
 }
 return Some(IsaKind::LegacyExt);
 }
-if prefixes.has66 && op3 == 0x0F {
+if only66 && op3 == 0x44 {
+return Some(IsaKind::Pclmul);
+}
+if only66 && op3 == 0xDF {
+return Some(IsaKind::Aes);
+}
+if no_prefix && op3 == 0xCC {
+return Some(IsaKind::Sha);
+}
+if only66 && op3 == 0x0F {
 return Some(IsaKind::Ssse3);
 }
-if prefixes.has66 && op3 >= 0x60 && op3 <= 0x63 {
+if only66 && op3 >= 0x60 && op3 <= 0x63 {
 return Some(IsaKind::Sse42);
 }
-if prefixes.has66 && is_sse41_3a(op3) {
+if only66 && is_sse41_3a(op3) {
 return Some(IsaKind::Sse41);
 }
 Some(IsaKind::LegacyExt)
@@ -596,7 +695,7 @@ p = p.wrapping_add(1);
 }
 if p < plim {
 let tag: u8 = X86_OP1_LUT[op as u64 as usize];
-if tag < 14 {
+if tag != 0 && tag < 14 {
 let op16: bool = (pflags & 66) == 2;
 let body: u64 = if tag >= 9 {
 let m: u8 = code[p.wrapping_add(1) as usize];

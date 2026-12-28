@@ -1,18 +1,6 @@
 //! `apps/bsed/io.blood`.
 use crate::*;
 
-/// One record lifted out of the current file, before `next_line` adds the lookahead facts.
-/// `last_of_file` is only ever set when the file provably has nothing after the record
-/// (the stream answered end of file and no buffered byte is left).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct IoRawRec {
-pub(crate) has_line: bool,
-pub(crate) chomped: bool,
-pub(crate) new_file: bool,
-pub(crate) file_idx: u64,
-pub(crate) last_of_file: bool,
-}
-
 /// Host-level operations missing from `std.sys.Stdio` and `std.sys.Fs` today:
 /// byte-exact writes to standard error (`w /dev/stderr`, preserving non-UTF-8 bytes, `-z` NUL
 /// records, and chomped final lines without `Stdio.eprintln`'s trailing newline) and applying
@@ -640,12 +628,6 @@ close_fd_vec_quiet(fd_slot);
 // LineReader
 // ---------------------------------------------------------------------------
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lookahead {
-None,
-LastLine,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReaderSource {
 Closed,
 Stdin,
@@ -653,22 +635,19 @@ File,
 Memory,
 }
 
-/// What `LineReader.next_line` handed back: whether there was a line, whether it carried its
-/// separator, whether it is the last line `$` and `-s` must see, and which input file it is the
-/// first line of (so the caller can reset per-file state and print `F`).
+/// What `LineReader.next_line` handed back: whether there was a line, whether it lacked its
+/// trailing separator, and the index of the input file it came from (so the caller can detect file
+/// boundaries, reset per-file state, and print `F`).
 #[derive(Clone, Copy, Debug)]
 pub struct LineReadResult {
 pub has_line: bool,
 pub chomped: bool,
-pub is_last: bool,
-pub new_file: bool,
 pub file_idx: u64,
 }
 
 /// The multi-file line cursor behind `vm.blood`: combined (one stream over every file) or
-/// separate (`-s`) semantics, with one record of lookahead so `is_last` is exact for both `$`
-/// and a per-file last line. Each field of the record is captured while its file's 256 KiB
-/// buffer is loaded, so a line that spans reads is stitched together in `pending_line` once.
+/// separate (`-s`) semantics. Records are read straight from the 256 KiB buffer without eager
+/// lookahead; end-of-stream and per-file EOF are probed lazily via `line_reader_at_end`.
 #[derive(Debug)]
 pub struct LineReader {
 pub files: Vec<Str>,
@@ -680,27 +659,19 @@ pub pos: u64,
 pub fd_eof: bool,
 pub sep: u8,
 pub mode: RunMode,
-pub lookahead: Lookahead,
-pub has_pending: bool,
-pub pending_line: Bytes,
-pub pending_chomped: bool,
-pub pending_new_file: bool,
-pub pending_file_idx: u64,
-pub pending_is_file_last: bool,
 pub had_error: bool,
 }
 
 impl LineReader {
-/// A reader over `files` (an empty list means standard input). The lookahead is always on in
-/// separate mode, because `-s` needs every file's last line even when the script has no `$`,
-/// stopping at the current file's EOF so the next file is not opened before `q`/`Q` runs.
-pub fn new(files: &[Str], sep: LineSep, mode: RunMode, lookahead: Lookahead) -> LineReader {
+/// A reader over `files` (an empty list means standard input). Files are opened on demand as
+/// records are read or when `line_reader_at_end` probes past the current file in combined mode.
+pub fn new(files: &[Str], sep: LineSep, mode: RunMode) -> LineReader {
 let own: Vec<Str> = if files.is_empty() {
 vec![Str::lit("-")]
 } else {
 files.iter().map(|f| rt::owned(&f)).collect::<Vec<_>>()
 };
-LineReader { files: own, cur_file: 0, source: ReaderSource::Closed, fd_slot: Vec::new(), buf: Bytes::with_capacity(IO_BUF_CAP as usize), pos: 0, fd_eof: false, sep: sep_byte(sep), mode, lookahead, has_pending: false, pending_line: Bytes::with_capacity(IO_BUF_CAP as usize), pending_chomped: false, pending_new_file: false, pending_file_idx: 0, pending_is_file_last: false, had_error: false }
+LineReader { files: own, cur_file: 0, source: ReaderSource::Closed, fd_slot: Vec::new(), buf: Bytes::with_capacity(IO_BUF_CAP as usize), pos: 0, fd_eof: false, sep: sep_byte(sep), mode, had_error: false }
 }
 }
 
@@ -708,7 +679,7 @@ LineReader { files: own, cur_file: 0, source: ReaderSource::Closed, fd_slot: Vec
 pub(crate) fn line_reader_from_bytes(input: &[u8], sep: LineSep) -> LineReader {
 let mut buf: Bytes = Bytes::with_capacity(input.len() + 1);
 rt::push_bytes(&mut buf, input);
-LineReader { files: Vec::new(), cur_file: 0, source: ReaderSource::Memory, fd_slot: Vec::new(), buf, pos: 0, fd_eof: true, sep: sep_byte(sep), mode: RunMode::Combined, lookahead: Lookahead::LastLine, has_pending: false, pending_line: Bytes::with_capacity(IO_BUF_CAP as usize), pending_chomped: false, pending_new_file: false, pending_file_idx: 0, pending_is_file_last: false, had_error: false }
+LineReader { files: Vec::new(), cur_file: 0, source: ReaderSource::Memory, fd_slot: Vec::new(), buf, pos: 0, fd_eof: true, sep: sep_byte(sep), mode: RunMode::Combined, had_error: false }
 }
 
 impl LineReader {
@@ -761,66 +732,21 @@ false
 }
 
 impl LineReader {
-/// Reads one record of the current file into `pending_line`. When `advance_file` is `true`,
-/// advances through empty files and on to the next file at end of file; when `false`, stops at the
-/// current file's end of file without opening the next file. An empty file yields no record.
-pub(crate) fn read_record(&mut self, advance_file: bool) -> Result<IoRawRec, SedError> {
-self.pending_line.clear();
-let mut fresh: bool = false;
-// The buffer is append-only until the next consume, so a line longer than one read is only
-// scanned once per refill: 'searched' marks the first byte no find_byte pass has covered.
-let mut searched: u64 = self.pos;
-Ok(loop {
-if matches!(self.source, ReaderSource::Closed) {
-if !advance_file {
-break IoRawRec { has_line: false, chomped: false, new_file: false, file_idx: 0, last_of_file: false };
-}
-if !self.open_current() {
-break IoRawRec { has_line: false, chomped: false, new_file: false, file_idx: 0, last_of_file: false };
-}
-fresh = true;
-searched = self.pos;
-}
-let end: u64 = self.buf.len() as u64;
-let hit: u64 = rt::bytes::find_byte(&self.buf, searched, end, self.sep);
-if hit < end {
-let line = &self.buf[self.pos as usize..hit as usize];
-rt::push_bytes(&mut self.pending_line, line);
-self.pos = hit + 1;
-let last: bool = self.fd_eof && self.pos >= self.buf.len() as u64;
-break IoRawRec { has_line: true, chomped: false, new_file: fresh, file_idx: self.cur_file, last_of_file: last };
-}
-searched = end;
-if self.fd_eof {
-if end > self.pos {
-let line = &self.buf[self.pos as usize..end as usize];
-rt::push_bytes(&mut self.pending_line, line);
-self.pos = end;
-break IoRawRec { has_line: true, chomped: true, new_file: fresh, file_idx: self.cur_file, last_of_file: true };
-}
-if matches!(self.source, ReaderSource::Memory) {
-break IoRawRec { has_line: false, chomped: false, new_file: false, file_idx: 0, last_of_file: false };
-}
-self.close_current();
-self.cur_file += 1;
-if !advance_file {
-break IoRawRec { has_line: false, chomped: false, new_file: false, file_idx: 0, last_of_file: false };
-}
-continue;
-}
+/// Shifts any unread suffix to byte 0 and appends one read from the active stream, latching
+/// `fd_eof` when the stream returns 0 bytes.
+pub(crate) fn refill(&mut self) -> Result<(), SedError> {
 let skip: u64 = self.pos;
 if skip > 0 {
 self.buf.drain(..skip as usize);
 self.pos = 0;
-searched = searched - skip;
 }
 bytes_reserve(&mut self.buf, IO_BUF_CAP);
-let got_res: Result<u64, IoError> = match 'try_22: {
+let got_res: Result<u64, IoError> = match 'try_21: {
 let got: u64 = match self.source {
-ReaderSource::Stdin => match rt::sys::stdio::read_in(&mut self.buf) { Ok(v) => v, Err(e) => break 'try_22 Err(e) },
+ReaderSource::Stdin => match rt::sys::stdio::read_in(&mut self.buf) { Ok(v) => v, Err(e) => break 'try_21 Err(e) },
 ReaderSource::File => {
 let fds = &self.fd_slot[..];
-match rt::sys::fs::read_some(fds[0], &mut self.buf) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }
+match rt::sys::fs::read_some(fds[0], &mut self.buf) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }
 },
 ReaderSource::Closed | ReaderSource::Memory => 0,
 };
@@ -830,7 +756,8 @@ match &got_res {
 Ok(got) => {
 if *got == 0 {
 self.fd_eof = true;
-}
+};
+Ok(())
 },
 Err(err) => {
 let cur_name: &str = if self.cur_file < self.files.len() as u64 {
@@ -838,60 +765,97 @@ let cur_name: &str = if self.cur_file < self.files.len() as u64 {
 } else {
 "<stdin>"
 };
-return Err(make_error_code(&rt::text(&[&"read error on ", &cur_name, &": ", &err.kind.message()]), 4));
+Err(make_error_code(&rt::text(&[&"read error on ", &cur_name, &": ", &err.kind.message()]), 4))
 },
 }
-})
+}
+}
+
+/// Reports whether no further record follows the most recently read one when that is already decided
+/// without I/O: `.Some(false)` when at least one unread byte is buffered, `.Some(true)` when the
+/// stream (or current file under `-s`) is known exhausted, and `.None` when a read or file open is
+/// required.
+pub(crate) fn line_reader_known_end(r: &LineReader) -> Option<bool> {
+if r.pos < r.buf.len() as u64 {
+return Some(false);
+}
+match r.source {
+ReaderSource::Memory => Some(true),
+ReaderSource::Closed => if matches!(r.mode, RunMode::Separate) || r.cur_file >= r.files.len() as u64 {
+Some(true)
+} else {
+None
+},
+ReaderSource::Stdin | ReaderSource::File => if r.fd_eof && (matches!(r.mode, RunMode::Separate) || r.cur_file + 1 >= r.files.len() as u64) {
+Some(true)
+} else {
+None
+},
+}
+}
+
+/// Reports whether no further record follows the most recently read one, reading only until one
+/// unread byte is buffered or end of input is reached. In separate (`-s`) mode, stops at the
+/// current file's EOF without opening the next file.
+pub(crate) fn line_reader_at_end(r: &mut LineReader) -> Result<bool, SedError> {
+loop {
+if let Some(at_end) = line_reader_known_end(r) {
+return Ok(at_end);
+}
+if matches!(r.source, ReaderSource::Closed) {
+if !r.open_current() {
+return Ok(true);
+}
+continue;
+}
+if r.fd_eof {
+r.close_current();
+r.cur_file += 1;
+continue;
+}
+r.refill()?;
 }
 }
 
 impl LineReader {
-/// Lifts the next record into `pending_line` and records its flags there.
-pub(crate) fn fill_pending(&mut self, advance_file: bool) -> Result<IoRawRec, SedError> {
-let rec: IoRawRec = self.read_record(advance_file)?;
-self.has_pending = rec.has_line;
-self.pending_chomped = rec.chomped;
-self.pending_new_file = rec.new_file;
-self.pending_file_idx = rec.file_idx;
-self.pending_is_file_last = rec.last_of_file;
-Ok(rec)
-}
-}
-
-impl LineReader {
-/// Hands the next line to `out` (swapping the two buffers, so the line is not copied again) and
-/// refills the one-record lookahead. With no lookahead the reader never reads past the line it
-/// returned, so `1q` on a pipe exits without waiting for a line it will not print; `is_last` is
-/// then only reported when the file's end was already known. In separate (`-s`) mode, lookahead
-/// stops at the current file's EOF so the next file is not opened before `q`/`Q` runs.
+/// Reads the next record into `out`, advancing past empty and unreadable files without issuing
+/// another read past the returned record or opening a later file for lookahead.
 pub fn next_line(&mut self, out: &mut Bytes) -> Result<LineReadResult, SedError> {
 out.clear();
-if !self.has_pending {
-let first: IoRawRec = self.fill_pending(true)?;
-if !first.has_line {
-return Ok(LineReadResult { has_line: false, chomped: false, is_last: false, new_file: false, file_idx: 0 });
+// The buffer is append-only until the next refill, so a line longer than one read is only
+// scanned once per refill: `searched` marks the first byte no find_byte pass has covered.
+let mut searched: u64 = self.pos;
+loop {
+if matches!(self.source, ReaderSource::Closed) {
+if !self.open_current() {
+return Ok(LineReadResult { has_line: false, chomped: false, file_idx: 0 });
 }
+searched = self.pos;
 }
-let cur_chomped: bool = self.pending_chomped;
-let cur_new_file: bool = self.pending_new_file;
-let cur_file_idx: u64 = self.pending_file_idx;
-let known_last: bool = self.pending_is_file_last;
-std::mem::swap(out, &mut self.pending_line);
-self.has_pending = false;
-self.pending_is_file_last = false;
-let separate: bool = matches!(self.mode, RunMode::Separate);
-let look: bool = matches!(self.lookahead, Lookahead::LastLine) || separate;
-let is_last: bool = if look {
-if separate && known_last {
-true
-} else {
-let nxt: IoRawRec = self.fill_pending(!separate)?;
-!nxt.has_line
+let end: u64 = self.buf.len() as u64;
+let hit: u64 = rt::bytes::find_byte(&self.buf, searched, end, self.sep);
+if hit < end {
+rt::push_bytes(out, &self.buf[self.pos as usize..hit as usize]);
+self.pos = hit + 1;
+return Ok(LineReadResult { has_line: true, chomped: false, file_idx: self.cur_file });
 }
-} else {
-known_last
-};
-Ok(LineReadResult { has_line: true, chomped: cur_chomped, is_last, new_file: cur_new_file, file_idx: cur_file_idx })
+if self.fd_eof {
+if end > self.pos {
+rt::push_bytes(out, &self.buf[self.pos as usize..end as usize]);
+self.pos = end;
+return Ok(LineReadResult { has_line: true, chomped: true, file_idx: self.cur_file });
+}
+if matches!(self.source, ReaderSource::Memory) {
+return Ok(LineReadResult { has_line: false, chomped: false, file_idx: 0 });
+}
+self.close_current();
+self.cur_file += 1;
+continue;
+}
+let kept: u64 = end - self.pos;
+self.refill()?;
+searched = kept;
+}
 }
 }
 
@@ -969,8 +933,8 @@ sync_dir(dir).unwrap_or_else(|_| ());
 /// Renames `from` to `to` through `std.sys.Fs`, unlinking `tmp` and failing `SedError` on error.
 pub(crate) fn io_rename_or_abort(from: &str, to: &str, tmp: &str) -> Result<(), SedError> {
 match rt::sys::fs::rename(from, to) { Ok(()) => {}, Err(IoError { .. }) => {
-let _removed: bool = match 'try_24: {
-match rt::sys::fs::remove(tmp) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
+let _removed: bool = match 'try_25: {
+match rt::sys::fs::remove(tmp) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 return Err(make_error_code("cannot rename file", 4));
@@ -1003,8 +967,8 @@ let (pid, seed): (i32, u64) = rt::sys::fs::temp_seed(&leaf);
 let mut attempt: u64 = 0;
 loop {
 let tmp: Str = rt::os::temp_name(&dir, &leaf, pid, seed.wrapping_add(attempt));
-let opened: Result<Fd, IoError> = match 'try_26: {
-Ok(Ok(match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(&tmp), OpenHow::CreateNew, 384) { Ok(v) => v, Err(e) => break 'try_26 Err(e) }))
+let opened: Result<Fd, IoError> = match 'try_27: {
+Ok(Ok(match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(&tmp), OpenHow::CreateNew, 384) { Ok(v) => v, Err(e) => break 'try_27 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match opened {
 Ok(fd) => {
@@ -1039,16 +1003,16 @@ if !self.suffix.is_empty() {
 let backup: Str = io_backup_path(&self.orig_path, &self.suffix);
 let backup_dir = parent_dir(&backup);
 io_rename_or_abort(&self.orig_path, &backup, &self.tmp_path)?;
-let step_err: Option<SedError> = match 'try_27: {
+let step_err: Option<SedError> = match 'try_28: {
 if backup_dir != orig_dir {
-match sync_dir(&backup_dir) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
+match sync_dir(&backup_dir) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
 }
-match rt::sys::fs::rename(&self.tmp_path, &self.orig_path) { Ok(()) => {}, Err(IoError { .. }) => break 'try_27 Err(make_error_code("cannot rename file", 4)), };
+match rt::sys::fs::rename(&self.tmp_path, &self.orig_path) { Ok(()) => {}, Err(IoError { .. }) => break 'try_28 Err(make_error_code("cannot rename file", 4)), };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 if let Some(err) = &step_err {
-let restored = match 'try_28: {
-match rt::sys::fs::rename(&backup, &self.orig_path) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
+let restored = match 'try_29: {
+match rt::sys::fs::rename(&backup, &self.orig_path) { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 self.abort();
@@ -1072,8 +1036,8 @@ sync_dir(&orig_dir)
 impl InPlaceTarget {
 /// Removes the temporary file, leaving the original untouched.
 pub fn abort(&self) {
-let _removed: bool = match 'try_29: {
-match rt::sys::fs::remove(&self.tmp_path) { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
+let _removed: bool = match 'try_30: {
+match rt::sys::fs::remove(&self.tmp_path) { Ok(v) => v, Err(e) => break 'try_30 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 }
@@ -1087,8 +1051,8 @@ Ok(true)
 /// sed silently ignores a missing `r`/`R` file.
 pub fn read_file_bytes(path: &str, out: &mut Bytes) -> bool {
 let mut fresh: Bytes = Bytes::new();
-let ok: bool = match 'try_30: {
-match rt::sys::fs::read_into(path, &mut fresh) { Ok(v) => v, Err(e) => break 'try_30 Err(e) };
+let ok: bool = match 'try_31: {
+match rt::sys::fs::read_into(path, &mut fresh) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 if ok {

@@ -12633,7 +12633,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0:\n4:\n"
+      "text": "0:\n2:\n4:\n"
     },
     "stderr": {
       "text": ""
@@ -12673,7 +12673,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "2:\n8:\n12:\n13:foo\n"
+      "text": "2:\n4:foo\n8:\n10:\n12:\n13:foo\n"
     },
     "stderr": {
       "text": ""
@@ -12713,7 +12713,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0:\n"
+      "text": "0:\n2:foo\n"
     },
     "stderr": {
       "text": ""
@@ -12753,7 +12753,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "6:\n15:\n"
+      "text": "6:\n9:foo\n15:\n"
     },
     "stderr": {
       "text": ""

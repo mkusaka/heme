@@ -15,7 +15,7 @@ pub fn add_carry(a: u64, b: u64, carry: u64) -> (u64, u64) {
 
 // std/bits.blood
 /// Whether bit `i` (`0..64`, least significant 0) of `x` is set.
-#[inline]
+#[inline(always)]
 pub fn bit(x: u64, i: u64) -> bool {
     assert!(i < 64);
     ((x >> i) & 1) != 0
@@ -23,7 +23,7 @@ pub fn bit(x: u64, i: u64) -> bool {
 
 // std/bits.blood
 /// `x` with its lowest set bit cleared (`blsr`); 0 stays 0, and needs no `@overflow(wrap)`.
-#[inline]
+#[inline(always)]
 pub const fn clear_lowest(x: u64) -> u64 {
     x & x.wrapping_sub(1)
 }
@@ -52,26 +52,31 @@ pub fn div_rem_wide(
 
 // std/num.blood
 /// Floor integer square root `floor(sqrt(n))`. Total over `0..=std.u64.MAX` with no overflow:
-/// starts at `2^ceil(bits(n)/2) <= 2^32` (strictly above `sqrt(n)`) and steps downward via
+/// folds the first Heron step from `2^ceil(bits(n)/2)` into a shift, then steps downward via
 /// Heron's method.
 pub fn isqrt(n: u64) -> u64 {
     if n < 2 {
         return n;
     }
     let shift: u64 = (65 - n.leading_zeros() as u64) >> 1u64;
-    let mut x: u64 = 1u64 << shift;
-    loop {
-        let y: u64 = (x + n / x) >> 1u64;
+    // n < 2^(2*shift), so n >> shift < 1 << shift and '|' equals the first Heron sum.
+    // n < 2^(2*shift), so n >> shift < 1 << shift and '|' equals the first Heron sum.
+    let mut x: u64 = ((1u64 << shift) | (n >> shift)) >> 1u64;
+    while x > 1 {
+        // 2 <= x < 2^32, so x + n / x < 2^32 + 2^63 < 2^64.
+        // 2 <= x < 2^32, so x + n / x < 2^32 + 2^63 < 2^64.
+        let y: u64 = x.wrapping_add(n / x) >> 1u64;
         if y >= x {
             return x;
         }
         x = y;
     }
+    x
 }
 
 // std/bits.blood
 /// A mask with bits `0..n` set, or all 64 bits when `n >= 64`.
-#[inline]
+#[inline(always)]
 pub fn mask_below(n: u64) -> u64 {
     if n >= 64 {
         0xffff_ffff_ffff_ffff

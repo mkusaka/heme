@@ -109,13 +109,13 @@ fn an_interrupt_while_writing() {
 }
 
 #[test]
-fn a_closed_or_full_stdout() {
+fn an_unwritable_or_full_stdout() {
     let t = file_tree();
     let mut c = with_sigpipe(libc::SIG_DFL);
-    // SAFETY: close is async-signal-safe and runs only in the new process.
+    // SAFETY: the calls are async-signal-safe and runs only in the new process.
     unsafe {
         c.pre_exec(|| {
-            libc::close(1);
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY), 1);
             Ok(())
         });
     }
@@ -132,15 +132,15 @@ fn a_closed_or_full_stdout() {
 }
 
 #[test]
-fn a_closed_stdin_matters_only_to_an_import() {
+fn an_unreadable_stdin_matters_only_to_an_import() {
     let t = file_tree();
     let run = |bin: &Path, args: &[&str]| {
         let mut c = Command::new(bin);
         c.args(args).current_dir(t.path());
-        // SAFETY: close is async-signal-safe and runs only in the new process.
+        // SAFETY: the calls are async-signal-safe and runs only in the new process.
         unsafe {
             c.pre_exec(|| {
-                libc::close(0);
+                libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_WRONLY), 0);
                 Ok(())
             });
         }

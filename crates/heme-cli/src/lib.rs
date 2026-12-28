@@ -51,6 +51,10 @@ mod complete_bash;
 pub use complete_bash::*;
 #[path = "complete/fish.rs"]
 mod complete_fish;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/bash.rs"]
+mod tests_bash;
 #[allow(unused_imports)]
 pub use complete_fish::*;
 #[path = "complete/zsh.rs"]
@@ -129,6 +133,10 @@ pub use testing_contract::*;
 #[allow(non_snake_case)]
 #[path = "tests/expanded_cli.rs"]
 mod tests_expanded_cli;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/expanded_complete.rs"]
+mod tests_expanded_complete;
 #[cfg(test)]
 #[allow(non_snake_case)]
 #[path = "tests/expanded_derive.rs"]

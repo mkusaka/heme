@@ -700,11 +700,19 @@ matched_lines > 0
 pub fn file_limit(opts: &Options) -> Option<u64> {
 if budget_spent(opts.limit) {
 Some(0)
-} else if !opts.stats && !opts.json && (opts.quiet || matches!(opts.mode, Mode::List) || matches!(opts.mode, Mode::FilesWithoutMatch)) && !(matches!(opts.mode, Mode::FilesWithoutMatch) && late_nul_named(opts, PathOrigin::Walked)) {
+} else if quits_on_first_match(opts) {
 Some(1)
 } else {
 opts.limit
 }
+}
+
+/// Whether a search may stop after its first matching line, shared by `file_limit` and the
+/// parallel slice/pread scanners. Excludes `--files-without-match` when
+/// `late_nul_named(opts, .Walked)` holds so a later NUL-bearing delivered line can still trigger a
+/// walked binary quit.
+pub(crate) fn quits_on_first_match(opts: &Options) -> bool {
+!opts.stats && !opts.json && (opts.quiet || matches!(opts.mode, Mode::List) || matches!(opts.mode, Mode::FilesWithoutMatch)) && !(matches!(opts.mode, Mode::FilesWithoutMatch) && late_nul_named(opts, PathOrigin::Walked))
 }
 
 /// Replaces every NUL byte in `buf[from..]` with `\n`, matching ripgrep's `BinaryDetection::convert(0)`.

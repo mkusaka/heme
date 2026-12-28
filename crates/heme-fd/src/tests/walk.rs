@@ -2718,16 +2718,18 @@ fresh("b2_bfd_v012_loop")?
 };
 let end_314__ = 'defer_314: {
 match rt::sys::fs::make_dir_all(&rt::path::join(&root.clone(), "a/b")) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "a/keep.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
-if !mk_symlink_bfd("..", &rt::path::join(&root.clone(), "a/b/up")) {
+let keep_path: Str = rt::path::join(&root, "a/keep.txt");
+let up_path: Str = rt::path::join(&root, "a/b/up");
+match rt::sys::fs::write(&keep_path, &bytes("")) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
+if !mk_symlink_bfd("..", &up_path) {
 break 'defer_314 Ok(());
 }
 rt::sys::stdio::Capture::clear_stdout();
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("-L"), Str::lit("-j"), Str::lit("1"), Str::new(), root.clone()]), 0);
 let quiet: Bytes = tape_out();
-assert!(!holds_bytes(&quiet, b"up"));
-assert!(holds_bytes(&quiet, b"keep.txt"));
+assert!(!holds_bytes(&quiet, &up_path.as_bytes().to_vec()));
+assert!(holds_bytes(&quiet, &keep_path.as_bytes().to_vec()));
 let quiet_err: Bytes = tape_err();
 assert_eq!((&quiet_err).len() as u64, 0);
 rt::sys::stdio::Capture::clear_stdout();

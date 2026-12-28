@@ -12,10 +12,16 @@ pub(crate) prev: EdgeMask,
 /// Predecessor constraint captured when the current run started.
 pub(crate) run_pre: ByteMask,
 pub(crate) run_pre_ne: bool,
+pub(crate) cur_min: u64,
+pub(crate) cur_max: u64,
+pub(crate) run_min: u64,
+pub(crate) run_max: u64,
+pub(crate) run_twins: AcFoldTwins,
+pub(crate) run_twin_extra: u8,
 }
 
 pub(crate) fn req_acc_new(prev: EdgeMask) -> ReqAcc {
-ReqAcc { cur: Vec::new(), fmask: 0, runs: Vec::new(), prev, run_pre: MASK_ANY, run_pre_ne: false }
+ReqAcc { cur: Vec::new(), fmask: 0, runs: Vec::new(), prev, run_pre: MASK_ANY, run_pre_ne: false, cur_min: 0, cur_max: 0, run_min: 0, run_max: 0, run_twins: AcFoldTwins::AsciiOnly, run_twin_extra: 0 }
 }
 
 pub(crate) fn req_acc_flush(acc: &mut ReqAcc) {
@@ -26,15 +32,21 @@ if (acc.runs.len() as u64) < PCRE_MAX_RUNS {
 let mut lit: PcreLitSpec = pcre_lit_finish(rt::clone_vec(&acc.cur), acc.fmask);
 lit.pre = acc.run_pre;
 lit.pre_ne = acc.run_pre_ne;
+lit.min_before = acc.run_min;
+lit.max_before = acc.run_max;
+lit.twins = acc.run_twins;
+lit.twin_extra = acc.run_twin_extra;
 acc.runs.push(lit);
 }
 acc.cur.clear();
 acc.fmask = 0;
 acc.run_pre = MASK_ANY;
 acc.run_pre_ne = false;
+acc.run_twins = AcFoldTwins::AsciiOnly;
+acc.run_twin_extra = 0;
 }
 
-pub(crate) fn req_acc_push_fixed(acc: &mut ReqAcc, fs: FixedScalar) {
+pub(crate) fn req_acc_push_fixed(acc: &mut ReqAcc, fs: FixedScalar, twins: AcFoldTwins, textra: u8) {
 if fs.width == 0 {
 req_acc_flush(acc);
 return;
@@ -50,7 +62,15 @@ acc.prev.mask
 } else {
 MASK_ANY
 };
+acc.run_min = acc.cur_min;
+acc.run_max = acc.cur_max;
 }
+acc.run_twins = pcre_twins_union(acc.run_twins, twins);
+acc.run_twin_extra = if acc.run_twin_extra <= 128 - textra {
+acc.run_twin_extra + textra
+} else {
+128
+};
 literal_push(&mut acc.cur, &mut acc.fmask, fs);
 }
 
@@ -170,14 +190,21 @@ pub(crate) fn pcre_collect_reqs(ast: &PcreAst, sets: &Vec<Set>, node_id: u64, de
 if depth >= PCRE_MAX_AST_DEPTH {
 req_acc_flush(acc);
 acc.prev = EDGE_UNKNOWN;
+acc.cur_max = u64::MAX;
 return;
 }
 let tail = pf_edge(&ast.nodes, sets, node_id, EdgeSide::Tail, depth);
 match &ast.nodes[node_id as usize] {
 Part::Nothing | Part::AtStart | Part::AtEnd | Part::LineStart(_) | Part::LineEnd(_) | Part::StartSearch | Part::EndTextOptNl(..) | Part::Not { .. } | Part::WordBound { .. } | Part::ResetStart => {},
 Part::Sym(set) => {
-let fs: FixedScalar = fixed_scalar(&sets[*set as usize]);
-req_acc_push_fixed(acc, fs);
+let s = &sets[*set as usize];
+let (fs, tw, te) = pcre_fixed_or_twin(s);
+req_acc_push_fixed(acc, fs, tw, te);
+let b: ByteBounds = set_byte_bounds(s);
+if !b.dead {
+acc.cur_min = pat_saturating_add(acc.cur_min, b.min);
+acc.cur_max = pat_saturating_add(acc.cur_max, b.max);
+}
 },
 Part::Capture { body, .. } | Part::Atomic(body) => {
 pcre_collect_reqs(ast, sets, *body, depth + 1, acc);
@@ -188,6 +215,8 @@ pcre_collect_reqs(ast, sets, kids[i as usize], depth + 1, acc);
 }
 },
 Part::Repeat { body, min, max, .. } => {
+let base_min: u64 = acc.cur_min;
+let base_max: u64 = acc.cur_max;
 if *min == 0 {
 req_acc_flush(acc);
 } else if *min == 1 && *max == 1 {
@@ -204,7 +233,7 @@ acc.prev = saved;
 let mut single_sym: bool = false;
 if *min > 1 {
 if let Part::Sym(set) = &ast.nodes[*body as usize] {
-let fs: FixedScalar = fixed_scalar(&sets[*set as usize]);
+let (fs, tw, te) = pcre_fixed_or_twin(&sets[*set as usize]);
 if fs.width != 0 {
 single_sym = true;
 let extra: u64 = if *min - 1 > 15 {
@@ -213,13 +242,22 @@ let extra: u64 = if *min - 1 > 15 {
 *min - 1
 };
 for _k in 0..extra {
-req_acc_push_fixed(acc, fs);
+req_acc_push_fixed(acc, fs, tw, te);
+acc.cur_min = pat_saturating_add(acc.cur_min, fs.width);
+acc.cur_max = pat_saturating_add(acc.cur_max, fs.width + te as u64);
 }
 }
 }
 }
 if *max > *min || *min > 16 || (*min > 1 && !single_sym) {
 req_acc_flush(acc);
+}
+}
+if !(*min == 1 && *max == 1) {
+let b: ByteBounds = pf_bounds(&ast.nodes, sets, node_id, depth);
+if !b.dead {
+acc.cur_min = pat_saturating_add(base_min, b.min);
+acc.cur_max = pat_saturating_add(base_max, b.max);
 }
 }
 },
@@ -235,6 +273,10 @@ literal_append_masked(&mut jb, &mut jf, ap_b, ap_f);
 let mut lit: PcreLitSpec = pcre_lit_finish(jb, jf);
 lit.pre = acc.run_pre;
 lit.pre_ne = acc.run_pre_ne;
+lit.min_before = acc.run_min;
+lit.max_before = acc.run_max;
+lit.twins = acc.run_twins;
+lit.twin_extra = acc.run_twin_extra;
 acc.runs.push(lit);
 }
 }
@@ -244,11 +286,21 @@ acc.prev
 } else {
 EDGE_UNKNOWN
 });
+if matches!(*kind, PcreLookKind::PosAhead) {
+sub_acc.cur_min = acc.cur_min;
+sub_acc.cur_max = acc.cur_max;
+}
 pcre_collect_reqs(ast, sets, *body, depth + 1, &mut sub_acc);
 req_acc_flush(&mut sub_acc);
 for i in 0..sub_acc.runs.len() as u64 {
 if (acc.runs.len() as u64) < PCRE_MAX_RUNS {
-acc.runs.push(pcre_lit_clone(&sub_acc.runs[i as usize]));
+let mut r: PcreLitSpec = pcre_lit_clone(&sub_acc.runs[i as usize]);
+if matches!(*kind, PcreLookKind::PosBehind) {
+r.from_behind = true;
+r.min_before = 0;
+r.max_before = u64::MAX;
+}
+acc.runs.push(r);
 }
 }
 }
@@ -258,12 +310,26 @@ req_acc_flush(acc);
 if kids.len() >= 2 {
 let prefix = literal_prefix(&ast.nodes, sets, node_id, depth, LiteralUse::Probe);
 if !prefix.bytes.is_empty() && (acc.runs.len() as u64) < PCRE_MAX_RUNS {
-acc.runs.push(pcre_lit_finish(prefix.bytes, prefix.fmask));
+let mut lit: PcreLitSpec = pcre_lit_finish(prefix.bytes, prefix.fmask);
+lit.min_before = acc.cur_min;
+lit.max_before = acc.cur_max;
+acc.runs.push(lit);
 }
+}
+let b: ByteBounds = pf_bounds(&ast.nodes, sets, node_id, depth);
+if !b.dead {
+acc.cur_min = pat_saturating_add(acc.cur_min, b.min);
+acc.cur_max = pat_saturating_add(acc.cur_max, b.max);
 }
 },
-Part::Backref { .. } | Part::Grapheme => {
+Part::Backref { .. } => {
 req_acc_flush(acc);
+acc.cur_max = u64::MAX;
+},
+Part::Grapheme => {
+req_acc_flush(acc);
+acc.cur_min = pat_saturating_add(acc.cur_min, 1);
+acc.cur_max = u64::MAX;
 },
 }
 acc.prev = edge_combine(tail, acc.prev);
@@ -639,20 +705,161 @@ at = at.wrapping_add(1);
 n
 }
 
-/// Try to extract top-level `AltLits` when `node_id` is a `Choice` of `2..=8` branches and every
-/// branch has a sound required literal.
-pub(crate) fn pcre_extract_alt_lits(ast: &PcreAst, sets: &Vec<Set>, node_id: u64, depth: u64) -> Option<Vec<PcreLitSpec>> {
+/// Collect ASCII bytes forbidden at `hay[pos - 1]` by leading `(?<![...])` (`wide` stays false).
+pub(crate) fn pcre_leading_neg_behind(ast: &PcreAst, sets: &Vec<Set>, node_id: u64, depth: u64, out: &mut ByteMask) -> bool {
 if depth >= PCRE_MAX_AST_DEPTH {
+return false;
+}
+match &ast.nodes[node_id as usize] {
+Part::Nothing | Part::AtStart | Part::AtEnd | Part::LineStart(_) | Part::LineEnd(_) | Part::StartSearch | Part::EndTextOptNl(_) | Part::Not { .. } | Part::WordBound { .. } | Part::ResetStart => true,
+Part::Capture { body, .. } | Part::Atomic(body) => pcre_leading_neg_behind(ast, sets, *body, depth + 1, out),
+Part::Look { kind, body } => {
+if matches!(*kind, PcreLookKind::NegBehind) {
+let no_caps: [bool; 0] = [];
+if let Some(set_id) = pcre_unwrap_sym(ast, &no_caps, *body, depth + 1) {
+let m: ByteMask = set_to_mask(&sets[set_id as u64 as usize]);
+*out = ByteMask { lo: out.lo | m.lo, hi: out.hi | m.hi, wide: false };
+}
+}
+true
+},
+Part::Series(kids) => {
+for i in 0..kids.len() as u64 {
+if !pcre_leading_neg_behind(ast, sets, kids[i as usize], depth + 1, out) {
+return false;
+}
+}
+true
+},
+_ => false,
+}
+}
+
+pub(crate) fn pcre_lit_same_key(a: &PcreLitSpec, b: &PcreLitSpec) -> bool {
+a.twins == b.twins && literal_eq_masked(&a.bytes, a.fmask, &b.bytes, b.fmask)
+}
+
+pub(crate) fn pcre_alt_has(out: &Vec<PcreLitSpec>, lit: &PcreLitSpec) -> bool {
+for i in 0..out.len() as u64 {
+if pcre_lit_same_key(&out[i as usize], lit) {
+return true;
+}
+}
+false
+}
+
+/// Prefer forward multi-byte runs, already-collected selective literals, bounded offsets,
+/// and 4+ byte runs before falling back to byte-frequency score.
+pub(crate) fn pcre_alt_run_better(a: &PcreLitSpec, b: &PcreLitSpec, out: &Vec<PcreLitSpec>) -> bool {
+let af: bool = !a.from_behind && a.bytes.len() >= 2;
+let bf: bool = !b.from_behind && b.bytes.len() >= 2;
+if af != bf {
+return af;
+}
+let ab: bool = af && a.max_before < u64::MAX;
+let bb: bool = bf && b.max_before < u64::MAX;
+let ad: bool = ab && a.bytes.len() >= 4 && pcre_alt_has(out, a);
+let bd: bool = bb && b.bytes.len() >= 4 && pcre_alt_has(out, b);
+if ad != bd {
+return ad;
+}
+if ab != bb {
+return ab;
+}
+let al: bool = a.bytes.len() >= 4;
+let bl: bool = b.bytes.len() >= 4;
+if al != bl {
+return al;
+}
+a.score < b.score
+}
+
+pub(crate) fn pcre_alt_push_dedup(out: &mut Vec<PcreLitSpec>, lit: PcreLitSpec) -> bool {
+for i in 0..out.len() as u64 {
+if pcre_lit_same_key(&out[i as usize], &lit) {
+out[i as usize].from_behind = out[i as usize].from_behind || lit.from_behind;
+if lit.min_before < out[i as usize].min_before {
+out[i as usize].min_before = lit.min_before;
+}
+if lit.max_before > out[i as usize].max_before {
+out[i as usize].max_before = lit.max_before;
+}
+if lit.twin_extra > out[i as usize].twin_extra {
+out[i as usize].twin_extra = lit.twin_extra;
+}
+if out[i as usize].pre_ne && lit.pre_ne {
+let pm: ByteMask = mask_union(out[i as usize].pre, lit.pre);
+out[i as usize].pre_ne = !mask_is_any(pm);
+out[i as usize].pre = if out[i as usize].pre_ne {
+pm
+} else {
+MASK_ANY
+};
+} else {
+out[i as usize].pre_ne = false;
+out[i as usize].pre = MASK_ANY;
+}
+return true;
+}
+}
+if out.len() as u64 >= PCRE_MAX_ALT_LITS {
+return false;
+}
+out.push(lit);
+true
+}
+
+/// Extract deduplicated required alternation literals (up to `PCRE_MAX_ALT_LITS`) from a `Choice`
+/// or the best `Choice` child inside a `Series`, shifting offsets by preceding byte bounds.
+/// Capped at `PAT_DEPTH` so deeply nested alternations keep linear compile-time work.
+pub(crate) fn pcre_extract_alt_lits(ast: &PcreAst, sets: &Vec<Set>, node_id: u64, depth: u64) -> Option<Vec<PcreLitSpec>> {
+if depth > PAT_DEPTH {
 return None;
 }
 match &ast.nodes[node_id as usize] {
 Part::Capture { body, .. } | Part::Atomic(body) => pcre_extract_alt_lits(ast, sets, *body, depth + 1),
 Part::Series(kids) => {
-if kids.len() == 1 {
-pcre_extract_alt_lits(ast, sets, kids[0], depth + 1)
+let mut pre_min: u64 = 0;
+let mut pre_max: u64 = 0;
+let mut best: Option<Vec<PcreLitSpec>> = None;
+let mut best_worst: u64 = u64::MAX;
+let mut best_fwd: bool = false;
+let mut best_len2: bool = false;
+for i in 0..kids.len() as u64 {
+let k: u64 = kids[i as usize];
+if let Some(mut cand) = pcre_extract_alt_lits(ast, sets, k, depth + 1) {
+let mut worst: u64 = 0;
+let mut fwd: bool = true;
+let mut len2: bool = true;
+for j in 0..cand.len() as u64 {
+if cand[j as usize].from_behind {
+fwd = false;
 } else {
-None
+cand[j as usize].min_before = pat_saturating_add(pre_min, cand[j as usize].min_before);
+cand[j as usize].max_before = pat_saturating_add(pre_max, cand[j as usize].max_before);
 }
+if cand[j as usize].bytes.len() < 2 {
+len2 = false;
+}
+if cand[j as usize].score > worst {
+worst = cand[j as usize].score;
+}
+}
+let take: bool = matches!(best, None) || (fwd && !best_fwd) || (fwd == best_fwd && len2 && !best_len2) || (fwd == best_fwd && len2 == best_len2 && worst < best_worst);
+if take {
+best_worst = worst;
+best_fwd = fwd;
+best_len2 = len2;
+best = Some(cand);
+}
+}
+let b: ByteBounds = pf_bounds(&ast.nodes, sets, k, depth + 1);
+if !b.dead {
+pre_min = pat_saturating_add(pre_min, b.min);
+pre_max = pat_saturating_add(pre_max, b.max);
+}
+}
+best
 },
 Part::Choice(kids) => {
 if kids.len() < 2 || kids.len() as u64 > PCRE_MAX_ALT_LITS {
@@ -663,16 +870,45 @@ for i in 0..kids.len() as u64 {
 let mut acc: ReqAcc = req_acc_new(EDGE_EMPTY);
 pcre_collect_reqs(ast, sets, kids[i as usize], depth + 1, &mut acc);
 req_acc_flush(&mut acc);
-if acc.runs.is_empty() {
-return None;
-}
 let mut best_i: u64 = 0;
+let have_run: bool = !acc.runs.is_empty();
+if have_run {
 for j in 1..acc.runs.len() as u64 {
-if acc.runs[j as usize].score < acc.runs[best_i as usize].score {
+if pcre_alt_run_better(&acc.runs[j as usize], &acc.runs[best_i as usize], &out) {
 best_i = j;
 }
 }
-out.push(pcre_lit_clone(&acc.runs[best_i as usize]));
+}
+let weak_run: bool = !have_run || acc.runs[best_i as usize].bytes.len() < 2 || acc.runs[best_i as usize].from_behind;
+let mut used_sub: bool = false;
+if weak_run {
+if let Some(sub) = pcre_extract_alt_lits(ast, sets, kids[i as usize], depth + 1) {
+let mut sub_ok: bool = true;
+let mut added: u64 = 0;
+for j in 0..sub.len() as u64 {
+if have_run && (sub[j as usize].from_behind || sub[j as usize].bytes.len() < 2) {
+sub_ok = false;
+}
+if !pcre_alt_has(&out, &sub[j as usize]) {
+added += 1;
+}
+}
+if sub_ok && out.len() as u64 + added <= PCRE_MAX_ALT_LITS {
+for j in 0..sub.len() as u64 {
+let _ = pcre_alt_push_dedup(&mut out, pcre_lit_clone(&sub[j as usize]));
+}
+used_sub = true;
+}
+}
+}
+if !used_sub {
+if !have_run {
+return None;
+}
+if !pcre_alt_push_dedup(&mut out, pcre_lit_clone(&acc.runs[best_i as usize])) {
+return None;
+}
+}
 }
 Some(out)
 },
@@ -703,7 +939,9 @@ literal_append_masked(&mut comb_b, &mut comb_f, &pref_b, pref_f);
 comb_shift = beh_b.len() as u64;
 // Also add the combined literal as a candidate required literal!
 if (acc.runs.len() as u64) < PCRE_MAX_RUNS {
-acc.runs.push(pcre_lit_finish(rt::clone_vec(&comb_b), comb_f));
+let mut clit: PcreLitSpec = pcre_lit_finish(rt::clone_vec(&comb_b), comb_f);
+clit.from_behind = true;
+acc.runs.push(clit);
 }
 }
 // 3. Pick best (rarest) `req1` and distinct second-best `req2` from `acc.runs`.
@@ -724,7 +962,7 @@ if i == b1 {
 continue;
 }
 // Skip duplicate identical byte slices so req2 actually adds filtering power.
-if literal_eq_masked(&acc.runs[b1 as usize].bytes, acc.runs[b1 as usize].fmask, &acc.runs[i as usize].bytes, acc.runs[i as usize].fmask) {
+if pcre_lit_same_key(&acc.runs[b1 as usize], &acc.runs[i as usize]) {
 continue;
 }
 let better: bool = match best2 {
@@ -768,7 +1006,7 @@ let has_beh: bool = !beh_b.is_empty();
 let mut at_line_start = false;
 if anchored && !has_beh {
 if let Some(b1) = best1 {
-at_line_start = literal_eq_masked(&pref_b, pref_f, &acc.runs[b1 as usize].bytes, acc.runs[b1 as usize].fmask);
+at_line_start = matches!(acc.runs[b1 as usize].twins, AcFoldTwins::AsciiOnly) && literal_eq_masked(&pref_b, pref_f, &acc.runs[b1 as usize].bytes, acc.runs[b1 as usize].fmask);
 }
 }
 let mut start_scan: PcreStartScan = PcreStartScan::None;
@@ -789,8 +1027,48 @@ start_scan = PcreStartScan::WordStart(ws_id);
 }
 }
 }
-// 7. Choose whole-buffer candidate prefilter `PcreBufPf` (for `bgrep -P`).
+// 7. Choose whole-buffer candidate prefilter `PcreBufPf` (for `bgrep -P` and inner-gate search).
 let mut buf_pf: PcreBufPf = PcreBufPf::None;
+let b1_score: u64 = match best1 {
+Some(b1) => acc.runs[b1 as usize].score,
+None => u64::MAX,
+};
+let want_alt: bool = match best1 {
+Some(b1) => acc.runs[b1 as usize].bytes.len() <= 2,
+None => true,
+};
+if want_alt {
+if let Some(alits) = pcre_extract_alt_lits(ast, sets, root, 0) {
+if alits.len() == 1 {
+if matches!(best1, None) || alits[0].score < b1_score || (!alits[0].from_behind && alits[0].bytes.len() >= 4) {
+buf_pf = PcreBufPf::Lit1 { req: pcre_lit_clone(&alits[0]), at_line_start: false };
+}
+} else {
+let mut any_nl: bool = false;
+let mut any_cr: bool = false;
+let mut all_len3: bool = true;
+let mut worst: u64 = 0;
+for i in 0..alits.len() as u64 {
+if alits[i as usize].has_nl {
+any_nl = true;
+}
+if alits[i as usize].has_cr {
+any_cr = true;
+}
+if alits[i as usize].bytes.len() < 3 {
+all_len3 = false;
+}
+if alits[i as usize].score > worst {
+worst = alits[i as usize].score;
+}
+}
+if matches!(best1, None) || (all_len3 && worst < b1_score) {
+buf_pf = PcreBufPf::AltLits { lits: alits, any_nl, any_cr };
+}
+}
+}
+}
+if matches!(buf_pf, PcreBufPf::None) {
 if let Some(b1) = best1 {
 let req1: PcreLitSpec = pcre_lit_clone(&acc.runs[b1 as usize]);
 if let Some(b2) = best2 {
@@ -799,20 +1077,11 @@ buf_pf = PcreBufPf::Lit2 { req1, req2, at_line_start };
 } else {
 buf_pf = PcreBufPf::Lit1 { req: req1, at_line_start };
 }
-} else if let Some(alits) = pcre_extract_alt_lits(ast, sets, root, 0) {
-let mut any_nl: bool = false;
-let mut any_cr: bool = false;
-for i in 0..alits.len() as u64 {
-if alits[i as usize].has_nl {
-any_nl = true;
-}
-if alits[i as usize].has_cr {
-any_cr = true;
-}
-}
-buf_pf = PcreBufPf::AltLits { lits: alits, any_nl, any_cr };
 } else if !matches!(start_skip, SkipKind::None) {
 buf_pf = PcreBufPf::StartSkip(start_skip);
 }
-PcrePlan { start_scan, start_mask, pos_masks, min_match_bytes, min_behind_bytes, min_line_bytes, buf_pf, anchor: pcre_run_anchor_none() }
+}
+let mut prev_forbid: ByteMask = MASK_EMPTY;
+let _ = pcre_leading_neg_behind(ast, sets, root, 0, &mut prev_forbid);
+PcrePlan { start_scan, start_mask, pos_masks, min_match_bytes, min_behind_bytes, min_line_bytes, buf_pf, anchor: pcre_run_anchor_none(), prev_forbid }
 }

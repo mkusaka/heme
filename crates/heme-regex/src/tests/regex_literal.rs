@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -11,9 +13,13 @@ use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_offset_sink::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_pcre_regex::*;
 use crate::tests_v017_issue250::*;
 #[allow(unused_imports)]
 use crate::tests_v018_regex_fix::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 #[test]
 fn exact_regex_literals_preserve_scalar_boundaries_and_byte_widths() {

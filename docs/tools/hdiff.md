@@ -78,7 +78,8 @@ None.
 | `pkg/diff/ffi_tests.blood` | 48 | `tests/ffi.rs` | 43 |
 | `pkg/diff/merge3_tests.blood` | 32 | `tests/merge3.rs` | 32 |
 | `pkg/diff/patch_tests.blood` | 11 | `tests/patch.rs` | 11 |
-| Total | 163 | | 158 |
+| `pkg/diff/merge3_slide_tests.blood` | 9 | `tests/merge3_slide.rs` | 9 |
+| Total | 172 | | 167 |
 
 Left out, because they call the functions for C:
 

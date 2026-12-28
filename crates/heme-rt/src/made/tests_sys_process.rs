@@ -2994,6 +2994,27 @@ fn append_captured_and_run_bytes_keep_exact_prefix_bytes_inside_limit_when_limit
 // std/sys/process_tests.blood
 #[test]
 #[cfg(test)]
+fn run_bytes_records_elapsed_ms_when_output_exceeds_capture_limit() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::sys::SystemProcess::provide();
+
+        let scripts = [
+            "sleep 0.1; head -c 300 /dev/zero",
+            "sleep 0.1; head -c 300 /dev/zero >&2",
+        ];
+        for &script in scripts.iter() {
+            let res = rt::sys::run_bytes(&rt::sh(script), 100)?;
+            assert!(res.truncated);
+            assert!((res.stdout.len() == 100 || res.stderr.len() == 100));
+            assert!(res.elapsed_ms >= 50);
+        }
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
 fn raw_shell_command_for_builds_posix_windows_raw_commands_forwards_raw_win_args_and_rejects_nul_and_bad_windows_utf_8()
  {
     rt::testing::check(|| {
@@ -4673,9 +4694,7 @@ fn stream_file_append_mode_creates_preserves_shares_stdout_and_stderr_and_raw_la
             ),
             WinConsoleMode::DetachedNoWindow
         ));
-        assert!(
-            rt::win_open_output_mode(false) == (rt::WINP_GENERIC_WRITE, rt::WINP_CREATE_ALWAYS)
-        );
+        assert!(rt::win_open_output_mode(false) == (rt::WINP_GENERIC_WRITE, rt::WINP_OPEN_ALWAYS));
         assert!(
             rt::win_open_output_mode(true)
                 == (
@@ -6176,5 +6195,204 @@ fn process_run_with_timeout_ns_wakes_promptly_on_fast_exit_zero_timeout_and_expi
             }
             end_5__
         }
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn batch_limit_for_clamps_width_to_rlimit_nofile_without_overflow() {
+    rt::testing::check(|| {
+        let r = rt::BATCH_FD_RESERVE;
+        let cases: [(u64, u64, u64); 11] = [
+            (0, 0, 1),
+            (0, 1024, 1),
+            (1, 1024, 1),
+            (16, 0, 1),
+            (16, r, 1),
+            (16, r + 1, 1),
+            (16, r + 2, 1),
+            (16, r + 6, 3),
+            (2, r + 6, 2),
+            (u64::MAX, r + 6, 3),
+            (u64::MAX, u64::MAX, (u64::MAX - r) / 2),
+        ];
+        for &(width, nofile, want) in cases.iter() {
+            assert_eq!(rt::batch_limit_for(width, nofile), want);
+        }
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn batch_defers_emfile_and_enfile_while_a_child_is_active() {
+    rt::testing::check(|| {
+        let fds_before = rt::io_test_fd_count()?;
+        {
+            let _layer_3 = rt::sys::SystemProcess::provide();
+
+            for &code in [libc::EMFILE, libc::ENFILE].iter() {
+                let mut tries: u64 = 0;
+                let outs = rt::sys::run_prepared_batch(
+                    &vec![rt::sh("printf ok0"), rt::sh("printf ok1")],
+                    2,
+                    |cmd, mask| {
+                        if cmd.args[1] == "printf ok1" {
+                            tries += 1;
+                            if tries == 1 {
+                                return Err(rt::sys::io_of(code, "defer"));
+                            }
+                        }
+                        rt::launch_masked(cmd, mask)
+                    },
+                )?;
+                assert_eq!(tries, 2);
+                for i in 0u64..2 {
+                    assert!(matches!(outs[i as usize].spawn, None));
+                    assert!(matches!(outs[i as usize].status, Exit::Code(0)));
+                    assert_eq!(
+                        &*rt::text::from_utf8_lossy(&outs[i as usize].stdout),
+                        &*rt::text(&[&"ok", &i])
+                    );
+                }
+            }
+            // With no active child, EMFILE fails slot 0 immediately without hanging.
+            // With no active child, EMFILE fails slot 0 immediately without hanging.
+            let solo = rt::sys::run_prepared_batch(&vec![rt::sh("true")], 2, |_c, _m| {
+                Err(rt::sys::io_of(libc::EMFILE, "solo"))
+            })?;
+            assert!(matches!(solo[0].status, Exit::Unknown));
+            assert!(solo[0].spawn == Some(rt::sys::io_of(libc::EMFILE, "solo")));
+            // Non-exhaustion errors while a child is active fail immediately without retry.
+            // Non-exhaustion errors while a child is active fail immediately without retry.
+            let mut missing_tries: u64 = 0;
+            let mixed = rt::sys::run_prepared_batch(
+                &vec![rt::sh("printf ok"), rt::sys::command("nope")],
+                2,
+                |cmd, mask| {
+                    if cmd.program == "nope" {
+                        missing_tries += 1;
+                        return Err(rt::sys::io_of(libc::ENOENT, "nope"));
+                    }
+                    rt::launch_masked(cmd, mask)
+                },
+            )?;
+            assert_eq!(missing_tries, 1);
+            assert!(matches!(mixed[0].status, Exit::Code(0)));
+            assert!(mixed[1].spawn == Some(rt::sys::io_of(libc::ENOENT, "nope")));
+        }
+        // Partial pipe reads keep fd_wait set until a stream closes or a child is reaped.
+        // Partial pipe reads keep fd_wait set until a stream closes or a child is reaped.
+        {
+            let _layer_6 = rt::sys::poll::Live::provide();
+
+            let mut gate = PipeEnds {
+                read: PipeEnd::Closed,
+                write: PipeEnd::Closed,
+            };
+            let mut active: Vec<BatchSlot> = Vec::new();
+            let mut poller = rt::sys::poll::open()?;
+            let end_4__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_4: {
+                rt::Flow::Value({
+                    match rt::pipe_into(&mut gate, "gate") {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_4 rt::Flow::Return(Err(e.into())),
+                    };
+                    let cmds: Vec<Command> = vec![rt::sh("printf a; read _x"), rt::sh("printf b")];
+                    active.push(BatchSlot {
+                        index: 0,
+                        child: rt::fresh_test_child(),
+                        out: Vec::new(),
+                        err: Vec::new(),
+                    });
+                    match rt::spawn_child(
+                        &mut active[0].child,
+                        &cmds[0],
+                        SpawnStdin::Pipe(rt::raw_of(gate.read)),
+                        SpawnGroup::OwnGroup,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_4 rt::Flow::Return(Err(e.into())),
+                    };
+                    rt::close_read(&mut gate);
+                    let _ = match rt::register_child(&mut poller, 0, active[0].child) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_4 rt::Flow::Return(Err(e.into())),
+                    };
+                    let mut events: Vec<PollEvent> = Vec::new();
+                    let mut results = vec![rt::blank_bytes_output(None); 2];
+                    let (mut next, mut tries): (u64, u64) = (1, 0);
+                    let (mut fd_wait, mut idle_us, mut released) =
+                        (false, rt::BATCH_NAP_MIN_US, false);
+                    for _ in 0u64..200 {
+                        let mut fin: Vec<u64> = Vec::new();
+                        let step = rt::batch_step(
+                            &cmds,
+                            2,
+                            |_c, _m| {
+                                tries += 1;
+                                Err(rt::sys::io_of(libc::EMFILE, "c1"))
+                            },
+                            SigSet { words: [0u64; 16] },
+                            false,
+                            &mut fd_wait,
+                            &mut next,
+                            &mut idle_us,
+                            &mut active,
+                            &mut poller,
+                            &mut events,
+                            &mut results,
+                            &mut fin,
+                        );
+                        assert!(matches!(step, StepResult::Continue));
+                        if !released {
+                            assert_eq!(fin.len() as u64, 0);
+                            assert!(fd_wait);
+                            if !active[0].out.is_empty() {
+                                rt::close_write(&mut gate);
+                                released = true;
+                            }
+                        } else if !fd_wait {
+                            break;
+                        }
+                    }
+                    assert!(released);
+                    assert!(!fd_wait);
+                    assert_eq!(tries, 1);
+                    assert_eq!(next, 1);
+                })
+            };
+            {
+                rt::close_read(&mut gate);
+                rt::close_write(&mut gate);
+                rt::abandon_window(&mut active);
+                let _ = rt::sys::poll::close(&mut poller);
+            }
+            match end_4__ {
+                rt::Flow::Value(()) => {}
+                rt::Flow::Return(v) => return v,
+            }
+        }
+        assert_eq!(rt::io_test_fd_count()?, fds_before);
+        Ok(())
+    });
+}
+
+// std/sys/process_tests.blood
+#[test]
+#[cfg(test)]
+fn run_bytes_batch_finishes_all_commands_under_tight_rlimit_nofile() {
+    rt::testing::check(|| {
+        let pid = rt::raw::sys::tree_probe_sys::fork();
+        assert!(pid >= 0);
+        if pid == 0 {
+            rt::raw::sys::proc_sys::_exit(rt::batch_nofile_child());
+        }
+        let (reaped, raw_status) = rt::wait_proc_child(pid)?;
+        assert_eq!(reaped, pid);
+        assert_eq!(raw_status, 0);
+        Ok(())
     });
 }

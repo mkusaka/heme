@@ -2315,7 +2315,13 @@ fn empty_database_ignores_stale_journal_and_discards_stale_wal() -> TestResult {
             assert_eq!(wr_int(wsrw, "SELECT a FROM fresh")?, 9);
         }
         // Unlink-denied directory: stale WAL fails Io; stale journal opens empty and fails Io on write.
-        for &kind in [IoKind::Denied, IoKind::Other(libc::EROFS)].iter() {
+        for &kind in [
+            IoKind::Denied,
+            IoKind::NotPermitted,
+            IoKind::Other(libc::EROFS),
+        ]
+        .iter()
+        {
             lp_seed("/dw.db", b"")?;
             lp_seed("/dw.db-wal", &wal)?;
             lp_seed("/dj.db", b"")?;

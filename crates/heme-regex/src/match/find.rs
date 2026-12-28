@@ -20,11 +20,67 @@ pub(crate) fn prelocate_captures(m: &Matcher, d: &[u8]) -> bool {
 if matches!(m.wide, Some(_)) {
 return true;
 }
-matches!(m.prog.run, None) && !m.use_pike && (m.has_flat_dfa() || matches!(m.teddy, Some(_))) && !needs_unicode_pike(m, d)
+if matches!(m.prog.run, Some(_)) {
+return false;
+}
+let ready: bool = if m.use_pike {
+has_match_dfa(m)
+} else {
+m.has_flat_dfa() || matches!(m.teddy, Some(_))
+};
+ready && !needs_unicode_pike(m, d)
+}
+
+#[inline]
+pub(crate) fn lazy_skip_anc_dfa(m: &Matcher, len: u64) -> bool {
+m.anchored && m.prog.accel_kind != 0 && len > 512
+}
+
+/// Prelocate a lazy matcher's captures with a first-accept DFA scan (never `str_fwd_longest`,
+/// which would scan greedily past a lazy match end).
+pub(crate) fn lazy_capture_one(m: &Matcher, hay: &str, start: u64, w: &mut PikeWork) -> Option<Captures> {
+if m.anchored {
+if start > 0 {
+return None;
+}
+if hay.len() <= 512 {
+if let Some(cap) = pike_try_captures_onepass_at(&m.prog, &m.alphabet, hay.as_bytes(), 0) {
+return Some(cap);
+}
+}
+if !lazy_skip_anc_dfa(m, hay.len() as u64) && !match_run_anchored(m, hay.as_bytes()) {
+return None;
+}
+return pike_captures_bytes(&m.prog, &m.alphabet, w, hay.as_bytes(), 0);
+}
+let s0: u64 = if m.prog.byte_mode {
+start
+} else {
+align_utf8_ceil(hay.as_bytes(), start)
+};
+if hay.len() as u64 - s0 < m.prog.min_bytes {
+return None;
+}
+match str_un_window(m, hay.as_bytes(), s0) {
+FwdStep::NoMatch => None,
+FwdStep::Overflow => pike_captures_bytes(&m.prog, &m.alphabet, w, hay.as_bytes(), s0),
+FwdStep::Match(win_lo) => {
+if m.prog.captures < CAP_INLINE_SLOTS / 2 {
+if let Some(cap) = pike_try_captures_onepass_at(&m.prog, &m.alphabet, hay.as_bytes(), win_lo) {
+return Some(cap);
+}
+}
+pike_captures_bytes(&m.prog, &m.alphabet, w, hay.as_bytes(), win_lo)
+},
+}
 }
 
 #[inline(always)]
 pub(crate) fn prelocate_capture_one(m: &Matcher, hay: &str, start: u64, direct_win: bool, w: &mut PikeWork) -> Option<Captures> {
+if m.use_pike && has_match_dfa(m) {
+return lazy_capture_one(m, hay, start, w);
+}
+let mut from: u64 = start;
 if direct_win && m.prog.captures < CAP_INLINE_SLOTS / 2 {
 let s0: u64 = if m.prog.byte_mode {
 start
@@ -41,10 +97,28 @@ FwdStep::Match(win_lo) => {
 if let Some(cap) = pike_try_captures_onepass_at(&m.prog, &m.alphabet, hay.as_bytes(), win_lo) {
 return Some(cap);
 }
+from = win_lo;
 },
 }
 }
-match search_at(m, hay.as_bytes(), start, false) {
+if !m.anchored && matches!(m.prog.run, None) && let Some(ac) = &m.wide && !matches!(ac.fold_twins, AcFoldTwins::AsciiOnly) {
+if from > hay.len() as u64 {
+return None;
+}
+let s0 = if m.prog.byte_mode {
+from
+} else {
+align_utf8_ceil(hay.as_bytes(), from)
+};
+if hay.len() as u64 - s0 < m.prog.min_bytes {
+return None;
+}
+return match ac_find_pike_scratch(ac, m, hay.as_bytes(), s0, w) {
+Some(sp) => pike_captures_exact_at(&m.prog, &m.alphabet, w, hay.as_bytes(), sp.lo),
+None => None,
+};
+}
+match search_at(m, hay.as_bytes(), from, false) {
 Some(sp) => pike_captures_exact_at(&m.prog, &m.alphabet, w, hay.as_bytes(), sp.lo),
 None => None,
 }
@@ -72,7 +146,7 @@ let direct_win: bool = !self.anchored && !self.use_pike && matches!(self.teddy, 
 let mut w: PikeWork = pike_work_empty();
 return prelocate_capture_one(self, hay, start, direct_win, &mut w);
 }
-let mut w: PikeWork = pike_work_for(&self.prog);
+let mut w: PikeWork = pike_work_empty();
 pike_captures_bytes(&self.prog, &self.alphabet, &mut w, hay.as_bytes(), start)
 }
 }
@@ -111,7 +185,7 @@ break;
 }
 return out;
 }
-let mut w: PikeWork = pike_work_for(&self.prog);
+let mut w: PikeWork = pike_work_empty();
 let mut at: u64 = 0;
 let mut last_end: Option<u64> = None;
 while at <= hay.len() as u64 {
@@ -195,7 +269,7 @@ return false;
 if let Some(run) = &m.prog.run {
 return matches!(run_find(run, &m.alphabet, d, 0, RunQuery::Whole), Some(_));
 }
-if m.use_pike {
+if m.use_pike && (m.fwd.trans.is_empty() || needs_unicode_pike(m, d)) {
 return matches_bytes_pike(m, d);
 }
 if m.teddy_full {
@@ -301,8 +375,9 @@ pub hi: u64,
 }
 
 /// Reusable search scratch for `Matcher` paths that invoke the PikeVM (lazy, multiline,
-/// mixed-anchor, runtime-fallback matchers, and Unicode `\B` on non-ASCII bytes). Flat-DFA,
-/// counted-run, Teddy, and Aho-Corasick matchers allocate nothing internally and can call
+/// mixed-anchor, runtime-fallback matchers, Unicode `\B` on non-ASCII bytes, and twin-bearing
+/// `(?i)` wide matchers when U+017F or U+212A is present). Flat-DFA, counted-run, Teddy, and
+/// twin-free Aho-Corasick searches allocate nothing internally and can call
 /// [[Matcher.find_all_bytes_into]] directly.
 #[derive(Clone, Debug)]
 pub struct Scratch {
@@ -324,8 +399,35 @@ pub(crate) fn regex_scratch_find(m: &Matcher, hay: &[u8], from: u64, sc: &mut Sc
 pike_search_with(m, hay, from, &mut sc.pike)
 }
 
+pub(crate) fn find_all_pike_into(m: &Matcher, d: &[u8], byte_step: bool, w: &mut PikeWork, out: &mut Vec<Span>) {
+if !m.use_pike || !has_match_dfa(m) || needs_unicode_pike(m, d) {
+pike_find_all_first_into(&m.prog, &m.alphabet, w, d, byte_step, out);
+return;
+}
+let bs: bool = byte_step || m.prog.byte_mode;
+let mut at: u64 = 0;
+let mut last_end: Option<u64> = None;
+while at <= d.len() as u64 {
+if m.anchored && at > 0 {
+break;
+}
+match lazy_pike_find(m, d, at, bs, w) {
+Some(sp) => {
+if sp.lo == sp.hi && last_end == Some(sp.hi) {
+at = pike_step_empty_mode(d, sp.lo, bs);
+} else {
+out.push(sp);
+last_end = Some(sp.hi);
+at = pike_advance_mode(d, sp, bs);
+}
+},
+None => break,
+}
+}
+}
+
 pub(crate) fn regex_scratch_find_all(m: &Matcher, hay: &[u8], sc: &mut Scratch, out: &mut Vec<Span>) {
-pike_find_all_first_into(&m.prog, &m.alphabet, &mut sc.pike, hay, false, out);
+find_all_pike_into(m, hay, false, &mut sc.pike, out);
 }
 
 impl Scratch {
@@ -404,7 +506,7 @@ td.is_match(hay)
 matches!(td.find_at(hay, start), Some(_))
 };
 }
-if !self.anchored && !self.use_pike {
+if !self.anchored && (!self.use_pike || has_match_dfa(self)) {
 if !self.un.trans.is_empty() {
 return matches!(match_un_teddy(self, td, hay, start, true), FwdStep::Match(_));
 }
@@ -426,11 +528,15 @@ return lead_fold_next(hay, start, self.prog.lead_lit.as_bytes(), o1, c1, m1, o2,
 },
 _ => {},
 }
-if self.anchored && !self.fwd.trans.is_empty() {
+if self.anchored && !self.fwd.trans.is_empty() && !(self.use_pike && lazy_skip_anc_dfa(self, hay.len() as u64)) {
 return match_run_anchored(self, hay);
 }
 if !self.anchored && !self.un.trans.is_empty() {
 return match_run_unanchored(self, hay, start);
+}
+if self.use_pike && (self.anchored || matches!(self.wide, None)) {
+let mut w: PikeWork = pike_work_empty();
+return pike_is_match_bytes(&self.prog, &self.alphabet, &mut w, hay, start);
 }
 matches!(search_at(self, hay, start, false), Some(_))
 }
@@ -438,10 +544,28 @@ matches!(search_at(self, hay, start, false), Some(_))
 
 impl Matcher {
 /// Like [[Matcher.is_match_bytes_at]], reusing `scratch` and stopping at the first match
-/// without recording capture slots (including on leftmost-longest PikeVM matchers).
+/// without recording capture groups (including on leftmost-longest PikeVM matchers). Twin-bearing
+/// wide matchers still record the two whole-match slots inside each bounded fold-twin window.
 pub fn is_match_bytes_at_scratch(&self, hay: &[u8], from: u64, scratch: &mut Scratch) -> bool {
-if needs_unicode_pike(self, hay) || (self.use_pike && matches!(self.prog.run, None) && (self.anchored || matches!(self.wide, None))) {
+if needs_unicode_pike(self, hay) || (self.use_pike && (!has_match_dfa(self) || lazy_skip_anc_dfa(self, hay.len() as u64)) && matches!(self.prog.run, None) && (self.anchored || matches!(self.wide, None))) {
 return regex_scratch_is_match(self, hay, from, scratch);
+}
+if !self.anchored && matches!(self.prog.run, None) && let Some(ac) = &self.wide && !matches!(ac.fold_twins, AcFoldTwins::AsciiOnly) {
+if from > hay.len() as u64 {
+return false;
+}
+let start = if self.prog.byte_mode {
+from
+} else {
+align_utf8_ceil(hay, from)
+};
+if hay.len() as u64 - start < self.prog.min_bytes {
+return false;
+}
+return match ac_find_pike_scratch(ac, self, hay, start, &mut scratch.pike) {
+Some(_) => true,
+None => false,
+};
 }
 self.is_match_bytes_at(hay, from)
 }
@@ -475,6 +599,20 @@ return regex_scratch_find(self, hay, from, scratch);
 if self.use_pike && matches!(self.prog.run, None) && (self.anchored || matches!(self.wide, None)) {
 return regex_scratch_find(self, hay, from, scratch);
 }
+if !self.anchored && matches!(self.prog.run, None) && let Some(ac) = &self.wide && !matches!(ac.fold_twins, AcFoldTwins::AsciiOnly) {
+if from > hay.len() as u64 {
+return None;
+}
+let start = if self.prog.byte_mode {
+from
+} else {
+align_utf8_ceil(hay, from)
+};
+if hay.len() as u64 - start < self.prog.min_bytes {
+return None;
+}
+return ac_find_pike_scratch(ac, self, hay, start, &mut scratch.pike);
+}
 search_at(self, hay, from, false)
 }
 }
@@ -495,7 +633,7 @@ return false;
 if m.anchored && at > 0 {
 return false;
 }
-if !m.use_pike && !m.has_uni_nwb && m.fwd.accepts.len() > 1 {
+if (!m.use_pike || !m.fwd.trans.is_empty()) && !m.has_uni_nwb && m.fwd.accepts.len() > 1 {
 let init: u64 = if m.word_start != 1 && match_prev_word_bytes(m, d, at) {
 m.word_start
 } else {
@@ -511,7 +649,8 @@ impl Matcher {
 /// Appends every non-overlapping match of `m` inside raw bytes `hay` to `out`, in the same order
 /// and with the same empty-match rules as [[find_all_bytes]]. Call `out.clear()` beforehand to
 /// reuse `out`'s backing buffer across lines or chunks; flat-DFA, counted-run, Teddy, and
-/// Aho-Corasick matchers allocate nothing once `out` has capacity.
+/// Aho-Corasick matchers allocate nothing once `out` has capacity, except twin-bearing `(?i)`
+/// wide matchers, which allocate `PikeWork` when U+017F or U+212A is present in `hay`.
 pub fn find_all_bytes_into(&self, hay: &[u8], out: &mut Vec<Span>) {
 find_all_mode_into(self, hay, false, out);
 }
@@ -522,7 +661,11 @@ impl Matcher {
 /// (lazy, multiline, mixed-anchor, runtime fallback, or Unicode `\B` on non-ASCII bytes).
 pub fn find_all_bytes_into_scratch(&self, hay: &[u8], scratch: &mut Scratch, out: &mut Vec<Span>) {
 if !self.anchored && let Some(ac) = &self.wide {
+if ac_first_fold_twin(ac, hay, 0, hay.len() as u64) == hay.len() as u64 {
 find_all_wide_into(self, ac, hay, false, out);
+} else {
+find_all_wide_twins_into(self, ac, hay, false, &mut scratch.pike, out);
+}
 return;
 }
 if self.use_pike || needs_unicode_pike(self, hay) {
@@ -572,16 +715,41 @@ None => break,
 }
 }
 
+/// Twin-bearing wide `find_all`: scan bounded twin windows with PikeVM, AC between them.
+pub(crate) fn find_all_wide_twins_into(m: &Matcher, ac: &AhoCorasick, d: &[u8], byte_step: bool, w: &mut PikeWork, out: &mut Vec<Span>) {
+let mut at: u64 = 0;
+while at < d.len() as u64 {
+match ac_find_pike_scratch(ac, m, d, at, w) {
+Some(sp) => {
+out.push(sp);
+at = if sp.hi > at {
+sp.hi
+} else if byte_step {
+at + 1
+} else {
+align_utf8_ceil(d, at + 1)
+};
+},
+None => break,
+}
+}
+}
+
 /// `find_all` into `out` for both haystack kinds: `byte_step` true addresses `d` in bytes, false in scalars.
 pub(crate) fn find_all_mode_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mut Vec<Span>) {
 if !m.anchored && let Some(ac) = &m.wide {
+if ac_first_fold_twin(ac, d, 0, d.len() as u64) == d.len() as u64 {
 find_all_wide_into(m, ac, d, byte_step, out);
+} else {
+let mut w: PikeWork = pike_work_empty();
+find_all_wide_twins_into(m, ac, d, byte_step, &mut w, out);
+}
 return;
 }
 if m.use_pike || needs_unicode_pike(m, d) {
 if d.len() as u64 >= m.prog.min_bytes {
-let mut w: PikeWork = pike_work_for(&m.prog);
-pike_find_all_first_into(&m.prog, &m.alphabet, &mut w, d, byte_step, out);
+let mut w: PikeWork = pike_work_empty();
+find_all_pike_into(m, d, byte_step, &mut w, out);
 }
 return;
 }

@@ -1,8 +1,7 @@
 //! How a program starts.
 //!
-//! Rust's runtime opens `/dev/null` in place of a standard stream that is closed, so losing all
-//! output would look like a success, and it ignores `SIGPIPE`. Blood does neither. A program
-//! therefore starts at the C entry point:
+//! Rust's runtime ignores `SIGPIPE`, and Blood does not. A program therefore starts at the C entry
+//! point:
 //!
 //! ```ignore
 //! heme_rt::main!(run); // fn run() -> u8
@@ -86,46 +85,72 @@ macro_rules! main {
     };
 }
 
-/// Opens something that can be neither read, written, nor opened anew by the name of its number.
-///
-/// A directory alone is not enough: on Linux `/dev/fd/2` leads to it, and a program that searches directories would search it.
-fn nothing() -> libc::c_int {
-    // On Linux a symbolic link itself. `/dev/fd` needs `/proc` as well, so without it there is no name either.
-    #[cfg(target_os = "linux")]
-    let (path, how) = (c"/proc/self", libc::O_PATH | libc::O_NOFOLLOW);
-    // On macOS a directory that is only for looking up names in it: `/dev/fd/2` asks for the rights that were asked for here.
-    #[cfg(target_os = "macos")]
-    let (path, how) = (c"/", libc::O_SEARCH);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let (path, how) = (c"/", libc::O_RDONLY | libc::O_DIRECTORY);
-    // SAFETY: the calls take integers and constant C strings.
-    unsafe {
-        let got = libc::open(path.as_ptr(), how);
-        if got == -1 {
-            return libc::open(c"/".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY);
+/// Occupies every closed standard stream with `/dev/null`, so that no file that is opened later takes its number:
+/// `__blood_reserve_stdio_fds`, which the compiler of Blood puts in front of a program. The input is only readable then, and
+/// the outputs only writable. Without `/dev/null` it is the end for reading of a pipe that nobody writes to.
+fn reserve_standard_streams() {
+    let interrupted = || std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR);
+    for fd in 0..3 {
+        let open = loop {
+            // SAFETY: the call only takes integers.
+            if unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1 {
+                break true;
+            }
+            if !interrupted() {
+                break false;
+            }
+        };
+        if open {
+            continue;
         }
-        got
+        let how = if fd == 0 {
+            libc::O_RDONLY
+        } else {
+            libc::O_WRONLY
+        };
+        let mut got = loop {
+            // SAFETY: a constant C string.
+            let got = unsafe { libc::open(c"/dev/null".as_ptr(), how) };
+            if got >= 0 || !interrupted() {
+                break got;
+            }
+        };
+        if got < 0 {
+            got = end_of_a_pipe(fd);
+        }
+        // Every lower number is taken, so what is opened gets this one. If it does not, `fcntl` is forbidden.
+        // SAFETY: `got` is ours and nobody else has it.
+        if got != fd && unsafe { libc::close(got) } != 0 {
+            std::process::abort();
+        }
     }
 }
 
-/// Occupies a closed standard output and standard error with [`nothing`], so that no file that is opened later can take the
-/// number and receive the output. A closed standard input stays closed: a file that takes its number is only read from where
-/// the program asks for it.
-fn guard_standard_streams() {
-    for fd in [1, 2] {
-        // SAFETY: the call only takes integers.
-        if unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1 {
-            continue;
+/// The end for reading of a pipe without a writer, under the number `fd`.
+#[cold]
+fn end_of_a_pipe(fd: c_int) -> c_int {
+    let mut ends = [0; 2];
+    // SAFETY: the calls take integers and an array of two, and both ends are ours.
+    unsafe {
+        if libc::pipe(ends.as_mut_ptr()) != 0 {
+            std::process::abort();
         }
-        // With a closed standard input the lowest free number is 0 and not `fd`.
-        let got = nothing();
-        if got != -1 && got != fd {
-            // SAFETY: the calls only take integers. `fd` is closed, and `got` is ours.
-            unsafe {
-                libc::dup2(got, fd);
-                libc::close(got);
+        let [read, write] = ends;
+        if write == fd {
+            while libc::dup2(read, fd) < 0 {
+                if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                    std::process::abort();
+                }
             }
+            if libc::close(read) != 0 {
+                std::process::abort();
+            }
+            return fd;
         }
+        if libc::close(write) != 0 {
+            std::process::abort();
+        }
+        read
     }
 }
 
@@ -135,7 +160,7 @@ fn guard_standard_streams() {
 ///
 /// `argv` must point to `argc` valid C strings.
 pub unsafe fn start(argc: c_int, argv: *const *const c_char) {
-    guard_standard_streams();
+    reserve_standard_streams();
     crate::trap::install();
     let args = (0..usize::try_from(argc).unwrap_or(0)).map(|i| {
         // SAFETY: `i` is below `argc`, and the caller vouches for the strings.

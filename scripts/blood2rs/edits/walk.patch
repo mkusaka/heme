@@ -38,7 +38,7 @@
  }
 --- a/walk.rs
 +++ b/walk.rs
-@@ -1013,6 +1013,5 @@
+@@ -1017,6 +1017,5 @@
  return None;
  }
 -// SAFETY: nothing here changes `opts`.

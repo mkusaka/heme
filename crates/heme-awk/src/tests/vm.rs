@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_array::*;
 #[allow(unused_imports)]
+use crate::tests_compound_assign::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
@@ -2368,6 +2370,90 @@ assert_eq!(pool.dyn_slice(sid2).len() as u64, 60_000);
 pool.release(sid2);
 let zeros: Vec<u32> = vec![0; pool.refs.len()];
 assert_str_pool_balanced(&pool, &zeros, false)?;
+Ok(())
+});
+}
+
+pub(crate) fn assert_single_concat_buf(src: &str, want_out: &str, want_begin_calls: u64) -> Result<(), rt::OneOf2<CompileError, ParseError>> {
+{
+let _layer_190 = rt::sys::MemFs::provide();
+let _layer_191 = rt::sys::stdio::Capture::provide();
+let _layer_192 = rt::sys::env::Test::provide();
+let _layer_193 = rt::sys::clock::Fixed::provide();
+let _layer_194 = rt::sys::process::Test::provide();
+
+let ast = parse_program_safe(vt_bytes(src), false, Encoding::Single, false).map_err(rt::OneOf2::B)?;
+let mut re_cache = RegexCache::new();
+let prog = compile_and_optimize(ast, &mut re_cache, &CompileOpts { safe_mode: false, posix_mode: false, enc: Encoding::Single, cli_vars: Vec::new() }).map_err(rt::OneOf2::A)?;
+let mut begin_calls = 0u64;
+if let Some(br) = prog.begin_rule {
+for pc in br.entry_pc as u64..br.end_pc as u64 {
+if prog.code[pc as usize].op == Op::CallFn.bytecode_tag() {
+begin_calls += 1;
+}
+}
+}
+assert_eq!(begin_calls, want_begin_calls);
+let mut vm = Vm::new(prog, re_cache, Encoding::Single, false, false, vt_sip());
+vm.reader.reset_source(ReaderSource::Mem);
+let res: Result<u8, RuntimeError> = match 'try_188: {
+Ok(Ok(match vm.run() { Ok(v) => v, Err(e) => break 'try_188 Err(e) }))
+} { Ok(v) => v, Err(e) => Err(e), };
+let n_bufs = vm.str_pool.bufs.len() as u64;
+let n_free = vm.str_pool.free_ids.len() as u64;
+let bal_ok = match 'try_189: {
+match vm_verify_str_pool_balanced(&vm) { Ok(v) => v, Err(e) => break 'try_189 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(RuntimeError { .. }) => false, };
+vm_release_all_strings(&mut vm);
+vm.close();
+let out = rt::sys::stdio::Capture::stdout_bytes();
+assert!(matches!(res, Ok(0)));
+assert!(bal_ok);
+assert_eq!(&*rt::text::from_utf8_lossy(&out), AsRef::<str>::as_ref(&want_out));
+assert_eq!(n_bufs, 1);
+assert_eq!(n_free, 0);
+Ok(())
+}
+}
+
+#[test]
+fn vm_multi_operand_concat_append_ownership_aliasing_and_side_effects() {
+rt::testing::check(|| {
+// Both global and non-inlined local multi-operand appends grow one StrPool buffer in place.
+assert_single_concat_buf("BEGIN { for (i = 1; i <= 20; i++) s = s \"ab\" \"cd\"; print length(s) }", "80\n", 0)?;
+assert_single_concat_buf("function build(n,  i, r) { if (n < 0) return build(n + 1); for (i = 1; i <= n; i++) r = r \"ab\" \"cd\"; return r } BEGIN { s = build(20) } END { print length(s) }", "80\n", 1)?;
+let (c1, o1, _) = vt_run_balanced("{ s = s $1 \"\\n\" } END { printf \"%s\", s }", "alpha\nbeta\ngamma\n", false, false);
+assert!(c1 == 0 && o1 == "alpha\nbeta\ngamma\n");
+// Alias preservation and strnum clearing on multi-operand append (split across rules so LdG reaches Pass 8).
+let (c2, o2, _) = vt_run_balanced("{ s = $1; t = s } END { s = s \"\" \"\"; print (t == 1), (s == 1), s, t }", "01\n", false, false);
+assert!(c2 == 0 && o2 == "1 0 01 01\n");
+let (c3, o3, _) = vt_run_balanced("BEGIN { s = \"a\" \"b\"; t = s } END { s = s \"-\" \"c\"; print s, t }", "", false, false);
+assert!(c3 == 0 && o3 == "ab-c ab\n");
+// Self-append and self-assignment inside RHS (global).
+let (c4, o4, _) = vt_run_balanced("BEGIN { s1 = \"x\" \"y\"; s2 = \"p\" \"q\"; s3 = \"m\" \"n\"; s4 = \"u\" \"v\"; s5 = \"h\" \"i\" } END { s1 = s1 s1; s2 = s2 \":\" s2; s3 = s3 (s3 = \"z\"); s4 = s4 \"-\" (s4 = \"w\"); s5 = s5 (t = s5) \"!\"; print s1, s2, s3, s4, s5, t }", "", false, false);
+assert!(c4 == 0 && o4 == "xyxy pq:pq mnz uv-w hihi! hi\n");
+let (c5, o5, _) = vt_run_balanced("BEGIN { s = \"a\" \"b\" } END { s = s (s = s \"c\") \"d\"; print s }", "", false, false);
+assert!(c5 == 0 && o5 == "ababcd\n");
+// Function calls (inlined and non-inlined) reading/mutating s or exiting to END.
+let (c6, o6, _) = vt_run_balanced("function peek() { return \"[\" s1 \"]\" } function bump(k) { if (k < 0) return bump(k + 1); s = s \"!\"; return s } BEGIN { s1 = \"a\" \"b\"; s = \"c\" \"d\" } END { s1 = s1 \"-\" peek(); s = s \"-\" bump(0); print s1, s }", "", false, false);
+assert!(c6 == 0 && o6 == "ab-[ab] cd-cd!\n");
+let (c7, o7, _) = vt_run_balanced("function bail(k) { if (k < 0) return bail(k + 1); exit 0 } BEGIN { s = \"keep\" \"me\" } { s = s \"-\" bail(0) } END { print s }", "1\n", false, false);
+assert!(c7 == 0 && o7 == "keepme\n");
+// length(s), sub(..., s), and getline s inside RHS.
+let (c8, o8, _) = vt_run_balanced("BEGIN { s1 = \"ab\" \"cd\"; s2 = \"ab\" \"ca\" } END { s1 = s1 \":\" length(s1); s2 = s2 \":\" sub(/a/, \"X\", s2); print s1, s2 }", "", false, false);
+assert!(c8 == 0 && o8 == "abcd:4 abca:1\n");
+let (c9, o9, _) = vt_run_balanced("BEGIN { s = \"old\" \"1\" } { s = s \":\" (getline s); print s }", "x\nnew\n", false, false);
+assert!(c9 == 0 && o9 == "old1:1\n");
+// CONVFMT interaction when LHS or RHS is numeric.
+let (c10, o10, _) = vt_run_balanced("BEGIN { s = 1.25; t = 1.25; CONVFMT = \"%.1f\" } END { s = s \":\" 3.75; t = t \":\" (CONVFMT = \"%.3f\") \":\" 2.5; print s, t }", "", false, false);
+assert!(c10 == 0 && o10 == "1.2:3.8 1.2:%.3f:2.500\n");
+// Inlined and non-inlined local appends, including self-append and alias.
+let (c11, o11, _) = vt_run_balanced("function join_in(n,  i, r) { for (i = 1; i <= n; i++) r = r a[i]; return r } function join_sep(arr, n, sep,  i, r) { r = arr[1]; for (i = 2; i <= n; i++) r = r sep arr[i]; return r } function join_rec(n, sep,  i, r) { if (n < 0) return join_rec(n + 1, sep); for (i = 1; i <= n; i++) r = r sep a[i]; return r } function self_in(x,  i, r, t) { r = x \"1\"; t = r; while (i < 1) { r = r \":\" r; i = 1 } return r \"/\" t } function self_rec(n, x,  i, r) { if (n < 0) return self_rec(n + 1, x); r = x \"1\"; for (i = 0; i < 1; i++) r = r \":\" length(r) \":\" r; return r } { a[NR] = $1 } END { print join_in(NR), join_sep(a, NR, \",\"), join_rec(NR, \"-\"), self_in(\"k\"), self_rec(0, \"k\") }", "10\n20\n30\n", false, false);
+assert!(c11 == 0 && o11 == "102030 10,20,30 -10-20-30 k1:k1/k1 k1:2:k1\n");
+// Trapping RHS after a moved load aborts cleanly, skips END, and keeps StrPool balanced.
+let (c13, o13, e13) = vt_run_balanced("{ s = s \":\" (1 / $1) } END { print \"END:\", s }", "1\n0\n", false, false);
+assert!(c13 == 2 && o13 == "" && matches!(e13, Some(_)));
 Ok(())
 });
 }

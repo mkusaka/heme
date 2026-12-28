@@ -931,7 +931,7 @@ if treat_as_binary(opts, origin) && binary_scans_full(opts) {
 if matches!(st.binary_offset, None) {
 st.binary_offset = Some(nul_abs);
 }
-} else if read_step > READ_BLOCK {
+} else if read_step > READ_BLOCK || (hold > 0 && nul_abs >= READ_BLOCK) {
 return Ok((finish_huge_nul(path, opts, e, origin, nul_abs, from, &mut st, carry, sink, ctx, paint, shape, fd, size, sink_mode)?, false));
 } else {
 st.binary_offset = Some(nul_abs);

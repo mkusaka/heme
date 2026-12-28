@@ -266,118 +266,16 @@ pike_push_utf8_span(b, &mut arms, u_lo, u_hi, to);
 pike_chain_alts(b, &arms, to)
 }
 
-pub(crate) fn pike_lower_raw(b: &mut PikeBuild, parts: &Vec<Part>, sets: &Vec<Set>, id: u64, to: u32) -> u32 {
-if b.over {
-return to;
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PikeMode {
+Raw,
+Class { count: u64, all: u64, word_mask: u64 },
 }
-match &parts[id as usize] {
-Part::StartSearch | Part::EndTextOptNl(..) | Part::Atomic(..) | Part::Look { .. } | Part::Backref { .. } | Part::ResetStart | Part::Grapheme => {
-b.over = true;
-to
-},
-Part::Nothing => to,
-Part::Sym(set) => pike_lower_raw_sym(b, &sets[*set as usize], to),
-Part::AtStart => pike_add(b, PikeOp::Assert { kind: AssertKind::StartText, to }),
-Part::AtEnd => pike_add(b, PikeOp::Assert { kind: AssertKind::EndText, to }),
-Part::LineStart(crlf) => pike_add(b, PikeOp::Assert { kind: AssertKind::StartLine(*crlf), to }),
-Part::LineEnd(crlf) => pike_add(b, PikeOp::Assert { kind: AssertKind::EndLine(*crlf), to }),
-Part::Not { set, unicode } => {
-let s = &sets[*set as usize];
+
+pub(crate) fn pike_add_raw_not(b: &mut PikeBuild, s: &Set, reject_ill: bool, to: u32) -> u32 {
 let nid: u32 = b.raw_not_sets.len() as u64 as u32;
 b.raw_not_sets.push(Set { ranges: rt::clone_vec(&s.ranges) });
-let reject_ill: bool = b.strict_not && *unicode && !s.ranges.is_empty();
 pike_add(b, PikeOp::RawNot { set_id: nid, reject_ill, to })
-},
-Part::WordBound { set, kind } => {
-let s = &sets[*set as usize];
-let uni: bool = !s.ranges.is_empty() && s.ranges[s.ranges.len() - 1].hi > 128;
-// `\b{start-half}` and `\b{end-half}` are the one-sided relations `PrevNotWord` and
-// `NextNotWord` already model (start and end of input count as non-word).
-if matches!(*kind, WordBoundKind::StartHalf) {
-return pike_add(b, PikeOp::RawPrevNotWord { unicode: uni, to });
-}
-if matches!(*kind, WordBoundKind::EndHalf) {
-return pike_add(b, PikeOp::RawNextNotWord { unicode: uni, to });
-}
-pike_add(b, PikeOp::RawWordBound { unicode: uni, kind: *kind, to })
-},
-Part::Capture { idx, name: _, body } => {
-let close_slot: u16 = (*idx * 2 + 1) as u16;
-let open_slot: u16 = (*idx * 2) as u16;
-let after: u32 = pike_add(b, PikeOp::Save { slot: close_slot, to });
-let inner: u32 = pike_lower_raw(b, parts, sets, *body, after);
-pike_add(b, PikeOp::Save { slot: open_slot, to: inner })
-},
-Part::Series(kids) => {
-let mut p: u32 = to;
-for k in 0..kids.len() as u64 {
-p = pike_lower_raw(b, parts, sets, kids[(kids.len() as u64 - 1 - k) as usize], p);
-}
-p
-},
-Part::Choice(kids) => {
-if kids.is_empty() {
-return to;
-}
-let mut p: u32 = pike_lower_raw(b, parts, sets, kids[kids.len() - 1], to);
-for k in 0..kids.len() as u64 - 1 {
-let first: u32 = pike_lower_raw(b, parts, sets, kids[(kids.len() as u64 - 2 - k) as usize], to);
-p = pike_add(b, PikeOp::Fork { first, second: p });
-}
-p
-},
-Part::Repeat { body, min, max, possessive: is_pos, lazy } => {
-if *max == 0 {
-return to;
-}
-let mut exit: u32 = to;
-if *is_pos {
-if let Part::Sym(set) = &parts[*body as usize] {
-let nid: u32 = b.raw_not_sets.len() as u64 as u32;
-b.raw_not_sets.push(Set { ranges: rt::clone_vec(&sets[*set as usize].ranges) });
-exit = pike_add(b, PikeOp::RawNot { set_id: nid, reject_ill: false, to });
-}
-}
-if *max == u64::MAX {
-let head: u32 = pike_add(b, PikeOp::Loop { first: exit, second: exit, exit });
-let inner: u32 = pike_lower_raw(b, parts, sets, *body, head);
-if !b.over && (head as u64) < b.ops.len() as u64 {
-let op: PikeOp = if *lazy {
-PikeOp::Loop { first: exit, second: inner, exit }
-} else {
-PikeOp::Loop { first: inner, second: exit, exit }
-};
-b.ops[head as u64 as usize] = op;
-}
-// Share the last required copy with the loop, as in pike_lower.
-let mut q = if *min == 0 {
-head
-} else {
-inner
-};
-for _k in 1..*min {
-q = pike_lower_raw(b, parts, sets, *body, q);
-}
-q
-} else {
-let mut p: u32 = to;
-for _k in 0..*max - *min {
-let step: u32 = pike_lower_raw(b, parts, sets, *body, p);
-let op: PikeOp = if *lazy {
-PikeOp::Fork { first: exit, second: step }
-} else {
-PikeOp::Fork { first: step, second: exit }
-};
-p = pike_add(b, op);
-}
-let mut q: u32 = p;
-for _k in 0..*min {
-q = pike_lower_raw(b, parts, sets, *body, q);
-}
-q
-}
-},
-}
 }
 
 /// Compile literal bytes or a large scalar alphabet into a byte-stepping `PikeProg`.
@@ -387,40 +285,73 @@ if let Some(prog) = counted_program(parsed, &Vec::new()) {
 return Ok(prog);
 }
 }
-let mut b: PikeBuild = PikeBuild { ops: Vec::new(), byte_sets: Vec::new(), raw_not_sets: Vec::new(), max_ops, over: false, raw_ill: parsed.raw_ill, strict_not: pat_strict_not(parsed) };
-let fin: u32 = pike_add(&mut b, PikeOp::Match);
-let after_end: u32 = if wrap_word {
-pike_add(&mut b, PikeOp::RawNextNotWord { unicode: wrap_unicode, to: fin })
-} else {
-fin
-};
-let body: u32 = pike_lower_raw(&mut b, &parsed.parts, &parsed.sets, parsed.root, after_end);
-let start: u32 = if wrap_word {
-pike_add(&mut b, PikeOp::RawPrevNotWord { unicode: wrap_unicode, to: body })
-} else {
-body
-};
-if b.over {
-return Err(Refused { from: 0, to: parsed.text_len, why: rt::text(&[&"the pattern exceeds the ", &max_ops, &" Pike instruction budget"]) });
+pike_compile_prog(parsed, PikeMode::Raw, &Vec::new(), wrap_word, wrap_unicode, raw_inner, teddy_opt, teddy_full, max_ops)
 }
-let has_names = pike_has_names(&parsed.capture_names);
-let lex: LeadExtract = if !parsed.anchored {
-extract_lead(parsed, wrap_word)
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EmptyWb {
+Blocked,
+Empty,
+ByteWb,
+}
+
+/// Classifies whether part `i` can accept empty at an interior UTF-8 continuation byte, and
+/// whether any such path visits an ASCII `\B`, `\b{start-half}`, or `\b{end-half}`.
+pub(crate) fn pat_empty_wb(parts: &Vec<Part>, sets: &Vec<Set>, strict_not: bool, i: u64) -> EmptyWb {
+match &parts[i as usize] {
+Part::Nothing => EmptyWb::Empty,
+Part::WordBound { set, kind } => {
+if matches!(*kind, WordBoundKind::NotBoundary | WordBoundKind::StartHalf | WordBoundKind::EndHalf) && !wb_unicode(&sets[*set as usize]) {
+EmptyWb::ByteWb
 } else {
-LeadExtract { lead: LeadSkip::None, lit: Str::new() }
-};
-let skip: SkipKind = if !parsed.anchored {
-extract_ast_skip(parsed)
+EmptyWb::Blocked
+}
+},
+Part::Not { set, unicode } => {
+if strict_not && *unicode && !sets[*set as usize].ranges.is_empty() {
+EmptyWb::Blocked
 } else {
-SkipKind::None
-};
-let inner: InnerSkip = if !parsed.anchored && prefer_inner(lex.lead, raw_inner) {
-raw_inner
+EmptyWb::Empty
+}
+},
+Part::Capture { body, .. } => pat_empty_wb(parts, sets, strict_not, *body),
+Part::Series(kids) => {
+let mut state = EmptyWb::Empty;
+for k in 0..kids.len() as u64 {
+match pat_empty_wb(parts, sets, strict_not, kids[k as usize]) {
+EmptyWb::Blocked => return EmptyWb::Blocked,
+EmptyWb::ByteWb => { state = EmptyWb::ByteWb; },
+EmptyWb::Empty => {},
+}
+}
+state
+},
+Part::Choice(kids) => {
+let mut state = EmptyWb::Blocked;
+for k in 0..kids.len() as u64 {
+match pat_empty_wb(parts, sets, strict_not, kids[k as usize]) {
+EmptyWb::ByteWb => return EmptyWb::ByteWb,
+EmptyWb::Empty => { state = EmptyWb::Empty; },
+EmptyWb::Blocked => {},
+}
+}
+state
+},
+Part::Repeat { body, min, max, .. } => {
+if *max == 0 {
+return EmptyWb::Empty;
+}
+let inner = pat_empty_wb(parts, sets, strict_not, *body);
+if matches!(inner, EmptyWb::ByteWb) {
+EmptyWb::ByteWb
+} else if *min == 0 {
+EmptyWb::Empty
 } else {
-InnerSkip::None
-};
-let min_b: u64 = pf_bounds_mode(&parsed.parts, &parsed.sets, parsed.root, 0, parsed.raw_ill).min;
-Ok(PikeProg { ops: b.ops, byte_sets: b.byte_sets, raw_not_sets: b.raw_not_sets, raw_bytes: true, byte_mode: parsed.raw_bytes || parsed.byte_mode, min_bytes: min_b, start, eof_cls: 0, all_mask: 0, anchored: parsed.anchored, captures: parsed.captures, names: pike_clone_names(&parsed.capture_names), has_names, lead: lex.lead, lead_lit: lex.lit, skip, inner, teddy: teddy_opt, teddy_full, raw_ill: parsed.raw_ill, run: None, longest: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] })
+inner
+}
+},
+Part::Sym(_) | Part::AtStart | Part::AtEnd | Part::LineStart(_) | Part::LineEnd(_) | Part::StartSearch | Part::EndTextOptNl(_) | Part::Atomic(_) | Part::Look { .. } | Part::Backref { .. } | Part::ResetStart | Part::Grapheme => EmptyWb::Blocked,
+}
 }
 
 pub(crate) fn pike_has_names(names: &Vec<Str>) -> bool {
@@ -456,7 +387,7 @@ None
 
 /// Lower `Part` node `id` back-to-front with continuation `to`. The parser bounds both
 /// group nesting and repeat nesting before recursive tree walks.
-pub(crate) fn pike_lower(b: &mut PikeBuild, parts: &Vec<Part>, sets: &Vec<Set>, id: u64, masks: &Vec<u64>, all: u64, to: u32) -> u32 {
+pub(crate) fn pike_lower(b: &mut PikeBuild, parts: &Vec<Part>, sets: &Vec<Set>, id: u64, mode: PikeMode, masks: &Vec<u64>, to: u32) -> u32 {
 if b.over {
 return to;
 }
@@ -466,23 +397,46 @@ b.over = true;
 to
 },
 Part::Nothing => to,
-Part::Sym(set) => pike_add(b, PikeOp::Sym { mask: masks[*set as usize], to }),
+Part::Sym(set) => match mode {
+PikeMode::Raw => pike_lower_raw_sym(b, &sets[*set as usize], to),
+PikeMode::Class { .. } => pike_add(b, PikeOp::Sym { mask: masks[*set as usize], to }),
+},
 Part::AtStart => pike_add(b, PikeOp::Assert { kind: AssertKind::StartText, to }),
 Part::AtEnd => pike_add(b, PikeOp::Assert { kind: AssertKind::EndText, to }),
 Part::LineStart(crlf) => pike_add(b, PikeOp::Assert { kind: AssertKind::StartLine(*crlf), to }),
 Part::LineEnd(crlf) => pike_add(b, PikeOp::Assert { kind: AssertKind::EndLine(*crlf), to }),
 // Intentional: Unicode-mode `(?!X)` rejects ill-formed UTF-8 (see `pat_strict_not`).
-Part::Not { set, unicode } => {
+Part::Not { set, unicode } => match mode {
+PikeMode::Raw => {
+let s = &sets[*set as usize];
+let reject_ill: bool = b.strict_not && *unicode && !s.ranges.is_empty();
+pike_add_raw_not(b, s, reject_ill, to)
+},
+PikeMode::Class { all, .. } => {
 let m: u64 = masks[*set as usize] ^ all;
 { let op = PikeOp::Ahead { mask: m, inv: !(b.strict_not && *unicode) || m == all, to }; pike_add(b, op) }
 },
+},
 Part::WordBound { set, kind } => {
+let s = &sets[*set as usize];
+let uni: bool = !s.ranges.is_empty() && s.ranges[s.ranges.len() - 1].hi > 128;
+match mode {
+PikeMode::Raw => {
+// `\b{start-half}` and `\b{end-half}` are the one-sided relations `PrevNotWord` and
+// `NextNotWord` already model (start and end of input count as non-word).
+if matches!(*kind, WordBoundKind::StartHalf) {
+pike_add(b, PikeOp::RawPrevNotWord { unicode: uni, to })
+} else if matches!(*kind, WordBoundKind::EndHalf) {
+pike_add(b, PikeOp::RawNextNotWord { unicode: uni, to })
+} else {
+pike_add(b, PikeOp::RawWordBound { unicode: uni, kind: *kind, to })
+}
+},
+PikeMode::Class { .. } => {
 // `PrevNotWord` / `NextNotWord` are the Unicode halves: they refuse a stray ill-formed
 // byte on that side. Under `(?-u)` a raw byte is simply a non-word byte, so the plain
 // class relation `WordBound` is the right one there (`rg` matches `1..4` in
 // `b"\xfffoo\xff"`).
-let s = &sets[*set as usize];
-let uni: bool = !s.ranges.is_empty() && s.ranges[s.ranges.len() - 1].hi > 128;
 if matches!(*kind, WordBoundKind::StartHalf) && uni {
 pike_add(b, PikeOp::PrevNotWord { mask: masks[*set as usize], inv: false, to })
 } else if matches!(*kind, WordBoundKind::EndHalf) && uni {
@@ -491,17 +445,19 @@ pike_add(b, PikeOp::NextNotWord { mask: masks[*set as usize], inv: false, to })
 pike_add(b, PikeOp::WordBound { mask: masks[*set as usize], kind: *kind, unicode: uni, to })
 }
 },
+}
+},
 Part::Capture { idx, name: _, body } => {
 let close_slot: u16 = (*idx * 2 + 1) as u16;
 let open_slot: u16 = (*idx * 2) as u16;
 let after: u32 = pike_add(b, PikeOp::Save { slot: close_slot, to });
-let inner: u32 = pike_lower(b, parts, sets, *body, masks, all, after);
+let inner: u32 = pike_lower(b, parts, sets, *body, mode, masks, after);
 pike_add(b, PikeOp::Save { slot: open_slot, to: inner })
 },
 Part::Series(kids) => {
 let mut p: u32 = to;
 for k in 0..kids.len() as u64 {
-p = pike_lower(b, parts, sets, kids[(kids.len() as u64 - 1 - k) as usize], masks, all, p);
+p = pike_lower(b, parts, sets, kids[(kids.len() as u64 - 1 - k) as usize], mode, masks, p);
 }
 p
 },
@@ -509,9 +465,9 @@ Part::Choice(kids) => {
 if kids.is_empty() {
 return to;
 }
-let mut p: u32 = pike_lower(b, parts, sets, kids[kids.len() - 1], masks, all, to);
+let mut p: u32 = pike_lower(b, parts, sets, kids[kids.len() - 1], mode, masks, to);
 for k in 0..kids.len() as u64 - 1 {
-let first: u32 = pike_lower(b, parts, sets, kids[(kids.len() as u64 - 2 - k) as usize], masks, all, to);
+let first: u32 = pike_lower(b, parts, sets, kids[(kids.len() as u64 - 2 - k) as usize], mode, masks, to);
 p = pike_add(b, PikeOp::Fork { first, second: p });
 }
 p
@@ -520,20 +476,25 @@ Part::Repeat { body, min, max, possessive: is_pos, lazy } => {
 if *max == 0 {
 return to;
 }
-let mut pm: u64 = 0;
+let mut exit: u32 = to;
 if *is_pos {
 if let Part::Sym(set) = &parts[*body as usize] {
-pm = masks[*set as usize];
+match mode {
+PikeMode::Raw => {
+exit = pike_add_raw_not(b, &sets[*set as usize], false, to);
+},
+PikeMode::Class { all, .. } => {
+let pm: u64 = masks[*set as usize];
+if pm != 0 {
+exit = pike_add(b, PikeOp::Ahead { mask: pm ^ all, inv: true, to });
+}
+},
 }
 }
-let exit: u32 = if pm != 0 {
-pike_add(b, PikeOp::Ahead { mask: pm ^ all, inv: true, to })
-} else {
-to
-};
+}
 if *max == u64::MAX {
 let head: u32 = pike_add(b, PikeOp::Loop { first: exit, second: exit, exit });
-let inner: u32 = pike_lower(b, parts, sets, *body, masks, all, head);
+let inner: u32 = pike_lower(b, parts, sets, *body, mode, masks, head);
 if !b.over && (head as u64) < b.ops.len() as u64 {
 let op: PikeOp = if *lazy {
 PikeOp::Loop { first: exit, second: inner, exit }
@@ -551,13 +512,13 @@ head
 inner
 };
 for _k in 1..*min {
-q = pike_lower(b, parts, sets, *body, masks, all, q);
+q = pike_lower(b, parts, sets, *body, mode, masks, q);
 }
 q
 } else {
 let mut p: u32 = to;
 for _k in 0..*max - *min {
-let step: u32 = pike_lower(b, parts, sets, *body, masks, all, p);
+let step: u32 = pike_lower(b, parts, sets, *body, mode, masks, p);
 let op: PikeOp = if *lazy {
 PikeOp::Fork { first: exit, second: step }
 } else {
@@ -567,7 +528,7 @@ p = pike_add(b, op);
 }
 let mut q: u32 = p;
 for _k in 0..*min {
-q = pike_lower(b, parts, sets, *body, masks, all, q);
+q = pike_lower(b, parts, sets, *body, mode, masks, q);
 }
 q
 }
@@ -575,23 +536,30 @@ q
 }
 }
 
-/// Compile `parsed` into a `PikeProg` reusing an already-computed alphabet partition.
-pub(crate) fn pike_compile_prog_with_cap(parsed: &Parsed, masks: &Vec<u64>, count: u64, word_mask: u64, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, teddy_opt: Option<Teddy>, teddy_full: bool, max_ops: u64) -> Result<PikeProg, Refused> {
-let all: u64 = if count + 1 >= 64 {
-u64::MAX
-} else {
-(1u64 << (count + 1)) - 1
+pub(crate) fn pike_compile_prog(parsed: &Parsed, mode: PikeMode, masks: &Vec<u64>, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, teddy_opt: Option<Teddy>, teddy_full: bool, max_ops: u64) -> Result<PikeProg, Refused> {
+let (is_raw, eof_cls, all_mask): (bool, u64, u64) = match mode {
+PikeMode::Raw => (true, 0, 0),
+PikeMode::Class { count, all, .. } => (false, count, all),
 };
-let mut b: PikeBuild = PikeBuild { ops: Vec::new(), byte_sets: Vec::new(), raw_not_sets: Vec::new(), max_ops, over: false, strict_not: pat_strict_not(parsed), raw_ill: false };
+let raw_ill: bool = is_raw && parsed.raw_ill;
+let mut b: PikeBuild = PikeBuild { ops: Vec::new(), byte_sets: Vec::new(), raw_not_sets: Vec::new(), max_ops, over: false, raw_ill, strict_not: pat_strict_not(parsed) };
 let fin: u32 = pike_add(&mut b, PikeOp::Match);
 let after_end: u32 = if wrap_word {
-pike_add(&mut b, PikeOp::NextNotWord { mask: word_mask, inv: !wrap_uni, to: fin })
+let op: PikeOp = match mode {
+PikeMode::Raw => PikeOp::RawNextNotWord { unicode: wrap_uni, to: fin },
+PikeMode::Class { word_mask, .. } => PikeOp::NextNotWord { mask: word_mask, inv: !wrap_uni, to: fin },
+};
+pike_add(&mut b, op)
 } else {
 fin
 };
-let body: u32 = pike_lower(&mut b, &parsed.parts, &parsed.sets, parsed.root, masks, all, after_end);
+let body: u32 = pike_lower(&mut b, &parsed.parts, &parsed.sets, parsed.root, mode, masks, after_end);
 let start: u32 = if wrap_word {
-pike_add(&mut b, PikeOp::PrevNotWord { mask: word_mask, inv: !wrap_uni, to: body })
+let op: PikeOp = match mode {
+PikeMode::Raw => PikeOp::RawPrevNotWord { unicode: wrap_uni, to: body },
+PikeMode::Class { word_mask, .. } => PikeOp::PrevNotWord { mask: word_mask, inv: !wrap_uni, to: body },
+};
+pike_add(&mut b, op)
 } else {
 body
 };
@@ -609,11 +577,23 @@ extract_ast_skip(parsed)
 } else {
 SkipKind::None
 };
-let inner: InnerSkip = if !parsed.anchored && prefer_inner(lex.lead, raw_inner) {
-raw_inner
-} else {
-InnerSkip::None
-};
+let (inner, rev_inner) = resolve_inner(parsed, is_raw, masks, eof_cls, lex.lead, raw_inner);
 let min_b: u64 = pf_bounds_mode(&parsed.parts, &parsed.sets, parsed.root, 0, parsed.raw_ill).min;
-Ok(PikeProg { ops: b.ops, byte_sets: b.byte_sets, raw_not_sets: b.raw_not_sets, raw_bytes: false, byte_mode: parsed.byte_mode, min_bytes: min_b, start, eof_cls: count, all_mask: all, anchored: parsed.anchored, captures: parsed.captures, names: pike_clone_names(&parsed.capture_names), has_names, lead: lex.lead, lead_lit: lex.lit, skip, inner, teddy: teddy_opt, teddy_full, run: None, longest: false, raw_ill: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] })
+// ASCII `word: true` wraps nullable bodies in byte-level half-word boundaries; Unicode wrap blocks it.
+let byte_empty_wb = !(wrap_word && wrap_uni) && parsed.builtin && !parsed.raw_ill && !parsed.anchored && (match pat_empty_wb(&parsed.parts, &parsed.sets, b.strict_not, parsed.root) {
+EmptyWb::ByteWb => true,
+EmptyWb::Empty => wrap_word,
+EmptyWb::Blocked => false,
+});
+Ok(PikeProg { ops: b.ops, byte_sets: b.byte_sets, raw_not_sets: b.raw_not_sets, raw_bytes: is_raw, byte_mode: parsed.byte_mode || (is_raw && parsed.raw_bytes) || byte_empty_wb, byte_empty_wb, min_bytes: min_b, start, eof_cls, all_mask, anchored: parsed.anchored, captures: parsed.captures, names: pike_clone_names(&parsed.capture_names), has_names, lead: lex.lead, lead_lit: lex.lit, skip, inner, rev_inner, teddy: teddy_opt, teddy_full, raw_ill, run: None, longest: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] })
+}
+
+/// Compile `parsed` into a `PikeProg` reusing an already-computed alphabet partition.
+pub(crate) fn pike_compile_prog_with_cap(parsed: &Parsed, masks: &Vec<u64>, count: u64, word_mask: u64, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, teddy_opt: Option<Teddy>, teddy_full: bool, max_ops: u64) -> Result<PikeProg, Refused> {
+let all: u64 = if count + 1 >= 64 {
+u64::MAX
+} else {
+(1u64 << (count + 1)) - 1
+};
+pike_compile_prog(parsed, PikeMode::Class { count, all, word_mask }, masks, wrap_word, wrap_uni, raw_inner, teddy_opt, teddy_full, max_ops)
 }

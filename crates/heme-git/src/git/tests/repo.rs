@@ -1156,3 +1156,85 @@ fn repo_file_mode_reads_config_defaults_when_absent_and_rejects_bad_values() {
         Ok(())
     });
 }
+
+#[test]
+fn repo_config_version_1_accepts_extensions_relativeworktrees_and_rejects_bad_values() {
+    rt::testing::check(|| {
+        let v1_ext = "[core]\nrepositoryformatversion = 1\n[extensions]\n";
+        let valid_vals: Vec<Str> = vec![
+            Str::lit("true"),
+            Str::lit("false"),
+            Str::lit("1k"),
+            Str::new(),
+        ];
+        for v in valid_vals.iter() {
+            assert!(
+                cfg_format(&rt::text(&[&v1_ext, &"relativeWorktrees = ", &v, &"\n"]))?
+                    == ObjectFormat::Sha1
+            );
+        }
+        let valid_cfgs: Vec<Str> = vec![
+            rt::text(&[&v1_ext, &"relativeworktrees = true\n"]),
+            rt::text(&[&v1_ext, &"RELATIVEWORKTREES = false\n"]),
+            rt::text(&[&v1_ext, &"relativeWorktrees\n"]),
+            Str::lit(
+                "[extensions]\nrelativeWorktrees = true\n[core]\nrepositoryformatversion = 1\n",
+            ),
+            rt::text(&[&v1_ext, &"noop\nrelativeWorktrees = true\n"]),
+        ];
+        for cfg in valid_cfgs.iter() {
+            assert!(cfg_format(cfg)? == ObjectFormat::Sha1);
+        }
+        assert!(
+            cfg_format(&rt::text(&[
+                &v1_ext,
+                &"relativeWorktrees = true\nobjectFormat = sha256\n"
+            ]))? == ObjectFormat::Sha256
+        );
+        // UnsupportedFormat takes precedence over an invalid relativeWorktrees value.
+        let unsupported: Vec<Str> = vec![
+            Str::lit(
+                "[core]\nrepositoryformatversion = 2\n[extensions]\nrelativeWorktrees = bogus\n",
+            ),
+            rt::text(&[
+                &v1_ext,
+                &"relativeWorktrees = bogus\nworktreeConfig = true\n",
+            ]),
+            rt::text(&[
+                &v1_ext,
+                &"relativeWorktrees = bogus\nobjectformat = sha512\n",
+            ]),
+        ];
+        for cfg in unsupported.iter() {
+            assert!(cfg_error(cfg) == Some(Error::UnsupportedFormat));
+        }
+        // Invalid booleans fail BadGitFile, even when overridden by a later valid entry.
+        let bad_cfgs: Vec<Str> = vec![
+            rt::text(&[&v1_ext, &"relativeWorktrees = bogus\n"]),
+            rt::text(&[&v1_ext, &"relativeWorktrees = 2147483648\n"]),
+            rt::text(&[
+                &v1_ext,
+                &"relativeWorktrees = bogus\nrelativeWorktrees = true\n",
+            ]),
+            rt::text(&[&v1_ext, &"relativeWorktrees = bogus\nrelativeWorktrees\n"]),
+        ];
+        for cfg in bad_cfgs.iter() {
+            assert!(cfg_error(cfg) == Some(Error::BadGitFile));
+        }
+        // Version 0 or absent ignores [extensions], including invalid relativeWorktrees values.
+        let ignored: Vec<Str> = vec![
+            Str::lit("[extensions]\nrelativeWorktrees = bogus\n"),
+            Str::lit(
+                "[core]\nrepositoryformatversion = 0\n[extensions]\nrelativeWorktrees = bogus\n",
+            ),
+            rt::text(&[
+                &v1_ext,
+                &"relativeWorktrees = bogus\n[core]\nrepositoryformatversion = 0\n",
+            ]),
+        ];
+        for cfg in ignored.iter() {
+            assert!(cfg_format(cfg)? == ObjectFormat::Sha1);
+        }
+        Ok(())
+    });
+}

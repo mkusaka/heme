@@ -328,13 +328,18 @@ fn closed_reader_ends_the_run_quietly() {
     }
 }
 
-fn with_closed(dir: &Path, fd: i32, args: &[&str]) -> (i32, String, String) {
+fn with_unusable(dir: &Path, fd: i32, args: &[&str]) -> (i32, String, String) {
     let mut c = hbat(dir);
     c.args(args);
-    // SAFETY: `close` is async-signal-safe and only touches the forked child.
+    // SAFETY: the calls are async-signal-safe and only touches the forked child.
     unsafe {
         c.pre_exec(move || {
-            libc::close(fd);
+            let how = if fd == 0 {
+                libc::O_WRONLY
+            } else {
+                libc::O_RDONLY
+            };
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), how), fd);
             Ok(())
         });
     }
@@ -347,24 +352,30 @@ fn with_closed(dir: &Path, fd: i32, args: &[&str]) -> (i32, String, String) {
 }
 
 #[test]
-fn closed_descriptors_are_errors() {
+fn unusable_descriptors_are_errors() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("a"), "x\n").unwrap();
     let bad = |name: &str| format!("[hbat error]: {name}: Bad file descriptor\n");
     assert_eq!(
-        with_closed(d.path(), 0, &["-", "a"]),
+        with_unusable(d.path(), 0, &["-", "a"]),
         (1, "x\n".into(), bad("<stdin>"))
     );
     assert_eq!(
-        with_closed(d.path(), 0, &["/dev/fd/0"]),
-        (1, String::new(), bad("'/dev/fd/0'"))
+        with_unusable(d.path(), 0, &["/dev/fd/0"]),
+        if cfg!(target_os = "linux") {
+            // The name leads to `/dev/null`, which is opened anew.
+            (0, String::new(), String::new())
+        } else {
+            let said = "[hbat error]: '/dev/fd/0': Permission denied\n";
+            (1, String::new(), said.into())
+        }
     );
     assert_eq!(
-        with_closed(d.path(), 1, &["--version"]),
+        with_unusable(d.path(), 1, &["--version"]),
         (1, String::new(), bad("<stdout>"))
     );
     assert_eq!(
-        with_closed(d.path(), 1, &["a", "a"]),
+        with_unusable(d.path(), 1, &["a", "a"]),
         (
             1,
             String::new(),

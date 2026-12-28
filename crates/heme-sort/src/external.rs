@@ -841,22 +841,28 @@ ext_remove_files(&temps);
 end_25__
 }
 
+/// Small spills below 8 MiB do not amortize pool dispatch or worker-local caches.
+pub(crate) const EXT_PAR_SPILL_MIN: u64 = 8_388_608;
+
 /// `work` accounts for both source bytes and the line index. By default
 /// charge the two compact planes. For an explicit -S use GNU's larger
 /// LP64 charge (one and a half line descriptors for one worker, one per
 /// merge level otherwise). This also determines *when* -T is needed.
+/// `ext_limits` always maintains `work >= per_line + 1` so at least one record fits.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RunLimits {
 pub(crate) work: u64,
 pub(crate) per_line: u64,
-pub(crate) workers: u64,
 pub(crate) delim: u8,
 }
 
-pub(crate) fn ext_limits(opts: &Options, workers: u64) -> RunLimits {
+/// Computes the run byte budget and per-line charge, querying the task pool
+/// width only when an explicit `-S` buffer size needs it for `per_line`.
+pub(crate) fn ext_limits(opts: &Options) -> RunLimits {
 let mut work = EXT_MAX_CHUNK;
 let mut per_line = 2 * std::mem::size_of::<LineRec>() as u64;
 if opts.buffer_size != 0 {
+let workers = eng_effective_workers(opts);
 let mut levels: u64 = 1;
 let mut width: u64 = 1;
 while width < workers {
@@ -871,26 +877,33 @@ per_line = if workers <= 1 {
 // GNU rounds to the next line boundary and reserves room to
 // discover EOF. A too-small buffer must still hold one record.
 let request = rdx_min(opts.buffer_size, EXT_MAX_CHUNK);
-let floor = 34 * opts.batch_size;
+let floor_cap = EXT_MAX_CHUNK + per_line + 2;
+let floor = if opts.batch_size > floor_cap / 34 {
+floor_cap
+} else {
+34 * opts.batch_size
+};
 let bytes = if request < floor {
 floor
 } else {
 request
 };
 let aligned = bytes + 32 - bytes % 32;
-if aligned <= per_line + 2 {
+if aligned <= 2 * per_line + 2 {
 work = per_line + 1;
 } else {
 work = rdx_min(aligned - per_line - 2, EXT_MAX_CHUNK);
 }
 }
-// Small spills don't amortize pool dispatch or worker-local caches.
-let width: u64 = if work < 8_388_608 {
-1
-} else {
-workers
-};
-RunLimits { work, per_line, workers: width, delim: types_delim(opts) }
+RunLimits { work, per_line, delim: types_delim(opts) }
+}
+
+/// Resolves the worker count for a `data_len`-byte run or mapped scan under `limits`.
+pub(crate) fn ext_run_workers(opts: &Options, limits: RunLimits, data_len: u64) -> u64 {
+if limits.work < EXT_PAR_SPILL_MIN {
+return 1;
+}
+eng_sort_workers(opts, data_len)
 }
 
 #[derive(Debug)]
@@ -949,7 +962,8 @@ let mut cut = chunk.buf.len() as u64;
 while chunk.buf[(cut - 1) as usize] != limits.delim {
 cut -= 1;
 }
-ext_write_run(&chunk.buf[..cut as usize], opts, limits.workers, temps, watch)?;
+let workers = ext_run_workers(opts, limits, cut);
+ext_write_run(&chunk.buf[..cut as usize], opts, workers, temps, watch)?;
 chunk.buf.drain(..cut as usize);
 if chunk.buf.is_empty() && chunk.buf.capacity() as u64 > limits.work * 2 {
 chunk.buf = Bytes::with_capacity(rdx_min(limits.work, EXT_WINDOW) as usize);
@@ -999,11 +1013,11 @@ Ok(())
 /// opening the tournament's input readers.
 pub(crate) fn ext_sort_external(opts: &Options, sink: &mut OutSink, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
 sig_check(watch)?;
-let limits = ext_limits(opts, eng_effective_workers(opts));
+let limits = ext_limits(opts);
 let mut temps = ext_temp_set(opts);
 let end_32__ = 'defer_32: {
 {
-let initial = if limits.work <= 8_388_608 {
+let initial = if limits.work <= EXT_PAR_SPILL_MIN {
 limits.work
 } else {
 EXT_WINDOW
@@ -1026,11 +1040,12 @@ match ext_stream_file(src, opts, limits, &mut chunk, &mut temps, watch, &mut rea
 match sig_check(watch) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 if !chunk.buf.is_empty() {
 let data = &chunk.buf[..];
+let workers = ext_run_workers(opts, limits, data.len() as u64);
 if temps.names.is_empty() {
-match ext_emit_chunk(data, opts, limits.workers, sink) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
+match ext_emit_chunk(data, opts, workers, sink) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 break 'defer_32 Ok(());
 }
-match ext_write_run(data, opts, limits.workers, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
+match ext_write_run(data, opts, workers, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 }
 }
 let queue = rt::clone_vec(&temps.names);

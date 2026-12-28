@@ -2225,3 +2225,70 @@ fn copy_within_huge_capacities_push_le_and_spare_byte_writers_trap_cleanly() {
         Ok(())
     });
 }
+
+// std/vec_tests.blood
+#[test]
+#[cfg(test)]
+fn vec_slice_covers_receivers_clone_generic_fn_ptr_guards_and_budgets() {
+    rt::testing::check(|| {
+        let w = SliceWrap {
+            v: vec![10, 20, 30, 40, 50],
+        };
+        let rv = &w;
+        assert!(w.v[1..4].to_vec() == vec![20, 30, 40]);
+        assert!(rv.v[2..5].to_vec() == vec![30, 40, 50]);
+        assert!(rt::vec_tests::slice_wrap_clone(&w.v, 1, 4) == vec![20, 30, 40]);
+        assert_eq!(rt::vec_tests::slice_wrap_clone(&w.v, 0, 3).len() as u64, 3);
+        let mut fp = |xs: &[u8]| xs.to_vec();
+        assert!(fp(&(&w.v)[1..4]) == vec![20, 30, 40]);
+        assert!(fp(&(&w.v)[2..2]).is_empty());
+        let rows: Vec<Vec<u8>> = vec![vec![1, 2, 3, 4], vec![5, 6]];
+        assert!(rows[0][1..3].to_vec() == vec![2, 3]);
+        let mut calls: u64 = 0;
+        let from_cb = rows[0][..rt::vec_tests::slice_run_cb(|| {
+            calls += 1;
+            3
+        }) as usize]
+            .to_vec();
+        assert!(from_cb == vec![1, 2, 3]);
+        assert_eq!(calls, 1);
+        let (peek_empty, sub_empty) = rt::vec_tests::slice_borrowed_empty(&w, &rows);
+        assert!(peek_empty.is_empty());
+        assert!(sub_empty.is_empty());
+        assert!(rt::vec_tests::slice_rval_empty(64).is_empty());
+        assert!(rt::vec_tests::slice_rval_some(64, 5) == vec![1, 1, 1, 1, 1]);
+        let opt: Option<Vec<u8>> = Some(vec![7, 8, 9]);
+        let guarded = match opt {
+            Some(v) if v[..1].to_vec().len() == 1 => v[1..3].to_vec()[1],
+            Some(_) | None => 0,
+        };
+        assert_eq!(guarded, 9);
+        let units: Vec<()> = vec![(), (), ()];
+        assert_eq!(units[1..3].to_vec().len() as u64, 2);
+        let strs: Vec<Str> = vec![
+            Str::lit("a"),
+            Str::lit("long-heap-string-past-sso-threshold-1"),
+            Str::lit("b"),
+        ];
+        assert!(
+            rt::vec_tests::slice_wrap_clone(&strs, 1, 2)
+                == vec![Str::lit("long-heap-string-past-sso-threshold-1")]
+        );
+        Ok(())
+    });
+}
+
+// std/vec_tests.blood
+#[test]
+#[cfg(test)]
+fn vec_slice_traps_bounds_check_on_reversed_and_out_of_range_bounds() {
+    rt::testing::check(|| {
+        for &(lo, hi) in [(2u64, 1u64), (0u64, 4u64), (4u64, 5u64)].iter() {
+            rt::testing::expect_trap_msg("bounds_check", || {
+                let v: Vec<u8> = vec![1, 2, 3];
+                let _ = v[lo as usize..hi as usize].to_vec();
+            });
+        }
+        Ok(())
+    });
+}

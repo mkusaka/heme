@@ -461,6 +461,7 @@ impl DirFd {
         let scan = self.open_dir_at_nofollow(".")?;
         let mut scan_scope = Scoped::new(scan, rt::DirFd::close_quiet);
         let scan = &mut *scan_scope;
-        rt::clear_tree_root(scan)
+        let mut failed_rel: Vec<Vec<u8>> = Vec::new();
+        rt::clear_tree_root(scan, &mut failed_rel)
     }
 }

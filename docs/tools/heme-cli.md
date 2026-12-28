@@ -41,14 +41,15 @@ Blood has 386 tests here. The translator writes all that do not depend on the de
 
 | Blood test file | Tests | Translated | Left out |
 |---|---|---|---|
-| `cli_tests.blood` | 141 | 133 | 8 |
+| `cli_tests.blood` | 145 | 137 | 8 |
 | `cli_f32_tests.blood` | 2 | 2 | |
 | `spec_tests.blood` | 57 | 57 | |
-| `parse_tests.blood` | 28 | 28 | |
+| `parse_tests.blood` | 29 | 29 |  |
 | `help_tests.blood` | 23 | 23 | |
 | `error_tests.blood` | 20 | 20 | |
-| `complete_tests.blood` | 43 | 43 | |
-| `derive_tests.blood` | 70 | 27 | 43 |
+| `complete_tests.blood` | 51 | 51 |  |
+| `complete/bash_tests.blood` | 4 | 4 | |
+| `derive_tests.blood` | 74 | 28 | 46 |
 | `internal/internal_tests.blood` | 2 | 0 | 2 |
 
 The tests left out build a `std.meta.Schema` by hand and pass it to `derive_command` or `derive_value`, and ask what the deriver refuses. The derivers are not in this crate. The names are under [Tests left out](#tests-left-out).
@@ -122,6 +123,9 @@ What a deriver writes for a type is checked by the other tests, on the code that
 - enum variant with 20 computed-default fields derives in linear size
 - a tuple variant refuses a field that would need a name
 - a tuple arm of an option group takes one value
+- unsuffixed negative literal defaults check i64 bounds and written agreement
+- Option<bool> and Option<cli.Toggle> refuse positional and accept negatable
+- derive_command refuses hidden on a root variant and non-boolean hidden on a variant
 
 `internal/internal_tests.blood`:
 
@@ -130,4 +134,4 @@ What a deriver writes for a type is checked by the other tests, on the code that
 
 ## Verification
 
-All 333 translated tests pass on Linux x86-64, Linux ARM64 and macOS ARM64.
+All 351 translated tests pass on Linux x86-64, Linux ARM64 and macOS ARM64.

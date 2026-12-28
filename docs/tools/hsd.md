@@ -23,8 +23,6 @@ Blood is the Rust file of the same name. `Cargo.toml`, the head of `src/lib.rs`,
 
 ## Differences
 
-- A closed standard stream: see "Closed standard streams (all tools)" in `heme-rt.md`. Only the text of an error differs, for example
-  for `hsd -p A B /dev/fd/1 >&-`.
 - The names of temporary files: see "Names of temporary files (all tools)" in `heme-rt.md`.
 
 - After a file that failed, a following `-` stops after its first block, as in Blood. The first port of hsd wrote the whole stream;

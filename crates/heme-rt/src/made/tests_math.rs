@@ -96,6 +96,22 @@ fn f64_sin_and_cos_and_f32_cos_preserve_accuracy_on_large_cody_waite_and_cancell
             f32::from_bits(0xb0dd_eea9),
             1,
         );
+        for &(which, xbits, want_bits) in rt::math_tests::TRIG64_EXACT_VECS.iter() {
+            let x = std::hint::black_box::<f64>(f64::from_bits(xbits));
+            let nx = std::hint::black_box::<f64>(f64::from_bits(xbits ^ (1u64 << 63)));
+            match which {
+                TrigFn::Sin => {
+                    assert_eq!(rt::math::sin(x).to_bits(), want_bits);
+                    assert_eq!(rt::math::sin(nx).to_bits(), (want_bits ^ (1u64 << 63)));
+                }
+                TrigFn::Cos => {
+                    assert_eq!(rt::math::cos(x).to_bits(), want_bits);
+                    assert_eq!(rt::math::cos(nx).to_bits(), want_bits);
+                }
+            }
+            rt::math_tests::check_sin_cos_bits(x);
+            rt::math_tests::check_sin_cos_bits(nx);
+        }
         Ok(())
     });
 }
@@ -346,6 +362,72 @@ fn f32_log2_and_log10_are_exact_on_powers_of_2_and_10_and_logs_satisfy_ln_identi
             std::hint::black_box::<f64>(12.25),
         );
         rt::math_tests::assert_near64(ln_res, 3.758_288_905_486_104, 1e-6);
+        Ok(())
+    });
+}
+
+// std/math_tests.blood
+#[test]
+#[cfg(test)]
+fn f64_atan2_keeps_low_part_of_pi_for_negative_x() {
+    rt::testing::check(|| {
+        // Exact nearest-f64 bits, including >1-ulp regressions for dropped or double-added pi_lo.
+        // Exact nearest-f64 bits, including >1-ulp regressions for dropped or double-added pi_lo.
+        let oy = f64::from_bits(0x3ff4_7cd5_2f79_32f4);
+        let ox = f64::from_bits(0xbfe2_34e1_c0a5_8bf9);
+        let vy = f64::from_bits(0x3ff7_9c00_3407_6c23);
+        let vx = f64::from_bits(0xbfe5_44de_7e0c_1c0f);
+        let sub = f64::from_bits(1);
+        let rows: [(f64, f64, u64); 20] = [
+            (0.0, -1.0, 0x4009_21fb_5444_2d18),
+            (1.0e-300, -1.0e300, 0x4009_21fb_5444_2d18),
+            (2.5e-16, -1.0, 0x4009_21fb_5444_2d18),
+            (3.0e-16, -1.0, 0x4009_21fb_5444_2d18),
+            (
+                f64::from_bits(0x3cb8_0000_0000_0000),
+                -1.0,
+                0x4009_21fb_5444_2d18,
+            ),
+            (3.5e-16, -1.0, 0x4009_21fb_5444_2d17),
+            (0.4375, -1.0, 0x4005_d55d_7bca_a899),
+            (1.0, -1.0, 0x4002_d97c_7f33_21d2),
+            (sub, -sub, 0x4002_d97c_7f33_21d2),
+            (1.1875, -1.0, 0x4002_2a5f_18f3_451f),
+            (2.875, -1.0, 0x3ffe_7d10_57d4_d9e9),
+            (oy, ox, 0x3fff_d2a3_d7a1_9ad1),
+            (vy, vx, 0x3fff_e779_cb3c_5f20),
+            (1.0e15, -1.0, 0x3ff9_21fb_5444_2d1d),
+            (1.0e16, -1.0, 0x3ff9_21fb_5444_2d19),
+            (
+                1.0,
+                f64::from_bits(0xbca0_0000_0000_0000),
+                0x3ff9_21fb_5444_2d19,
+            ),
+            (1.0e17, -1.0, 0x3ff9_21fb_5444_2d18),
+            (1.0e30, -1.0, 0x3ff9_21fb_5444_2d18),
+            (1.0e300, -1.0e-300, 0x3ff9_21fb_5444_2d18),
+            (f64::MAX, -sub, 0x3ff9_21fb_5444_2d18),
+        ];
+        for &(y, x, wb) in rows.iter() {
+            let bx = std::hint::black_box::<f64>(x);
+            let ny = f64::from_bits(y.to_bits() ^ (1u64 << 63));
+            assert_eq!(
+                rt::math::atan2(std::hint::black_box::<f64>(y), bx).to_bits(),
+                wb
+            );
+            assert_eq!(
+                rt::math::atan2(std::hint::black_box::<f64>(ny), bx).to_bits(),
+                (wb | (1u64 << 63))
+            );
+        }
+        assert_eq!(
+            (*rt::math_tests::CONST_ATAN2_NEG_TINY),
+            0x4009_21fb_5444_2d18
+        );
+        assert_eq!(
+            (*rt::math_tests::CONST_ATAN2_NEG_LARGE),
+            0x3ff9_21fb_5444_2d19
+        );
         Ok(())
     });
 }
@@ -847,6 +929,61 @@ fn f64_and_f32_min_and_max_follow_minimumnumber_and_maximumnumber_with_signed_ze
 // std/math_tests.blood
 #[test]
 #[cfg(test)]
+fn f32_exp_keeps_ieee_754_subnormals_down_to_2_149() {
+    rt::testing::check(|| {
+        // Sorted by decreasing input (increasing negative f32 bits); verified to 100 decimal digits.
+        // Sorted by decreasing input (increasing negative f32 bits); verified to 100 decimal digits.
+        let rows: [(u32, u32); 20] = [
+            (0xc2ae_ac4e, 0x0080_0066),
+            (0xc2ae_ac4f, 0x0080_0026),
+            (0xc2ae_ac50, 0x007f_ffe6),
+            (0xc2ae_ac51, 0x007f_ffa6),
+            (0xc2ae_c0d6, 0x007a_f861),
+            (0xc2ae_eb17, 0x0071_3ab5),
+            (0xc2ae_eb71, 0x0071_26cf),
+            (0xc2af_0ee6, 0x0069_94af),
+            (0xc2af_3548, 0x0061_f487),
+            (0xc2b2_e798, 0x000f_6dce),
+            (0xc2b4_0000, 0x0008_ec28),
+            (0xc2be_0000, 0x0000_0f64),
+            (0xc2c8_0000, 0x0000_001b),
+            (0xc2cd_bf36, 0x0000_0002),
+            (0xc2cd_bf37, 0x0000_0001),
+            (0xc2ce_8ed0, 0x0000_0001),
+            (0xc2cf_f1b4, 0x0000_0001),
+            (0xc2cf_f1b5, 0x0000_0000),
+            (0xff7f_ffff, 0x0000_0000),
+            (0xff80_0000, 0x0000_0000),
+        ];
+        let mut prev: u32 = rt::f32_::INF;
+        for &(xb, wb) in rows.iter() {
+            let got =
+                rt::math::single::exp(std::hint::black_box::<f32>(f32::from_bits(xb))).to_bits();
+            assert_eq!(got, wb);
+            assert!(got <= prev);
+            prev = got;
+        }
+        assert_eq!(
+            rt::math::single::exp(std::hint::black_box::<f32>(f32::from_bits(0x42b1_7217)))
+                .to_bits(),
+            0x7f7f_ff84
+        );
+        assert_eq!(
+            rt::math::single::exp(std::hint::black_box::<f32>(f32::from_bits(0x42b1_7218)))
+                .to_bits(),
+            rt::f32_::INF
+        );
+        assert!(
+            rt::math::single::exp(std::hint::black_box::<f32>(f32::from_bits(0xffc0_0001)))
+                .is_nan()
+        );
+        Ok(())
+    });
+}
+
+// std/math_tests.blood
+#[test]
+#[cfg(test)]
 fn math_fast_and_cold_cutoff_boundaries_preserve_special_value_parity() {
     rt::testing::check(|| {
         assert!(rt::math::exp(std::hint::black_box::<f64>(-708.396_418_532_264_1)) > 0.0);
@@ -884,6 +1021,16 @@ fn math_fast_and_cold_cutoff_boundaries_preserve_special_value_parity() {
         assert!(rt::math::single::exp(std::hint::black_box::<f32>(88.72285)) == f32::INFINITY);
         assert_eq!(
             rt::math::single::exp(std::hint::black_box::<f32>(-87.336_545)).to_bits(),
+            0x007f_ffe6
+        );
+        assert_eq!(
+            rt::math::single::exp(std::hint::black_box::<f32>(f32::from_bits(0xc2cf_f1b4)))
+                .to_bits(),
+            1
+        );
+        assert_eq!(
+            rt::math::single::exp(std::hint::black_box::<f32>(f32::from_bits(0xc2cf_f1b5)))
+                .to_bits(),
             0
         );
         assert!(rt::math::single::exp(std::hint::black_box::<f32>(f32::NAN)).is_nan());
@@ -943,7 +1090,7 @@ fn math_fast_and_cold_cutoff_boundaries_preserve_special_value_parity() {
         assert_eq!(
             rt::math::single::sin(std::hint::black_box::<f32>(f32::from_bits(0x8000_0001)))
                 .to_bits(),
-            rt::f32_::SIGN
+            0x8000_0001
         );
         assert_eq!(
             rt::math::single::cos(std::hint::black_box::<f32>(f32::from_bits(0x807f_ffff)))

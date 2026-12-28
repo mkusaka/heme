@@ -1278,6 +1278,47 @@ pub const COPY_WITHIN_TRAPS: [CopyTrap; 8] = [
 // std/vec_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub(crate) fn slice_borrowed_empty(w: &SliceWrap, xs: &[Vec<u8>]) -> (Vec<u8>, Vec<u8>) {
+    let _budget = AllocBudget::new(0);
+    (
+        rt::vec_tests::slice_peek(w).v[..0].to_vec(),
+        (&xs[..1])[0][..0].to_vec(),
+    )
+}
+
+// std/vec_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn slice_run_cb(cb: impl FnOnce() -> u64) -> u64 {
+    cb()
+}
+
+// std/vec_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn slice_rval_empty(n: u64) -> Vec<u8> {
+    let _budget = AllocBudget::new(1);
+    vec![1u8; n as usize][..0].to_vec()
+}
+
+// std/vec_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn slice_rval_some(n: u64, sl: u64) -> Vec<u8> {
+    let _budget = AllocBudget::new(2);
+    vec![1u8; n as usize][..sl as usize].to_vec()
+}
+
+// std/vec_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn slice_wrap_clone<T: Clone>(v: &Vec<T>, from: u64, to: u64) -> Vec<T> {
+    v[from as usize..to as usize].to_vec()
+}
+
+// std/vec_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub(crate) fn ref_insert<T: Clone>(r: &mut Vec<T>, i: u64, x: T) -> Result<(), NotFound> {
     let mut k = r.len() as u64;
     r.push(x.clone());
@@ -1350,6 +1391,13 @@ pub(crate) fn push_u8_0(v: &mut Vec<u8>, n: u64, mask: u64) {
     for i in 0..n {
         v.push((i & mask) as u8);
     }
+}
+
+// std/vec_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn slice_peek(w: &SliceWrap) -> &SliceWrap {
+    w
 }
 
 // std/vec_tests.blood

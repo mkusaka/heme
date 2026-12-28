@@ -1,8 +1,6 @@
 //! Translated from `std.sys`.
 pub use crate::made::sys_clock as clock;
 #[cfg(test)]
-pub use crate::made::sys_color_tests as color_tests;
-#[cfg(test)]
 pub use crate::made::sys_dns_tests as dns_tests;
 pub use crate::made::sys_env as env;
 #[cfg(test)]
@@ -1081,9 +1079,14 @@ impl Fs for SystemFs {
     fn remove_tree(&self, path: &str) -> Result<(), IoError> {
         let tok = rt::fs_enter_blocking();
         let end_12__ = 'defer_12: {
-            match rt::os::remove_all(path) {
+            let mut failed_rel: Vec<Vec<u8>> = Vec::new();
+            match rt::remove_all_tracking(path, &mut failed_rel) {
                 Ok(()) => {}
-                Err(Errno { code }) => break 'defer_12 Err(rt::sys::io_of(code, path)),
+                Err(Errno { code }) => {
+                    let shown =
+                        rt::remove_tree_error_path_in(rt::path::host_flavor(), path, &failed_rel);
+                    break 'defer_12 Err(rt::sys::io_of(code, &shown));
+                }
             };
             Ok(())
         };
@@ -1179,7 +1182,7 @@ impl Fs for SystemFs {
             Ok(
                 match 'try_19: {
                     Ok({
-                        if len <= rt::READ_STREAM_CHUNK {
+                        if len <= rt::READ_STREAM_CHUNK || into.capacity() as u64 - start >= len {
                             match rt::bytes::bytes_::read_at(into, raw, at, len) {
                                 Ok(v) => v,
                                 Err(e) => break 'try_19 Err(e),
@@ -1266,7 +1269,7 @@ impl Fs for SystemFs {
     }
     fn temp_seed(&self, leaf: &str) -> (i32, u64) {
         let p: i32 = rt::os::current_pid() as i32;
-        (p, rt::rt::temp_nonce(p, leaf))
+        (p, rt::temp_nonce(p, leaf))
     }
     fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
         let tok = rt::fs_enter_blocking();
@@ -1763,6 +1766,7 @@ pub trait Fs: Send + Sync {
     }
     /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
     /// symlink and never following it. A `path` that is already gone is done, not a failure.
+    /// When removing an entry inside a directory fails, `IoError.path` names that entry.
     fn remove_tree(&self, path: &str) -> Result<(), IoError> {
         rt::service::undefined("std.sys.Fs.remove_tree")
     }
@@ -2867,16 +2871,6 @@ pub fn run_raw_inherit(cmd: &RawCommand, opts: &SpawnOptions) -> Result<Exit, Io
                 Ok(v) => v,
                 Err(e) => break 'try_1 Err(e),
             };
-            match rt::open_raw_stream_file(&mut child.out, &c.stdout) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            if !(rt::is_file(&c.stdout) && c.stdout == c.stderr) {
-                match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-            }
             match rt::spawn_child(&mut child, &c, stdin_mode, group) {
                 Ok(v) => v,
                 Err(e) => break 'try_1 Err(e),
@@ -3143,16 +3137,6 @@ pub fn spawn_stdin_raw(cmd: &RawCommand, opts: &SpawnOptions) -> Result<PipeChil
                 Ok(v) => v,
                 Err(e) => break 'try_1 Err(e),
             };
-            match rt::open_raw_stream_file(&mut child.out, &c.stdout) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            if !(rt::is_file(&c.stdout) && c.stdout == c.stderr) {
-                match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-            }
             match rt::pipe_into(&mut stdin, &c.program) {
                 Ok(v) => v,
                 Err(e) => break 'try_1 Err(e),
@@ -3232,10 +3216,6 @@ pub fn spawn_stdout_raw(cmd: &RawCommand, opts: &SpawnOptions) -> Result<ReadPip
         };
         if let Err(e) = 'try_1: {
             match rt::validate_command(&c) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            match rt::open_raw_stream_file(&mut child.err, &c.stderr) {
                 Ok(v) => v,
                 Err(e) => break 'try_1 Err(e),
             };
@@ -3433,6 +3413,17 @@ pub fn stdin_size() -> u64 {
     }
 }
 
+// std/sys/host.blood
+/// Metadata for standard input (descriptor `0`) via `std.sys.Fs.stat_fd`, without taking
+/// ownership of or closing descriptor `0`. Returns `None` when `stat_fd` fails (for example on a
+/// closed stdin or a fake `Fs` layer without descriptor `0`).
+pub fn stdin_stat() -> Option<Stat> {
+    let fd0: Fd = rt::os::from_raw(0);
+    let got: Option<Stat> = rt::sys::fs::stat_fd(fd0).ok();
+    let _ = rt::os::into_raw(fd0);
+    got
+}
+
 // std/sys/host/dirs.blood
 /// Host temporary directory (`TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` ->
 /// `%SystemRoot%\Temp` on Windows).
@@ -3470,9 +3461,8 @@ pub fn which(prog: &str, mode: WhichMode) -> Option<Str> {
 }
 
 // std/sys/pal/win/host.blood
-/// Translates a Win32 `GetLastError()` (or Winsock `WSAGetLastError()`) code to the build
-/// target's matching `std.os.E*` constant so Win32 PAL adapters feed the same `Errno` /
-/// `std.sys.io_of` error pipeline as POSIX. Unmapped codes fall back to `std.os.EIO`.
+/// Step-uncounted body of [[std.sys.win32_error_to_errno]] for `std.rt` callers (sealed from user
+/// packages).
 pub fn win32_error_to_errno(err: u32) -> i32 {
     if err >= 10000 && err <= 11999 {
         return rt::sys::wsa_err_to_errno(err as i32);
@@ -4950,7 +4940,7 @@ pub fn wait_no_reap(idtype: i32, id: i32, nohang: bool) -> Result<Option<WaitIdI
 
 // std/sys/process.blood
 /// Builds a shell command for `script` under `flavor`:
-/// - POSIX: `/bin/sh -c <script>`.
+/// - POSIX: `/bin/sh -c -- <script>`.
 /// - Windows: fully-qualified `%ComSpec%` (falling back to fully-qualified
 ///   `%SystemRoot%\System32\cmd.exe`, else `C:\Windows\System32\cmd.exe`) invoked via
 ///   [[std.sys.Command.win_shell]] (`/d /s /c "<script>"`). Relative `ComSpec`/`SystemRoot`
@@ -4960,6 +4950,7 @@ pub fn shell_command_for(flavor: PathFlavor, script: &str) -> Command {
         PathFlavor::Posix => {
             let mut cmd: Command = rt::sys::command("/bin/sh");
             rt::sys::arg(&mut cmd, "-c");
+            rt::sys::arg(&mut cmd, "--");
             rt::sys::arg(&mut cmd, script);
             cmd
         }
@@ -5091,17 +5082,6 @@ pub fn linux_stat_layout(arch: CpuArch) -> StatLayout {
     }
 }
 
-// std/sys/host.blood
-/// Metadata for standard input (descriptor `0`) via `std.sys.Fs.stat_fd`, without taking
-/// ownership of or closing descriptor `0`. Returns `None` when `stat_fd` fails (for example on a
-/// closed stdin or a fake `Fs` layer without descriptor `0`).
-pub fn stdin_stat() -> Option<Stat> {
-    let fd0: Fd = rt::os::from_raw(0);
-    let got: Option<Stat> = rt::sys::fs::stat_fd(fd0).ok();
-    let _ = rt::os::into_raw(fd0);
-    got
-}
-
 // std/sys/pal/win/paths.blood
 /// Appends `s[start..]` + trailing `0u16` to `out`, rewriting `'/'` to `'\\'` when `rewrite_slash`.
 pub(crate) fn win_push_utf8_into_vec(
@@ -5202,9 +5182,8 @@ pub fn which_for(flavor: PathFlavor, prog: &str, mode: WhichMode) -> Option<Str>
 }
 
 // std/sys/pal/win/net.blood
-/// Canonical Winsock `WSAGetLastError()` (and `SO_ERROR` / `WSAStartup`) error translation table
-/// (also delegated to by `std.sys.win32_error_to_errno` for `10000..=11999`). Unmapped codes fall
-/// back to `std.os.EIO`.
+/// Uncounted Winsock error table shared by [[std.sys.wsa_err_to_errno]],
+/// `std.rt.win32_error_to_errno`, and the `std.rt` waker.
 pub fn wsa_err_to_errno(wsa: i32) -> i32 {
     match wsa {
         8 => libc::ENOMEM,
@@ -6103,11 +6082,6 @@ pub fn decode_waitid_siginfo(linux: bool, info: &WaitSigInfo) -> Option<WaitIdIn
     Some(WaitIdInfo { pid, exit })
 }
 
-// std/sys/process.blood
-/// The mode an ordinary file is created with — read and write for its owner, read for everyone
-/// else (`0o644`) — so `Stream.File` and the `check_stream` probe create one the same way.
-pub const MODE_FILE: u16 = 420;
-
 // std/sys/poll.blood
 /// Readiness polling: register descriptors under a token, then wait for any of them. Events go
 /// into the caller's own list, which `wait` clears and refills in place, so a loop that reserves
@@ -6445,73 +6419,83 @@ pub(crate) fn system_wait(
 }
 
 // std/sys/poll/backend.blood
-/// [[system_wait_cancellable]] for a pool thread whose runnable token was just handed off: while the
-/// pool has no confirmed-running rescue thread ([[std.rt.pool_host_wait_slice_ns]] non-zero, re-read
-/// before every step), the kernel wait runs in those bounded slices and re-runs the scheduler
-/// handoff ([[std.rt.pool_block_hint]]) after each empty one, so a host wait never strands queued
-/// work behind a retry, an abort or a dirty handoff nobody would otherwise act on. A finite timeout
-/// keeps its deadline (time spent is read from the monotonic clock, as in [[system_wait_sliced]]).
-/// When the slice is `0` (no running pool, or one whose rescue thread retries on its own) it is the
-/// plain cancellable wait.
+/// A blocking wait that a task scope's cancellation ends early. Outside any scope (or under the
+/// VM) it is the plain wait, attaching nothing. In a live scope it links a stack wait node on the
+/// scope's cancellation hub ([[std.rt.cancel_poll_arm]]) whose native fire signals the queue's own
+/// wake channel ([[std.rt.poll_cancel_wake]]): the [[std.sys.Waker]] channel when one is attached,
+/// else one opened here once per queue and kept until `close` ([[std.sys.WAKE_CHANNEL_TOKEN]]). The
+/// arm checks cancellation under the hub's lock, and a fire after it leaves the channel signalled,
+/// so a cancel racing the wait is never lost; the channel's cancellation signal is drained and never
+/// reported. The node is unlinked (and any fire still waking it waited out) before the wait returns,
+/// and a host trap that skips that `defer` unlinks it in trap unwind ([[std.rt.cancel_wait_unwind]]).
+/// The armed wait still re-checks its scope every [[CANCEL_POLL_BACKSTOP_NS]] as a defensive
+/// backstop; both native (`PoolTasks` or the off-pool blocking scheduler) and native `Tasks.Deterministic` fires
+/// detach the node and signal the wake channel immediately. A queue that cannot open a channel,
+/// or a wait inside an `@export` frame ([[std.rt.cancel_poll_trackable]]: its trap unwind would
+/// have to run the unlink), waits in [[CANCEL_POLL_SLICE_NS]] slices with nothing armed. Once the scope is cancelled, each wait is one kernel
+/// wait of at most [[CANCEL_POLL_SLICE_NS]]: it still reports what is ready, and a loop that keeps
+/// waiting (draining a child's output, say) is throttled, never spun.
+/// While the pool has no confirmed-running rescue thread ([[std.rt.pool_host_wait_slice_ns]]
+/// non-zero, re-read before every step), [[system_wait_loop]] also caps each kernel wait to that
+/// slice and calls [[std.rt.pool_block_hint]] after each empty one, sharing a single [[PollBudget]]
+/// so queued work is never stranded and a stalled clock's watermark is never dropped across slices.
 pub(crate) fn system_wait_rescued(
     p: &mut Poller,
     out: &mut Vec<PollEvent>,
     timeout_ns: Option<u64>,
 ) -> Result<u64, IoError> {
-    if rt::rt::pool_host_wait_slice_ns() == 0 {
-        return rt::sys::system_wait_cancellable(p, out, timeout_ns);
-    }
-    let start: u64 = now_ns();
-    let mut served: Option<u64> = None;
-    Ok({
-        let mut credited: u64 = 0;
-        loop {
-            let left: Option<u64> = match timeout_ns {
-                None => None,
-                Some(ns) => Some(ns - ns.min(rt::sys::sliced_spent(start, credited))),
-            };
-            let s: u64 = rt::rt::pool_host_wait_slice_ns();
-            if s == 0 {
-                let n = rt::sys::system_wait_cancellable(p, out, left)?;
-                let clean = n == 0
-                    && !p.interrupted
-                    && rt::rt::cancel_scope_state() != rt::rt::CANCEL_SCOPE_CANCELLED;
-                p.timed_out_ns = if clean {
-                    rt::sys::poll_timeout_add(served, p.timed_out_ns)
-                } else {
-                    None
-                };
-                break n;
-            }
-            let slice: u64 = match left {
-                None => s,
-                Some(l) => l.min(s),
-            };
-            let n: u64 = rt::sys::system_wait_cancellable(p, out, Some(slice))?;
-            if n > 0
-                || p.interrupted
-                || rt::rt::cancel_scope_state() == rt::rt::CANCEL_SCOPE_CANCELLED
-            {
-                p.timed_out_ns = None;
-                break n;
-            }
-            served = rt::sys::poll_timeout_add(served, p.timed_out_ns);
-            let now_credited: u64 = credited + slice;
-            let expired: bool = match timeout_ns {
-                None => false,
-                Some(ns) => slice == 0 || rt::sys::sliced_spent(start, now_credited) >= ns,
-            };
-            if expired {
-                p.timed_out_ns = served;
-                break 0;
-            }
-            rt::rt::pool_block_hint();
-            {
-                credited = now_credited;
-                continue;
-            };
+    let state = rt::rt::cancel_scope_state();
+    if state == rt::rt::CANCEL_SCOPE_NONE {
+        if p.wake_cell == 0 && rt::rt::pool_host_wait_slice_ns() == 0 {
+            return rt::sys::system_wait(p, out, timeout_ns);
         }
-    })
+        let mode: PollMode = if p.wake_cell == 0 {
+            PollMode::Plain
+        } else {
+            PollMode::Unscoped
+        };
+        return rt::sys::system_wait_loop(
+            p,
+            out,
+            timeout_ns,
+            mode,
+            rt::sys::poll_budget_now(timeout_ns),
+        );
+    }
+    if state == rt::rt::CANCEL_SCOPE_CANCELLED {
+        return rt::sys::system_wait_cancelled(p, out, timeout_ns);
+    }
+    let cell = if rt::rt::cancel_poll_trackable() {
+        rt::sys::poll_cancel_cell(p)
+    } else {
+        0
+    };
+    if cell == 0 {
+        let mode: PollMode = PollMode::Live(rt::sys::CANCEL_POLL_SLICE_NS);
+        return rt::sys::system_wait_loop(
+            p,
+            out,
+            timeout_ns,
+            mode,
+            rt::sys::poll_budget_now(timeout_ns),
+        );
+    }
+    let node = rt::rt::cancel_poll_node(cell);
+    if !rt::rt::cancel_poll_arm(&node) {
+        return rt::sys::system_wait_cancelled(p, out, timeout_ns);
+    }
+    let end_1__ = {
+        let mode: PollMode = PollMode::Live(rt::sys::CANCEL_POLL_BACKSTOP_NS);
+        rt::sys::system_wait_loop(
+            p,
+            out,
+            timeout_ns,
+            mode,
+            rt::sys::poll_budget_now(timeout_ns),
+        )
+    };
+    rt::rt::cancel_wait_unregister(&node);
+    end_1__
 }
 
 // std/sys/poll.blood
@@ -6522,10 +6506,10 @@ pub(crate) fn wake_close_and_release(cell: u64) {
         return;
     }
     rt::sys::wake_close_barrier(cell);
-    let kind: u32 = rt::sys::wake_cell_kind(cell);
+    let kind = rt::sys::wake_cell_kind(cell);
     if kind == rt::sys::WAKE_KIND_EVENTFD {
         if cfg!(target_os = "linux") {
-            let efd: i32 = rt::sys::wake_cell_fd(cell);
+            let efd = rt::sys::wake_cell_fd(cell);
             if efd >= 0 {
                 rt::os::close_quiet(rt::os::from_raw(efd));
             }
@@ -6923,27 +6907,6 @@ pub const CLD_EXITED: i32 = 1;
 // std/sys/process.blood
 pub const CLD_KILLED: i32 = 2;
 
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETPGROUP` (`2` on Darwin and Linux): places a child in its own process group, so
-/// a batch budget or `PipeChild.abort` kills its entire process tree.
-pub const SPAWN_SETPGROUP: i16 = 2;
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETSID` (`0x80` on Linux, `0x0400` on Darwin): starts the child in a new session
-/// and process group (`sid == pgid == pid`) with no controlling terminal. Do not combine with
-/// `SPAWN_SETPGROUP`, as `setsid` already makes the child a process-group leader.
-pub const SPAWN_SETSID: i16 = if cfg!(target_os = "linux") { 128 } else { 1024 };
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETSIGDEF` (`4` on Darwin and Linux): resets the attribute's signals to `SIG_DFL`
-/// in the child, so a `SIG_IGN` an open `SignalWatcher` installed is not inherited across `exec`.
-pub const SPAWN_SETSIGDEF: i16 = 4;
-
-// std/sys/process.blood
-/// `POSIX_SPAWN_SETSIGMASK` (`8` on Darwin and Linux): starts the child with the attribute's
-/// signal mask: the mask a batch hands it, less what an open `SignalWatcher` blocked.
-pub const SPAWN_SETSIGMASK: i16 = 8;
-
 // std/sys/poll/backend.blood
 /// Process-wide initial Linux wait mode, probed once and cached in `RtRoot`.
 pub(crate) fn linux_default_wait_mode() -> LinuxWaitMode {
@@ -7202,7 +7165,7 @@ pub fn darwin_register(p: &mut Poller, fd: i32, token: Token, interest: Interest
             rt::os::EVFILT_WRITE
         };
         let probe = rt::Kevent64::change(fd as u64, filter, rt::os::EV_ENABLE, old.token.raw);
-        let code = rt::darwin_kevent_one(p.fd, probe);
+        let code = rt::sys::darwin_kevent_one(p.fd, probe);
         if code == 0 {
             return libc::EEXIST;
         }
@@ -7346,81 +7309,135 @@ pub(crate) fn linux_wait(
 }
 
 // std/sys/poll/backend.blood
-/// Combines kernel-timeout credits across slices of one `Poll.Live.wait`, keeping `.None` when
-/// neither slice returned a genuine OS timeout.
+/// Defensive upper bound on an armed kernel wait before re-checking its scope (one second).
+pub const CANCEL_POLL_BACKSTOP_NS: u64 = 1000000000;
+
+// std/sys/poll/backend.blood
+/// The longest kernel wait a queue with no wake channel makes before re-checking its scope, and
+/// the most any wait in a cancelled scope blocks.
+pub const CANCEL_POLL_SLICE_NS: u64 = 20000000;
+
+// std/sys/poll/backend.blood
+/// Seeds a [[PollBudget]], sampling `std.rt.monotonic_ns()` only for finite waits.
 #[inline]
-pub(crate) fn poll_timeout_add(acc: Option<u64>, slice: Option<u64>) -> Option<u64> {
-    match (acc, slice) {
-        (None, None) => None,
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (Some(a), Some(b)) => Some(rt::rt::add_sat_u64(a, b)),
-    }
-}
-
-// std/sys/poll/backend.blood
-/// Time a [[system_wait_sliced]] begun at `start` has spent: the monotonic clock's reading, or
-/// `credited` (the empty slices' lengths) when the clock failed (`0`) or reads earlier than `start`.
-pub(crate) fn sliced_spent(start: u64, credited: u64) -> u64 {
-    let now: u64 = now_ns();
-    if start == 0 || now < start {
-        credited
+pub(crate) fn poll_budget_now(timeout_ns: Option<u64>) -> PollBudget {
+    let now = if matches!(timeout_ns, Some(_)) {
+        rt::rt::monotonic_ns()
     } else {
-        now - start
-    }
+        0
+    };
+    rt::sys::poll_budget_start(timeout_ns, now)
 }
 
 // std/sys/poll/backend.blood
-/// A blocking wait that a task scope's cancellation ends early. Outside any scope (or under the
-/// VM) it is the plain wait, attaching nothing. In a live scope it links a stack wait node on the
-/// scope's cancellation hub ([[std.rt.cancel_poll_arm]]) whose native fire signals the queue's own
-/// wake channel ([[std.rt.poll_cancel_wake]]): the [[std.sys.Waker]] channel when one is attached,
-/// else one opened here once per queue and kept until `close` ([[std.sys.WAKE_CHANNEL_TOKEN]]). The
-/// arm checks cancellation under the hub's lock, and a fire after it leaves the channel signalled,
-/// so a cancel racing the wait is never lost; the channel's cancellation signal is drained and never
-/// reported. The node is unlinked (and any fire still waking it waited out) before the wait returns,
-/// and a host trap that skips that `defer` unlinks it in trap unwind ([[std.rt.cancel_wait_unwind]]).
-/// The armed wait still re-checks its scope every [[CANCEL_POLL_BACKSTOP_NS]] as a defensive
-/// backstop; both native (`PoolTasks` or the off-pool blocking scheduler) and native `Tasks.Deterministic` fires
-/// detach the node and signal the wake channel immediately. A queue that cannot open a channel,
-/// or a wait inside an `@export` frame ([[std.rt.cancel_poll_trackable]]: its trap unwind would
-/// have to run the unlink), waits in [[CANCEL_POLL_SLICE_NS]] slices with nothing armed. Once the scope is cancelled, each wait is one kernel
-/// wait of at most [[CANCEL_POLL_SLICE_NS]]: it still reports what is ready, and a loop that keeps
-/// waiting (draining a child's output, say) is throttled, never spun.
-pub(crate) fn system_wait_cancellable(
+/// `p`'s wake cell, opening an internal-only one on first use (`WAKE_FLAG_INTERNAL`, `p`'s single
+/// reference, under [[std.sys.WAKE_CHANNEL_TOKEN]]); `0` when the queue cannot open one.
+pub(crate) fn poll_cancel_cell(p: &mut Poller) -> u64 {
+    if p.wake_cell != 0 {
+        return p.wake_cell;
+    }
+    let cell: u64 = match rt::sys::wake_attach(p, rt::sys::WAKE_CHANNEL_TOKEN) {
+        Ok(v) => v,
+        Err(IoError { .. }) => 0,
+    };
+    if cell != 0 {
+        let _ = rt::rt::atomic_fetch_or_at::<u32>(
+            cell + rt::sys::WAKE_OFF_FLAGS,
+            rt::sys::WAKE_FLAG_INTERNAL,
+            rt::sync::Ordering::Release,
+        );
+        rt::sys::wake_cell_dec(cell);
+    }
+    cell
+}
+
+// std/sys/poll/backend.blood
+/// One throttled kernel wait for an already-cancelled scope, capped at [[CANCEL_POLL_SLICE_NS]] and
+/// any active pool rescue slice; always clears `p.timed_out_ns`.
+pub(crate) fn system_wait_cancelled(
     p: &mut Poller,
     out: &mut Vec<PollEvent>,
     timeout_ns: Option<u64>,
 ) -> Result<u64, IoError> {
-    let state: u8 = rt::rt::cancel_scope_state();
-    if state == rt::rt::CANCEL_SCOPE_NONE {
-        if p.wake_cell == 0 {
-            return rt::sys::system_wait(p, out, timeout_ns);
+    let s = rt::rt::pool_host_wait_slice_ns();
+    let cap = if s == 0 {
+        rt::sys::CANCEL_POLL_SLICE_NS
+    } else {
+        rt::sys::CANCEL_POLL_SLICE_NS.min(s)
+    };
+    let n = rt::sys::system_wait(p, out, rt::sys::poll_cap_ns(timeout_ns, cap))?;
+    p.timed_out_ns = None;
+    Ok(n)
+}
+
+// std/sys/poll/backend.blood
+/// Single-budget kernel wait loop until an event, `EINTR`, timeout expiry, a final unsliced
+/// [[PollMode.Plain]] return, or (under [[PollMode.Live]]) leaving the live task scope. The first
+/// wait runs with the full initial slice so already-ready events are reported even for tiny
+/// timeouts; pool rescue slicing runs inline (safe with a `CancelWaitNode` armed, matching
+/// `std.rt.park_cancel`) and re-checks cancellation and forward clock progress after each hint.
+pub(crate) fn system_wait_loop(
+    p: &mut Poller,
+    out: &mut Vec<PollEvent>,
+    timeout_ns: Option<u64>,
+    mode: PollMode,
+    init: PollBudget,
+) -> Result<u64, IoError> {
+    Ok({
+        let mut b: PollBudget = init;
+        loop {
+            let s = rt::rt::pool_host_wait_slice_ns();
+            let wait_ns = rt::sys::poll_step_timeout(rt::sys::poll_budget_left(b), mode, s);
+            let n = rt::sys::system_wait(p, out, wait_ns)?;
+            let stop = n > 0
+                || p.interrupted
+                || (matches!(mode, PollMode::Live(_))
+                    && rt::rt::cancel_scope_state() != rt::rt::CANCEL_SCOPE_LIVE);
+            if stop {
+                p.timed_out_ns = None;
+                break n;
+            }
+            if matches!(mode, PollMode::Plain) && s == 0 {
+                let total = rt::sys::poll_timeout_add(b.served, p.timed_out_ns);
+                p.timed_out_ns = rt::sys::poll_timeout_finish(total, timeout_ns);
+                break 0;
+            }
+            let (next, napped) = rt::sys::poll_budget_step(b, p.timed_out_ns);
+            if napped
+                && matches!(mode, PollMode::Live(_))
+                && rt::rt::cancel_scope_state() != rt::rt::CANCEL_SCOPE_LIVE
+            {
+                p.timed_out_ns = None;
+                break 0;
+            }
+            if matches!(rt::sys::poll_budget_left(next), Some(0)) {
+                p.timed_out_ns = rt::sys::poll_timeout_finish(next.served, timeout_ns);
+                break 0;
+            }
+            if s == 0 {
+                {
+                    b = next;
+                    continue;
+                };
+            }
+            rt::rt::pool_block_hint();
+            if matches!(mode, PollMode::Live(_))
+                && rt::rt::cancel_scope_state() != rt::rt::CANCEL_SCOPE_LIVE
+            {
+                p.timed_out_ns = None;
+                break 0;
+            }
+            let after_hint = rt::sys::poll_budget_observe(next);
+            if matches!(rt::sys::poll_budget_left(after_hint), Some(0)) {
+                p.timed_out_ns = rt::sys::poll_timeout_finish(after_hint.served, timeout_ns);
+                break 0;
+            }
+            {
+                b = after_hint;
+                continue;
+            };
         }
-        return rt::sys::system_wait_full(p, out, timeout_ns);
-    }
-    if state == rt::rt::CANCEL_SCOPE_CANCELLED {
-        let n = rt::sys::system_wait(p, out, rt::sys::cancel_poll_capped(timeout_ns))?;
-        p.timed_out_ns = None;
-        return Ok(n);
-    }
-    if !rt::rt::cancel_poll_trackable() {
-        return rt::sys::system_wait_sliced(p, out, timeout_ns, rt::sys::CANCEL_POLL_SLICE_NS);
-    }
-    let cell: u64 = rt::sys::poll_cancel_cell(p);
-    if cell == 0 {
-        return rt::sys::system_wait_sliced(p, out, timeout_ns, rt::sys::CANCEL_POLL_SLICE_NS);
-    }
-    let node = rt::rt::cancel_poll_node(cell);
-    if !rt::rt::cancel_poll_arm(&node) {
-        let n = rt::sys::system_wait(p, out, rt::sys::cancel_poll_capped(timeout_ns))?;
-        p.timed_out_ns = None;
-        return Ok(n);
-    }
-    let end_1__ =
-        { rt::sys::system_wait_sliced(p, out, timeout_ns, rt::sys::CANCEL_POLL_BACKSTOP_NS) };
-    rt::rt::cancel_wait_unregister(&node);
-    end_1__
+    })
 }
 
 // std/sys/poll.blood
@@ -7431,7 +7448,7 @@ pub const WAKE_KIND_WINSOCK: u32 = 3;
 
 // std/sys/poll.blood
 pub(crate) fn wake_cell_dec(cell: u64) {
-    let prev: u64 = rt::rt::atomic_fetch_sub_at::<u64>(
+    let prev = rt::rt::atomic_fetch_sub_at::<u64>(
         cell + rt::sys::WAKE_OFF_REFS,
         1,
         rt::sync::Ordering::Release,
@@ -7448,7 +7465,7 @@ pub(crate) fn wake_cell_dec(cell: u64) {
 
 // std/sys/poll.blood
 pub(crate) fn wake_cell_fd(cell: u64) -> i32 {
-    let raw: u32 =
+    let raw =
         rt::rt::atomic_load_at::<u32>(cell + rt::sys::WAKE_OFF_FD, rt::sync::Ordering::Relaxed);
     if raw == rt::sys::WAKE_NO_FD {
         -1
@@ -7694,6 +7711,32 @@ pub const BATCH_GUARD_BEAT_US: i32 = 50000;
 /// `SIGINT` (2) and `SIGTERM` (15), the same numbers on Darwin and Linux.
 pub const BATCH_GUARD_BITS: u64 = 16387;
 
+// std/sys/process.blood
+/// The mode an ordinary file is created with — read and write for its owner, read for everyone
+/// else (`0o644`) — so `Stream.File` and the `check_stream` probe create one the same way.
+pub const MODE_FILE: u16 = 420;
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETPGROUP` (`2` on Darwin and Linux): places a child in its own process group, so
+/// a batch budget or `PipeChild.abort` kills its entire process tree.
+pub const SPAWN_SETPGROUP: i16 = 2;
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETSID` (`0x80` on Linux, `0x0400` on Darwin): starts the child in a new session
+/// and process group (`sid == pgid == pid`) with no controlling terminal. Do not combine with
+/// `SPAWN_SETPGROUP`, as `setsid` already makes the child a process-group leader.
+pub const SPAWN_SETSID: i16 = if cfg!(target_os = "linux") { 128 } else { 1024 };
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETSIGDEF` (`4` on Darwin and Linux): resets the attribute's signals to `SIG_DFL`
+/// in the child, so a `SIG_IGN` an open `SignalWatcher` installed is not inherited across `exec`.
+pub const SPAWN_SETSIGDEF: i16 = 4;
+
+// std/sys/process.blood
+/// `POSIX_SPAWN_SETSIGMASK` (`8` on Darwin and Linux): starts the child with the attribute's
+/// signal mask: the mask a batch hands it, less what an open `SignalWatcher` blocked.
+pub const SPAWN_SETSIGMASK: i16 = 8;
+
 // std/rt/libc.blood
 /// [[rt_linux_wait_mode_cached]] for `std.sys`.
 pub(crate) fn linux_wait_mode_cached(mut probe: impl FnMut() -> u32) -> u32 {
@@ -7846,6 +7889,44 @@ pub(crate) fn reserved_token_check(token: Token) -> Result<(), IoError> {
         ));
     };
     Ok(())
+}
+
+// std/sys/poll/backend.blood
+pub(crate) fn darwin_kevent_one(kq: i32, change: Kevent64) -> i32 {
+    if !cfg!(target_os = "macos") {
+        return libc::ENOSYS;
+    }
+    let mut receipt = Kevent64 {
+        ident: 0,
+        filter: 0,
+        flags: 0,
+        udata: 0,
+        fflags: 0,
+        data: 0,
+        ext: [0u64; 2],
+    };
+    match 'try_1: {
+        let n: i32 = match rt::raw::os::kqueue_sys::kevent64_one(
+            kq,
+            change,
+            1,
+            &mut receipt,
+            1,
+            rt::os::KEVENT_FLAG_ERROR_EVENTS,
+            None,
+        ) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(if n > 0 && (receipt.flags & rt::os::EV_ERROR) != 0 {
+            receipt.data as i32
+        } else {
+            0
+        })
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
+    }
 }
 
 // std/sys/poll/backend.blood
@@ -8028,133 +8109,156 @@ pub(crate) fn linux_wait_raw(
 }
 
 // std/sys/poll/backend.blood
-/// Defensive upper bound on an armed kernel wait before re-checking its scope (one second).
-pub const CANCEL_POLL_BACKSTOP_NS: u64 = 1000000000;
-
-// std/sys/poll/backend.blood
-/// The longest kernel wait a queue with no wake channel makes before re-checking its scope, and
-/// the most any wait in a cancelled scope blocks.
-pub const CANCEL_POLL_SLICE_NS: u64 = 20000000;
-
-// std/sys/poll/backend.blood
-/// `timeout_ns` capped at [[CANCEL_POLL_SLICE_NS]].
-pub(crate) fn cancel_poll_capped(timeout_ns: Option<u64>) -> Option<u64> {
-    match timeout_ns {
-        None => Some(rt::sys::CANCEL_POLL_SLICE_NS),
-        Some(ns) => Some(ns.min(rt::sys::CANCEL_POLL_SLICE_NS)),
-    }
-}
-
-// std/sys/poll/backend.blood
-/// `p`'s wake cell, opening an internal-only one on first use (`WAKE_FLAG_INTERNAL`, `p`'s single
-/// reference, under [[std.sys.WAKE_CHANNEL_TOKEN]]); `0` when the queue cannot open one.
-pub(crate) fn poll_cancel_cell(p: &mut Poller) -> u64 {
-    if p.wake_cell != 0 {
-        return p.wake_cell;
-    }
-    let cell: u64 = match rt::sys::wake_attach(p, rt::sys::WAKE_CHANNEL_TOKEN) {
-        Ok(v) => v,
-        Err(IoError { .. }) => 0,
+/// Seeds a [[PollBudget]] from an already-sampled monotonic clock reading `now` (`0` pins
+/// sleep-only accounting with `last_now == std.u64.MAX`).
+#[inline]
+pub(crate) fn poll_budget_start(timeout_ns: Option<u64>, now: u64) -> PollBudget {
+    let inner: Option<WaitBudget> = match timeout_ns {
+        None => None,
+        Some(ns) => Some(rt::rt::wait_budget_start(ns, now, 0)),
     };
-    if cell != 0 {
-        let _ = rt::rt::atomic_fetch_or_at::<u32>(
-            cell + rt::sys::WAKE_OFF_FLAGS,
-            rt::sys::WAKE_FLAG_INTERNAL,
-            rt::sync::Ordering::Release,
-        );
-        rt::sys::wake_cell_dec(cell);
+    PollBudget {
+        inner,
+        served: None,
     }
-    cell
+}
+
+// std/sys/poll.blood
+pub const WAKE_FLAG_INTERNAL: u32 = 2;
+
+// std/sys/poll.blood
+pub const WAKE_OFF_FLAGS: u64 = 44;
+
+// std/sys/poll.blood
+/// Opens `p`'s wake channel under `token` and stores its cell in `p.wake_cell`, answering the cell
+/// with two references: `p`'s and the first [[std.sys.Waker]]'s.
+pub(crate) fn wake_attach(p: &mut Poller, token: Token) -> Result<u64, IoError> {
+    let cell: u64 = if p.fd == rt::sys::MOCK_QUEUE {
+        rt::sys::wake_cell_new(rt::sys::WAKE_KIND_MOCK, -1, token.raw)
+    } else if cfg!(target_os = "linux") {
+        let efd: i32 = rt::sys::linux_open_eventfd(p.fd, p.shape, rt::sys::WAKE_CHANNEL_TOKEN)?;
+        rt::sys::wake_cell_new(rt::sys::WAKE_KIND_EVENTFD, efd, token.raw)
+    } else if cfg!(target_os = "macos") {
+        rt::sys::darwin_register_wake(p.fd, token)?;
+        rt::sys::wake_cell_new(rt::sys::WAKE_KIND_KQUEUE, p.fd, token.raw)
+    } else {
+        return Err(rt::sys::io_of(libc::ENOSYS, ""));
+    };
+    p.wake_cell = cell;
+    Ok(cell)
 }
 
 // std/sys/poll/backend.blood
-/// A wait outside any scope on a queue with a wake channel: a cancellation signal left queued by
-/// an earlier scope's wait is drained and reported as nothing, so an empty return that no signal
-/// interrupted waits again for what is left of `timeout_ns` rather than end early. A failed or
-/// backwards clock reading ends a finite wait instead of risking an endless one.
-pub(crate) fn system_wait_full(
-    p: &mut Poller,
-    out: &mut Vec<PollEvent>,
-    timeout_ns: Option<u64>,
-) -> Result<u64, IoError> {
-    let start: u64 = now_ns();
-    // The first kernel wait always runs with the whole timeout, so what is already ready is
-    // reported however short the timeout; only a re-wait is cut by the deadline.
-    // The first kernel wait always runs with the whole timeout, so what is already ready is
-    // reported however short the timeout; only a re-wait is cut by the deadline.
-    let mut served: Option<u64> = None;
-    Ok({
-        let mut left: Option<u64> = timeout_ns;
-        loop {
-            let n: u64 = rt::sys::system_wait(p, out, left)?;
-            if n > 0 || p.interrupted {
-                p.timed_out_ns = None;
-                break n;
-            }
-            served = rt::sys::poll_timeout_add(served, p.timed_out_ns);
-            let next: Option<u64> = match timeout_ns {
-                None => None,
-                Some(ns) => Some(ns - ns.min(rt::sys::sliced_spent(start, ns))),
-            };
-            if matches!(next, Some(0)) {
-                p.timed_out_ns = served;
-                break 0;
-            }
-            {
-                left = next;
-                continue;
-            };
-        }
-    })
+/// `timeout_ns` capped at `cap_ns`.
+#[inline]
+pub(crate) fn poll_cap_ns(timeout_ns: Option<u64>, cap_ns: u64) -> Option<u64> {
+    match timeout_ns {
+        None => Some(cap_ns),
+        Some(ns) => Some(ns.min(cap_ns)),
+    }
 }
 
 // std/sys/poll/backend.blood
-/// Bounded kernel waits of at most `slice_ns` each until an event, the timeout, or the scope's
-/// cancellation. A slice a signal interrupted returns `0` to the caller, as the plain wait does;
-/// one that came back empty otherwise (its slice ran out, or the channel carried only a
-/// cancellation, perhaps a late one for an earlier scope) waits again for what is left of
-/// `timeout_ns`, measured after the slice. Time spent is read from the monotonic clock, and a
-/// reading that failed (`0`) or went backwards counts each empty slice as fully spent instead.
-pub(crate) fn system_wait_sliced(
-    p: &mut Poller,
-    out: &mut Vec<PollEvent>,
-    timeout_ns: Option<u64>,
-    slice_ns: u64,
-) -> Result<u64, IoError> {
-    let start: u64 = now_ns();
-    let mut served: Option<u64> = None;
-    Ok({
-        let mut credited: u64 = 0;
-        loop {
-            let left: Option<u64> = match timeout_ns {
-                None => None,
-                Some(ns) => Some(ns - ns.min(rt::sys::sliced_spent(start, credited))),
-            };
-            let slice: u64 = match left {
-                None => slice_ns,
-                Some(l) => l.min(slice_ns),
-            };
-            let n: u64 = rt::sys::system_wait(p, out, Some(slice))?;
-            if n > 0 || p.interrupted || rt::rt::cancel_scope_state() != rt::rt::CANCEL_SCOPE_LIVE {
-                p.timed_out_ns = None;
-                break n;
-            }
-            served = rt::sys::poll_timeout_add(served, p.timed_out_ns);
-            let now_credited: u64 = credited + slice;
-            let expired: bool = match timeout_ns {
-                None => false,
-                Some(ns) => slice == 0 || rt::sys::sliced_spent(start, now_credited) >= ns,
-            };
-            if expired {
-                p.timed_out_ns = served;
-                break 0;
-            }
-            {
-                credited = now_credited;
-                continue;
-            };
-        }
-    })
+/// Remaining timeout in nanoseconds, or `.None` for an unbounded wait.
+#[inline]
+pub(crate) fn poll_budget_left(b: PollBudget) -> Option<u64> {
+    match b.inner {
+        None => None,
+        Some(wb) => Some(wb.rem),
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Debits only strict forward clock progress (e.g. after [[std.rt.pool_block_hint]]) without
+/// incrementing `stalled_retries` when the clock did not advance.
+#[inline]
+pub(crate) fn poll_budget_observe(b: PollBudget) -> PollBudget {
+    let Some(wb) = b.inner else {
+        return b;
+    };
+    let now = rt::sys::poll_budget_sample(wb);
+    if now > wb.last_now {
+        rt::sys::poll_budget_charge(b, now, None)
+    } else {
+        b
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Charges one empty wait step against `std.rt.monotonic_ns()`. After repeated prompt zero-credit
+/// returns with no clock progress, sleeps one bounded nap on a private stack word (already inside
+/// `Poll.Live.wait`'s `enter_blocking(.Syscall)`), credits `.Some(nap)` into `served` (a completed
+/// OS-timed sleep, never woken), and returns `true` for `napped`.
+pub(crate) fn poll_budget_step(b: PollBudget, timed_out_ns: Option<u64>) -> (PollBudget, bool) {
+    let Some(wb) = b.inner else {
+        return (rt::sys::poll_budget_charge(b, 0, timed_out_ns), false);
+    };
+    let next = rt::sys::poll_budget_charge(b, rt::sys::poll_budget_sample(wb), timed_out_ns);
+    let Some(nwb) = next.inner else {
+        return (next, false);
+    };
+    let nap = rt::rt::wait_stalled_nap_ns(nwb);
+    if nap == 0 {
+        return (next, false);
+    }
+    let nap_word = rt::Atomic::new(0);
+    rt::rt::park_u32_timeout(rt::rt::atomic_addr(&nap_word), 0, nap, nwb.last_now);
+    let _ = rt::Atomic::into_inner(nap_word);
+    (
+        rt::sys::poll_budget_charge(next, rt::sys::poll_budget_sample(nwb), Some(nap)),
+        true,
+    )
+}
+
+// std/sys/poll/backend.blood
+/// Timeout passed to one [[system_wait]] step. Every looping step is capped by
+/// [[poll_served_cap_ns]] (`std.i32.MAX` ms) so a stalled clock cannot oversleep a single
+/// `epoll_pwait2`/`kevent64` call beyond the credit it can record; a final `.Plain` call with
+/// `rescue_ns == 0` passes `left` straight through.
+#[inline]
+pub(crate) fn poll_step_timeout(left: Option<u64>, mode: PollMode, rescue_ns: u64) -> Option<u64> {
+    let base = match mode {
+        PollMode::Plain | PollMode::Unscoped => left,
+        PollMode::Live(slice_ns) => rt::sys::poll_cap_ns(left, slice_ns),
+    };
+    let capped = if rescue_ns == 0 {
+        base
+    } else {
+        rt::sys::poll_cap_ns(base, rescue_ns)
+    };
+    if matches!(mode, PollMode::Plain) && rescue_ns == 0 {
+        capped
+    } else {
+        rt::sys::poll_served_cap_ns(capped)
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Combines kernel-timeout credits across slices of one `Poll.Live.wait`, keeping `.None` when
+/// neither slice returned a genuine OS timeout.
+#[inline]
+pub(crate) fn poll_timeout_add(acc: Option<u64>, slice: Option<u64>) -> Option<u64> {
+    match (acc, slice) {
+        (None, None) => None,
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (Some(a), Some(b)) => Some(rt::rt::add_sat_u64(a, b)),
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Clamps accumulated timeout credit `served` to a finite `timeout_ns` (not the single-call
+/// [[poll_served_cap_ns]] ceiling, so multi-slice waits above `std.i32.MAX` ms can still credit up
+/// to `timeout_ns`). Unbounded waits keep `served` as-is.
+#[inline]
+pub(crate) fn poll_timeout_finish(served: Option<u64>, timeout_ns: Option<u64>) -> Option<u64> {
+    let Some(total) = served else {
+        return None;
+    };
+    let Some(ns) = timeout_ns else {
+        return Some(total);
+    };
+    Some(total.min(ns))
 }
 
 // std/sys/poll.blood
@@ -8293,9 +8397,6 @@ pub const WAKE_OFF_TOKEN: u64 = 16;
 pub const WAKE_FLAG_CANCEL: u32 = 1;
 
 // std/sys/poll.blood
-pub const WAKE_FLAG_INTERNAL: u32 = 2;
-
-// std/sys/poll.blood
 /// Clears a pending or retryable wake with `SeqCst` ordering (the poller half of the Dekker fence paired
 /// with [[std.sys.Waker.wake]]'s `SeqCst` fence so a concurrent publish + coalesced `wake` is
 /// always visible after `wait` returns). Answers whether there was a wake to deliver.
@@ -8334,103 +8435,6 @@ pub fn is_pwait2_unsupported(errno: i32) -> bool {
 }
 
 // std/sys/poll.blood
-pub const WAKE_OFF_FLAGS: u64 = 44;
-
-// std/sys/poll.blood
-/// Opens `p`'s wake channel under `token` and stores its cell in `p.wake_cell`, answering the cell
-/// with two references: `p`'s and the first [[std.sys.Waker]]'s.
-pub(crate) fn wake_attach(p: &mut Poller, token: Token) -> Result<u64, IoError> {
-    let cell: u64 = if p.fd == rt::sys::MOCK_QUEUE {
-        rt::sys::wake_cell_new(rt::sys::WAKE_KIND_MOCK, -1, token.raw)
-    } else if cfg!(target_os = "linux") {
-        let efd: i32 = rt::sys::linux_open_eventfd(p.fd, p.shape, rt::sys::WAKE_CHANNEL_TOKEN)?;
-        rt::sys::wake_cell_new(rt::sys::WAKE_KIND_EVENTFD, efd, token.raw)
-    } else if cfg!(target_os = "macos") {
-        rt::sys::darwin_register_wake(p.fd, token)?;
-        rt::sys::wake_cell_new(rt::sys::WAKE_KIND_KQUEUE, p.fd, token.raw)
-    } else {
-        return Err(rt::sys::io_of(libc::ENOSYS, ""));
-    };
-    p.wake_cell = cell;
-    Ok(cell)
-}
-
-// std/sys/fs.blood
-/// How many bytes `std.sys.Fs.copy_file` moves per read and write when it streams a file: one
-/// fixed buffer, so the memory a copy costs never follows the file's size.
-pub const COPY_CHUNK: u64 = 65_536;
-
-// std/sys/signals.blood
-pub const SIG_TBL_SIGPIPE_BYTES: u64 = 160;
-
-// std/sys/poll/backend.blood
-/// Whether `gate` may be invoked via raw `syscall(2)` given global and `libc.so` symbol lookups.
-///
-/// Assumes dynamic Bionic on Android (detected via `android_set_abort_message`; static Android is
-/// unsupported). `IoUring` returns `false` unconditionally on Bionic because Android excludes it
-/// from the app seccomp filter (and a future `libc.so` export could still stay blocklisted for
-/// apps). Bionic never exports a `membarrier` wrapper, so `Membarrier` checks
-/// `android_get_device_api_level` (introduced in `LIBC_Q`, API 29, the same release that added
-/// `membarrier` to Bionic's common seccomp allowlist). Non-Bionic Linux (glibc/musl) skips
-/// `libc_lookup` and returns `true`.
-pub(crate) fn linux_syscall_gate_probeable(
-    gate: LinuxSyscallGate,
-    global_lookup: impl FnOnce(&str) -> u64,
-    mut libc_lookup: impl FnMut(&str) -> Option<u64>,
-) -> bool {
-    if global_lookup(&rt::sys::BIONIC_MARKER_SYMBOL) == 0 {
-        return true;
-    }
-    match gate {
-        LinuxSyscallGate::IoUring => false,
-        LinuxSyscallGate::Membarrier => {
-            rt::sys::linux_libc_has_symbol("android_get_device_api_level", &mut libc_lookup)
-        }
-        LinuxSyscallGate::Statx => rt::sys::linux_libc_has_symbol("statx", &mut libc_lookup),
-    }
-}
-
-// std/sys/poll/backend.blood
-/// Symbol exported by Android Bionic's `libc.so` (absent on glibc and musl).
-pub const BIONIC_MARKER_SYMBOL: &str = "android_set_abort_message";
-
-// std/sys/poll/backend.blood
-/// Whether `libc_lookup` reports `symbol` as present (non-zero) inside an opened `libc.so`.
-pub(crate) fn linux_libc_has_symbol(
-    symbol: &str,
-    libc_lookup: impl FnOnce(&str) -> Option<u64>,
-) -> bool {
-    match libc_lookup(symbol) {
-        Some(addr) => addr != 0,
-        None => false,
-    }
-}
-
-// std/sys/poll.blood
-pub(crate) fn wake_replace_pending(cell: u64, replacement: u64) -> bool {
-    let st_addr = cell + rt::sys::WAKE_OFF_STATE;
-    let mask = rt::sys::WAKE_STATE_PENDING | rt::sys::WAKE_STATE_RETRY;
-    loop {
-        let cur: u64 = rt::rt::atomic_load_at::<u64>(st_addr, rt::sync::Ordering::Acquire);
-        if (cur & mask) == 0 {
-            rt::sync::fence(rt::sync::Ordering::SeqCst);
-            break false;
-        }
-        let next = (cur & !mask) | replacement;
-        let (_, ok) = rt::rt::atomic_cas_at::<u64>(
-            st_addr,
-            cur,
-            next,
-            rt::sync::Ordering::SeqCst,
-            rt::sync::Ordering::Acquire,
-        );
-        if ok {
-            break true;
-        }
-    }
-}
-
-// std/sys/poll.blood
 pub const WAKE_KIND_KQUEUE: u32 = 2;
 
 // std/sys/poll.blood
@@ -8443,7 +8447,7 @@ pub(crate) fn darwin_register_wake(kq: i32, token: Token) -> Result<(), IoError>
     let code: i32 = {
         let mut tries: u64 = 0;
         loop {
-            let c: i32 = rt::darwin_kevent_one(kq, ch);
+            let c = rt::sys::darwin_kevent_one(kq, ch);
             if c == libc::EINTR && tries < 8 {
                 {
                     tries = tries + 1;
@@ -8582,13 +8586,105 @@ pub(crate) fn wake_cell_new(kind: u32, fd: i32, token: u64) -> u64 {
     cell
 }
 
-// std/sys/poll.blood
-pub const WAKE_STATE_PENDING: u64 = 1;
+// std/sys/poll/backend.blood
+/// Records one empty, non-interrupted wait or completed nap ending at monotonic reading `now`.
+/// `credit_ns` is added to `served` and debited from `inner` when the clock failed, stood still, or
+/// moved backward.
+#[inline]
+pub(crate) fn poll_budget_charge(b: PollBudget, now: u64, credit_ns: Option<u64>) -> PollBudget {
+    let served = rt::sys::poll_timeout_add(b.served, credit_ns);
+    let inner: Option<WaitBudget> = match b.inner {
+        None => None,
+        Some(wb) => Some(rt::rt::wait_budget_charge(wb, now, credit_ns.unwrap_or(0))),
+    };
+    PollBudget { inner, served }
+}
+
+// std/sys/poll/backend.blood
+/// Samples `std.rt.monotonic_ns()` unless `wb` is pinned to sleep-only accounting (`std.u64.MAX`).
+#[inline]
+pub(crate) fn poll_budget_sample(wb: WaitBudget) -> u64 {
+    if wb.last_now == u64::MAX {
+        0
+    } else {
+        rt::rt::monotonic_ns()
+    }
+}
+
+// std/sys/fs.blood
+/// How many bytes `std.sys.Fs.copy_file` moves per read and write when it streams a file: one
+/// fixed buffer, so the memory a copy costs never follows the file's size.
+pub const COPY_CHUNK: u64 = 65_536;
+
+// std/sys/signals.blood
+pub const SIG_TBL_SIGPIPE_BYTES: u64 = 160;
+
+// std/sys/poll/backend.blood
+/// Whether `gate` may be invoked via raw `syscall(2)` given global and `libc.so` symbol lookups.
+///
+/// Assumes dynamic Bionic on Android (detected via `android_set_abort_message`; static Android is
+/// unsupported). `IoUring` returns `false` unconditionally on Bionic because Android excludes it
+/// from the app seccomp filter (and a future `libc.so` export could still stay blocklisted for
+/// apps). Bionic never exports a `membarrier` wrapper, so `Membarrier` checks
+/// `android_get_device_api_level` (introduced in `LIBC_Q`, API 29, the same release that added
+/// `membarrier` to Bionic's common seccomp allowlist). Non-Bionic Linux (glibc/musl) skips
+/// `libc_lookup` and returns `true`.
+pub(crate) fn linux_syscall_gate_probeable(
+    gate: LinuxSyscallGate,
+    global_lookup: impl FnOnce(&str) -> u64,
+    mut libc_lookup: impl FnMut(&str) -> Option<u64>,
+) -> bool {
+    if global_lookup(&rt::sys::BIONIC_MARKER_SYMBOL) == 0 {
+        return true;
+    }
+    match gate {
+        LinuxSyscallGate::IoUring => false,
+        LinuxSyscallGate::Membarrier => {
+            rt::sys::linux_libc_has_symbol("android_get_device_api_level", &mut libc_lookup)
+        }
+        LinuxSyscallGate::Statx => rt::sys::linux_libc_has_symbol("statx", &mut libc_lookup),
+    }
+}
+
+// std/sys/poll/backend.blood
+/// Symbol exported by Android Bionic's `libc.so` (absent on glibc and musl).
+pub const BIONIC_MARKER_SYMBOL: &str = "android_set_abort_message";
+
+// std/sys/poll/backend.blood
+/// Whether `libc_lookup` reports `symbol` as present (non-zero) inside an opened `libc.so`.
+pub(crate) fn linux_libc_has_symbol(
+    symbol: &str,
+    libc_lookup: impl FnOnce(&str) -> Option<u64>,
+) -> bool {
+    match libc_lookup(symbol) {
+        Some(addr) => addr != 0,
+        None => false,
+    }
+}
 
 // std/sys/poll.blood
-/// A failed trigger must allow another sender to retry. Preserve delivery if a drain
-/// raced the syscall and the pending bit now belongs to a newer, successful wake.
-pub const WAKE_STATE_RETRY: u64 = 4;
+pub(crate) fn wake_replace_pending(cell: u64, replacement: u64) -> bool {
+    let st_addr = cell + rt::sys::WAKE_OFF_STATE;
+    let mask = rt::sys::WAKE_STATE_PENDING | rt::sys::WAKE_STATE_RETRY;
+    loop {
+        let cur: u64 = rt::rt::atomic_load_at::<u64>(st_addr, rt::sync::Ordering::Acquire);
+        if (cur & mask) == 0 {
+            rt::sync::fence(rt::sync::Ordering::SeqCst);
+            break false;
+        }
+        let next = (cur & !mask) | replacement;
+        let (_, ok) = rt::rt::atomic_cas_at::<u64>(
+            st_addr,
+            cur,
+            next,
+            rt::sync::Ordering::SeqCst,
+            rt::sync::Ordering::Acquire,
+        );
+        if ok {
+            break true;
+        }
+    }
+}
 
 // std/sys/poll/backend.blood
 /// Darwin `Kevent64` change installing the persistent edge-cleared `EVFILT_USER` wake knote.
@@ -8634,6 +8730,14 @@ pub const WAKE_OFF_WIN_READ: u64 = 48;
 pub const WAKE_OFF_WIN_WRITE: u64 = 56;
 
 // std/sys/poll.blood
+pub const WAKE_STATE_PENDING: u64 = 1;
+
+// std/sys/poll.blood
+/// A failed trigger must allow another sender to retry. Preserve delivery if a drain
+/// raced the syscall and the pending bit now belongs to a newer, successful wake.
+pub const WAKE_STATE_RETRY: u64 = 4;
+
+// std/sys/poll.blood
 /// `Kevent64.ident` for the internal Darwin `EVFILT_USER` wake knote (`EVFILT_USER` has its own
 /// ident namespace separate from `EVFILT_READ` / `EVFILT_WRITE` descriptors).
 pub const WAKE_KQUEUE_IDENT: u64 = 0;
@@ -8654,6 +8758,47 @@ pub(crate) fn leaf_code(is_windows: bool, leaf: &[u8]) -> i32 {
         Ok(v) => v,
         Err(Errno { code }) => code,
     }
+}
+
+// std/os_sys_soundness_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn assert_kevent_eof(ev: Kevent64, fd: i32, filter: i16, udata: u64) {
+    assert_eq!(ev.ident, fd as u64);
+    assert_eq!(ev.filter, filter);
+    assert_eq!(ev.flags, rt::os::EV_EOF);
+    assert_eq!(ev.udata, udata);
+}
+
+// std/os_sys_soundness_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn fill_until_would_block(fd: i32) -> Result<(), Errno> {
+    let chunk = &mut rt::filled::<u8>(0, 4096)[..];
+    loop {
+        let done = match 'try_2: {
+            let _ = match rt::raw::os::libc::write(fd, chunk) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+            Ok(false)
+        } {
+            Ok(v) => v,
+            Err(Errno { code }) => {
+                if code == libc::EAGAIN {
+                    true
+                } else if code == libc::EINTR {
+                    false
+                } else {
+                    return Err(Errno { code });
+                }
+            }
+        };
+        if done {
+            break;
+        }
+    }
+    Ok(())
 }
 
 // std/sys/fs/os.blood
@@ -9053,7 +9198,9 @@ pub fn win_decode_reparse_target(buf: &[u8], len: u64) -> Option<Str> {
 /// Joins relative UTF-8 path `rel` onto a `DirFd`'s wide `base_units`, collapsing `.` and `..`
 /// segments cleanly so `\\?\` verbatim paths remain valid, and returning a NUL-terminated
 /// `Vec<u16>`. If `rel` is already drive-absolute or UNC, ignores `base_units`. If `rel` is
-/// root-relative (a single leading `/` or `\`), resolves it against `base_units`'s root.
+/// root-relative (a single leading `/` or `\`), resolves it against `base_units`'s root. Preserves
+/// a single trailing `\` past the root when a joined `rel` ends in a separator or `.` segment
+/// (bare `..` does not append `\`).
 #[cfg(test)]
 pub fn win_join_wide_path(base_units: &[u16], rel: &str) -> Vec<u16> {
     if rt::win_rel_ignores_base(rel) {
@@ -9134,6 +9281,12 @@ pub fn win_join_wide_path(base_units: &[u16], rel: &str) -> Vec<u16> {
             }
         }
     }
+    if rt::win_rel_has_trailing_dir(&rel_w, rel_len)
+        && out.len() as u64 > root_len
+        && out[out.len() - 1] != 92
+    {
+        out.push(92);
+    }
     out.push(0);
     out
 }
@@ -9142,7 +9295,9 @@ pub fn win_join_wide_path(base_units: &[u16], rel: &str) -> Vec<u16> {
 /// Converts a clean relative UTF-8 path `rel` into a backslash-separated UTF-16 buffer (NO
 /// trailing NUL, NO leading backslash) suitable for `NtCreateFile`'s `OBJECT_ATTRIBUTES` with
 /// `RootDirectory = dir_handle`. Returns `None` if `rel` is drive-absolute, UNC, starts with a
-/// separator, or contains a `..` segment (those fall back to path join). `"."` yields empty `[]`.
+/// separator, or contains a `..` segment (those fall back to path join). Preserves a single
+/// trailing `\` on non-empty output when `rel` ends in a separator or `.` segment (`"."` and
+/// `"./"` yield empty `[]`).
 #[cfg(test)]
 pub fn win_nt_rel_wide(rel: &str) -> Option<Vec<u16>> {
     if rel.is_empty() {
@@ -9203,6 +9358,9 @@ pub fn win_nt_rel_wide(rel: &str) -> Option<Vec<u16>> {
             }
         }
     };
+    if ok && !out.is_empty() && rt::win_rel_has_trailing_dir(&rel_w, n) {
+        out.push(92);
+    }
     if !ok || (out.len() as u64 * 2) > 65534 {
         None
     } else {
@@ -9816,7 +9974,9 @@ pub fn test_poll_waits(p: &Poller) -> u64 {
 }
 
 // std/sys/poll/backend.blood
-/// Darwin `Kevent64` change triggering the registered `EVFILT_USER` wake knote cross-thread.
+/// Uncounted Darwin `Kevent64` change shared by [[std.sys.darwin_wake_trigger_change]] and the
+/// `std.rt` wake path.
+#[inline]
 #[cfg(test)]
 pub fn darwin_wake_trigger_change(token: Token) -> Kevent64 {
     Kevent64 {
@@ -10107,6 +10267,47 @@ pub(crate) fn poll_cancel_round(
             Err(_) => (98, 0),
         }
     })
+}
+
+// std/sys/poll.blood
+/// Ends a [[std.sys.Poll.Live]] wait whose task scope was cancelled: `std.tasks` calls it from a
+/// native cancel for the wait node armed on that scope, while the waiting thread still holds the
+/// queue (its wait has not returned, so the cell is alive). Sets `WAKE_FLAG_CANCEL` and signals the
+/// kernel channel through the same in-flight barrier as [[std.sys.Waker.wake]], but never sets
+/// `WAKE_STATE_PENDING`, so the wait returns early and reports no event for it ([[wake_consume]]).
+#[cfg(test)]
+pub fn poll_cancel_wake(cell: u64) {
+    let _ = rt::rt::atomic_fetch_or_at::<u32>(
+        cell + rt::sys::WAKE_OFF_FLAGS,
+        rt::sys::WAKE_FLAG_CANCEL,
+        rt::sync::Ordering::SeqCst,
+    );
+    let kind = rt::sys::wake_cell_kind(cell);
+    if kind == rt::sys::WAKE_KIND_MOCK {
+        return;
+    }
+    let st_addr: u64 = cell + rt::sys::WAKE_OFF_STATE;
+    let live: bool = loop {
+        let cur: u64 = rt::rt::atomic_load_at::<u64>(st_addr, rt::sync::Ordering::Acquire);
+        if (cur & rt::sys::WAKE_STATE_CLOSED) != 0 {
+            break false;
+        }
+        let (_, ok) = rt::rt::atomic_cas_at::<u64>(
+            st_addr,
+            cur,
+            cur + rt::sys::WAKE_INFLIGHT_ONE,
+            rt::sync::Ordering::AcqRel,
+            rt::sync::Ordering::Acquire,
+        );
+        if ok {
+            break true;
+        }
+    };
+    if !live {
+        return;
+    }
+    let _ = rt::sys::wake_trigger(cell, kind);
+    rt::sys::wake_end_inflight(cell);
 }
 
 // std/sys/poll/test_layer.blood
@@ -10409,6 +10610,7 @@ pub fn spawn_io(cmd: &Command, options: &SpawnOptions) -> Result<IoChild, IoErro
         err_bytes: Vec::new(),
         win: rt::win_pipe_child_empty(),
         sigpipe,
+        exit_waiter: ProcExitWaitState::Unopened,
     })
 }
 
@@ -11568,9 +11770,10 @@ pub(crate) fn waker_ptr(w: &Waker) -> u64 {
 }
 
 // std/sys/poll.blood
+/// Lives in `std.rt` so the entire `WAKE_INFLIGHT_ONE` window stays step-uncounted.
 #[cfg(test)]
 pub(crate) fn wake_signal(cell: u64) {
-    let kind: u32 = rt::sys::wake_cell_kind(cell);
+    let kind = rt::sys::wake_cell_kind(cell);
     let need_syscall: bool = kind != rt::sys::WAKE_KIND_MOCK;
     let st_addr: u64 = cell + rt::sys::WAKE_OFF_STATE;
     // Dekker fence paired with `wake_clear_pending`'s `SeqCst` CAS so a caller's prior release
@@ -11641,7 +11844,7 @@ pub(crate) fn wake_bind(p: &mut Poller, token: Token) -> bool {
 // std/sys/poll.blood
 #[cfg(test)]
 pub(crate) fn wake_cell_inc(cell: u64) -> u64 {
-    let prev: u64 = rt::rt::atomic_fetch_add_at::<u64>(
+    let prev = rt::rt::atomic_fetch_add_at::<u64>(
         cell + rt::sys::WAKE_OFF_REFS,
         1,
         rt::sync::Ordering::Relaxed,
@@ -11676,18 +11879,18 @@ pub(crate) fn wake_end_inflight(cell: u64) {
 
 // std/sys/poll.blood
 /// The kernel half of a wake: one `eventfd` write, `EVFILT_USER` trigger or loopback byte.
+/// Lives in `std.rt` (with every transitive helper) so callers holding `WAKE_INFLIGHT_ONE` or a
+/// waiter firing pin never enter step-counted code.
 #[cfg(test)]
 pub(crate) fn wake_trigger(cell: u64, kind: u32) -> bool {
     if kind == rt::sys::WAKE_KIND_EVENTFD && cfg!(target_os = "linux") {
         return rt::sys::linux_trigger_eventfd(rt::sys::wake_cell_fd(cell));
     }
     if kind == rt::sys::WAKE_KIND_KQUEUE && cfg!(target_os = "macos") {
-        return rt::sys::darwin_trigger_wake(
-            rt::sys::wake_cell_fd(cell),
-            Token {
-                raw: rt::sys::wake_cell_token(cell),
-            },
-        );
+        let tok = Token {
+            raw: rt::sys::wake_cell_token(cell),
+        };
+        return rt::sys::darwin_trigger_wake(rt::sys::wake_cell_fd(cell), tok);
     }
     false
 }
@@ -12278,10 +12481,10 @@ pub const WAKE_MAX_REFS: u64 = 4611686018427387904;
 // std/sys/poll/backend.blood
 /// Triggers the registered Darwin `EVFILT_USER` wake knote, retrying `EINTR`.
 #[cfg(test)]
-pub(crate) fn darwin_trigger_wake(kq: i32, token: Token) -> bool {
-    let ch: Kevent64 = rt::sys::darwin_wake_trigger_change(token);
+pub fn darwin_trigger_wake(kq: i32, token: Token) -> bool {
+    let ch = rt::sys::darwin_wake_trigger_change(token);
     loop {
-        let c: i32 = rt::darwin_kevent_one(kq, ch);
+        let c = rt::sys::darwin_kevent_one(kq, ch);
         if c != libc::EINTR {
             break c == 0;
         }
@@ -12292,7 +12495,7 @@ pub(crate) fn darwin_trigger_wake(kq: i32, token: Token) -> bool {
 /// Writes `1u64` to Linux `eventfd` `efd` from the stack, retrying `EINTR` and treating `EAGAIN`
 /// (counter already saturated at `u64::MAX - 1`, so already readable) as success.
 #[cfg(test)]
-pub(crate) fn linux_trigger_eventfd(efd: i32) -> bool {
+pub fn linux_trigger_eventfd(efd: i32) -> bool {
     if !cfg!(target_os = "linux") {
         return false;
     }

@@ -98,16 +98,23 @@ pub(crate) fn assign_binop(op: AssignOp) -> BinOp {
     }
 }
 
-/// One value updated by `op`: `|=` replaces it with the first value its filter makes (and drops
-/// it when the filter is `empty`), `=` replaces it with `rv`, `//=` keeps a truthy one, and the
-/// rest combine it with `rv`.
+/// One value updated by `op` and guarded at `eff_steps` enclosing containers (with `v` already
+/// sitting at `eff_steps`): `|=` replaces it with the first value its filter makes (and drops it
+/// when the filter is `empty`), `=` replaces it with `rv`, `//=` keeps a truthy one, and the rest
+/// combine it with `rv`.
 pub(crate) fn updated_one_owned_rv(
     ast: &mut Ast,
     op: AssignOp,
     rhs: NodeId,
     rv: Value,
     v: Value,
+    eff_steps: u64,
 ) -> Result<Option<Value>, Fault> {
+    if eff_steps > MAX_TREE_DEPTH {
+        drop_value_iter(v);
+        drop_value_iter(rv);
+        return Err(runtime("Path too deep"));
+    }
     if matches!(op, AssignOp::Update) {
         drop_value_iter(rv);
         let mut made: Vec<Value> = Vec::new();
@@ -142,8 +149,13 @@ pub(crate) fn updated_one_owned_rv(
                 break 'defer_3 rt::Flow::Return(Ok(None));
             }
             reverse_buf(&mut made);
-            let res = made.pop().expect("pop of an empty buffer");
-            break 'defer_3 rt::Flow::Return(Ok(Some(res)));
+            break 'defer_3 rt::Flow::Return(Ok(Some(
+                match graft_depth_guard(ast, made.pop().expect("pop of an empty buffer"), eff_steps)
+                {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_3 rt::Flow::Return(Err(e)),
+                },
+            )));
         };
         drain_buf_iter(&mut made);
         match end_3__ {
@@ -152,7 +164,7 @@ pub(crate) fn updated_one_owned_rv(
     }
     if matches!(op, AssignOp::Set) {
         drop_value_iter(v);
-        return Ok(Some(rv));
+        return Ok(Some(graft_depth_guard(ast, rv, eff_steps)?));
     }
     if matches!(op, AssignOp::Alt) {
         if truthy(&v) {
@@ -160,20 +172,43 @@ pub(crate) fn updated_one_owned_rv(
             return Ok(Some(v));
         }
         drop_value_iter(v);
-        return Ok(Some(rv));
+        return Ok(Some(graft_depth_guard(ast, rv, eff_steps)?));
+    }
+    if matches!(op, AssignOp::Add) && matches!(rv, Value::Null) {
+        if eff_steps > ast.max_depth_ub {
+            ast.max_depth_ub = eff_steps;
+        }
+        return Ok(Some(v));
     }
     if matches!(op, AssignOp::Add)
         && ((matches!(v, Value::List(_)) && matches!(rv, Value::List(_)))
-            || (matches!(v, Value::Object(_)) && matches!(rv, Value::Object(_)))
-            || (matches!(v, Value::Str(_)) && matches!(rv, Value::Str(_))))
+            || (matches!(v, Value::Object(_)) && matches!(rv, Value::Object(_))))
     {
-        return Ok(Some(value_add_owned(v, rv)?));
+        let checked_rv = match graft_depth_guard(ast, rv, eff_steps) {
+            Ok(v) => v,
+            Err(err) => {
+                drop_value_iter(v);
+                return Err(err);
+            }
+        };
+        return Ok(Some(value_add_owned(v, checked_rv)?));
+    }
+    if matches!(op, AssignOp::Add) && matches!(v, Value::Str(_)) && matches!(rv, Value::Str(_)) {
+        let merged = value_add_owned(v, rv)?;
+        return Ok(Some(graft_depth_guard(ast, merged, eff_steps)?));
     }
     if matches!(op, AssignOp::Mul)
         && matches!(v, Value::Object(_))
         && matches!(rv, Value::Object(_))
     {
-        return Ok(Some(deep_merge_owned(v, rv)));
+        let checked_rv = match graft_depth_guard(ast, rv, eff_steps) {
+            Ok(v) => v,
+            Err(err) => {
+                drop_value_iter(v);
+                return Err(err);
+            }
+        };
+        return Ok(Some(deep_merge_owned(v, checked_rv)));
     }
     let res = match binary(assign_binop(op), &v, &rv) {
         Ok(v) => v,
@@ -185,7 +220,7 @@ pub(crate) fn updated_one_owned_rv(
     };
     drop_value_iter(v);
     drop_value_iter(rv);
-    Ok(Some(res))
+    Ok(Some(graft_depth_guard(ast, res, eff_steps)?))
 }
 
 pub(crate) fn updated_one(

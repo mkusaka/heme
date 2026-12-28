@@ -1,5 +1,7 @@
 //! `apps/bjq/read_origin_tests.blood`.
 #[allow(unused_imports)]
+use crate::tests_add_fold::*;
+#[allow(unused_imports)]
 use crate::tests_builtins::*;
 #[allow(unused_imports)]
 use crate::tests_cli::*;
@@ -19,6 +21,10 @@ use crate::tests_path::*;
 use crate::tests_path_generator::*;
 #[allow(unused_imports)]
 use crate::tests_perf_mode_b::*;
+#[allow(unused_imports)]
+use crate::tests_projection_owned_modules::*;
+#[allow(unused_imports)]
+use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]

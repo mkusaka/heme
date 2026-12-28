@@ -3,15 +3,21 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
 #[allow(unused_imports)]
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_literal::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_pcre_regex::*;
 use crate::tests_v017_issue250::*;
 #[allow(unused_imports)]
 use crate::tests_v018_regex_fix::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 pub(crate) fn pb_distinct_scalars(n: u64) -> Str {
 let mut out: Str = Str::new();

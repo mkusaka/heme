@@ -2,18 +2,9 @@
 //!
 //! `exp`, `sin` and `cos` read a subnormal argument as zero, as in Blood.
 use crate::exp::{LN2_HI, LN2_LO, LN2_MID, ROUND_MAGIC64, expm1_kernel64, pow2_64_fast};
+use crate::trig::{HALF_PI_1, HALF_PI_2, HALF_PI_3, HALF_PI_OVER_2P64, INV_HALF_PI};
 
 const INF: u32 = 0x7f80_0000;
-const SIGN: u32 = 1 << 31;
-
-fn flush32(x: f32) -> f32 {
-    let b: u32 = x.to_bits() & (SIGN - 1);
-    if b == 0 || b >= 0x0080_0000 {
-        x
-    } else {
-        f32::from_bits(x.to_bits() & SIGN)
-    }
-}
 
 fn exp_kernel32(r: f32) -> f32 {
     let r2: f32 = r * r;
@@ -24,6 +15,16 @@ fn exp_kernel32(r: f32) -> f32 {
     r2 * (r2 * (r2 * d + c) + b) + a
 }
 
+/// `e^x`, within 1 ulp for every finite `x` (measured): underflows gradually through `f32`
+/// subnormals down to `2^-149` (`0xc2cf_f1b4`), returns `0.0` at or below `0xc2cf_f1b5`
+/// (`-103.972084`, below `ln(2^-150)`), and returns infinity at or above `0x42b1_7218`
+/// (`88.72284`). NaN stays NaN, and a zero or subnormal argument (`|x| < 2^-126`) returns `1.0`.
+///
+/// At `let y: f32 = x * 1.442_695_02;`: x = k ln2 + r with |r| <= ln2 / 2; the split of ln2 keeps
+/// `k * ln2` exact to 33 bits. [[exp_kernel32]] evaluates `e^r` via degree-7 Estrin Taylor
+/// (truncation `5e-9`). Inputs at or below `-87.336_545` (`0xc2ae_ac50`) delegate to
+/// [[exp32_subnormal]] ([[std.f64.exp]] rounded once to `f32`, 0 ulp across all subnormal
+/// outputs); the normal path keeps `k >= -126` and scales by `2^k` through the exponent bits.
 pub fn exp(x: f32) -> f32 {
     let ax: u32 = x.to_bits() & 0x7fff_ffff;
     if ax.wrapping_sub(0x0080_0000) >= 0x422c_0000 {
@@ -34,10 +35,15 @@ pub fn exp(x: f32) -> f32 {
             return x;
         }
         if x <= -87.336_545 {
-            return 0.0;
+            // 0xc2cf_f1b5 (-103.972084) is the first f32 below ln(2^-150), rounding to +0.0.
+            // 0xc2cf_f1b5 (-103.972084) is the first f32 below ln(2^-150), rounding to +0.0.
+            if ax >= 0x42cf_f1b5 {
+                return 0.0;
+            }
+            return exp32_subnormal(x);
         }
         if x > 88.72284 {
-            return f32::INFINITY;
+            return f32::from_bits(INF);
         }
     }
     let y: f32 = x * 1.442_695_02;
@@ -48,7 +54,7 @@ pub fn exp(x: f32) -> f32 {
     if k > 127 {
         (p * f32::from_bits(0x7f00_0000)) * 2.0
     } else {
-        p * f32::from_bits(((k + 127) as u32) << 23)
+        p * f32::from_bits((k.wrapping_add(127) as u32) << 23u32)
     }
 }
 
@@ -154,88 +160,88 @@ pub fn cosh(x: f32) -> f32 {
     (1.0 + (t * t) / (2.0 * (1.0 + t))) as f32
 }
 
+/// `sin x` in radians: within 1 ulp, and within 0.51 real ulp of the exact value across
+/// sampled `f32` (MPFR 256-bit measured); NaN and infinities give NaN.
+///
+/// At `x`: Below 2^-12, x^3 / 6 is under half an ulp of x; returns `x` unchanged, preserving
+/// subnormals and `-0.0`.
+/// Above `10^4` it takes `sin_large32`'s Payne-Hanek reduction, so no finite angle is
+/// a zero.
 pub fn sin(x: f32) -> f32 {
     let ax: u32 = x.to_bits() & 0x7fff_ffff;
     if ax.wrapping_sub(0x3980_0000) < 0x0c9c_4000 {
-        let q: i32 = quadrant32(x);
-        sin_cos_quadrant32(q, reduced32(x, q)).0
+        let (k, r) = reduce_small32(x as f64);
+        sin_quadrant32(k, r)
     } else if ax < 0x3980_0000 {
-        flush32(x)
+        x
     } else if ax < INF {
-        let (q, r) = reduce_large32(x.abs());
-        let v: f32 = sin_cos_quadrant32(q, r).0;
-        if x < 0.0 { -v } else { v }
+        sin_large32(x)
     } else {
         x - x
     }
 }
 
+/// `cos x` in radians: within 1 ulp, and within 0.51 real ulp of the exact value across
+/// sampled `f32` (MPFR 256-bit measured); below 2^-12 returns `1.0` (subnormals and `±0.0`
+/// included); NaN and infinities give NaN.
 pub fn cos(x: f32) -> f32 {
     let ax: u32 = x.to_bits() & 0x7fff_ffff;
-    if ax.wrapping_sub(0x0080_0000) < 0x459c_4000 {
-        let q: i32 = quadrant32(x);
-        sin_cos_quadrant32(q, reduced32(x, q)).1
-    } else if ax < 0x0080_0000 {
+    if ax.wrapping_sub(0x3980_0000) < 0x0c9c_4000 {
+        let (k, r) = reduce_small32(x as f64);
+        cos_quadrant32(k, r)
+    } else if ax < 0x3980_0000 {
         1.0
     } else if ax < INF {
-        let (q, r) = reduce_large32(x.abs());
-        sin_cos_quadrant32(q, r).1
+        cos_large32(x)
     } else {
         x - x
     }
 }
 
-/// `(sin x, cos x)` from one range reduction, with the bits of [`sin`] and [`cos`].
+/// `(sin x, cos x)` in radians: [[std.f32.sin]]'s accuracy and domain, sharing a single range
+/// reduction and bit-identical to `([[std.f32.sin]](x), [[std.f32.cos]](x))`. NaN and infinities
+/// give `(NaN, NaN)`.
+#[inline]
 pub fn sin_cos(x: f32) -> (f32, f32) {
     let ax: u32 = x.to_bits() & 0x7fff_ffff;
     if ax.wrapping_sub(0x3980_0000) < 0x0c9c_4000 {
-        let q: i32 = quadrant32(x);
-        sin_cos_quadrant32(q, reduced32(x, q))
-    } else if ax < 0x3980_0000 {
-        (flush32(x), 1.0)
-    } else if ax < INF {
-        let (q, r) = reduce_large32(x.abs());
-        let (s, c) = sin_cos_quadrant32(q, r);
-        (if x < 0.0 { -s } else { s }, c)
+        let (k, r) = reduce_small32(x as f64);
+        sin_cos_quadrant32(k, r)
     } else {
-        let nan: f32 = x - x;
-        (nan, nan)
+        sin_cos_slow32(x, ax)
     }
 }
 
-fn sin_cos_quadrant32(q: i32, r: f32) -> (f32, f32) {
-    let k: u32 = (q & 3) as u32;
+/// Branchless `(sin r, cos r)` where `k = q & 3` is the quarter-turn count: `k` picks the swap
+/// and IEEE-754 sign-bit flips.
+#[inline]
+fn sin_cos_quadrant32(k: u32, r: f64) -> (f32, f32) {
     let sb: u32 = sin_kernel32(r).to_bits();
     let cb: u32 = cos_kernel32(r).to_bits();
     let swap: u32 = 0u32.wrapping_sub(k & 1);
     let diff: u32 = (sb ^ cb) & swap;
     (
-        f32::from_bits((sb ^ diff) ^ ((k & 2) << 30)),
-        f32::from_bits((cb ^ diff) ^ (((k + 1) & 2) << 30)),
+        f32::from_bits((sb ^ diff) ^ ((k & 2) << 30u32)),
+        f32::from_bits((cb ^ diff) ^ ((k.wrapping_add(1) & 2) << 30u32)),
     )
 }
 
-fn reduce_large32(a: f32) -> (i32, f32) {
+/// Payne-Hanek reduction of finite `a = |x| >= 10^4` to `(q mod 4, r)` with `|r| <= pi/4`, via
+/// `two_over_pi_times32`.
+#[cold]
+fn reduce_large32(a: f32) -> (u32, f64) {
     let t: [u32; 7] = two_over_pi_times32(a);
     let e: u32 = a.to_bits() >> 23;
     let frac: u64 = bits_at32(t, 278 - e);
-    let q: i32 = (bits_at32(t, 342 - e) & 3) as i32;
+    let q: u32 = (bits_at32(t, 342 - e) & 3) as u32;
     if (frac >> 63) == 1 {
-        (q + 1, -times_half_pi32(0u64.wrapping_sub(frac)))
+        (
+            (q + 1) & 3,
+            -(0u64.wrapping_sub(frac) as f64) * HALF_PI_OVER_2P64,
+        )
     } else {
-        (q, times_half_pi32(frac))
+        (q, frac as f64 * HALF_PI_OVER_2P64)
     }
-}
-
-fn quadrant32(x: f32) -> i32 {
-    let y: f32 = x * 0.636_619_77;
-    (if y < 0.0 { y - 0.5 } else { y + 0.5 }) as i32
-}
-
-fn reduced32(x: f32, q: i32) -> f32 {
-    let qf: f32 = q as f32;
-    ((x - qf * 1.570_312_5) - qf * 0.000_483_751_296_997_070_312_5)
-        - qf * 0.000_000_075_497_899_548_918_82
 }
 
 fn two_over_pi_times32(x: f32) -> [u32; 7] {
@@ -271,38 +277,28 @@ fn bits_at32(t: [u32; 7], at: u32) -> u64 {
     }
 }
 
-fn times_half_pi32(g: u64) -> f32 {
-    if g == 0 {
-        return 0.0;
-    }
-    let lz: u32 = g.leading_zeros();
-    let gn: u64 = g << lz;
-    let a: f32 = ((gn >> 52) & 4095) as f32;
-    let b: f32 = ((gn >> 40) & 4095) as f32;
-    let c: f32 = ((gn >> 28) & 4095) as f32;
-    let d: f32 = ((gn >> 16) & 4095) as f32;
-    let hi: f32 = a * 3.834_962_844_848_633e-4;
-    let mid: f32 = b * 9.362_702_257_931_232e-8 + a * -1.087_300_915_969_535_7e-9;
-    let lo: f32 = (c * 2.285_815_980_940_242_3e-11 + a * -2.125_521_980_644_862_2e-13)
-        + (b * -2.654_543_251_878_749_3e-13 + d * 5.580_605_422_217_388_4e-15);
-    let tail: f32 = c * -6.480_818_486_032_103e-17
-        + (b * -5.189_262_648_058_745_6e-17 + a * 1.519_238_294_195_313e-17);
-    (hi + (mid + (lo + tail))) * f32::from_bits((127 - lz) << 23)
+/// Clean-room degree-9 Chebyshev interpolation of `sin r` for `|r| <= pi/4` (110-digit
+/// Decimal coefficients, max relative error 1.92e-11, ~2^-35.6); rounds once to `f32`.
+#[inline]
+fn sin_kernel32(r: f64) -> f32 {
+    let z: f64 = r * r;
+    let z2: f64 = z * z;
+    let s: f64 = z2 * (-0.000_198_400_867_353_848_46 + z * 0.000_002_724_992_580_305_979)
+        + (-0.166_666_666_638_552_9 + z * 0.008_333_331_874_710_208);
+    (r + (r * z) * s) as f32
 }
 
-fn sin_kernel32(r: f32) -> f32 {
-    let z: f32 = r * r;
-    let hi: f32 = z * 0.008_333_333_3 - 0.166_666_67;
-    let lo: f32 = z * 0.000_002_755_731_9 - 0.000_198_412_7;
-    r + (r * z) * (z * z * lo + hi)
-}
-
-fn cos_kernel32(r: f32) -> f32 {
-    let z: f32 = r * r;
-    let hi: f32 = z * 0.041_666_668 - 0.5;
-    let mid: f32 = 0.000_024_801_587 - z * 0.000_000_275_573_19;
-    let lo: f32 = z * mid - 0.001_388_888_9;
-    1.0 + z * (z * z * lo + hi)
+/// Clean-room degree-10 Chebyshev interpolation of `cos r` for `|r| <= pi/4` (110-digit
+/// Decimal coefficients, max relative error 1.26e-12, ~2^-39.5); rounds once to `f32`.
+#[inline]
+fn cos_kernel32(r: f64) -> f32 {
+    let z: f64 = r * r;
+    let z2: f64 = z * z;
+    let c: f64 = z2
+        * (-0.001_388_888_767_201_679
+            + z * (0.000_024_800_600_377_156_728 + z * -0.000_000_273_009_592_039_014_7))
+        + (-0.5 + z * 0.041_666_666_664_321_2);
+    (1.0 + z * c) as f32
 }
 
 pub fn hypot(x: f32, y: f32) -> f32 {
@@ -333,3 +329,66 @@ macro_rules! rounded_once {
     };
 }
 rounded_once!(ln log1p log2 log10 cbrt tan asin acos atan erf erfc);
+
+/// Cold subnormal tail for [[std.f32.exp]] for `x` from `0xc2cf_f1b4` (`-103.972076`) through
+/// `0xc2ae_ac50` (`-87.336548`), keeping the normal-range fast path compact and frameless.
+#[cold]
+fn exp32_subnormal(x: f32) -> f32 {
+    crate::exp(x as f64) as f32
+}
+
+/// Out-of-fast-range `f32.sin_cos`: small angles (`|x| < 2^-12`, where `cos` rounds to `1.0`)
+/// return `(x, 1.0)`, preserving subnormals and `-0.0`; Payne-Hanek for finite `|x| >= 10^4`,
+/// and `(NaN, NaN)` matching `x - x` for infinities and NaN.
+#[cold]
+fn sin_cos_slow32(x: f32, ax: u32) -> (f32, f32) {
+    if ax < 0x3980_0000 {
+        (x, 1.0)
+    } else if ax < INF {
+        let (k, r) = reduce_large32(x.abs());
+        let (s, c) = sin_cos_quadrant32(k, r);
+        (if x < 0.0 { -s } else { s }, c)
+    } else {
+        let nan: f32 = x - x;
+        (nan, nan)
+    }
+}
+
+/// Branchless `sin r` where `k` is the quarter-turn count: `k` picks kernel and sign bit.
+#[inline]
+fn sin_quadrant32(k: u32, r: f64) -> f32 {
+    sin_cos_quadrant32(k, r).0
+}
+
+/// Branchless `cos r` where `k` is the quarter-turn count: `k` picks kernel and sign bit.
+#[inline]
+fn cos_quadrant32(k: u32, r: f64) -> f32 {
+    sin_cos_quadrant32(k, r).1
+}
+
+/// Branchless quarter-turn count and reduced angle for `|x| < 10^4`: `ROUND_MAGIC64`
+/// gives round-to-nearest-even `q`, and the three-part split keeps the dropped tail below `2^-73`.
+#[inline]
+fn reduce_small32(xd: f64) -> (u32, f64) {
+    let z: f64 = xd * INV_HALF_PI + ROUND_MAGIC64;
+    let qf: f64 = z - ROUND_MAGIC64;
+    let k: u32 = (z.to_bits() & 3) as u32;
+    let r: f64 = ((xd - qf * HALF_PI_1) - qf * HALF_PI_2) - qf * HALF_PI_3;
+    (k, r)
+}
+
+/// `sin x` for finite `|x| >= 10^4`: the integer Payne-Hanek reduction in
+/// `reduce_large32`.
+#[cold]
+fn sin_large32(x: f32) -> f32 {
+    let (k, r) = reduce_large32(x.abs());
+    let v: f32 = sin_quadrant32(k, r);
+    if x < 0.0 { -v } else { v }
+}
+
+/// `cos x` for finite `|x| >= 10^4`: the same reduction, and `cos` is even in `x`.
+#[cold]
+fn cos_large32(x: f32) -> f32 {
+    let (k, r) = reduce_large32(x.abs());
+    cos_quadrant32(k, r)
+}

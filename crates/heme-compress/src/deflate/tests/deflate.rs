@@ -2148,20 +2148,24 @@ pub(crate) fn call_fill_main(bits: u64, tot: &mut Vec<u8>, tn: u64, stp: &mut Ve
     fill_main_table(&FIXED_LIT_CODE, &FIXED_DIST_CODE, bits, WINDOW, tm, sm);
 }
 
-pub(crate) fn call_rehash_32k(
+pub(crate) fn ref_two_rehash_32k(
     data: &[u8],
     from: u64,
     at: u64,
-    k3: u64,
-    k5: u64,
-    tab: &mut Vec<u32>,
-    tn: u64,
-    lng: &mut Vec<u32>,
-    ln: u64,
+    key: u64,
+    long_key: u64,
+    table: &mut Vec<u32>,
+    longs: &mut Vec<u32>,
 ) {
-    let ts = &mut tab[..tn as usize];
-    let ls = &mut lng[..ln as usize];
-    two_rehash_32k(data, from, at, k3, k5, ts, ls);
+    for fill in from..at {
+        let w: u64 = load_u64_le(data, fill);
+        let hs: u64 = w.wrapping_mul(key);
+        table[((hs >> 49u64) & 32_767) as usize] =
+            ((hs >> 16u64).wrapping_add(fill) as u32).wrapping_add(1);
+        let hl: u64 = w.wrapping_mul(long_key);
+        longs[((hl >> 49u64) & 32_767) as usize] =
+            ((hl >> 16u64).wrapping_add(fill) as u32).wrapping_add(1);
+    }
 }
 
 pub(crate) fn call_rehash_slab_32k(
@@ -3501,8 +3505,8 @@ fn inflate_prefix_distinguishes_complete_prefix_reached_need_input_and_errors() 
             assert!(&(&out)[..sent.len()] == &sent);
             assert!(&(&out)[sent.len()..out.len()] == &fix_plain);
         }
-        let at_63__ = fix_z.len() - 1;
-        fix_z[at_63__] ^= 0x80;
+        let at_64__ = fix_z.len() - 1;
+        fix_z[at_64__] ^= 0x80;
         copy_into_u8(&mut out, &sent);
         expect_err(
             "prefix bad adler",
@@ -3837,17 +3841,17 @@ fn adler_32_matches_golden_vectors_across_simd_boundaries_max_seeds_and_multi_bl
         check_scratch_eq(Frame::Zlib, &z_dyn, opts, &plain, &mut sc, &mut out)?;
         check_scratch_eq(Frame::Zlib, &z_sto, opts, &plain, &mut sc, &mut out)?;
         copy_into_u8(&mut out, &[0x12, 0x34]);
-        let at_73__ = z_dyn.len() - 2;
-        z_dyn[at_73__] ^= 0x80;
+        let at_74__ = z_dyn.len() - 2;
+        z_dyn[at_74__] ^= 0x80;
         expect_err(
             "220k dyn bad adler",
             scratch_err(Frame::Zlib, &z_dyn, opts, &mut sc, &mut out),
             Error::ChecksumMismatch,
         );
-        let at_74__ = z_dyn.len() - 2;
-        z_dyn[at_74__] ^= 0x80;
-        let at_75__ = z_sto.len() - 1;
-        z_sto[at_75__] ^= 0x01;
+        let at_75__ = z_dyn.len() - 2;
+        z_dyn[at_75__] ^= 0x80;
+        let at_76__ = z_sto.len() - 1;
+        z_sto[at_76__] ^= 0x01;
         expect_err(
             "220k sto bad adler",
             scratch_err(Frame::Zlib, &z_sto, opts, &mut sc, &mut out),
@@ -5671,8 +5675,8 @@ fn compact_tiny_inflate_preserves_the_384_byte_crossover_and_decodes_with_zero_a
                 assert_raw_rt(&r, &src)?;
                 let mut z = wrap_zlib(&r, &src, 7);
                 assert!(&inflate_zlib(&z, Options::default())? == &src);
-                let at_181__ = z.len() - 1;
-                z[at_181__] ^= 0x80;
+                let at_182__ = z.len() - 1;
+                z[at_182__] ^= 0x80;
                 expect_err(
                     "tiny cross bad adler",
                     cleared_scratch_err(Frame::Zlib, &z, Options::default(), &mut sc, &mut out),
@@ -5764,8 +5768,8 @@ fn compact_tiny_inflate_preserves_the_384_byte_crossover_and_decodes_with_zero_a
             assert!(&one_out == &p350);
             let mut z = wrap_zlib(rv, &p350, 7);
             assert!(&inflate_zlib(&z, Options::default())? == &p350);
-            let at_186__ = z.len() - 1;
-            z[at_186__] ^= 0x01;
+            let at_187__ = z.len() - 1;
+            z[at_187__] ^= 0x01;
             copy_into_u8(&mut pfx, &[0xde, 0xad]);
             expect_err(
                 "tiny bad adler",
@@ -6079,15 +6083,15 @@ fn inflatescratch_reuse_refreshes_cinfo_keeps_bounce_bounds_recovers_from_errors
         {
             expect_err(lbl, scratch_err(*fr, d, *op, &mut sc, &mut out), *want);
         }
-        let at_195__ = z_big.len() - 1;
-        z_big[at_195__] ^= 0x01;
+        let at_196__ = z_big.len() - 1;
+        z_big[at_196__] ^= 0x01;
         expect_err(
             "sc ck",
             scratch_err(Frame::Zlib, &z_big, Options::default(), &mut sc, &mut out),
             Error::ChecksumMismatch,
         );
-        let at_196__ = z_big.len() - 1;
-        z_big[at_196__] ^= 0x01;
+        let at_197__ = z_big.len() - 1;
+        z_big[at_197__] ^= 0x01;
         assert!(&out == &pfx3);
         assert_eq!(
             inflate_zlib_with_scratch_into(&z_big, Options::default(), &mut sc, &mut out)?,
@@ -6397,8 +6401,8 @@ fn inflatescratch_reuse_refreshes_cinfo_keeps_bounce_bounds_recovers_from_errors
         );
         assert_eq!(oe.len() as u64, 1);
         assert_eq!(oe[0], 0x22);
-        let at_208__ = z4k.len() - 1;
-        z4k[at_208__] ^= 0xff;
+        let at_209__ = z4k.len() - 1;
+        z4k[at_209__] ^= 0xff;
         copy_into_u8(&mut oe, &[0x33]);
         expect_err(
             "bounce ck",
@@ -7533,12 +7537,7 @@ fn l3_two_stretch_avoids_lookahead_regressions_enforces_slab_guards_and_shrinks_
                 )?;
             }
         }
-        let (key4, key7, key3, key5) = (
-            hash_factor(4),
-            hash_factor(7),
-            hash_factor(3),
-            hash_factor(5),
-        );
+        let (key4, key7) = (hash_factor(4), hash_factor(7));
         let mut slab: Vec<u32> = vec![0; 131_073];
         for (phex, check_n) in L3_MORE2_HEX.iter() {
             let p = hex(phex);
@@ -7589,50 +7588,8 @@ fn l3_two_stretch_avoids_lookahead_regressions_enforces_slab_guards_and_shrinks_
         assert_level_parity(&noisy, 3, &mut sc, &mut rs, &mut ru)?;
         assert!(rs.len() < c1.len());
         let dv = &data[..];
-        let (tc, lc, canary): (u32, u32, u32) = (0x5a5a_a5a5, 0xa5a5_5a5a, 0x5c5c_c5c5);
-        let (mut tab, mut lng, mut ref_t, mut ref_l) = (
-            vec![tc; 32_769],
-            vec![lc; 32_769],
-            vec![tc; 32_768],
-            vec![lc; 32_768],
-        );
+        let canary: u32 = 0x5c5c_c5c5;
         let short7: &[u8] = &[0u8; 7];
-        for &(tn, ln, src, fr, at) in [
-            (32_767u64, 32_768u64, dv, 0u64, 64u64),
-            (32_768, 32_767, dv, 0, 64),
-            (32_768, 32_768, short7, 0, 1),
-            (32_768, 32_768, dv, 32, 32),
-            (32_768, 32_768, dv, 64, 32),
-            (32_768, 32_768, dv, 0, 249),
-        ]
-        .iter()
-        {
-            call_rehash_32k(src, fr, at, key3, key5, &mut tab, tn, &mut lng, ln);
-        }
-        for k in 0..tab.len() as u64 {
-            assert_eq!(tab[k as usize], tc);
-            assert_eq!(lng[k as usize], lc);
-        }
-        call_rehash_32k(dv, 13, 248, key3, key5, &mut tab, 32_768, &mut lng, 32_768);
-        {
-            let rt = &mut ref_t[..];
-            let rl = &mut ref_l[..];
-            for fi in 13..248u64 {
-                let _ = two_note(rt, 32_767, key3, dv, fi);
-                let _ = two_note(rl, 32_767, key5, dv, fi);
-            }
-        }
-        let mut mutated: u64 = 0;
-        for k in 0..ref_t.len() as u64 {
-            assert_eq!(tab[k as usize], ref_t[k as usize]);
-            assert_eq!(lng[k as usize], ref_l[k as usize]);
-            if tab[k as usize] != tc {
-                mutated += 1;
-            }
-        }
-        assert!(mutated > 100);
-        assert_eq!(tab[32_768], tc);
-        assert_eq!(lng[32_768], lc);
         slab.fill(canary);
         let (big2k, b32, b16, big64) = (
             prng_bytes(0x2026_15a2, 2_048),
@@ -7666,18 +7623,18 @@ fn l3_two_stretch_avoids_lookahead_regressions_enforces_slab_guards_and_shrinks_
         assert_eq!(slab[0], canary);
         assert_eq!(slab[65_536], canary);
         assert_eq!(slab[131_072], canary);
-        ref_t.fill(canary);
-        ref_l.fill(canary);
+        let (mut ref_t, mut ref_l) = (vec![canary; 32_768], vec![canary; 32_768]);
         call_rehash_slab_32k(dv, 13, 248, key4, key7, &mut slab, 131_072);
-        {
-            let tn = ref_t.len() as u64;
-            let ln = ref_l.len() as u64;
-            call_rehash_32k(dv, 13, 248, key4, key7, &mut ref_t, tn, &mut ref_l, ln)
-        };
+        ref_two_rehash_32k(dv, 13, 248, key4, key7, &mut ref_t, &mut ref_l);
+        let mut mutated: u64 = 0;
         for k in 0..ref_t.len() as u64 {
             assert_eq!(slab[k as usize], ref_t[k as usize]);
             assert_eq!(slab[(32_768 + k) as usize], ref_l[k as usize]);
+            if slab[k as usize] != canary {
+                mutated += 1;
+            }
         }
+        assert!(mutated > 100);
         assert_eq!(slab[65_536], canary);
         assert_eq!(slab[131_072], canary);
         for &n in [16_384u64, 16_385, 16_417, 16_418, 62_464, 65_536, 98_304].iter() {

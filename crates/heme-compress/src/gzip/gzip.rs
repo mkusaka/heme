@@ -205,7 +205,7 @@ pub(crate) fn header_crc(crc: u32, byte: u8) -> u32 {
 }
 
 /// The streaming RFC 1952 decoder. Input chunks are staged in `feed` so a Huffman code or a block
-/// header may straddle a chunk boundary without ever being decoded twice; output is staged in
+/// header may straddle a chunk boundary and retry once more bytes arrive; output is staged in
 /// `win` (history plus pending bytes) and handed over in bounded steps. Live memory is therefore a
 /// fixed window plus one 64 KiB input stage, never the decoded size.
 #[derive(Clone, Debug)]
@@ -965,8 +965,8 @@ pub(crate) fn settle(
 impl Decoder {
     /// Emits up to `max_step` bytes (`0` means every byte) of the tail at end of input, resuming
     /// across calls, and records `is_finished` once the stream ended cleanly. Unlike `finish`, the
-    /// cap is the caller's step, so a trailing block smaller than a block-header window is decoded
-    /// under that same step instead of being held back or expanded past it.
+    /// cap is the caller's step, so any remaining staged bytes are decoded and drained under that
+    /// same step instead of being expanded past it.
     pub fn finish_bounded(&mut self, max_step: u64, out: &mut Vec<u8>) -> Result<u64, Error> {
         if self.finished {
             return Ok(0);
@@ -984,7 +984,7 @@ impl Decoder {
     /// Completes the stream: decodes what the staged feed still holds, emits everything staged, then
     /// refuses unless the stream ended cleanly. Returns the total decoded byte count.
     pub fn finish(&mut self, out: &mut Vec<u8>) -> Result<u64, Error> {
-        while true {
+        loop {
             let (complete, _made) = settle(self, out, u64::MAX)?;
             if complete {
                 break;
@@ -1229,7 +1229,7 @@ pub fn decompress_fd(
     let mut reader: Reader = Reader::with_options(fd, Options { max_out });
     let mut buf: Vec<u8> = Vec::<u8>::with_capacity(READ_CHUNK as usize);
     let mut total: u64 = 0;
-    while true {
+    loop {
         buf.clear();
         match reader.next(&mut buf, READ_CHUNK)? {
             Some(n) => {

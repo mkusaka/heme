@@ -3601,6 +3601,7 @@ rt::sys::fs::make_dir_all(path)
 }
 /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
 /// symlink and never following it. A `path` that is already gone is done, not a failure.
+/// When removing an entry inside a directory fails, `IoError.path` names that entry.
 fn remove_tree(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove_tree(path)
 }
@@ -4080,6 +4081,307 @@ Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
 end_287__
+}
+});
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ZeroFileIdMode {
+All,
+FdOnly,
+LstatOnly,
+FollowOnly,
+}
+
+pub struct ZeroFileIdFs {
+mode: ZeroFileIdMode,
+}
+impl ZeroFileIdFs {
+pub fn provide(mode: ZeroFileIdMode) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { mode });
+rt::sys::FS.provide(layer)
+}
+}
+impl rt::sys::Fs for ZeroFileIdFs {
+fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+rt::sys::fs::read(path)
+}
+fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into(path, into)
+}
+fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+rt::sys::fs::read_text(path)
+}
+fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write(path, bytes)
+}
+fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+rt::sys::fs::list(dir)
+}
+fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+rt::sys::fs::list_lossless(dir)
+}
+fn stat(&self, path: &str) -> Result<Stat, IoError> {
+rt::sys::fs::stat(path)
+}
+fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+let st = rt::sys::fs::stat_fd(fd)?;
+if matches!(self.mode, ZeroFileIdMode::All | ZeroFileIdMode::FdOnly) {
+Ok(Stat { inode: 0, inode_hi: 0, ..st })
+} else {
+Ok(st)
+}
+}
+fn remove(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove(path)
+}
+fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+rt::sys::fs::rename(from, to)
+}
+fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode(path, mode)
+}
+fn read_link(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::read_link(path)
+}
+fn resolve(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::resolve(path)
+}
+fn exists(&self, path: &str) -> Result<bool, IoError> {
+rt::sys::fs::exists(path)
+}
+fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(path)
+}
+fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove_tree(path)
+}
+fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+rt::sys::fs::open(path, how)
+}
+fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_some(fd, into)
+}
+fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+rt::sys::fs::write_all(fd, bytes)
+}
+fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+rt::sys::fs::sync(fd, how)
+}
+fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+rt::sys::fs::lock(fd, how)
+}
+fn size(&self, fd: Fd) -> Result<u64, IoError> {
+rt::sys::fs::size(fd)
+}
+/// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+/// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+/// fewer than `len` only at end of file. A failure leaves `into` as it was.
+fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_at(fd, at, len, into)
+}
+fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+rt::sys::fs::write_at(fd, at, bytes)
+}
+fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+rt::sys::fs::truncate(fd, len)
+}
+fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+rt::sys::fs::temp_seed(leaf)
+}
+fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+rt::sys::fs::copy_file_with(from, to, opts)
+}
+fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+rt::sys::fs::native_fd(fd)
+}
+fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+rt::sys::fs::allow_native_child_mutations(_dir)
+}
+fn native_watch_token(&self) -> Option<NativeWatchToken> {
+rt::sys::fs::native_watch_token()
+}
+fn close(&self, fd: Fd) -> Result<(), IoError> {
+rt::sys::fs::close(fd)
+}
+fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+rt::sys::fs::open_mode_os(path, how, mode)
+}
+fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into_os(path, into)
+}
+fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write_os(path, bytes)
+}
+fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+let st = rt::sys::fs::stat_os(path)?;
+if matches!(self.mode, ZeroFileIdMode::All | ZeroFileIdMode::LstatOnly) {
+Ok(Stat { inode: 0, inode_hi: 0, ..st })
+} else {
+Ok(st)
+}
+}
+fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+let st = rt::sys::fs::stat_follow_os(path)?;
+if matches!(self.mode, ZeroFileIdMode::All | ZeroFileIdMode::FollowOnly) {
+Ok(Stat { inode: 0, inode_hi: 0, ..st })
+} else {
+Ok(st)
+}
+}
+fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+rt::sys::fs::exists_os(path)
+}
+fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::remove_os(path)
+}
+fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::rename_os(from, to)
+}
+fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::link_os(from, to)
+}
+fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+rt::sys::fs::symlink(_target, link)
+}
+fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode_os(path, mode)
+}
+fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::sync_dir_os(dir)
+}
+fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_os(path)
+}
+fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_fd(fd)
+}
+fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+rt::sys::fs::mmap_shm_ro_fd(fd)
+}
+fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+}
+fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+rt::sys::fs::exchange(_from, _to)
+}
+fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times(path, _atime, _mtime)
+}
+fn set_times_nofollow(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+}
+fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+}
+}
+
+#[test]
+fn bcsv_index_refuses_o_and_default_sidecar_paths_that_alias_the_input_csv() {
+rt::testing::check(|| {
+{
+let _layer_302 = rt::sys::SystemEnv::provide();
+let _layer_303 = rt::sys::SystemFs::provide();
+let _layer_304 = rt::sys::stdio::Capture::provide();
+let _layer_305 = SystemJobs::provide();
+
+let root = fresh_dir("bcsv_index_same_file")?;
+let end_294__ = 'defer_294: {
+let src = rt::text(&[&root, &"/data.csv"]);
+let body = "id,val\n1,alpha\n2,beta\n";
+match rt::sys::fs::write(&src, &body.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+let dot_alias = rt::text(&[&root, &"/./data.csv"]);
+let hard = rt::text(&[&root, &"/hard.csv"]);
+match rt::sys::fs::link_os(&rt::OsPath::from_str(&src), &rt::OsPath::from_str(&hard)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+let sym = rt::text(&[&root, &"/sym.csv"]);
+let mut cases: Vec<(Str, Str)> = vec![(src.clone(), src.clone()), (dot_alias.clone(), src.clone()), (hard.clone(), src.clone())];
+{
+match rt::sys::fs::symlink(&src, &sym) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+cases.push((sym.clone(), src.clone()));
+cases.push((src.clone(), sym.clone()));
+cases.push((rt::text(&[&root, &"/./sym.csv"]), sym.clone()));
+}
+for (out_p, in_p) in cases.iter() {
+rt::sys::stdio::Capture::clear_stderr();
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), rt::owned(&out_p), rt::owned(&in_p)]), 2);
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("same file as input"));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert_eq!(&*(match rt::sys::fs::read_text(&hard) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+{
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&sym)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::Symlink));
+}
+}
+// Default sidecar hard-linked to the input is also refused without overwriting either.
+let sidecar = rt::text(&[&root, &"/data.csv.idx"]);
+match rt::sys::fs::link_os(&rt::OsPath::from_str(&src), &rt::OsPath::from_str(&sidecar)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+rt::sys::stdio::Capture::clear_stderr();
+assert_eq!(exec_words(&vec![Str::lit("index"), src.clone()]), 2);
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("same file as input"));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert_eq!(&*(match rt::sys::fs::read_text(&sidecar) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+match rt::sys::fs::remove(&sidecar) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+// Positive controls: distinct -o, overwriting an existing .idx, and replacing a dangling symlink.
+let out_idx = rt::text(&[&root, &"/custom.idx"]);
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), out_idx.clone(), src.clone()]), 0);
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), out_idx.clone(), src.clone()]), 0);
+assert!((match rt::sys::fs::exists(&out_idx) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }));
+{
+let dangling = rt::text(&[&root, &"/dangling.idx"]);
+match rt::sys::fs::symlink(&rt::text(&[&root, &"/missing.idx"]), &dangling) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dangling.clone(), src.clone()]), 0);
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::File));
+}
+// Missing file identity fails closed for existing outputs and live symlinks, while missing
+// outputs (and a dangling symlink when the input is a regular file) still succeed.
+for &mode in [ZeroFileIdMode::All, ZeroFileIdMode::FdOnly, ZeroFileIdMode::LstatOnly].iter() {
+{
+let _layer_297 = ZeroFileIdFs::provide(mode);
+
+rt::sys::stdio::Capture::clear_stderr();
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dot_alias.clone(), src.clone()]), 2);
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+}
+}
+{
+for &mode in [ZeroFileIdMode::All, ZeroFileIdMode::FdOnly, ZeroFileIdMode::FollowOnly].iter() {
+{
+let _layer_299 = ZeroFileIdFs::provide(mode);
+
+rt::sys::stdio::Capture::clear_stderr();
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), sym.clone(), src.clone()]), 2);
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&sym)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::Symlink));
+}
+}
+let dangling_zero = rt::text(&[&root, &"/dangling_zero.idx"]);
+match rt::sys::fs::symlink(&rt::text(&[&root, &"/missing_zero.idx"]), &dangling_zero) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+{
+let _layer_300 = ZeroFileIdFs::provide(ZeroFileIdMode::All);
+
+rt::sys::stdio::Capture::clear_stderr();
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dangling_zero.clone(), sym.clone()]), 2);
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling_zero)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::Symlink));
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dangling_zero.clone(), src.clone()]), 0);
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling_zero)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::File));
+}
+}
+let fresh_zero = rt::text(&[&root, &"/fresh_zero.idx"]);
+{
+let _layer_301 = ZeroFileIdFs::provide(ZeroFileIdMode::All);
+
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), fresh_zero.clone(), src.clone()]), 0);
+assert!((match rt::sys::fs::exists(&fresh_zero) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }));
+rt::sys::stdio::Capture::clear_stderr();
+assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), fresh_zero.clone(), src.clone()]), 2);
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
+}
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+Ok(())
+};
+let _ = rt::sys::fs::remove_tree(&root);
+end_294__
 }
 });
 }

@@ -99,6 +99,7 @@ pub fn sim_fs(faults: SimFsFaults) -> rt::made::types::SimFs {
         next_seq: 1,
         free_fds: Vec::new(),
         diverged_inodes: rt::Set::new(),
+        dirty_sync: rt::Map::new(),
         has_unlinked_open: false,
         read_ops: 0,
         meta_ops: 0,
@@ -695,7 +696,7 @@ pub fn sim_fs_run(fs: &mut SimFs, op: &SimOp) -> Result<SimOut, IoError> {
                     Err(e) => break 'defer_1 Err(e),
                 };
                 if fs.live.dirs.contains(&f) {
-                    break 'defer_1 Err(rt::sys::io(IoKind::Denied, from));
+                    break 'defer_1 Err(rt::sys::io(IoKind::NotPermitted, from));
                 }
                 let was_file: bool = fs.live.files.contains(&f);
                 let was_link: bool = fs.live.links.contains(&f);
@@ -2496,6 +2497,91 @@ pub fn mem_tree_open(
         is_dir,
         raw: (fds.len() as u64 + 2) as i32,
     })
+}
+
+// std/sim/fs.blood
+/// Keeps tracked sync baselines only for inodes in `held`.
+pub(crate) fn simfs_retain_dirty(fs: &mut SimFs, held: &Set<u64>) {
+    if !fs.dirty_sync.is_empty() {
+        rt::sure(
+            fs.dirty_sync
+                .retain(|&id, _| -> Result<_, std::convert::Infallible> { Ok(held.contains(&id)) }),
+        );
+    }
+}
+
+// std/sim/fs.blood
+/// Drops any tracked sync baseline for `id` so its next stable sync copies in full.
+pub(crate) fn simfs_forget_dirty(fs: &mut SimFs, id: u64) {
+    if !fs.dirty_sync.is_empty() {
+        let _ = fs.dirty_sync.remove(&id);
+    }
+}
+
+// std/sim/fs.blood
+/// Widens `id`'s tracked dirty span when it already has a verified sync baseline.
+pub(crate) fn simfs_mark_dirty(fs: &mut SimFs, id: u64, delta: SimSyncDirty) {
+    if matches!(delta, SimSyncDirty::Clean) || fs.dirty_sync.is_empty() {
+        return;
+    }
+    if let Some(idx) = fs.dirty_sync.index_of_opt(&id) {
+        fs.dirty_sync.with_value_mut(idx, |slot| {
+            *slot = rt::simfs_dirty_merge(*slot, delta);
+        });
+    }
+}
+
+// std/sim/fs.blood
+/// Flushes `files_by_id[id]` into `synced` and durable aliases in `disk.files`, patching only
+/// `dirty_sync[id]` in place when a verified baseline exists.
+pub(crate) fn simfs_sync_file_stable(fs: &mut SimFs, id: u64) -> Result<(), IoError> {
+    let Some(src_view) = fs.files_by_id.get_view(&id) else {
+        return Err(rt::sys::io(IoKind::Invalid, ""));
+    };
+    let src = src_view;
+    let diverged = fs.diverged_inodes.contains(&id);
+    if !diverged {
+        if let Some(didx) = fs.dirty_sync.index_of_opt(&id) {
+            let span = fs.dirty_sync.values_view()[didx as usize];
+            if let Some(sidx) = fs.synced.index_of_opt(&id) {
+                if !matches!(span, SimSyncDirty::Clean) {
+                    fs.synced
+                        .with_value_mut(sidx, |dst| rt::simfs_apply_dirty(dst, src, span));
+                    let keys = fs.disk_ino.keys_view();
+                    let vals = fs.disk_ino.values_view();
+                    for i in 0..keys.len() as u64 {
+                        if vals[i as usize] == id {
+                            if let Some(aidx) = fs.disk.files.index_of_str_opt(&keys[i as usize]) {
+                                fs.disk.files.with_value_mut(aidx, |dst| {
+                                    rt::simfs_apply_dirty(dst, src, span)
+                                });
+                            }
+                        }
+                    }
+                    fs.dirty_sync.with_value_mut(didx, |slot| {
+                        *slot = SimSyncDirty::Clean;
+                    });
+                }
+                return Ok(());
+            }
+        }
+    }
+    if diverged {
+        rt::simfs_store_aliases_view(&mut fs.live.files, &fs.ino, id, src);
+        let _ = fs.diverged_inodes.remove(&id);
+    }
+    rt::simfs_store_aliases_view(&mut fs.disk.files, &fs.disk_ino, id, src);
+    fs.synced.insert(id, src.to_vec());
+    let _ = fs.dirty_sync.insert(id, SimSyncDirty::Clean);
+    Ok(())
+}
+
+// std/sim/fs.blood
+/// Clears every tracked sync baseline on crash reset.
+pub(crate) fn simfs_clear_dirty(fs: &mut SimFs) {
+    if !fs.dirty_sync.is_empty() {
+        fs.dirty_sync = rt::Map::new();
+    }
 }
 
 // std/sim/fs.blood

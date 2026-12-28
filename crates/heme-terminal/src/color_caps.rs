@@ -110,77 +110,153 @@ NotifyProto::Osc99 => f.write_str("NotifyProto.Osc99"),
 }
 }
 
+/// Tri-state capability answer from a direct terminal query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Support {
+Unknown,
+Supported,
+Unsupported,
+}
+rt::shown_piece!(Support);
+impl std::fmt::Display for Support {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+Support::Unknown => f.write_str("Support.Unknown"),
+Support::Supported => f.write_str("Support.Supported"),
+Support::Unsupported => f.write_str("Support.Unsupported"),
+}
+}
+}
+
+/// Image rendering protocol requested or resolved for the terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageProtocol {
+Auto,
+Kitty,
+Sixel,
+Blocks,
+}
+rt::shown_piece!(ImageProtocol);
+impl std::fmt::Display for ImageProtocol {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+ImageProtocol::Auto => f.write_str("ImageProtocol.Auto"),
+ImageProtocol::Kitty => f.write_str("ImageProtocol.Kitty"),
+ImageProtocol::Sixel => f.write_str("ImageProtocol.Sixel"),
+ImageProtocol::Blocks => f.write_str("ImageProtocol.Blocks"),
+}
+}
+}
+
+/// Synchronized output (DEC mode 2026) bracketing policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncOutputMode {
+Auto,
+Always,
+Never,
+}
+rt::shown_piece!(SyncOutputMode);
+impl std::fmt::Display for SyncOutputMode {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+SyncOutputMode::Auto => f.write_str("SyncOutputMode.Auto"),
+SyncOutputMode::Always => f.write_str("SyncOutputMode.Always"),
+SyncOutputMode::Never => f.write_str("SyncOutputMode.Never"),
+}
+}
+}
+
+/// Frame content hint for `Caps.should_sync_output`; tmux skips DEC 2026 bracketing on Sixel frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncFrame {
+Plain,
+Sixel,
+}
+rt::shown_piece!(SyncFrame);
+impl std::fmt::Display for SyncFrame {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+SyncFrame::Plain => f.write_str("SyncFrame.Plain"),
+SyncFrame::Sixel => f.write_str("SyncFrame.Sixel"),
+}
+}
+}
+
 /// Parses a terminal emulator name (from XTVERSION or `TERM_PROGRAM`, ASCII case-insensitive).
 pub fn term_kind_from_name(name: &str) -> Kind {
-match name.len() as u64 {
-3 => if name.eq_ignore_ascii_case("vte") {
+let bytes = name.as_bytes();
+cap_term_kind_from_bytes(bytes)
+}
+
+pub(crate) fn cap_term_kind_from_bytes(name: &[u8]) -> Kind {
+let n = name.len() as u64;
+match n {
+3 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "vte") {
 Kind::Vte
 } else {
 Kind::Unknown
 },
-4 => if name.eq_ignore_ascii_case("foot") {
+4 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "foot") {
 Kind::Foot
-} else if name.eq_ignore_ascii_case("tmux") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "tmux") {
 Kind::Tmux
-} else if name.eq_ignore_ascii_case("rxvt") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "rxvt") {
 Kind::Rxvt
 } else {
 Kind::Unknown
 },
-5 => if name.eq_ignore_ascii_case("kitty") {
+5 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "kitty") {
 Kind::Kitty
-} else if name.eq_ignore_ascii_case("xterm") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "xterm") {
 Kind::XTerm
-} else if name.eq_ignore_ascii_case("urxvt") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "urxvt") {
 Kind::Rxvt
 } else {
 Kind::Unknown
 },
-6 => if name.eq_ignore_ascii_case("iterm2") {
+6 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "iterm2") {
 Kind::ITerm2
-} else if name.eq_ignore_ascii_case("screen") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "screen") {
 Kind::Screen
-} else if name.eq_ignore_ascii_case("zellij") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "zellij") {
 Kind::Zellij
-} else if name.eq_ignore_ascii_case("vscode") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "vscode") {
 Kind::VSCode
 } else {
 Kind::Unknown
 },
-7 => if name.eq_ignore_ascii_case("ghostty") {
+7 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "ghostty") {
 Kind::Ghostty
-} else if name.eq_ignore_ascii_case("wezterm") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "wezterm") {
 Kind::WezTerm
-} else if name.eq_ignore_ascii_case("konsole") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "konsole") {
 Kind::Konsole
 } else {
 Kind::Unknown
 },
-8 => if name.eq_ignore_ascii_case("xterm.js") {
+8 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "xterm.js") {
 Kind::XTermJs
 } else {
 Kind::Unknown
 },
-9 => if name.eq_ignore_ascii_case("iterm.app") {
+9 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "iterm.app") {
 Kind::ITerm2
-} else if name.eq_ignore_ascii_case("alacritty") {
+} else if rt::bytes::eq_ignore_ascii_case(name, 0, n, "alacritty") {
 Kind::Alacritty
 } else {
 Kind::Unknown
 },
-10 => if name.eq_ignore_ascii_case("libghostty") {
+10 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "libghostty") {
 Kind::Libghostty
 } else {
 Kind::Unknown
 },
-14 => if name.eq_ignore_ascii_case("apple_terminal") {
+14 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "apple_terminal") {
 Kind::AppleTerminal
 } else {
 Kind::Unknown
 },
-16 => if name.eq_ignore_ascii_case("windows_terminal") {
-Kind::WindowsTerminal
-} else if name.eq_ignore_ascii_case("windows terminal") {
+16 => if rt::bytes::eq_ignore_ascii_case(name, 0, n, "windows_terminal") || rt::bytes::eq_ignore_ascii_case(name, 0, n, "windows terminal") {
 Kind::WindowsTerminal
 } else {
 Kind::Unknown
@@ -196,23 +272,20 @@ matches!(kind, Kind::Ghostty) || matches!(kind, Kind::Libghostty) || matches!(ki
 
 /// Default desktop notification wire protocol supported by `kind`.
 pub fn term_kind_notify(kind: Kind) -> NotifyProto {
-if matches!(kind, Kind::Kitty) {
-NotifyProto::Osc99
-} else if matches!(kind, Kind::Ghostty) || matches!(kind, Kind::Foot) || matches!(kind, Kind::WezTerm) || matches!(kind, Kind::WindowsTerminal) {
-NotifyProto::Osc777
-} else if matches!(kind, Kind::ITerm2) {
-NotifyProto::Osc9
-} else {
-NotifyProto::None
+match kind {
+Kind::Kitty | Kind::Foot => NotifyProto::Osc99,
+Kind::Ghostty | Kind::Libghostty | Kind::WezTerm | Kind::WindowsTerminal | Kind::Vte | Kind::Rxvt => NotifyProto::Osc777,
+Kind::ITerm2 | Kind::AppleTerminal => NotifyProto::Osc9,
+_ => NotifyProto::None,
 }
 }
 
-pub(crate) fn cap_parse_u16_at(s: &str, at: &mut u64) -> Option<u16> {
-let n: u64 = s.len() as u64;
-let start: u64 = *at;
+pub(crate) fn cap_parse_u16_bytes_at(bytes: &[u8], at: &mut u64) -> Option<u16> {
+let n = bytes.len() as u64;
+let start = *at;
 let mut acc: u64 = 0;
 while *at < n {
-let b: u8 = s.as_bytes()[*at as usize];
+let b = bytes[*at as usize];
 if b < 48 || b > 57 {
 break;
 }
@@ -222,7 +295,7 @@ if acc > 65535 {
 acc = 65535;
 }
 }
-*at = *at + 1;
+*at += 1;
 }
 if *at == start {
 None
@@ -231,32 +304,38 @@ Some(acc as u16)
 }
 }
 
-/// Parses `[next-]major[.minor[.patch]]` from a version string, ignoring trailing suffixes such as `a` or `-rc`.
-/// Rejects unrelated prefixes like `openbsd-7.8`.
-pub fn parse_version_triple(s: &str) -> (u16, u16, u16) {
-let mut at: u64 = 0;
-if s.starts_with("next-") {
-at = 5;
-}
-let maj: u16 = match cap_parse_u16_at(s, &mut at) {
+pub(crate) fn cap_parse_version_triple_bytes(bytes: &[u8]) -> (u16, u16, u16) {
+let mut at: u64 = if ti_prefix(bytes, 0, bytes.len() as u64, "next-") {
+5
+} else {
+0
+};
+let maj: u16 = match cap_parse_u16_bytes_at(bytes, &mut at) {
 Some(value) => value,
 None => return (0, 0, 0),
 };
 let mut min: u16 = 0;
 let mut pat: u16 = 0;
-if at < s.len() as u64 && s.as_bytes()[at as usize] == b'.' {
-at = at + 1;
-if let Some(value) = cap_parse_u16_at(s, &mut at) {
+if at < bytes.len() as u64 && bytes[at as usize] == b'.' {
+at += 1;
+if let Some(value) = cap_parse_u16_bytes_at(bytes, &mut at) {
 min = value;
 }
-if at < s.len() as u64 && s.as_bytes()[at as usize] == b'.' {
-at = at + 1;
-if let Some(value) = cap_parse_u16_at(s, &mut at) {
+if at < bytes.len() as u64 && bytes[at as usize] == b'.' {
+at += 1;
+if let Some(value) = cap_parse_u16_bytes_at(bytes, &mut at) {
 pat = value;
 }
 }
 }
 (maj, min, pat)
+}
+
+/// Parses `[next-]major[.minor[.patch]]` from a version string, ignoring trailing suffixes such as `a` or `-rc`.
+/// Rejects unrelated prefixes like `openbsd-7.8`.
+pub fn parse_version_triple(s: &str) -> (u16, u16, u16) {
+let bytes = s.as_bytes();
+cap_parse_version_triple_bytes(bytes)
 }
 
 /// Whether Ghostty version `(major, minor)` uses wide grapheme widths (Ghostty >= 1.3 or `libghostty`).
@@ -292,12 +371,27 @@ pub has_alacritty: bool,
 pub force_hyperlink: Option<bool>,
 pub force_truecolor: bool,
 pub force_width: Option<heme_ui_tokens::WidthMethod>,
+/// Explicit width override from `OPENTUI_FORCE_EXPLICIT_WIDTH`.
+pub force_explicit_width: Option<bool>,
+/// Raw `OPENTUI_GRAPHICS` value.
+pub graphics: Option<Str>,
+/// Raw `OPENTUI_IMAGE_PROTOCOL` value (`auto`, `kitty`, `sixel`, `blocks`; unknown values default to `.Auto`).
+pub image_protocol: Option<Str>,
+/// Raw `OPENTUI_NOTIFICATION_PROTOCOL` value.
+pub notification_protocol: Option<Str>,
+/// Raw `OPENTUI_NOTIFICATIONS` value.
+pub notifications: Option<Str>,
+/// Raw `TERM_FEATURES` value.
+pub term_features: Option<Str>,
+/// Raw `VTE_VERSION` value (used for the VTE >= 0.52.2 hyperlink check).
+pub vte_version: Option<Str>,
 }
 
 /// Sentinel for `Caps.mode_2027` before any valid DECRPM 2027 reply (0..=4) is received.
 pub(crate) const MODE_2027_UNKNOWN: u8 = 255;
 
-#[derive(Clone, Copy, Debug)]
+/// Terminal capability snapshot. Owns `term_name` and `term_version` strings (not `Copy`; clone explicitly).
+#[derive(Clone, Debug)]
 pub struct Caps {
 pub color: ColorDepth,
 pub glyphs: Glyphs,
@@ -318,6 +412,7 @@ pub mux: Mux,
 pub kind: Kind,
 pub ver_major: u16,
 pub ver_minor: u16,
+pub ver_patch: u16,
 /// True when `kind` / `ver_*` came from an XTVERSION reply rather than inherited env vars.
 pub from_xtversion: bool,
 /// True when running under SSH or mosh (inherited local terminal env vars are untrusted).
@@ -346,17 +441,102 @@ pub notify: NotifyProto,
 pub force_truecolor: bool,
 /// Explicit override for `osc8` hyperlinks (from `FORCE_HYPERLINK`).
 pub force_hyperlink: Option<bool>,
+/// OSC 66 explicit-width text support was detected or forced.
+pub explicit_width: bool,
+/// Scaled text (OSC 66 `s=2`) support was detected.
+pub scaled_text: bool,
+/// SGR pixel-coordinate mouse mode (DEC 1016) was reported.
+pub sgr_pixels: bool,
+/// Kitty graphics protocol support was detected or inferred.
+pub kitty_graphics: bool,
+/// Sixel graphics support was detected or inferred.
+pub sixel: bool,
+/// Synchronized output (DEC 2026) is supported.
+pub sync: bool,
+/// Bracketed paste mode is available or assumed.
+pub bracketed_paste: bool,
+/// Focus reporting is available or assumed.
+pub focus_tracking: bool,
+/// Color-scheme update notifications (DEC 2031) are supported.
+pub color_scheme_updates: bool,
+/// The terminal answered the OSC 7501 program status query.
+pub program_status: bool,
+/// Result of the XTGETTCAP `Ms` clipboard query.
+pub osc52_support: Support,
+/// Image protocol selected by override or auto-detection.
+pub image_protocol: ImageProtocol,
+/// Graphics queries are disabled by `OPENTUI_GRAPHICS`.
+pub graphics_disabled: bool,
+/// The Kitty graphics query received a matching `OK` reply (survives XTVERSION identity resets).
+pub kitty_graphics_queried: bool,
+/// Sixel support was directly confirmed by DA1 parameter 4 or XTSMGRAPHICS (survives XTVERSION resets).
+pub sixel_queried: bool,
+/// The startup probe batch reached its DA1 sentinel.
+pub reply_settled: bool,
+/// Terminal name retained from an XTVERSION reply or environment identity (capped at 64 bytes).
+pub term_name: Str,
+/// Terminal version retained from an XTVERSION reply or environment identity (capped at 64 bytes).
+pub term_version: Str,
+/// Synchronized-output bracketing policy.
+pub sync_mode: SyncOutputMode,
+/// Explicit notification protocol override from the environment (`.Some(.None)` disables notifications).
+pub notify_override: Option<NotifyProto>,
+/// Explicit-width override from `OPENTUI_FORCE_EXPLICIT_WIDTH` (`.Some(false)` suppresses, `.Some(true)` forces).
+pub force_explicit_width: Option<bool>,
+/// An OSC 66 CPR probe pair produced a conclusive result (positive or negative); see
+/// `probed_explicit_width` and `probed_scaled_text` for the measured outcome.
+pub explicit_width_probed: bool,
+/// Bracketed paste (DEC 2004) received an explicit DECRPM reply.
+pub bracketed_paste_queried: bool,
+/// Notification protocol received an explicit OSC 99 / 1337 query reply.
+pub notify_queried: bool,
+/// Kitty keyboard flags received an explicit `CSI ? ... u` reply.
+pub kitty_keyboard_queried: bool,
+/// The startup cursor report was consumed before OSC 66 probe reports.
+pub cpr_startup_seen: bool,
+/// First row-2 column of the two-probe OSC 66 CPR pair.
+pub explicit_width_probe_first_col: u16,
+/// Unforced OSC 8 hyperlink result inferred by the latest XTVERSION identity.
+pub xt_hyperlink: bool,
+/// Unforced Sixel result inferred by the latest XTVERSION identity (Foot / WezTerm).
+pub xt_sixel: bool,
+/// Measured OSC 66 explicit-width result from a CPR probe pair (valid when `explicit_width_probed`).
+pub probed_explicit_width: bool,
+/// Measured OSC 66 scaled-text result from a CPR probe pair (valid when `explicit_width_probed`).
+pub probed_scaled_text: bool,
+/// Measured notification protocol from an OSC 99 / 1337 reply (valid when `notify_queried`).
+pub probed_notify: NotifyProto,
 }
 
-pub(crate) fn cap_parse_bool_override(val: &Option<Str>) -> Option<bool> {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CapOverrideMode {
+Lenient,
+Strict,
+}
+
+/// Parses an environment boolean override. `Lenient` (`FORCE_HYPERLINK`) treats any value other
+/// than `0`/`false`/`off` as `.Some(true)`; `Strict` (`OPENTUI_FORCE_EXPLICIT_WIDTH`) accepts
+/// only `is_override_enabled` / `is_override_disabled` and returns `.None` for unrecognized values.
+pub(crate) fn cap_parse_override(val: &Option<Str>, mode: CapOverrideMode) -> Option<bool> {
 match val {
 None => None,
-Some(value) => {
+Some(value) => match mode {
+CapOverrideMode::Lenient => {
 if value == "0" || value.eq_ignore_ascii_case("false") || value.eq_ignore_ascii_case("off") {
 Some(false)
 } else {
 Some(true)
 }
+},
+CapOverrideMode::Strict => {
+if is_override_disabled(value) {
+Some(false)
+} else if is_override_enabled(value) {
+Some(true)
+} else {
+None
+}
+},
 },
 }
 }
@@ -368,7 +548,11 @@ None => false,
 }
 }
 
-pub(crate) fn cap_kind_width_class(c: Caps) -> u8 {
+pub(crate) fn cap_graphics_allowed(c: &Caps) -> bool {
+!c.graphics_disabled && matches!(c.mux, Mux::None) && !c.in_screen
+}
+
+pub(crate) fn cap_kind_width_class(c: &Caps) -> u8 {
 // 0 = unknown, 1 = wcwidth, 2 = graphemes, 3 = ghostty
 if c.from_xtversion {
 if ghostty_wide_graphemes(c.kind, c.ver_major, c.ver_minor) {
@@ -391,9 +575,277 @@ if ghostty_wide_graphemes(c.kind, c.ver_major, c.ver_minor) {
 }
 }
 
+pub(crate) fn cap_contains_ignore_ascii(hay: &[u8], needle: &str) -> bool {
+let nb = needle.as_bytes();
+let nlen = nb.len() as u64;
+if nlen == 0 {
+return true;
+}
+if (hay.len() as u64) < nlen {
+return false;
+}
+let last = hay.len() as u64 - nlen;
+for start in 0..=last {
+if rt::bytes::eq_ignore_ascii_case(hay, start, start + nlen, needle) {
+return true;
+}
+}
+false
+}
+
+pub(crate) fn cap_str_starts_ignore(s: &str, prefix: &str) -> bool {
+let sb = s.as_bytes();
+let pb = prefix.as_bytes();
+sb.len() >= pb.len() && rt::bytes::eq_ignore_ascii_case(sb, 0, pb.len() as u64, prefix)
+}
+
+/// Whether an untrimmed environment capability override means an explicit disable
+/// (`0`, `false`, `off`, or `none`, ASCII case-insensitive).
+pub(crate) fn is_override_disabled(value: &str) -> bool {
+value == "0" || value.eq_ignore_ascii_case("false") || value.eq_ignore_ascii_case("off") || value.eq_ignore_ascii_case("none")
+}
+
+/// Whether an untrimmed environment capability override means an explicit enable
+/// (`1`, `true`, or `on`, ASCII case-insensitive).
+pub(crate) fn is_override_enabled(value: &str) -> bool {
+value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("on")
+}
+
+pub(crate) fn cap_name_is_foot(value: &str) -> bool {
+value.eq_ignore_ascii_case("foot") || cap_str_starts_ignore(value, "foot-")
+}
+
+pub(crate) fn cap_name_is_screen(value: &str) -> bool {
+value.eq_ignore_ascii_case("screen") || cap_str_starts_ignore(value, "screen-") || cap_str_starts_ignore(value, "screen.")
+}
+
+pub(crate) fn cap_name_is_rio(value: &str) -> bool {
+value.eq_ignore_ascii_case("rio") || cap_str_starts_ignore(value, "rio-")
+}
+
+pub(crate) fn cap_is_extra_osc_host(name: &str) -> bool {
+name.eq_ignore_ascii_case("mintty") || name.eq_ignore_ascii_case("vscode") || name.eq_ignore_ascii_case("zed") || name.eq_ignore_ascii_case("windows terminal") || name.eq_ignore_ascii_case("windows_terminal")
+}
+
+/// Whether terminal name `value` is known to support OSC 8 hyperlinks.
+pub(crate) fn term_name_is_hyperlink(value: &str) -> bool {
+let bytes = value.as_bytes();
+cap_contains_ignore_ascii(bytes, "ghostty") || cap_contains_ignore_ascii(bytes, "kitty") || cap_contains_ignore_ascii(bytes, "wezterm") || cap_contains_ignore_ascii(bytes, "alacritty") || cap_name_is_foot(value) || cap_contains_ignore_ascii(bytes, "iterm") || cap_contains_ignore_ascii(bytes, "xterm.js") || cap_contains_ignore_ascii(bytes, "terminology") || value.eq_ignore_ascii_case("rex") || value.eq_ignore_ascii_case("xterm-rex") || cap_is_extra_osc_host(value)
+}
+
+/// Whether terminal name `value` is known to support OSC 52 clipboard.
+pub(crate) fn term_name_is_osc52(value: &str) -> bool {
+let bytes = value.as_bytes();
+cap_contains_ignore_ascii(bytes, "iterm") || cap_contains_ignore_ascii(bytes, "kitty") || cap_contains_ignore_ascii(bytes, "alacritty") || cap_contains_ignore_ascii(bytes, "wezterm") || cap_contains_ignore_ascii(bytes, "contour") || cap_name_is_foot(value) || cap_name_is_rio(value) || cap_contains_ignore_ascii(bytes, "ghostty") || cap_contains_ignore_ascii(bytes, "tmux") || cap_name_is_screen(value) || cap_is_extra_osc_host(value)
+}
+
+/// Whether XTVERSION terminal name `value` draws 24-bit colour.
+pub(crate) fn term_name_is_truecolor(value: &str) -> bool {
+value.eq_ignore_ascii_case("kitty") || value.eq_ignore_ascii_case("ghostty") || value.eq_ignore_ascii_case("WezTerm") || value.eq_ignore_ascii_case("foot") || value.eq_ignore_ascii_case("XTerm") || value.eq_ignore_ascii_case("iTerm2") || value.eq_ignore_ascii_case("iTerm.app") || value.eq_ignore_ascii_case("tmux")
+}
+
+pub(crate) fn cap_features_has_code_bytes(fb: &[u8], cb: &[u8]) -> bool {
+let mut i: u64 = 0;
+while i < fb.len() as u64 {
+let c = fb[i as usize];
+if !rt::text::is_ascii_alnum(c) {
+break;
+}
+if !rt::text::is_ascii_upper(c) {
+i += 1;
+continue;
+}
+let start = i;
+i += 1;
+while i < fb.len() as u64 && rt::text::is_ascii_lower(fb[i as usize]) {
+i += 1;
+}
+if rt::bytes::eq(&fb[start as usize..i as usize], cb) {
+return true;
+}
+while i < fb.len() as u64 && fb[i as usize].is_ascii_digit() {
+i += 1;
+}
+}
+false
+}
+
+/// Whether `TERM_FEATURES`-style `features` contains the feature code `code`.
+pub(crate) fn term_features_has_code(features: &str, code: &str) -> bool {
+let fb = features.as_bytes();
+let cb = code.as_bytes();
+cap_features_has_code_bytes(fb, cb)
+}
+
+/// Notification protocol detected heuristically from terminal name `value`.
+/// Delegates known `Kind` spellings directly to `term_kind_notify` and handles `TERM`/alias names.
+pub(crate) fn term_name_notify_protocol(value: &str) -> NotifyProto {
+let kind = term_kind_from_name(value);
+if !matches!(kind, Kind::Unknown) {
+return term_kind_notify(kind);
+}
+let bytes = value.as_bytes();
+if cap_contains_ignore_ascii(bytes, "kitty") || cap_name_is_foot(value) {
+return NotifyProto::Osc99;
+}
+if cap_contains_ignore_ascii(bytes, "ghostty") || cap_contains_ignore_ascii(bytes, "wezterm") || cap_contains_ignore_ascii(bytes, "warp") || cap_contains_ignore_ascii(bytes, "hterm") || value.eq_ignore_ascii_case("blink") || cap_contains_ignore_ascii(bytes, "contour") || cap_contains_ignore_ascii(bytes, "vte") || cap_contains_ignore_ascii(bytes, "gnome") || cap_contains_ignore_ascii(bytes, "tilix") || cap_contains_ignore_ascii(bytes, "terminator") || cap_contains_ignore_ascii(bytes, "xfce") || cap_contains_ignore_ascii(bytes, "rxvt") || cap_contains_ignore_ascii(bytes, "windows terminal") || cap_contains_ignore_ascii(bytes, "windows_terminal") || cap_contains_ignore_ascii(bytes, "terminology") {
+return NotifyProto::Osc777;
+}
+if cap_contains_ignore_ascii(bytes, "iterm") || cap_contains_ignore_ascii(bytes, "apple_terminal") || cap_contains_ignore_ascii(bytes, "terminal.app") {
+return NotifyProto::Osc9;
+}
+NotifyProto::None
+}
+
+pub(crate) fn cap_explicit_width_at(name: &str, maj: u16, min: u16) -> bool {
+if name.eq_ignore_ascii_case("kitty") || name.eq_ignore_ascii_case("xterm-kitty") {
+return maj > 0 || (maj == 0 && min >= 40);
+}
+if cap_name_is_foot(name) {
+return maj > 1 || (maj == 1 && min >= 21);
+}
+false
+}
+
+pub(crate) fn cap_scaled_text_at(name: &str, maj: u16, min: u16) -> bool {
+let kitty = name.eq_ignore_ascii_case("kitty") || name.eq_ignore_ascii_case("xterm-kitty");
+kitty && (maj > 0 || (maj == 0 && min >= 40))
+}
+
+/// Whether terminal `name` version `version` supports OSC 66 explicit width.
+pub(crate) fn term_explicit_width_supported(name: &str, version: &str) -> bool {
+let (maj, min, _pat) = parse_version_triple(version);
+cap_explicit_width_at(name, maj, min)
+}
+
+/// Whether terminal `name` version `version` supports OSC 66 scaled text (`s=2`).
+pub(crate) fn term_scaled_text_supported(name: &str, version: &str) -> bool {
+let (maj, min, _pat) = parse_version_triple(version);
+cap_scaled_text_at(name, maj, min)
+}
+
+/// Reconciles `c.explicit_width` and `c.scaled_text` from `(base_ew, base_sc)` against
+/// `c.force_explicit_width`, returning whether either flag changed.
+pub(crate) fn cap_apply_explicit_width(c: &mut Caps, base_ew: bool, base_sc: bool) -> bool {
+let (want_ew, want_sc) = match c.force_explicit_width {
+Some(false) => (false, false),
+Some(true) => (true, base_sc),
+None => (base_ew, base_sc),
+};
+let mut changed = false;
+if c.explicit_width != want_ew {
+c.explicit_width = want_ew;
+changed = true;
+}
+if c.scaled_text != want_sc {
+c.scaled_text = want_sc;
+changed = true;
+}
+changed
+}
+
+impl Caps {
+/// Records the result of the two-probe OSC 66 CPR pair; returns true when either flag changed.
+/// Positive `(2, 2|3)` enables explicit width (and scaled text at `3`); conclusive negative
+/// `(1, 1)` clears inferred support. Reconciles both flags against `force_explicit_width`
+/// (`.Some(false)` clears both; `.Some(true)` forces `explicit_width = true`).
+pub fn apply_explicit_width_cpr(&mut self, first_col: u16, second_col: u16) -> bool {
+if first_col == 2 && (second_col == 2 || second_col == 3) {
+let scaled = second_col == 3;
+self.explicit_width_probed = true;
+self.probed_explicit_width = true;
+self.probed_scaled_text = scaled;
+return cap_apply_explicit_width(self, true, scaled);
+}
+if first_col == 1 && second_col == 1 {
+self.explicit_width_probed = true;
+self.probed_explicit_width = false;
+self.probed_scaled_text = false;
+return cap_apply_explicit_width(self, false, false);
+}
+false
+}
+}
+
+impl Caps {
+/// Applies version-based explicit-width inference for `name` / `version`.
+/// Requires `mux is .None && !in_screen` and respects `force_explicit_width == .Some(false)`
+/// as well as measured CPR results (`explicit_width_probed`).
+pub fn apply_term_width(&mut self, name: &str, version: &str) -> bool {
+if !matches!(self.mux, Mux::None) || self.in_screen || matches!(self.force_explicit_width, Some(false)) || self.explicit_width_probed {
+return false;
+}
+let mut changed = false;
+if term_explicit_width_supported(name, version) && !self.explicit_width {
+self.explicit_width = true;
+changed = true;
+}
+if term_scaled_text_supported(name, version) && !self.scaled_text {
+self.scaled_text = true;
+changed = true;
+}
+changed
+}
+}
+
+impl Caps {
+/// Applies version-based explicit-width inference from `term_name` / `term_version`.
+pub fn infer_explicit_width(&mut self) -> bool {
+let (name, version) = (self.term_name.clone(), self.term_version.clone());
+self.apply_term_width(&name, &version)
+}
+}
+
+impl Caps {
+/// Whether desktop notifications are enabled (`notify` is not `.None`).
+pub fn has_notifications(&self) -> bool {
+!matches!(self.notify, NotifyProto::None)
+}
+}
+
+pub(crate) fn cap_vte_triple_is_hyperlink(major: u16, minor: u16, patch: u16) -> bool {
+if major >= 100 {
+major >= 5202
+} else {
+major >= 1 || (major == 0 && (minor > 52 || (minor == 52 && patch >= 2)))
+}
+}
+
+pub(crate) fn cap_identity_is_hyperlink(name: &str, kind: Kind) -> bool {
+term_name_is_hyperlink(name) || matches!(kind, Kind::WindowsTerminal | Kind::VSCode)
+}
+
+pub(crate) fn cap_identity_is_osc52(name: &str, kind: Kind) -> bool {
+term_name_is_osc52(name) || matches!(kind, Kind::WindowsTerminal | Kind::VSCode)
+}
+
+pub(crate) fn cap_kind_canonical_name(kind: Kind) -> Str {
+match kind {
+Kind::Ghostty => Str::lit("ghostty"),
+Kind::Libghostty => Str::lit("libghostty"),
+Kind::Kitty => Str::lit("kitty"),
+Kind::WezTerm => Str::lit("WezTerm"),
+Kind::Foot => Str::lit("foot"),
+Kind::ITerm2 => Str::lit("iTerm2"),
+Kind::Tmux => Str::lit("tmux"),
+Kind::Screen => Str::lit("screen"),
+Kind::Zellij => Str::lit("Zellij"),
+Kind::Alacritty => Str::lit("alacritty"),
+Kind::Vte => Str::lit("VTE"),
+Kind::XTerm => Str::lit("XTerm"),
+Kind::XTermJs => Str::lit("xterm.js"),
+Kind::VSCode => Str::lit("vscode"),
+Kind::WindowsTerminal => Str::lit("Windows Terminal"),
+Kind::AppleTerminal => Str::lit("Apple_Terminal"),
+Kind::Konsole => Str::lit("konsole"),
+Kind::Rxvt => Str::lit("rxvt"),
+Kind::Unknown => Str::new(),
+}
+}
+
 impl Caps {
 /// Computes the active `WidthMethod` from overrides, multiplexer, DECRPM 2027, and terminal identity.
-pub fn select_width_method(self) -> heme_ui_tokens::WidthMethod {
+pub fn select_width_method(&self) -> heme_ui_tokens::WidthMethod {
 if let Some(value) = self.force_width {
 return value;
 }
@@ -434,108 +886,74 @@ heme_ui_tokens::WidthMethod::Unicode
 }
 
 impl Caps {
-/// Updates `c` in place from an inbound terminal capability event (XTVERSION, DECRPM 2027, or Truecolor).
-/// Returns `true` when a visible capability (`color`, `glyphs`, `osc8`, `bce`, `width_method`, or `explicit_cursor_pos`) changed.
-pub fn apply_event(&mut self, ev: Event) -> bool {
-let mut changed: bool = false;
-match ev {
-Event::TermVersion { kind, major, minor, patch: _ } => {
-self.kind = kind;
-self.ver_major = major;
-self.ver_minor = minor;
-self.from_xtversion = true;
-if matches!(kind, Kind::Tmux) {
-self.mux = Mux::Tmux;
-self.in_screen = false;
-if !self.explicit_cursor_pos {
-self.explicit_cursor_pos = true;
-changed = true;
+/// Whether a frame should be bracketed in DEC mode 2026 according to the synchronized-output policy.
+/// In `.Auto` mode, local sessions stay optimistic (returning `true` even when `reply_settled && !sync`,
+/// except tmux + `.Sixel`), while settled remote sessions require `!in_screen`, `mux is .None`, and `sync`.
+pub fn should_sync_output(&self, frame: SyncFrame) -> bool {
+match self.sync_mode {
+SyncOutputMode::Always => true,
+SyncOutputMode::Never => false,
+SyncOutputMode::Auto => {
+if matches!(self.mux, Mux::Tmux) && matches!(frame, SyncFrame::Sixel) {
+return false;
 }
-} else if matches!(kind, Kind::Zellij) {
-self.mux = Mux::Zellij;
-self.in_screen = false;
-} else if matches!(kind, Kind::Screen) {
-self.mux = Mux::Screen;
-self.in_screen = true;
-if self.bce {
-self.bce = false;
-changed = true;
+if self.remote && self.reply_settled {
+if !matches!(self.mux, Mux::None) || self.in_screen {
+return false;
 }
-if !self.explicit_cursor_pos {
-self.explicit_cursor_pos = true;
-changed = true;
+if !self.sync {
+return false;
 }
-if !self.force_truecolor && self.color == ColorDepth::Truecolor {
-self.color = ColorDepth::C256;
-changed = true;
 }
-} else if matches!(kind, Kind::Alacritty) {
-if !self.explicit_cursor_pos {
-self.explicit_cursor_pos = true;
-changed = true;
+true
+},
 }
-} else if matches!(kind, Kind::VSCode) {
-self.kitty_keyboard = false;
 }
-if !matches!(kind, Kind::Unknown) {
-let known_osc: bool = term_kind_supports_octants(kind);
-let want_osc8: bool = match self.force_hyperlink {
-Some(value) => value,
-None => known_osc,
-};
-if self.osc8 != want_osc8 {
-self.osc8 = want_osc8;
-changed = true;
 }
-self.osc52 = known_osc || self.in_screen;
-if self.rep != known_osc {
-self.rep = known_osc;
-changed = true;
+
+impl Caps {
+/// Resolves `image_protocol` against terminal capabilities, overrides, and multiplexer policy.
+/// GNU Screen and Zellij block both Kitty and Sixel graphics; tmux blocks Kitty and Auto while
+/// permitting an explicit `.Sixel` override (which uses tmux DCS passthrough).
+pub fn resolve_image_protocol(&self) -> ImageProtocol {
+if self.graphics_disabled || self.in_screen || matches!(self.mux, Mux::Screen | Mux::Zellij) {
+return ImageProtocol::Blocks;
 }
-if !self.glyph_override {
-let want_gl: Glyphs = if known_osc {
-Glyphs::Octant
+match self.image_protocol {
+ImageProtocol::Kitty => if matches!(self.mux, Mux::Tmux) {
+ImageProtocol::Blocks
 } else {
-Glyphs::Block
-};
-if self.glyphs != want_gl {
-self.glyphs = want_gl;
-changed = true;
-}
-}
-self.notify = term_kind_notify(kind);
-}
-let wm: heme_ui_tokens::WidthMethod = self.select_width_method();
-if wm != self.width_method {
-self.width_method = wm;
-changed = true;
+ImageProtocol::Kitty
+},
+ImageProtocol::Sixel => {
+let refuse = !matches!(self.mux, Mux::Tmux) && !self.sixel && ((self.from_xtversion && matches!(self.kind, Kind::Kitty)) || (!self.from_xtversion && matches!(self.kind, Kind::AppleTerminal)));
+if refuse {
+ImageProtocol::Blocks
+} else {
+ImageProtocol::Sixel
 }
 },
-Event::Mode { mode, value } => {
-if mode == 2027 && value <= 4 {
-self.mode_2027 = value;
-self.grapheme_clusters = value == 1 || value == 2 || value == 3;
-let wm: heme_ui_tokens::WidthMethod = self.select_width_method();
-if wm != self.width_method {
-self.width_method = wm;
-changed = true;
+ImageProtocol::Blocks => ImageProtocol::Blocks,
+ImageProtocol::Auto => {
+if matches!(self.mux, Mux::Tmux) {
+return ImageProtocol::Blocks;
 }
+if self.kitty_graphics && !(self.from_xtversion && matches!(self.kind, Kind::XTermJs)) {
+return ImageProtocol::Kitty;
 }
+if self.sixel {
+return ImageProtocol::Sixel;
+}
+ImageProtocol::Blocks
 },
-Event::Truecolor => {
-// GNU screen drops 24-bit SGR unless explicitly enabled; ignore XTGETTCAP truecolor inside screen.
-if (!self.in_screen || self.force_truecolor) && self.color != ColorDepth::Mono && self.color != ColorDepth::Truecolor {
-self.color = ColorDepth::Truecolor;
-changed = true;
 }
-},
-_ => {},
 }
-if let Some(forced) = self.force_hyperlink && self.osc8 != forced {
-self.osc8 = forced;
-changed = true;
 }
-changed
+
+impl Caps {
+/// Missing or inconclusive clipboard replies stay optimistic; only Unsupported blocks OSC 52 writes.
+pub fn can_write_clipboard(&self) -> bool {
+!matches!(self.osc52_support, Support::Unsupported)
 }
 }
 
@@ -543,7 +961,30 @@ changed
 /// multiplexer-specific quirks (GNU screen 256-color cap, SSH/mosh identity isolation, tmux/Zellij
 /// precedence, VS Code Kitty disable, and initial `WidthMethod`).
 pub fn caps_from_term_env(env: &Env) -> Caps {
-let in_screen: bool = env.has_sty || (!env.has_tmux && !env.has_zellij && env.term_name.starts_with("screen"));
+let prog_clean = match &env.program {
+Some(value) => !value.is_empty() && !has_term_hazard(value),
+None => false,
+};
+let prog: Option<Str> = if env.remote || !prog_clean {
+None
+} else {
+env.program.clone()
+};
+let prog_ver: &str = if env.remote {
+""
+} else {
+let raw_v = env.program_version.as_deref().unwrap_or("");
+&(if !has_term_hazard(raw_v) {
+raw_v
+} else {
+""
+})
+};
+let mut kind: Kind = match &prog {
+Some(value) => term_kind_from_name(value),
+None => Kind::Unknown,
+};
+let in_screen: bool = env.has_sty || (!env.has_tmux && !env.has_zellij && !env.term_name.starts_with("tmux") && (env.term_name.starts_with("screen") || (!env.remote && matches!(kind, Kind::Screen))));
 let depth: ColorDepth = if env.no_color || env.term_name == "dumb" {
 ColorDepth::Mono
 } else if env.force_truecolor {
@@ -558,27 +999,14 @@ ColorDepth::C256
 ColorDepth::C16
 };
 let specified: bool = matches!(&env.glyph, Some(value) if matches!(glyphs_named(value), Some(_)));
-let prog: Option<Str> = if env.remote {
-None
-} else {
-env.program.clone()
-};
-let prog_ver: &str = if env.remote {
-""
-} else {
-env.program_version.as_deref().unwrap_or("")
-};
-let mut kind: Kind = match &prog {
-Some(value) => term_kind_from_name(value),
-None => Kind::Unknown,
-};
-let (mut vmaj, mut vmin, _vpat) = if matches!(kind, Kind::Unknown) {
-(0u16, 0u16, 0u16)
+let (mut vmaj, mut vmin, mut vpat): (u16, u16, u16) = if matches!(kind, Kind::Unknown) {
+(0, 0, 0)
 } else {
 parse_version_triple(prog_ver)
 };
 let mut mux: Mux = Mux::None;
 let mut explicit_pos: bool = false;
+let mut cleared_prog = false;
 if !env.remote && env.has_tmux {
 mux = Mux::Tmux;
 explicit_pos = true;
@@ -586,12 +1014,15 @@ if matches!(kind, Kind::Unknown) {
 kind = Kind::Tmux;
 vmaj = 0;
 vmin = 0;
+vpat = 0;
 }
 } else if !env.remote && env.has_zellij {
 mux = Mux::Zellij;
 if !matches!(kind, Kind::Zellij) {
 vmaj = 0;
 vmin = 0;
+vpat = 0;
+cleared_prog = matches!(prog, Some(_));
 }
 kind = Kind::Zellij;
 } else if in_screen {
@@ -601,10 +1032,13 @@ if matches!(kind, Kind::Unknown) {
 kind = Kind::Screen;
 vmaj = 0;
 vmin = 0;
+vpat = 0;
 }
-} else if !env.remote && env.term_name.starts_with("tmux") {
+} else if !env.remote && (env.term_name.starts_with("tmux") || matches!(kind, Kind::Tmux)) {
 mux = Mux::Tmux;
 explicit_pos = true;
+} else if !env.remote && matches!(kind, Kind::Zellij) {
+mux = Mux::Zellij;
 }
 if !env.remote && (env.term_name.contains("alacritty") || env.has_alacritty || matches!(kind, Kind::Alacritty)) {
 explicit_pos = true;
@@ -615,30 +1049,134 @@ let term_matches_kind: bool = match kind {
 Kind::Ghostty | Kind::Libghostty => env.term_name.starts_with("ghostty"),
 Kind::Kitty => is_kitty_term,
 Kind::WezTerm => env.term_name.starts_with("wezterm"),
+Kind::Foot => cap_name_is_foot(&env.term_name),
 Kind::ITerm2 => env.term_name.starts_with("iterm"),
 _ => false,
 };
-if !xterm_or_empty && !term_matches_kind && (matches!(kind, Kind::Ghostty) || matches!(kind, Kind::Libghostty) || matches!(kind, Kind::Kitty) || matches!(kind, Kind::WezTerm) || matches!(kind, Kind::ITerm2) || matches!(kind, Kind::VSCode) || matches!(kind, Kind::AppleTerminal)) {
+let mut identity_mismatch = false;
+if !xterm_or_empty && !term_matches_kind && matches!(kind, Kind::Ghostty | Kind::Libghostty | Kind::Kitty | Kind::WezTerm | Kind::Foot | Kind::ITerm2 | Kind::VSCode | Kind::AppleTerminal) {
 // TERM identifies the innermost terminal; ignore an inherited TERM_PROGRAM from an outer terminal.
 kind = Kind::Unknown;
 vmaj = 0;
 vmin = 0;
+vpat = 0;
+identity_mismatch = true;
 }
 let has_prog: bool = matches!(prog, Some(_));
-let env_wcwidth: bool = !env.remote && (env.has_termux || env.has_vhs || env.term_name.starts_with("alacritty") || env.term_name.starts_with("rxvt") || (xterm_or_empty && (matches!(kind, Kind::VSCode) || matches!(kind, Kind::AppleTerminal) || (!has_prog && !env.has_konsole && (env.has_vte || env.has_xterm || env.has_alacritty)))));
-let env_grapheme: bool = !env.remote && (is_kitty_term || matches!(kind, Kind::Kitty) || matches!(kind, Kind::ITerm2));
+let env_wcwidth: bool = !env.remote && (env.has_termux || env.has_vhs || env.term_name.starts_with("alacritty") || env.term_name.starts_with("rxvt") || (xterm_or_empty && (matches!(kind, Kind::VSCode | Kind::AppleTerminal) || (!has_prog && !env.has_konsole && (env.has_vte || env.has_xterm || env.has_alacritty)))));
+let env_grapheme: bool = !env.remote && (is_kitty_term || matches!(kind, Kind::Kitty | Kind::ITerm2));
 let known_osc: bool = env.term_name != "dumb" && !env.remote && term_kind_supports_octants(kind);
+let prog_str = prog.as_deref().unwrap_or("");
+let clean_identity = !identity_mismatch && !cleared_prog;
+let prog_b = prog_str.as_bytes();
+let ver_b = prog_ver.as_bytes();
+let term_field_name: Str = if env.remote || !clean_identity {
+Str::new()
+} else {
+let limit = rt::bytes::utf8_safe_prefix_len(prog_b, CAP_MAX_TERM_NAME);
+bytes_to_str(&prog_b[..limit as usize]).unwrap_or_default()
+};
+let term_field_version: Str = if env.remote || !clean_identity || !has_prog {
+Str::new()
+} else {
+let limit = rt::bytes::utf8_safe_prefix_len(ver_b, CAP_MAX_TERM_VERSION);
+bytes_to_str(&ver_b[..limit as usize]).unwrap_or_default()
+};
+let vte_hyperlink = match &env.vte_version {
+Some(value) => {
+let vb = value.as_bytes();
+match cap_parse_dec_u32_sat(vb) {
+Some(num) => num >= 5202,
+None => false,
+}
+},
+None => false,
+};
+let wt_hyperlink = env.has_wt_session && xterm_or_empty;
+let expanded_hyper = env.term_name != "dumb" && !env.remote && matches!(mux, Mux::None) && (term_name_is_hyperlink(&env.term_name) || (clean_identity && (term_name_is_hyperlink(prog_str) || vte_hyperlink || wt_hyperlink)));
 let osc8: bool = match env.force_hyperlink {
 Some(value) => value,
-None => known_osc,
+None => known_osc || expanded_hyper,
 };
-let notify: NotifyProto = if env.remote {
+// Gate OSC 52 off under Zellij (matching XTVERSION) and retain broad 256color/xterm terms for OpenTUI parity.
+let expanded_osc52 = env.term_name != "dumb" && !env.remote && !matches!(mux, Mux::Zellij) && (term_name_is_osc52(&env.term_name) || env.term_name.contains("256color") || env.term_name.contains("xterm") || (clean_identity && (env.has_wt_session || vte_hyperlink || term_name_is_osc52(prog_str))));
+let mut notify: NotifyProto = if env.remote {
 NotifyProto::None
 } else if env.has_wt_session {
 NotifyProto::Osc777
 } else {
 term_kind_notify(kind)
 };
+if !env.remote && matches!(mux, Mux::None) {
+let detected = if has_prog && clean_identity {
+term_name_notify_protocol(prog_str)
+} else {
+term_name_notify_protocol(&env.term_name)
+};
+if matches!(detected, NotifyProto::Osc99) && matches!(notify, NotifyProto::Osc777) {
+notify = NotifyProto::Osc99;
+} else if matches!(notify, NotifyProto::None) {
+notify = detected;
+}
+if let Some(features) = &env.term_features && term_features_has_code(features, "No") && matches!(notify, NotifyProto::None) {
+notify = NotifyProto::Osc9;
+}
+}
+let mut notify_override: Option<NotifyProto> = None;
+if let Some(value) = &env.notification_protocol {
+if is_override_disabled(value) {
+notify = NotifyProto::None;
+notify_override = Some(NotifyProto::None);
+} else if value.eq_ignore_ascii_case("osc99") {
+notify = NotifyProto::Osc99;
+notify_override = Some(NotifyProto::Osc99);
+} else if value.eq_ignore_ascii_case("osc777") {
+notify = NotifyProto::Osc777;
+notify_override = Some(NotifyProto::Osc777);
+} else if value.eq_ignore_ascii_case("osc9") {
+notify = NotifyProto::Osc9;
+notify_override = Some(NotifyProto::Osc9);
+}
+}
+if let Some(value) = &env.notifications && is_override_disabled(value) {
+notify = NotifyProto::None;
+notify_override = Some(NotifyProto::None);
+}
+if matches!(mux, Mux::Zellij) && matches!(notify_override, None) {
+notify = NotifyProto::None;
+}
+let graphics_disabled = matches!(&env.graphics, Some(value) if is_override_disabled(value));
+let mut image_protocol: ImageProtocol = ImageProtocol::Auto;
+if let Some(value) = &env.image_protocol {
+if value.eq_ignore_ascii_case("auto") {
+image_protocol = ImageProtocol::Auto;
+} else if value.eq_ignore_ascii_case("kitty") {
+image_protocol = ImageProtocol::Kitty;
+} else if value.eq_ignore_ascii_case("sixel") {
+image_protocol = ImageProtocol::Sixel;
+} else if value.eq_ignore_ascii_case("blocks") {
+image_protocol = ImageProtocol::Blocks;
+}
+}
+let mut explicit_width = false;
+let mut scaled_text = false;
+let allow_width_infer = !env.remote && matches!(mux, Mux::None) && !in_screen && clean_identity && has_prog;
+match env.force_explicit_width {
+Some(value) => {
+if value {
+explicit_width = true;
+if allow_width_infer {
+scaled_text = term_scaled_text_supported(prog_str, prog_ver);
+}
+}
+},
+None => {
+if allow_width_infer && term_explicit_width_supported(prog_str, prog_ver) {
+explicit_width = true;
+scaled_text = term_scaled_text_supported(prog_str, prog_ver);
+}
+},
+}
 let mut c: Caps = Caps { color: depth, glyphs: match &env.glyph {
 Some(value) => match glyphs_named(value) {
 Some(named) => named,
@@ -657,7 +1195,7 @@ Glyphs::Octant
 } else {
 Glyphs::Block
 },
-}, glyph_override: specified || env.term_name == "dumb", osc8, osc52: known_osc || in_screen, rep: known_osc, bce: !in_screen, mux, kind, ver_major: vmaj, ver_minor: vmin, remote: env.remote, in_screen, env_tmux_inner: env.has_sty || env.has_zellij, env_wcwidth_hint: env_wcwidth, env_grapheme_hint: env_grapheme, kitty_keyboard: !matches!(kind, Kind::VSCode), explicit_cursor_pos: explicit_pos, force_width: env.force_width, notify, force_truecolor: env.force_truecolor, force_hyperlink: env.force_hyperlink, grapheme_clusters: false, from_xtversion: false, mode_2027: MODE_2027_UNKNOWN, width_method: heme_ui_tokens::WidthMethod::Unicode };
+}, glyph_override: specified || env.term_name == "dumb", osc8, osc52: in_screen || expanded_osc52, rep: known_osc, bce: !in_screen, mux, kind, ver_major: vmaj, ver_minor: vmin, ver_patch: vpat, remote: env.remote, in_screen, env_tmux_inner: env.has_sty || env.has_zellij, env_wcwidth_hint: env_wcwidth, env_grapheme_hint: env_grapheme, kitty_keyboard: !matches!(kind, Kind::VSCode), explicit_cursor_pos: explicit_pos, force_width: env.force_width, notify, force_truecolor: env.force_truecolor, force_hyperlink: env.force_hyperlink, explicit_width, scaled_text, bracketed_paste: true, focus_tracking: true, image_protocol, graphics_disabled, term_name: term_field_name, term_version: term_field_version, notify_override, force_explicit_width: env.force_explicit_width, grapheme_clusters: false, from_xtversion: false, mode_2027: MODE_2027_UNKNOWN, width_method: heme_ui_tokens::WidthMethod::Unicode, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, color_scheme_updates: false, program_status: false, osc52_support: Support::Unknown, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, sync_mode: SyncOutputMode::Auto, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: NotifyProto::None };
 c.width_method = c.select_width_method();
 c
 }
@@ -675,7 +1213,7 @@ None => None,
 
 /// Terminal capabilities from environment values plus whether `NO_COLOR` disables colour.
 pub fn caps_for_env(term_name: &str, colorterm: &str, glyph: &Option<Str>, program: &Option<Str>, no_color: bool) -> Caps {
-caps_from_term_env(&Env { term_name: rt::owned(&term_name), colorterm: rt::owned(&colorterm), glyph: cap_clone_opt_str(glyph), program: cap_clone_opt_str(program), no_color, program_version: None, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None })
+caps_from_term_env(&Env { term_name: rt::owned(&term_name), colorterm: rt::owned(&colorterm), glyph: cap_clone_opt_str(glyph), program: cap_clone_opt_str(program), no_color, program_version: None, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None })
 }
 
 pub(crate) fn cap_env_present(name: &str) -> bool {
@@ -689,10 +1227,8 @@ None => false,
 }
 }
 
-/// Terminal capabilities read from the shell environment (`NO_COLOR` non-empty selects
-/// `ColorDepth.Mono`).
-pub fn caps_from_env() -> Caps {
-let fw: Option<heme_ui_tokens::WidthMethod> = if cap_env_present("BLOOD_TERM_NOZWJ") || cap_env_present("OPENTUI_FORCE_NOZWJ") {
+pub(crate) fn cap_env_force_width() -> Option<heme_ui_tokens::WidthMethod> {
+if cap_env_present("BLOOD_TERM_NOZWJ") || cap_env_present("OPENTUI_FORCE_NOZWJ") {
 Some(heme_ui_tokens::WidthMethod::NoZwj)
 } else if cap_env_present("BLOOD_TERM_UNICODE") || cap_env_present("OPENTUI_FORCE_UNICODE") {
 Some(heme_ui_tokens::WidthMethod::Unicode)
@@ -700,15 +1236,61 @@ Some(heme_ui_tokens::WidthMethod::Unicode)
 Some(heme_ui_tokens::WidthMethod::Wcwidth)
 } else {
 None
-};
-let remote: bool = cap_env_present("SSH_CONNECTION") || cap_env_present("SSH_CLIENT") || cap_env_present("SSH_TTY") || cap_env_present("MOSH_CONNECTION");
-let force_tc: bool = cap_is_true_flag(&rt::sys::env::var("OPENTUI_FORCE_TRUECOLOR")) || cap_is_true_flag(&rt::sys::env::var("BLOOD_TERM_TRUECOLOR"));
-caps_from_term_env(&Env { term_name: rt::sys::env::var("TERM").unwrap_or_default(), colorterm: rt::sys::env::var("COLORTERM").unwrap_or_default(), glyph: rt::sys::env::var("BLOOD_TERM_GLYPHS"), program: rt::sys::env::var("TERM_PROGRAM"), program_version: rt::sys::env::var("TERM_PROGRAM_VERSION"), no_color: cap_env_nonempty("NO_COLOR"), has_tmux: cap_env_nonempty("TMUX"), has_sty: cap_env_present("STY"), has_zellij: cap_env_present("ZELLIJ") || cap_env_present("ZELLIJ_SESSION_NAME") || cap_env_present("ZELLIJ_PANE_ID"), has_wt_session: cap_env_present("WT_SESSION"), remote, has_vhs: cap_env_present("VHS_RECORD"), has_vte: cap_env_present("VTE_VERSION"), has_xterm: cap_env_present("XTERM_VERSION"), has_konsole: cap_env_present("KONSOLE_VERSION"), has_termux: cap_env_present("TERMUX_VERSION"), has_alacritty: cap_env_present("ALACRITTY_SOCKET") || cap_env_present("ALACRITTY_LOG"), force_hyperlink: cap_parse_bool_override(&rt::sys::env::var("FORCE_HYPERLINK")), force_truecolor: force_tc, force_width: fw })
+}
+}
+
+pub(crate) fn cap_env_force_truecolor() -> bool {
+cap_is_true_flag(&rt::sys::env::var("OPENTUI_FORCE_TRUECOLOR")) || cap_is_true_flag(&rt::sys::env::var("BLOOD_TERM_TRUECOLOR"))
+}
+
+/// Terminal capabilities read from the shell environment (`NO_COLOR` non-empty selects
+/// `ColorDepth.Mono`). Under SSH/mosh (`remote = true`), inherited local terminal identity is
+/// isolated while preserving explicit Blood user overrides (`BLOOD_TERM_GLYPHS`, `BLOOD_TERM_*`,
+/// `OPENTUI_FORCE_*`, `FORCE_HYPERLINK`). Use `caps_from_remote_env()` for strict OpenTUI
+/// `forwardEnvKeys` isolation (which also drops `BLOOD_TERM_GLYPHS` and `ZELLIJ*`).
+pub fn caps_from_env() -> Caps {
+let remote = cap_env_present("SSH_CONNECTION") || cap_env_present("SSH_CLIENT") || cap_env_present("SSH_TTY") || cap_env_present("MOSH_CONNECTION");
+let mut env = cap_read_forwardable_env(remote);
+env.glyph = rt::sys::env::var("BLOOD_TERM_GLYPHS");
+env.program = rt::sys::env::var("TERM_PROGRAM");
+env.program_version = rt::sys::env::var("TERM_PROGRAM_VERSION");
+env.has_zellij = cap_env_present("ZELLIJ") || cap_env_present("ZELLIJ_SESSION_NAME") || cap_env_present("ZELLIJ_PANE_ID");
+env.has_wt_session = cap_env_present("WT_SESSION");
+env.has_vhs = cap_env_present("VHS_RECORD");
+env.has_vte = cap_env_present("VTE_VERSION");
+env.has_xterm = cap_env_present("XTERM_VERSION");
+env.has_konsole = cap_env_present("KONSOLE_VERSION");
+env.has_termux = cap_env_present("TERMUX_VERSION");
+env.has_alacritty = cap_env_present("ALACRITTY_SOCKET") || cap_env_present("ALACRITTY_LOG");
+env.term_features = rt::sys::env::var("TERM_FEATURES");
+env.vte_version = rt::sys::env::var("VTE_VERSION");
+caps_from_term_env(&env)
+}
+
+/// Reads the remote-forwardable subset of environment keys shared by `caps_from_env` and
+/// `caps_from_remote_env` without reading dropped local-only identity keys.
+pub(crate) fn cap_read_forwardable_env(remote: bool) -> Env {
+Env { term_name: rt::sys::env::var("TERM").unwrap_or_default(), colorterm: rt::sys::env::var("COLORTERM").unwrap_or_default(), no_color: cap_env_nonempty("NO_COLOR"), has_tmux: cap_env_nonempty("TMUX"), has_sty: cap_env_present("STY"), remote, force_hyperlink: cap_parse_override(&rt::sys::env::var("FORCE_HYPERLINK"), CapOverrideMode::Lenient), force_truecolor: cap_env_force_truecolor(), force_width: cap_env_force_width(), force_explicit_width: cap_parse_override(&rt::sys::env::var("OPENTUI_FORCE_EXPLICIT_WIDTH"), CapOverrideMode::Strict), graphics: rt::sys::env::var("OPENTUI_GRAPHICS"), image_protocol: rt::sys::env::var("OPENTUI_IMAGE_PROTOCOL"), notification_protocol: rt::sys::env::var("OPENTUI_NOTIFICATION_PROTOCOL"), notifications: rt::sys::env::var("OPENTUI_NOTIFICATIONS"), glyph: None, program: None, program_version: None, has_zellij: false, has_wt_session: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, term_features: None, vte_version: None }
+}
+
+/// Terminal capabilities for an isolated remote session resolved from an explicit `Env` snapshot.
+/// Keeps only the remote-forwardable keys (colour depth, GNU Screen detection, `has_tmux` so
+/// `TERM=screen*` inside remote tmux is not misclassified as GNU Screen while awaiting XTVERSION,
+/// and application overrides) and drops local terminal identity (`BLOOD_TERM_GLYPHS`, `ZELLIJ*`,
+/// `TERM_PROGRAM`, `TERM_FEATURES`, `VTE_VERSION`, `WT_SESSION`, and emulator markers).
+pub fn caps_from_remote_env_snapshot(env: &Env) -> Caps {
+caps_from_term_env(&Env { term_name: env.term_name.clone(), colorterm: env.colorterm.clone(), no_color: env.no_color, has_tmux: env.has_tmux, has_sty: env.has_sty, remote: true, force_hyperlink: env.force_hyperlink, force_truecolor: env.force_truecolor, force_width: env.force_width, force_explicit_width: env.force_explicit_width, graphics: cap_clone_opt_str(&env.graphics), image_protocol: cap_clone_opt_str(&env.image_protocol), notification_protocol: cap_clone_opt_str(&env.notification_protocol), notifications: cap_clone_opt_str(&env.notifications), glyph: None, program: None, program_version: None, has_zellij: false, has_wt_session: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, term_features: None, vte_version: None })
+}
+
+/// Terminal capabilities for an isolated remote session read from the process environment,
+/// applying the same remote-forwardable subset as `caps_from_remote_env_snapshot`.
+pub fn caps_from_remote_env() -> Caps {
+caps_from_remote_env_snapshot(&cap_read_forwardable_env(true))
 }
 
 /// The look `caps` describes on `theme`: its colour depth, OSC 8 links, background-erase support,
 /// explicit-cursor-position preference, and active grapheme width method.
-pub fn look_from_caps(c: Caps, theme: heme_ui_tokens::Theme) -> Look {
+pub fn look_from_caps(c: &Caps, theme: heme_ui_tokens::Theme) -> Look {
 Look { theme, depth: c.color, links: c.osc8, bce: c.bce, glyphs: c.glyphs, glyph_override: c.glyph_override, explicit_cursor_pos: c.explicit_cursor_pos, width_method: c.width_method, block_truecolor: c.in_screen && !c.force_truecolor, force_truecolor: c.force_truecolor, force_hyperlink: c.force_hyperlink, undercurl: false, hover: None, ground: Ground { follow: false, rgb: None, tones: [0u32; 5], c256: [0u8; 5] } }
 }
 
@@ -730,6 +1312,90 @@ rt::push_bytes(out, "\u{1b}[?1016$p".as_bytes());
 }
 }
 write_probe_options(out, opts);
+}
+
+/// Options for `write_caps_probe_extended`. `probes` gates every query group except `kitty` and
+/// `da1`; `mouse` is gated under `decrqm` (`CSI ? 1016 $ p`), and `truecolor` is gated under
+/// `xtgettcap` (`RGB` and `Tc`). Callers disabling `cursor_position` while keeping `explicit_width`
+/// enabled should set `Caps.cpr_startup_seen = true` before feeding replies to `Caps.apply_reply_raw`.
+#[derive(Clone, Copy, Debug)]
+pub struct ExtendedProbeOptions {
+pub probes: bool,
+pub osc10: bool,
+pub osc11: bool,
+pub cursor_position: bool,
+pub decrqm: bool,
+pub mouse: bool,
+pub xtgettcap: bool,
+pub truecolor: bool,
+pub xtversion: bool,
+pub graphics: bool,
+pub sixel: bool,
+pub explicit_width: bool,
+pub notifications: bool,
+pub program_status: bool,
+pub kitty: bool,
+pub da1: bool,
+}
+
+/// Emits the full OpenTUI capability probe batch: theme colours, startup cursor report, DECRQM
+/// modes, XTGETTCAP colour/clipboard, XTVERSION, Kitty keyboard and graphics, Sixel geometry,
+/// OSC 66 width probes, notification/program-status queries, and the trailing DA1 sentinel.
+/// Note: when `options.explicit_width` is true, the OSC 66 probe writes two spaces at row 2 col 1
+/// between cursor save/restore; run before first paint or set `explicit_width: false` on live surfaces.
+pub fn write_caps_probe_extended(out: &mut Bytes, options: ExtendedProbeOptions) {
+if options.probes {
+if options.osc10 {
+rt::push_bytes(out, "\u{1b}]10;?\u{1b}\\".as_bytes());
+}
+if options.osc11 {
+rt::push_bytes(out, "\u{1b}]11;?\u{1b}\\".as_bytes());
+}
+if options.cursor_position {
+rt::push_bytes(out, "\u{1b}[6n".as_bytes());
+}
+if options.decrqm {
+rt::push_bytes(out, "\u{1b}[?1004$p".as_bytes());
+if options.mouse {
+rt::push_bytes(out, "\u{1b}[?1016$p".as_bytes());
+}
+rt::push_bytes(out, "\u{1b}[?2004$p\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p".as_bytes());
+}
+if options.xtgettcap {
+if options.truecolor {
+rt::push_bytes(out, "\u{1b}P+q524742\u{1b}\\\u{1b}P+q5463\u{1b}\\".as_bytes());
+}
+rt::push_bytes(out, "\u{1b}P+q4d73\u{1b}\\".as_bytes());
+}
+if options.xtversion {
+rt::push_bytes(out, "\u{1b}[>q".as_bytes());
+}
+if options.graphics {
+rt::push_bytes(out, "\u{1b}_Gi=".as_bytes());
+rt::bytes::bytes_::push_u64(out, KITTY_GRAPHICS_PROBE_ID as u64);
+rt::push_bytes(out, ",s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\".as_bytes());
+}
+if options.sixel {
+rt::push_bytes(out, "\u{1b}[?2;1;0S".as_bytes());
+}
+if options.explicit_width {
+rt::push_bytes(out, "\u{1b}[s\u{1b}[2H\u{1b}]66;w=1; \u{1b}\\\u{1b}[6n\u{1b}[2H\u{1b}]66;s=2; \u{1b}\\\u{1b}[6n\u{1b}[u".as_bytes());
+}
+if options.notifications {
+rt::push_bytes(out, "\u{1b}]99;i=".as_bytes());
+rt::push_bytes(out, CAP_NOTIFY_QUERY_ID.as_bytes());
+rt::push_bytes(out, ":p=?;\u{1b}\\\u{1b}]1337;Capabilities\u{1b}\\".as_bytes());
+}
+if options.program_status {
+rt::push_bytes(out, "\u{1b}]7501;?\u{1b}\\".as_bytes());
+}
+}
+if options.kitty {
+rt::push_bytes(out, "\u{1b}[?u".as_bytes());
+}
+if options.da1 {
+rt::push_bytes(out, "\u{1b}[c".as_bytes());
+}
 }
 
 // --- Palette and box fallback ---

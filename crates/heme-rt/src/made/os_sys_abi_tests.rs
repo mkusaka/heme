@@ -23,6 +23,7 @@ pub fn push_win_net_rows(s: &mut Str) {
     let af_inet6: i32 = { wn.af_inet6 };
     let sol_socket: i32 = { wn.sol_socket };
     let so_reuseaddr: i32 = { wn.so_reuseaddr };
+    let so_broadcast: i32 = { wn.so_broadcast };
     let so_error: i32 = { wn.so_error };
     let so_sndbuf: i32 = { wn.so_sndbuf };
     let so_rcvbuf: i32 = { wn.so_rcvbuf };
@@ -34,6 +35,7 @@ pub fn push_win_net_rows(s: &mut Str) {
     rt::os::sys_abi_tests::row(s, "SOCK_DGRAM", rt::os::SOCK_DGRAM as i64);
     rt::os::sys_abi_tests::row(s, "SOL_SOCKET", sol_socket as i64);
     rt::os::sys_abi_tests::row(s, "SO_REUSEADDR", so_reuseaddr as i64);
+    rt::os::sys_abi_tests::row(s, "SO_BROADCAST", so_broadcast as i64);
     rt::os::sys_abi_tests::row(s, "SO_EXCLUSIVEADDRUSE", rt::os::SO_EXCLUSIVEADDRUSE as i64);
     rt::os::sys_abi_tests::row(s, "SO_ERROR", so_error as i64);
     rt::os::sys_abi_tests::row(s, "SD_SEND", rt::os::SHUT_WR as i64);

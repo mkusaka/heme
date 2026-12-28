@@ -75,22 +75,23 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | Package | Code | Tests | Reason |
 | --- | ---: | ---: | --- |
 | `cli` | 15 | 0 | `Bytes` and `Vec<u8>` are one type in Rust, so one of them reads its option through a type of its own |
-| `hbat` | 24 | 60 | `unsafe` with its reason around calls that take a handler or fork; a child that is taken out of its place |
+| `hbat` | 24 | 56 | `unsafe` with its reason around calls that take a handler or fork; a child that is taken out of its place |
 | `hgrep` | 79 | 18 | `unsafe` with its reason around the calls that start a decoder; buffers that leave their owner while they are read, as in `hfd`; the names of its variables |
 | `hfd` | 143 | 38 | A buffer of the walk is read while a method changes the rest: it is taken out and put back. The name of the language in the help. Tests: names of files of this repository, a message on failure, `git` without the settings of the user |
 | `hdu` | 42 | 2 | As in `hfd`, for two functions; the order of two `&mut` in one call; two lists given back after their last use; the name of the language |
-| `gzip` | 78 | 0 | As in `hfd`; the main loop of the decoder checks its bounds once for each round |
+| `gzip` | 76 | 0 | As in `hfd`; the main loop of the decoder checks its bounds once for each round |
 | `zstd` | 85 | 0 | As in `hfd`; copies inside of one buffer, and the main loop, check their bounds once |
 | `deflate` | 2 | 18 | A borrow spelled out |
 | `fuzzy` | 34 | 0 | The two rows of the matrix are picked once for each row, so that Rust sees that they are different and drops checks of bounds |
 | `hsd` | 43 | 6 | Bounds checked once in two loops; two large buffers freed after their last use, as Blood does; an early return inside of an expression; `ref` in patterns of tests |
-| `hjq` | 70 | 112 | A value that is given away in a deferred block; one loop in a function of its own, which saves a call for each leaf; the name of the language. Tests: a stack of 256 MiB, as Blood's main thread has |
+| `hjq` | 62 | 112 | A value that is given away in a deferred block; one loop in a function of its own, which saves a call for each leaf; the name of the language. Tests: a stack of 256 MiB, as Blood's main thread has |
 | `hbench` | 68 | 0 | `unsafe` with its reason around the calls that prepare a child; paths of functions of `raw.rs` |
 | `walk` | 9 | 6 | `mut` that is not needed; a borrow that needs no `held` |
 | `gitindex` | 0 | 54 | `git` without the settings of the user, who may sign commits; a borrow of a value that ends too early; text compared with text |
-| `terminal` | 0 | 17 | `unsafe` around `fork`; one test reads the intermediate code of Blood's compiler and is ignored |
+| `terminal` | 3 | 17 | `unsafe` around `fork`; one test reads the intermediate code of Blood's compiler and is ignored; a text that is given away twice |
 | `hloc` | 2 | 2 | The name of the language in the help |
-| `hsort` | 78 | 0 | `sysctl`, which `bsort` declares as an `extern service`, for the size of the memory; the sign of a number without a branch, at eight places |
+| `hsort` | 78 | 212 | `sysctl`, which `bsort` declares as an `extern service`, for the size of the memory; the sign of a number without a branch, at eight places. Tests: one is left out, it counts how often a layer in place of `Tasks` is asked for its width, and here no layer can take that place |
+| `hsed` | 0 | 4 | A counter behind a lock is read, not borrowed |
 | `hpm` | 2 | 0 | A comparison through a reference |
 | `tui` | 0 | 2 | Rust ends with another signal when memory runs out |
 | `heme-rt` | 0 | 66 | Types that stand only in Blood's source; owned texts and views of them; bytes behind the length of a list, which Rust has no safe way to read |

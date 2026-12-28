@@ -650,6 +650,96 @@ pub(crate) fn emit_single_slot(
     }
 }
 
+#[inline]
+pub(crate) fn push_slot_json(
+    out: &mut Bytes,
+    data: &[u8],
+    slots: &Vec<Span>,
+    st: WalkState,
+    slot: SlotId,
+) -> bool {
+    let bit = slot.bit();
+    if (st.present & bit) == 0 {
+        rt::push_bytes(out, "null".as_bytes());
+        return true;
+    }
+    let sp: Span = slots[slot.index() as usize];
+    let c: u8 = data[sp.start as usize];
+    if (st.plain & bit) != 0 {
+        if (c == b'-' || is_digit(c)) && needs_dec_reformat(data, sp.start, sp.end) {
+            return false;
+        }
+        rt::push_bytes(out, &data[sp.start as usize..sp.end as usize]);
+        return true;
+    }
+    if c != b'"' {
+        return false;
+    }
+    if json_str_span_canonical(data, sp.start, sp.end) {
+        rt::push_bytes(out, &data[sp.start as usize..sp.end as usize]);
+    } else {
+        push_canonical_json_str_span(out, data, sp.start, sp.end);
+    }
+    true
+}
+
+#[inline]
+pub(crate) fn push_slot_type_json(
+    out: &mut Bytes,
+    data: &[u8],
+    slots: &Vec<Span>,
+    st: WalkState,
+    slot: SlotId,
+) {
+    let c: u8 = if (st.present & slot.bit()) == 0 {
+        b'n'
+    } else {
+        data[slots[slot.index() as usize].start as usize]
+    };
+    rt::push_byte(out, b'"');
+    rt::push_bytes(out, raw_type_tag(c).as_bytes());
+    rt::push_byte(out, b'"');
+}
+
+#[inline]
+pub(crate) fn push_alt_field(
+    out: &mut Bytes,
+    data: &[u8],
+    slots: &Vec<Span>,
+    st: WalkState,
+    alts: &Vec<SlotId>,
+    tail: &AltTail,
+    mode: AltMode,
+) -> bool {
+    for &s in alts.iter() {
+        if (st.present & s.bit()) != 0 {
+            let c: u8 = data[slots[s.index() as usize].start as usize];
+            if c != b'n' && c != b'f' {
+                return match mode {
+                    AltMode::TypeName => {
+                        push_slot_type_json(out, data, slots, st, s);
+                        true
+                    }
+                    AltMode::Value => push_slot_json(out, data, slots, st, s),
+                };
+            }
+        }
+    }
+    match tail {
+        AltTail::Slot(s) => match mode {
+            AltMode::TypeName => {
+                push_slot_type_json(out, data, slots, st, *s);
+                true
+            }
+            AltMode::Value => push_slot_json(out, data, slots, st, *s),
+        },
+        AltTail::Const(raw) => {
+            rt::push_bytes(out, raw.as_bytes());
+            true
+        }
+    }
+}
+
 pub(crate) fn emit_construct(
     out: &mut Bytes,
     data: &[u8],
@@ -672,30 +762,33 @@ pub(crate) fn emit_construct(
     let saved: u64 = out.len() as u64;
     for i in 0..fields.len() as u64 {
         rt::push_bytes(out, fields[i as usize].prefix.as_bytes());
-        match &fields[i as usize].src {
-            FieldSrc::Slot(slot) => {
-                let bit = slot.bit();
-                if (st.present & bit) != 0 {
-                    let sp: Span = slots[slot.index() as usize];
-                    if (st.plain & bit) != 0 {
-                        let c: u8 = data[sp.start as usize];
-                        if (c == b'-' || is_digit(c)) && needs_dec_reformat(data, sp.start, sp.end)
-                        {
-                            out.truncate(saved as usize);
-                            return StepOutcome::Fallback;
-                        }
-                        rt::push_bytes(out, &data[sp.start as usize..sp.end as usize]);
-                    } else if json_str_span_canonical(data, sp.start, sp.end) {
-                        rt::push_bytes(out, &data[sp.start as usize..sp.end as usize]);
-                    } else {
-                        push_canonical_json_str_span(out, data, sp.start, sp.end);
-                    }
-                } else {
-                    rt::push_bytes(out, "null".as_bytes());
-                }
+        let ok: bool = match &fields[i as usize].src {
+            FieldSrc::Slot(slot) => push_slot_json(out, data, slots, st, *slot),
+            FieldSrc::Const(raw) => {
+                rt::push_bytes(out, raw.as_bytes());
+                true
             }
-            FieldSrc::Const(raw) => rt::push_bytes(out, raw.as_bytes()),
-            FieldSrc::RootLen => rt::bytes::bytes_::push_u64(out, root_len),
+            FieldSrc::RootLen => {
+                rt::bytes::bytes_::push_u64(out, root_len);
+                true
+            }
+            FieldSrc::Arith(spec) => push_field_arith(out, data, slots, st, spec),
+            FieldSrc::Cmp { slot, op, rhs } => match eval_cmp(data, slots, st, *slot, *op, rhs) {
+                Some(hit) => {
+                    rt::push_bytes(out, (if hit { "true" } else { "false" }).as_bytes());
+                    true
+                }
+                None => false,
+            },
+            FieldSrc::Alt {
+                slots: alts,
+                tail,
+                mode,
+            } => push_alt_field(out, data, slots, st, alts, tail, *mode),
+        };
+        if !ok {
+            out.truncate(saved as usize);
+            return StepOutcome::Fallback;
         }
     }
     rt::push_bytes(out, suffix.as_bytes());

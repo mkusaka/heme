@@ -62,3 +62,7 @@ mod tests_pe_rva;
 mod x86_isa_scan;
 #[allow(unused_imports)]
 pub use x86_isa_scan::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/x86_isa_scan.rs"]
+mod tests_x86_isa_scan;

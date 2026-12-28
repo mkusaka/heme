@@ -426,7 +426,7 @@ RecordEvent::End { next, .. } => return Some(next),
 }
 
 #[cold]
-pub(crate) fn finish_one_cold_row<S: FieldSink>(data: &[u8], p: u64, fields: u64, line: u64, o: Options, sink: &mut S, scratch: &mut [u8], overflow: &mut Bytes) -> Result<Row, Error> {
+pub(crate) fn finish_one_cold_row<S: FieldSink>(data: &[u8], p: u64, fields: u64, line: u64, o: Options, sink: &mut S, unesc: Unescape, scratch: &mut [u8], overflow: &mut Bytes) -> Result<Row, Error> {
 let mut st = record_start(fields);
 let mut at = p;
 let mut current = line;
@@ -438,7 +438,7 @@ RecordEvent::Field { start, end, quoting, lines } => {
 if matches!(quoting, Quoting::Plain) {
 emit_raw(sink, data, o, start, end, Quoting::Plain);
 } else {
-emit_quoted(sink, data, o, start + 1, end - 1, quoting, scratch, overflow);
+emit_quoted(sink, data, o, start + 1, end - 1, quoting, unesc, scratch, overflow);
 }
 current += lines;
 at = end;

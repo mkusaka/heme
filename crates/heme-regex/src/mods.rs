@@ -15,6 +15,10 @@ pub use aho::*;
 mod tests_aho;
 #[cfg(test)]
 #[allow(non_snake_case)]
+#[path = "tests/aho_word_list.rs"]
+mod tests_aho_word_list;
+#[cfg(test)]
+#[allow(non_snake_case)]
 #[path = "tests/compile_options.rs"]
 mod tests_compile_options;
 #[path = "engine/literal.rs"]
@@ -137,6 +141,10 @@ pub use pcre_search::*;
 mod pcre_vm;
 #[allow(unused_imports)]
 pub use pcre_vm::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/pcre_prefilter.rs"]
+mod tests_pcre_prefilter;
 #[path = "pike.rs"]
 mod pike;
 #[allow(unused_imports)]
@@ -173,6 +181,10 @@ pub use prefilter::*;
 mod prefilter_extract;
 #[allow(unused_imports)]
 pub use prefilter_extract::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/re2_vectors.rs"]
+mod tests_re2_vectors;
 #[path = "regex.rs"]
 mod regex;
 #[allow(unused_imports)]
@@ -277,3 +289,7 @@ mod tests_v017_issue250;
 #[allow(non_snake_case)]
 #[path = "tests/v018_regex_fix.rs"]
 mod tests_v018_regex_fix;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/word_boundary.rs"]
+mod tests_word_boundary;

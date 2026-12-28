@@ -26,13 +26,13 @@ fn dir(files: &[(&str, &[u8])]) -> tempfile::TempDir {
 }
 
 #[test]
-fn closed_stdout_is_an_error() {
+fn an_unwritable_stdout_is_an_error() {
     let d = dir(&[("a", b"abc")]);
     let mut c = hhash(d.path(), &["a"]);
-    // SAFETY: close is async-signal-safe and touches only the child.
+    // SAFETY: the calls are async-signal-safe and touches only the child.
     unsafe {
         c.pre_exec(|| {
-            libc::close(1);
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY), 1);
             Ok(())
         });
     }

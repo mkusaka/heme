@@ -134,7 +134,7 @@ pub(crate) const INIT_OUT_CAP: u64 = 262_144;
 
 impl<Msg> Runtime<Msg> {
 /// Creates a runtime for a terminal with `caps`, clamped to terminal bounds.
-pub fn new(cols: u16, rows: u16, mode: heme_ui_tokens::Theme, caps: heme_terminal::Caps, config: &RunConfig) -> Runtime<Msg> {
+pub fn new(cols: u16, rows: u16, mode: heme_ui_tokens::Theme, caps: &heme_terminal::Caps, config: &RunConfig) -> Runtime<Msg> {
 let c = clamp_cols(cols);
 let r0 = clamp_rows(rows);
 let inline = !config.alt_screen;
@@ -172,7 +172,7 @@ let mut view = View::<Msg>::new(config.init_cap, c, r, &theme);
 view.width_method = caps.width_method;
 let mut laid = Laid::new(config.init_cap);
 laid.width_method = caps.width_method;
-Runtime::<Msg> { view, laid, focus: FocusState::new(), grid: g, enc, keys: heme_terminal::input_stream(), modes, out: Bytes::with_capacity(out_cap as usize), rx: Bytes::with_capacity(512), caps, mode, theme, cols: c, rows: r, inline_rows: inline_limit, dirty: true, focused_win: true, title: config.title.clone(), progress: heme_terminal::ProgressState::Hidden, cursor_shape: heme_terminal::CursorShape::Default, meta_dirty: if has_title {
+Runtime::<Msg> { view, laid, focus: FocusState::new(), grid: g, enc, keys: heme_terminal::input_stream(), modes, out: Bytes::with_capacity(out_cap as usize), rx: Bytes::with_capacity(512), caps: caps.clone(), mode, theme, cols: c, rows: r, inline_rows: inline_limit, dirty: true, focused_win: true, title: config.title.clone(), progress: heme_terminal::ProgressState::Hidden, cursor_shape: heme_terminal::CursorShape::Default, meta_dirty: if has_title {
 META_TITLE
 } else {
 0
@@ -200,7 +200,7 @@ if self.ground.follow && let Some(value) = self.ground.rgb {
 self.ground = self.ground.heard(value, mode, &self.enc.palette);
 }
 self.theme = Theme::from_ground(mode, self.caps.color, self.ground);
-{ let look = heme_terminal::look_from_caps(self.caps, mode); heme_terminal::encoder_follow(&mut self.enc, look) };
+{ let look = heme_terminal::look_from_caps(&self.caps, mode); heme_terminal::encoder_follow(&mut self.enc, look) };
 self.dirty = true;
 self.layout_dirty = true;
 }

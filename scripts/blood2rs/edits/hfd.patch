@@ -467,7 +467,7 @@
 +done
  }
  
-@@ -3372,7 +3367,9 @@
+@@ -3374,7 +3369,9 @@
  let l4: Vec<Str> = trk_lines(&rt::text::from_utf8_lossy(&o4));
  assert!(same(&l1, &l4) && !trk_has(&l1, "big_dir/skip_me_late_entry.rs"));
 -let (rp1, op1, _) = cli_test_capture(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("big_dir/entry_padding_name_for_chunk_overflow_99"), root.clone()]);

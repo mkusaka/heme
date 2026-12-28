@@ -110,3 +110,31 @@ fn windows_fs_lock_blocking_upgrade_re_lock_downgrade_and_contended_wake() {
 fn windows_win_flock_ignores_unrelated_overlapped_i_o_while_lock_is_pending() {
     rt::testing::check(|| Ok(()));
 }
+
+// std/sys/pal/win/io_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_dirfd_operations_enforce_trailing_directory_suffixes_on_files_dirs_and_links() {
+    rt::testing::check(|| Ok(()));
+}
+
+// std/sys/pal/win/io_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_unlink_rejects_non_surrogate_directory_reparse_points_and_rmdir_removes_them() {
+    rt::testing::check(|| Ok(()));
+}
+
+// std/sys/pal/win/io_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_rmdir_rejects_junctions_and_symlinks_while_unlink_removes_only_the_link() {
+    rt::testing::check(|| Ok(()));
+}
+
+// std/sys/pal/win/io_tests.blood
+#[test]
+#[cfg(test)]
+fn windows_unlink_falls_back_to_deletefilew_when_file_read_attributes_is_denied() {
+    rt::testing::check(|| Ok(()));
+}

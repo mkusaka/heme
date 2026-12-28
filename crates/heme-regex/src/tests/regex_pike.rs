@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -11,9 +13,13 @@ use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_literal::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_pcre_regex::*;
 use crate::tests_v017_issue250::*;
 #[allow(unused_imports)]
 use crate::tests_v018_regex_fix::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 pub(crate) fn pk_refused(pat: &str) -> bool {
 match 'try_1: {
@@ -1091,6 +1099,72 @@ Ok(())
 }
 
 #[test]
+fn parse_runtime_lossy_matches_invalid_utf_8_sequences_and_ends_counted_captures_on_the_last_unit() {
+rt::testing::check(|| {
+// POSIX/AWK surrogate-escape lossy mode (not RE2): invalid bytes step one byte at a time.
+let m: Matcher = Matcher::from_parsed(&parse_runtime_lossy("(.)+")?, CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m.prog.run, Some(_)));
+assert!(matches_bytes(&m, b"\xff"));
+assert!(matches_bytes(&m, b"\xc0\xaf"));
+assert!(matches_bytes(&m, b"\xed\xa0\x80"));
+assert!(matches_bytes(&m, b"\xf4\x90\x80\x80"));
+let mut rng: Rng = rt::rand::seeded(0x5333_3543_4150_5455);
+let mut choices_seen: u64 = 0;
+for _case in 0u64..160 {
+let target: u64 = rng.below(72) + 1;
+let mut b: Bytes = Bytes::with_capacity((target + 8) as usize);
+while (b.len() as u64) < target {
+let choice: u64 = rng.below(12);
+choices_seen = choices_seen | (1u64 << choice);
+if choice == 0 {
+rt::push_byte(&mut b, b'a');
+} else if choice == 1 {
+rt::push_byte(&mut b, b'b');
+} else if choice == 2 {
+rt::push_bytes(&mut b, "é".as_bytes());
+} else if choice == 3 {
+rt::push_bytes(&mut b, "😀".as_bytes());
+} else if choice == 4 {
+rt::push_byte(&mut b, 0x80);
+} else if choice == 5 {
+rt::push_byte(&mut b, 0xff);
+} else if choice == 6 {
+rt::push_bytes(&mut b, b"\xc0\xaf");
+} else if choice == 7 {
+rt::push_bytes(&mut b, b"\xe0\x80\x80");
+} else if choice == 8 {
+rt::push_bytes(&mut b, b"\xed\xa0\x80");
+} else if choice == 9 {
+rt::push_bytes(&mut b, b"\xf4\x90\x80\x80");
+} else if choice == 10 {
+rt::push_byte(&mut b, 0xc3);
+} else {
+rt::push_bytes(&mut b, b"\xe2\x82\xac");
+}
+}
+let d = &b[..];
+let mut at: u64 = 0;
+let mut last: u64 = 0;
+while at < d.len() as u64 {
+last = at;
+let width: u64 = match rt::bytes::utf8_step(d, at) { Ok(v) => v, Err(Malformed { .. }) => 0, };
+at += if width == 0 {
+1
+} else {
+width
+};
+}
+let caps: Vec<Captures> = pike_captures_all_bytes(&m, d);
+assert_eq!(caps.len() as u64, 1);
+assert!(caps[0].group(0) == Some((0, d.len() as u64)));
+assert!(caps[0].group(1) == Some((last, d.len() as u64)));
+}
+assert_eq!(choices_seen, 0x0fff);
+Ok(())
+});
+}
+
+#[test]
 fn pike_greedy_non_dotall_accel_truncates_lf_literal_and_caches_line_end() {
 rt::testing::check(|| {
 let m_nl: Matcher = Matcher::compile("(?m)^.*\\n", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
@@ -1593,6 +1667,240 @@ assert!(!is_match_bytes(&m_pike_nested, b"ab") && matches!(find_bytes(&m_pike_ne
 let m_raw_ff: Matcher = Matcher::compile("a(?!(?-u:\\xff))", CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
 assert!(is_match_bytes(&m_raw_ff, b"a\xfe") && matches!(find_bytes(&m_raw_ff, b"a\xfe"), Some(Span { lo: 0, hi: 1 })));
 assert!(!is_match_bytes(&m_raw_ff, b"a\xff") && matches!(find_bytes(&m_raw_ff, b"a\xff"), None));
+Ok(())
+});
+}
+
+#[test]
+fn pike_captures_bytes_span_pins_exact_spans_with_full_hay_context() {
+rt::testing::check(|| {
+let p_alt: Pike = pike_unicode("(fo)|(foo$)|(foo)")?;
+let mut w_alt: PikeWork = p_alt.work();
+assert!(matches!(captures_bytes_span(&p_alt, &mut w_alt, b"foobar", Span { lo: 0, hi: 3 }), Some(c) if matches!(c.get(3), Some(Span { lo: 0, hi: 3 })) && matches!(c.get(1), None) && matches!(c.get(2), None)));
+assert!(matches!(captures_bytes_span(&p_alt, &mut w_alt, b"foo", Span { lo: 0, hi: 3 }), Some(c) if matches!(c.get(2), Some(Span { lo: 0, hi: 3 })) && matches!(c.get(3), None)));
+let p_wb: Pike = pike_unicode("\\b(un|under)\\B")?;
+let mut w_wb: PikeWork = p_wb.work();
+assert!(matches!(captures_bytes_span(&p_wb, &mut w_wb, b"x understand", Span { lo: 2, hi: 7 }), Some(c) if matches!(c.get(1), Some(Span { lo: 2, hi: 7 }))));
+assert!(matches!(captures_bytes_span(&p_wb, &mut w_wb, b"x understand", Span { lo: 2, hi: 4 }), Some(c) if matches!(c.get(1), Some(Span { lo: 2, hi: 4 }))));
+assert!(matches!(captures_bytes_span(&p_wb, &mut w_wb, b"x understand", Span { lo: 2, hi: 5 }), None));
+let p_cafe: Pike = pike_unicode("\\bcaf\\B")?;
+let mut w_cafe: PikeWork = p_cafe.work();
+assert!(matches!(captures_bytes_span(&p_cafe, &mut w_cafe, "café".as_bytes(), Span { lo: 0, hi: 3 }), Some(c) if matches!(c.get(0), Some(Span { lo: 0, hi: 3 }))));
+assert!(matches!(captures_bytes_span(&p_cafe, &mut w_cafe, "café".as_bytes(), Span { lo: 3, hi: 4 }), None) && matches!(captures_bytes_span(&p_cafe, &mut w_cafe, "café".as_bytes(), Span { lo: 4, hi: 5 }), None));
+let a63: Str = Str::lit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
+let p_big: Pike = pike_unicode(&rt::text(&[&"(", &a63, &")(é)"]))?;
+assert!(p_big.prog.raw_bytes && !p_big.prog.byte_mode);
+let mut w_big: PikeWork = p_big.work();
+let big_hay: Str = rt::text(&[&a63, &"é"]);
+assert!(matches!(captures_bytes_span(&p_big, &mut w_big, big_hay.as_bytes(), Span { lo: 0, hi: 65 }), Some(c) if matches!(c.get(2), Some(Span { lo: 63, hi: 65 }))));
+assert!(matches!(captures_bytes_span(&p_big, &mut w_big, big_hay.as_bytes(), Span { lo: 0, hi: 64 }), None) && matches!(captures_bytes_span(&p_big, &mut w_big, big_hay.as_bytes(), Span { lo: 64, hi: 65 }), None));
+let p_raw: Pike = pike_from_parsed(&parse_runtime("(?-u).+")?)?;
+let mut w_raw: PikeWork = p_raw.work();
+let raw_hay: &[u8] = &[0xc3, 0xa9, 0xa9, 0x78];
+assert!(matches!(captures_bytes_span(&p_raw, &mut w_raw, raw_hay, Span { lo: 1, hi: 3 }), Some(c) if matches!(c.get(0), Some(Span { lo: 1, hi: 3 }))));
+let p_rep: Pike = pike_unicode("(a){2,5}")?;
+let mut w_rep: PikeWork = p_rep.work();
+assert!(matches!(captures_bytes_span(&p_rep, &mut w_rep, b"xaaaay", Span { lo: 1, hi: 5 }), Some(c) if matches!(c.get(1), Some(Span { lo: 4, hi: 5 }))));
+assert!(matches!(captures_bytes_span(&p_rep, &mut w_rep, b"xaaaay", Span { lo: 1, hi: 2 }), None) && matches!(captures_bytes_span(&p_rep, &mut w_rep, b"xaaaay", Span { lo: 1, hi: 6 }), None));
+let p_lazy: Pike = pike_unicode("(a){2,5}?")?;
+let mut w_lazy: PikeWork = p_lazy.work();
+assert!(matches!(captures_bytes_span(&p_lazy, &mut w_lazy, b"xaaaay", Span { lo: 1, hi: 5 }), Some(c) if matches!(c.get(1), Some(Span { lo: 4, hi: 5 }))));
+for &pat in ["(a){2,16}", "(a){2,16}?"].iter() {
+let p_r: Pike = pike_unicode(pat)?;
+assert!(matches!(p_r.prog.run, Some(CountedRun { .. })));
+let mut w_r: PikeWork = p_r.work();
+assert!(matches!(captures_bytes_span(&p_r, &mut w_r, b"xaaaay", Span { lo: 1, hi: 5 }), Some(c) if matches!(c.get(1), Some(Span { lo: 4, hi: 5 }))));
+}
+let p_lossy: Pike = pike_from_parsed(&parse_runtime_lossy("(?s).+")?)?;
+assert!(matches!(p_lossy.prog.run, Some(CountedRun { .. })));
+let mut w_lossy: PikeWork = p_lossy.work();
+let ea2: &[u8] = &[0xc3, 0xa9, 0xc3, 0xa9];
+assert!(matches!(captures_bytes_span(&p_lossy, &mut w_lossy, ea2, Span { lo: 0, hi: 1 }), None) && matches!(captures_bytes_span(&p_lossy, &mut w_lossy, ea2, Span { lo: 0, hi: 3 }), None));
+assert!(matches!(captures_bytes_span(&p_lossy, &mut w_lossy, ea2, Span { lo: 0, hi: 2 }), Some(c) if matches!(c.get(0), Some(Span { lo: 0, hi: 2 }))));
+assert!(matches!(captures_bytes_span(&p_lossy, &mut w_lossy, ea2, Span { lo: 0, hi: 4 }), Some(c) if matches!(c.get(0), Some(Span { lo: 0, hi: 4 }))));
+let p_lc3: Pike = pike_from_parsed(&parse_runtime_lossy("\\u{dcc3}+(?-u)")?)?;
+assert!(matches!(p_lc3.prog.run, Some(CountedRun { .. })) && p_lc3.prog.byte_mode);
+let mut w_lc3: PikeWork = p_lc3.work();
+assert!(matches!(captures_bytes_span(&p_lc3, &mut w_lc3, b"\xc3\xa9", Span { lo: 0, hi: 1 }), None) && matches!(captures_bytes_span(&p_lc3, &mut w_lc3, b"\xc3\x20", Span { lo: 0, hi: 1 }), Some(c) if matches!(c.get(0), Some(Span { lo: 0, hi: 1 }))));
+let p_la9: Pike = pike_from_parsed(&parse_runtime_lossy("\\u{dca9}+(?-u)")?)?;
+let mut w_la9: PikeWork = p_la9.work();
+assert!(matches!(captures_bytes_span(&p_la9, &mut w_la9, b"\xc3\xa9", Span { lo: 1, hi: 2 }), None) && matches!(captures_bytes_span(&p_la9, &mut w_la9, b"\x20\xa9", Span { lo: 1, hi: 2 }), Some(c) if matches!(c.get(0), Some(Span { lo: 1, hi: 2 }))));
+let p_ldot: Pike = pike_from_parsed(&parse_runtime_lossy("(?s).+(?-u)")?)?;
+let mut w_ldot: PikeWork = p_ldot.work();
+assert!(matches!(captures_bytes_span(&p_ldot, &mut w_ldot, ea2, Span { lo: 0, hi: 1 }), None) && matches!(captures_bytes_span(&p_ldot, &mut w_ldot, ea2, Span { lo: 1, hi: 2 }), None) && matches!(captures_bytes_span(&p_ldot, &mut w_ldot, ea2, Span { lo: 0, hi: 3 }), None));
+assert!(matches!(captures_bytes_span(&p_ldot, &mut w_ldot, ea2, Span { lo: 0, hi: 2 }), Some(c) if matches!(c.get(0), Some(Span { lo: 0, hi: 2 }))));
+let p_lraw: Pike = pike_from_parsed(&parse_runtime_lossy("(?-u:\\xc3)+")?)?;
+let mut w_lraw: PikeWork = p_lraw.work();
+assert!(matches!(captures_bytes_span(&p_lraw, &mut w_lraw, b"\xc3\xa9", Span { lo: 0, hi: 1 }), Some(c) if matches!(c.get(0), Some(Span { lo: 0, hi: 1 }))));
+let p_caret: Pike = pike_unicode("^")?;
+let mut w_caret: PikeWork = p_caret.work();
+let p_dollar: Pike = pike_unicode("$")?;
+let mut w_dollar: PikeWork = p_dollar.work();
+let p_bnd: Pike = pike_unicode("\\b")?;
+let mut w_bnd: PikeWork = p_bnd.work();
+assert!(matches!(captures_bytes_span(&p_caret, &mut w_caret, b"abc", Span { lo: 0, hi: 0 }), Some(c) if matches!(captures_bytes_span(&p_caret, &mut w_caret, b"abc", Span { lo: 1, hi: 1 }), None)));
+assert!(matches!(captures_bytes_span(&p_dollar, &mut w_dollar, b"abc", Span { lo: 3, hi: 3 }), Some(c) if matches!(captures_bytes_span(&p_dollar, &mut w_dollar, b"abc", Span { lo: 1, hi: 1 }), None)));
+assert!((if let Some(c) = captures_bytes_span(&p_bnd, &mut w_bnd, b"abc", Span { lo: 0, hi: 0 }) && let Some(c) = captures_bytes_span(&p_bnd, &mut w_bnd, b"abc", Span { lo: 3, hi: 3 }) && matches!(captures_bytes_span(&p_bnd, &mut w_bnd, b"abc", Span { lo: 1, hi: 1 }), None) { true } else { false }));
+let p_ml_start: Pike = pike_unicode("(?m)^")?;
+let mut w_ml_start: PikeWork = p_ml_start.work();
+let p_ml_end: Pike = pike_unicode("(?m)$")?;
+let mut w_ml_end: PikeWork = p_ml_end.work();
+assert!((if let Some(c) = captures_bytes_span(&p_ml_start, &mut w_ml_start, b"a\nb", Span { lo: 0, hi: 0 }) && let Some(c) = captures_bytes_span(&p_ml_start, &mut w_ml_start, b"a\nb", Span { lo: 2, hi: 2 }) { true } else { false }));
+assert!(matches!(captures_bytes_span(&p_ml_start, &mut w_ml_start, b"a\nb", Span { lo: 1, hi: 1 }), None) && matches!(captures_bytes_span(&p_ml_start, &mut w_ml_start, b"a\nb", Span { lo: 3, hi: 3 }), None));
+assert!((if let Some(c) = captures_bytes_span(&p_ml_end, &mut w_ml_end, b"a\nb", Span { lo: 1, hi: 1 }) && let Some(c) = captures_bytes_span(&p_ml_end, &mut w_ml_end, b"a\nb", Span { lo: 3, hi: 3 }) { true } else { false }));
+assert!(matches!(captures_bytes_span(&p_ml_end, &mut w_ml_end, b"a\nb", Span { lo: 2, hi: 2 }), None));
+assert!(matches!(captures_bytes_span(&p_caret, &mut w_caret, b"abc", Span { lo: 2, hi: 1 }), None) && matches!(captures_bytes_span(&p_caret, &mut w_caret, b"abc", Span { lo: 0, hi: 4 }), None));
+Ok(())
+});
+}
+
+pub(crate) fn pk_caps_eq(a: &Captures, b: &Captures) -> bool {
+if a.len() != b.len() {
+return false;
+}
+for i in 0..a.len() {
+if !pk_span_eq(a.get(i), b.get(i)) {
+return false;
+}
+}
+true
+}
+
+pub(crate) fn pk_opt_caps_eq(a: &Option<Captures>, b: &Option<Captures>) -> bool {
+if let Some(ca) = a && let Some(cb) = b {
+return pk_caps_eq(ca, cb);
+}
+matches!(a, None) && matches!(b, None)
+}
+
+pub(crate) fn pk_lazy_is_match_no_alloc(m: &Matcher, hay: &[u8], from: u64) -> bool {
+let _budget = AllocBudget::new(0);
+m.is_match_bytes_at(hay, from)
+}
+
+pub(crate) fn pk_assert_lazy_bytes(m: &Matcher, prog: &PikeProg, alpha: &Alphabet, d: &[u8]) {
+let mut w: PikeWork = pike_work_for(prog);
+let mut sc: Scratch = Scratch::new();
+assert!(matches_bytes(m, d) == pike_matches_bytes(prog, alpha, &mut w, d));
+assert!(is_match_bytes(m, d) == pike_is_match_bytes(prog, alpha, &mut w, d, 0));
+assert!(pk_span_eq(find_bytes(m, d), pike_find_first_bytes(prog, alpha, &mut w, d, 0)));
+let want_all: Vec<Span> = pike_find_all_first(prog, alpha, &mut w, d, false);
+assert!(pk_spans_eq(&find_all_bytes(m, d), &want_all));
+let mut sc_all: Vec<Span> = Vec::new();
+m.find_all_bytes_into_scratch(d, &mut sc, &mut sc_all);
+assert!(pk_spans_eq(&sc_all, &want_all));
+assert!(pk_spans_eq(&find_all_bytes_raw(m, d), &pike_find_all_first(prog, alpha, &mut w, d, true)));
+for at in 0..d.len() as u64 + 1 {
+let want_im: bool = pike_is_match_bytes(prog, alpha, &mut w, d, at);
+assert!(m.is_match_bytes_at(d, at) == want_im);
+assert!(m.is_match_bytes_at_scratch(d, at, &mut sc) == want_im);
+assert!(pk_span_eq(m.find_bytes_at_scratch(d, at, &mut sc), pike_find_first_bytes(prog, alpha, &mut w, d, at)));
+assert!(matches_empty_at(m, d, at) == pike_matches_empty_at(prog, alpha, d, at));
+}
+}
+
+pub(crate) fn pk_assert_lazy_str(m: &Matcher, p: &Pike, hay: &str) {
+assert!(m.uses_pike() && !m.has_flat_dfa());
+pk_assert_lazy_bytes(m, &p.prog, &p.alphabet, hay.as_bytes());
+let mut w: PikeWork = p.work();
+assert!(is_match(m, hay) == pike_is_match_bytes(&p.prog, &p.alphabet, &mut w, hay.as_bytes(), 0));
+assert!(m.matches(hay) == pike_matches_bytes(&p.prog, &p.alphabet, &mut w, hay.as_bytes()));
+assert!(pk_span_eq(find(m, hay), find_first_bytes(p, &mut w, hay.as_bytes(), 0)));
+assert!(pk_spans_eq(&find_all(m, hay), &find_all_first_bytes(p, &mut w, hay.as_bytes())));
+assert!(pk_opt_caps_eq(&m.captures(hay), &captures(p, &mut w, hay)));
+let got_c: Vec<Captures> = m.captures_all(hay);
+let want_c: Vec<Captures> = captures_all_bytes(p, &mut w, hay.as_bytes());
+assert_eq!(got_c.len() as u64, want_c.len() as u64);
+for i in 0..got_c.len() as u64 {
+assert!(pk_caps_eq(&got_c[i as usize], &want_c[i as usize]));
+}
+}
+
+#[test]
+fn pike_lazy_matcher_keeps_flat_membership_dfa_with_exact_pikevm_parity() {
+rt::testing::check(|| {
+let note_pat: Str = Str::lit("^([^/]+?) - ([^/]+?) \\[([a-z0-9]+)\\]\\.md$");
+let m_note: Matcher = Matcher::compile(&note_pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p_note: Pike = pike_unicode(&note_pat)?;
+assert!(m_note.uses_pike() && !m_note.has_flat_dfa() && has_match_dfa(&m_note));
+assert!(pk_lazy_is_match_no_alloc(&m_note, b"a - b [c1].md", 0));
+assert!(!pk_lazy_is_match_no_alloc(&m_note, b"a/x - b [c1].md", 0));
+pk_assert_lazy_str(&m_note, &p_note, "a - b - c [x9].md");
+pk_assert_lazy_str(&m_note, &p_note, "a/x - b [c1].md");
+let pats: [Str; 12] = [Str::lit("([a-z]+?)-([a-z]+?)-([a-z]+?)-([0-9]+?)-([0-9]+?)-([a-z]+?)"), Str::lit("\"(.*?)\" (\\d+)"), Str::lit("a*?"), Str::lit("a+?"), Str::lit("a??"), Str::lit("a{2,4}?"), Str::lit("a*?$"), Str::lit("(?U)a+b"), Str::lit("\\b\\w+?\\b"), Str::lit("a+?(?!b)"), Str::lit("(?-u)a+?(?!b)"), Str::lit("(foo|bar).*?z")];
+let hays: [Str; 6] = [Str::new(), Str::lit("aa-bb-cc-11-22-dd"), Str::lit("\"x\" 1 \"y\" 22 \"z\""), Str::lit("baaaab"), Str::lit("foo 1 z bar 2 z"), Str::lit("hi é ok")];
+for pi in 0..12u64 {
+let pat = &pats[pi as usize];
+let m: Matcher = Matcher::compile(pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p: Pike = pike_unicode(pat)?;
+assert!(has_match_dfa(&m));
+for hi in 0..6u64 {
+pk_assert_lazy_str(&m, &p, &hays[hi as usize]);
+}
+}
+// Shortest lazy span is preserved (not greedy DFA end).
+let m_q: Matcher = Matcher::compile("\"(.*?)\" (\\d+)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(!pk_lazy_is_match_no_alloc(&m_q, b"no match here", 0));
+assert!(pk_span_eq(find(&m_q, "\"a\" 1 \"b\" 2"), Some(Span { lo: 0, hi: 5 })));
+// Whole-word option (`word: true`) parity against the compiled PikeVM program.
+let m_word: Matcher = Matcher::compile("a+?", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(m_word.uses_pike() && !m_word.has_flat_dfa() && has_match_dfa(&m_word));
+pk_assert_lazy_bytes(&m_word, &m_word.prog, &m_word.alphabet, b"xa aa a");
+pk_assert_lazy_bytes(&m_word, &m_word.prog, &m_word.alphabet, b"a\xffb");
+let m_wempty: Matcher = Matcher::compile("a*?", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+pk_assert_lazy_bytes(&m_wempty, &m_wempty.prog, &m_wempty.alphabet, b"\xffa\xff");
+let m_anwb: Matcher = Matcher::compile("(?-u)\\Ba*?", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+pk_assert_lazy_bytes(&m_anwb, &m_anwb.prog, &m_anwb.alphabet, b"a\xc3\xa9b");
+// Ill-formed UTF-8 (anchored, lookahead, and `(?-u)`).
+let ill_pats: [Str; 4] = [Str::lit("^a+?(?!b)"), Str::lit("a*?(?!b)"), Str::lit("(?-u)^a+?(?!b)"), Str::lit("a*?$")];
+for i in 0..4u64 {
+let m: Matcher = Matcher::compile(&ill_pats[i as usize], CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p: Pike = pike_unicode(&ill_pats[i as usize])?;
+pk_assert_lazy_bytes(&m, &p.prog, &p.alphabet, b"a\xffb");
+pk_assert_lazy_bytes(&m, &p.prog, &p.alphabet, b"a\xff");
+}
+// Unicode `\B` and unwrapped `\b{start-half}` stay Pike-only (no `has_uni_nwb` or 2-lane conflation).
+let m_nwb: Matcher = Matcher::compile("\\Ba+?", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p_nwb: Pike = pike_unicode("\\Ba+?")?;
+assert!(!has_match_dfa(&m_nwb) && !m_nwb.has_uni_nwb);
+pk_assert_lazy_str(&m_nwb, &p_nwb, "éaa ba");
+pk_assert_lazy_bytes(&m_nwb, &p_nwb.prog, &p_nwb.alphabet, b"\xffaa");
+let sh_pats: [Str; 4] = [Str::lit("\\b{start-half}x|\\ba+?"), Str::lit("\\b{start-half}x|\\ba*?"), Str::lit("\\b{start-half}x|\\b{start}a+?"), Str::lit("\\b{start-half}x|\\b{end}a*?")];
+for i in 0..4u64 {
+let m: Matcher = Matcher::compile(&sh_pats[i as usize], CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p: Pike = pike_unicode(&sh_pats[i as usize])?;
+assert!(!has_match_dfa(&m) && !m.has_uni_nwb);
+pk_assert_lazy_bytes(&m, &p.prog, &p.alphabet, b"\xffa");
+pk_assert_lazy_bytes(&m, &p.prog, &p.alphabet, b"\xff");
+pk_assert_lazy_bytes(&m, &p.prog, &p.alphabet, b" \x80a");
+}
+let m_shw: Matcher = Matcher::compile("\\b{start-half}x|\\ba+?", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(has_match_dfa(&m_shw) && !m_shw.has_uni_nwb);
+pk_assert_lazy_bytes(&m_shw, &m_shw.prog, &m_shw.alphabet, b"\xffa");
+let m_eh: Matcher = Matcher::compile("a+?\\b{end-half}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(has_match_dfa(&m_eh));
+pk_assert_lazy_bytes(&m_eh, &m_eh.prog, &m_eh.alphabet, b"a\xff");
+// Long anchored lazy pattern with SIMD literal acceleration keeps PikeVM parity.
+let m_acc: Matcher = Matcher::compile("^(.*?)needle([0-9]+)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p_acc: Pike = pike_unicode("^(.*?)needle([0-9]+)")?;
+assert!(has_match_dfa(&m_acc) && m_acc.prog.accel_kind != 0);
+let mut long_s: Str = Str::new();
+for _i in 0..60u64 {
+long_s.push_str("abcdefghij");
+}
+assert!(!is_match(&m_acc, &long_s) && matches!(find(&m_acc, &long_s), None) && matches!(m_acc.captures(&long_s), None));
+long_s.push_str("needle42");
+let mut w_acc: PikeWork = p_acc.work();
+let mut sc_acc: Scratch = Scratch::new();
+assert!(is_match(&m_acc, &long_s) && m_acc.is_match_bytes_at_scratch(long_s.as_bytes(), 0, &mut sc_acc) && !m_acc.is_match_bytes_at_scratch(long_s.as_bytes(), 1, &mut sc_acc));
+assert!(pk_span_eq(find(&m_acc, &long_s), Some(Span { lo: 0, hi: 608 })) && pk_opt_caps_eq(&m_acc.captures(&long_s), &captures(&p_acc, &mut w_acc, &long_s)));
+// ConstBounded DFA-blowup lazy pattern falls back to Pike-only instead of Refused.
+let big_pat: Str = Str::lit("[ab]{0,20}?a[ab]{20}");
+let m_big: Matcher = Matcher::compile(&big_pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let p_big: Pike = pike_unicode(&big_pat)?;
+assert!(m_big.uses_pike() && !m_big.has_flat_dfa() && !has_match_dfa(&m_big));
+pk_assert_lazy_str(&m_big, &p_big, "bbbbabbbbbbbbbbbbbbbbbbbb");
+pk_assert_lazy_str(&m_big, &p_big, "bbbbbbbbbbbbbbbbbbbbbbbbb");
 Ok(())
 });
 }

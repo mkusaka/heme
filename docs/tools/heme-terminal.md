@@ -33,7 +33,7 @@ Only tests, apart from the head of `src/lib.rs`:
 | `host_modes_tests.blood` | `tests/host_modes.rs` | 13 |
 | `host_tests.blood` | `tests/host.rs` | 17 |
 | `inline_tests.blood` | `tests/inline.rs` | 7 |
-| `input_tests.blood` | `tests/input.rs` | 40 |
+| `input_tests.blood` | `tests/input.rs` | 41 |
 | `opentui_conformance_tests.blood` | `tests/opentui_conformance.rs` | 17 |
 | `palette_tests.blood` | `tests/palette.rs` | 16 |
 | `r11_tests.blood` | `tests/r11.rs` | 21 |
@@ -49,8 +49,12 @@ Only tests, apart from the head of `src/lib.rs`:
 | `tty_tests.blood` | `tests/tty.rs` | 6 |
 | `wake_tests.blood` | `tests/wake.rs` | 5 |
 | `win_console_tests.blood` | `tests/win_console.rs` | 17 |
+| `split_scrollback_tests.blood` | `tests/split_scrollback.rs` | 20 |
+| `input_options_tests.blood` | `tests/input_options.rs` | 13 |
+| `encode_parity_tests.blood` | `tests/encode_parity.rs` | 5 |
+| `color_caps_parity_tests.blood` | `tests/color_caps_parity.rs` | 11 |
 
-397 upstream tests, 0 without a Rust test, 1 of them ignored.
+447 upstream tests, 0 without a Rust test, 1 of them ignored.
 
 A test that limits the steps of Blood's interpreter counts instructions here, on macOS only, with Blood's limits. Interrupts of the kernel only ever add to the count, so a test
 that went over is measured again, up to five times, and prints each count.

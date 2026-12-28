@@ -75,10 +75,23 @@ Ok(true)
 
 pub(crate) fn vm_read_record_raw(st: &mut VmState, out: &mut OutWriter) -> Result<LineReadResult, SedError> {
 if !vm_flush_if_due(st, out)? {
-return Ok(LineReadResult { has_line: false, chomped: false, is_last: false, new_file: false, file_idx: 0 });
+return Ok(LineReadResult { has_line: false, chomped: false, file_idx: 0 });
 }
 st.scratch.clear();
 st.reader.next_line(&mut st.scratch)
+}
+
+/// Reports whether the current record is the last line of the stream (or of the current file under
+/// `-s`), probing the reader only when the answer is not already known without I/O. Flushes due
+/// output before any read or file open; callers must check `st.broken_pipe` before continuing.
+pub(crate) fn vm_is_last_line(st: &mut VmState, out: &mut OutWriter) -> Result<bool, SedError> {
+if let Some(at_end) = line_reader_known_end(&st.reader) {
+return Ok(at_end);
+}
+if !vm_flush_if_due(st, out)? {
+return Ok(false);
+}
+line_reader_at_end(&mut st.reader)
 }
 
 pub(crate) fn vm_apply_read_meta(st: &mut VmState, res: LineReadResult) {
@@ -86,7 +99,7 @@ let changed_file: bool = match st.cur_file_idx {
 Some(idx) => res.file_idx != idx,
 None => true,
 };
-if res.new_file || changed_file {
+if changed_file {
 st.cur_file_idx = Some(res.file_idx);
 vm_set_cur_name(st, res.file_idx);
 if st.separate {
@@ -99,13 +112,12 @@ vm_rewind_rfiles(st);
 }
 }
 st.line_num += 1;
-st.is_last_line = res.is_last;
 st.ps_chomped = res.chomped;
 st.subst_flag = false;
 }
 
 /// Reads the next record into `scratch`, flushing queued `a`/`r`/`R` output first, and updates the
-/// line number, `$`, the chomped flag, the substitution flag and any `-s` reset.
+/// line number, the chomped flag, the substitution flag and any `-s` reset.
 pub(crate) fn vm_read_record(prog: &Program, st: &mut VmState, out: &mut OutWriter) -> Result<bool, SedError> {
 vm_flush_appends(prog, st);
 let res: LineReadResult = vm_read_record_raw(st, out)?;

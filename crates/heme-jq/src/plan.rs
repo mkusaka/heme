@@ -161,10 +161,33 @@ pub(crate) enum PredNode {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) enum AltTail {
+    Slot(SlotId),
+    Const(Str),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum AltMode {
+    Value,
+    TypeName,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum FieldSrc {
     Slot(SlotId),
     Const(Str),
     RootLen,
+    Arith(ArithSpec),
+    Cmp {
+        slot: SlotId,
+        op: CmpOp,
+        rhs: Lit,
+    },
+    Alt {
+        slots: Vec<SlotId>,
+        tail: AltTail,
+        mode: AltMode,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -534,6 +557,19 @@ pub(crate) fn push_pred(preds: &mut Vec<PredNode>, node: PredNode) -> PredId {
     id
 }
 
+pub(crate) fn compile_cmp_parts(
+    ast: &Ast,
+    path_node: NodeId,
+    lit_node: NodeId,
+    op: CmpOp,
+    b: &mut PlanBuilder,
+) -> Option<(SlotId, CmpOp, Lit)> {
+    let fp = fast_path_of(ast, path_node)?;
+    let rhs = lit_of_node(ast, lit_node)?;
+    let slot = intern_path(b, &fp.keys)?;
+    Some((slot, op, rhs))
+}
+
 pub(crate) fn compile_cmp_pair(
     ast: &Ast,
     path_node: NodeId,
@@ -542,10 +578,8 @@ pub(crate) fn compile_cmp_pair(
     b: &mut PlanBuilder,
     preds: &mut Vec<PredNode>,
 ) -> Option<PredId> {
-    let fp = fast_path_of(ast, path_node)?;
-    let rhs = lit_of_node(ast, lit_node)?;
-    let slot = intern_path(b, &fp.keys)?;
-    Some(push_pred(preds, PredNode::Cmp { slot, op, rhs }))
+    let (slot, cop, rhs) = compile_cmp_parts(ast, path_node, lit_node, op, b)?;
+    Some(push_pred(preds, PredNode::Cmp { slot, op: cop, rhs }))
 }
 
 pub(crate) const MAX_PRED_DEPTH: u64 = 128;
@@ -621,6 +655,166 @@ pub(crate) fn scalar_const_json(ast: &Ast, id: NodeId, fmt: Format) -> Option<St
     }
 }
 
+pub(crate) fn const_type_json(ast: &Ast, id: NodeId) -> Option<(bool, Str)> {
+    match &ast.nodes[id.raw as usize] {
+        Node::Literal(value) => Some((truthy(value), rt::text(&[&"\"", &type_name(value), &"\""]))),
+        Node::Var(index) => {
+            let v = &ast.vars[*index as usize].value;
+            Some((truthy(v), rt::text(&[&"\"", &type_name(v), &"\""])))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn compile_alt_src(
+    ast: &Ast,
+    root: NodeId,
+    mode: AltMode,
+    fmt: Format,
+    b: &mut PlanBuilder,
+) -> Option<FieldSrc> {
+    let mut stack: Vec<NodeId> = vec![root];
+    let mut arms: Vec<NodeId> = Vec::new();
+    while !stack.is_empty() {
+        if arms.len() as u64 + stack.len() as u64 > MAX_PRED_DEPTH {
+            return None;
+        }
+        let cur = stack.pop().expect("pop of an empty buffer");
+        if let Node::Binary {
+            op: BinOp::Alt,
+            left,
+            right,
+        } = &ast.nodes[cur.raw as usize]
+        {
+            stack.push_grown(*right);
+            stack.push_grown(*left);
+        } else {
+            arms.push_grown(cur);
+        }
+    }
+    if arms.is_empty() {
+        return None;
+    }
+    let mut slots: Vec<SlotId> = Vec::new();
+    let last = arms.len() as u64 - 1;
+    for i in 0..arms.len() as u64 {
+        let arm = arms[i as usize];
+        if let Some(fp) = fast_path_of(ast, arm) {
+            let slot = intern_path(b, &fp.keys)?;
+            if i == last {
+                return Some(FieldSrc::Alt {
+                    slots,
+                    tail: AltTail::Slot(slot),
+                    mode,
+                });
+            }
+            slots.push_grown(slot);
+            continue;
+        }
+        let (is_true, tjson) = const_type_json(ast, arm)?;
+        if i == last || is_true {
+            let raw = match mode {
+                AltMode::TypeName => tjson,
+                AltMode::Value => scalar_const_json(ast, arm, fmt)?,
+            };
+            if slots.is_empty() {
+                return Some(FieldSrc::Const(raw));
+            }
+            return Some(FieldSrc::Alt {
+                slots,
+                tail: AltTail::Const(raw),
+                mode,
+            });
+        }
+    }
+    None
+}
+
+pub(crate) fn compile_field_cmp(
+    ast: &Ast,
+    path_node: NodeId,
+    lit_node: NodeId,
+    op: CmpOp,
+    b: &mut PlanBuilder,
+) -> Option<FieldSrc> {
+    let (slot, cop, rhs) = compile_cmp_parts(ast, path_node, lit_node, op, b)?;
+    Some(FieldSrc::Cmp { slot, op: cop, rhs })
+}
+
+pub(crate) fn compile_field_src(
+    ast: &Ast,
+    vnode: NodeId,
+    fmt: Format,
+    root_len_slot: Option<u64>,
+    proj_mask: &mut u64,
+    b: &mut PlanBuilder,
+) -> Option<FieldSrc> {
+    if let Some(fp) = fast_path_of(ast, vnode) {
+        let slot = intern_path(b, &fp.keys)?;
+        *proj_mask |= slot.bit();
+        return Some(FieldSrc::Slot(slot));
+    }
+    if let Some(rslot) = root_len_slot
+        && let Node::Pipe { left, right } = &ast.nodes[vnode.raw as usize]
+        && is_env_var_at(ast, *left, 0, rslot)
+        && is_length_call(ast, *right)
+    {
+        return Some(FieldSrc::RootLen);
+    }
+    match &ast.nodes[vnode.raw as usize] {
+        Node::Binary { op, left, right } => {
+            if matches!(*op, BinOp::Alt) {
+                return compile_alt_src(ast, vnode, AltMode::Value, fmt, b);
+            }
+            if matches!(*op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Mod) {
+                let spec = match compile_arith_spec(ast, *left, *right, *op, false, b) {
+                    Some(s) => s,
+                    None => compile_arith_spec(ast, *right, *left, *op, true, b)?,
+                };
+                return Some(FieldSrc::Arith(spec));
+            }
+            let cop = cmp_op_of(*op)?;
+            match compile_field_cmp(ast, *left, *right, cop, b) {
+                Some(src) => Some(src),
+                None => compile_field_cmp(ast, *right, *left, flip_cmp(cop), b),
+            }
+        }
+        Node::Pipe { left, right }
+            if matches!(
+                ast.nodes[right.raw as usize],
+                Node::Call {
+                    op: Builtin::Type,
+                    arg: None
+                }
+            ) =>
+        {
+            compile_alt_src(ast, *left, AltMode::TypeName, fmt, b)
+        }
+        _ => Some(FieldSrc::Const(scalar_const_json(ast, vnode, fmt)?)),
+    }
+}
+
+/// Whether emitting a matched `FastPlan` row can raise a runtime fault even after `walk_trie`
+/// validated every referenced object path. Count-only paths must skip such plans.
+pub(crate) fn emit_may_fault(emit: &EmitKind) -> bool {
+    match emit {
+        EmitKind::Pair { .. } | EmitKind::Template { .. } | EmitKind::FieldArith(_) => true,
+        EmitKind::FieldOp {
+            op: FieldOp::AsciiDown | FieldOp::AsciiUp | FieldOp::Length,
+            ..
+        } => true,
+        EmitKind::Construct { fields, .. } => {
+            for f in fields.iter() {
+                if matches!(f.src, FieldSrc::Arith(_)) {
+                    return true;
+                }
+            }
+            false
+        }
+        EmitKind::SingleField(_) | EmitKind::WholeObject | EmitKind::FieldOp { .. } => false,
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct RawProj {
     pub name: Str,
@@ -661,25 +855,7 @@ pub(crate) fn compile_object_emit(
                 return None;
             }
         }
-        let vnode: NodeId = e.value;
-        let src: FieldSrc = match fast_path_of(ast, vnode) {
-            Some(fp) => {
-                let slot: SlotId = intern_path(b, &fp.keys)?;
-                proj_mask |= slot.bit();
-                FieldSrc::Slot(slot)
-            }
-            None => {
-                if let Some(rslot) = root_len_slot
-                    && let Node::Pipe { left, right } = &ast.nodes[vnode.raw as usize]
-                    && is_env_var_at(ast, *left, 0, rslot)
-                    && is_length_call(ast, *right)
-                {
-                    FieldSrc::RootLen
-                } else {
-                    FieldSrc::Const(scalar_const_json(ast, vnode, fmt)?)
-                }
-            }
-        };
+        let src = compile_field_src(ast, e.value, fmt, root_len_slot, &mut proj_mask, b)?;
         raw.push_grown(RawProj { name, src });
     }
     let mut order: Vec<u64> = natural_order(raw.len() as u64);
@@ -758,14 +934,7 @@ pub(crate) fn compile_array_emit(
             stack.push_grown(*left);
             continue;
         }
-        let src: FieldSrc = match fast_path_of(ast, cur) {
-            Some(fp) => {
-                let slot: SlotId = intern_path(b, &fp.keys)?;
-                proj_mask |= slot.bit();
-                FieldSrc::Slot(slot)
-            }
-            None => FieldSrc::Const(scalar_const_json(ast, cur, fmt)?),
-        };
+        let src = compile_field_src(ast, cur, fmt, None, &mut proj_mask, b)?;
         fields.push_grown(ProjField {
             prefix: if fields.is_empty() {
                 Str::lit("[")
@@ -1133,6 +1302,36 @@ pub(crate) enum DocFast {
     },
 }
 
+pub(crate) fn compile_arith_spec(
+    ast: &Ast,
+    path_node: NodeId,
+    lit_node: NodeId,
+    op: BinOp,
+    flipped: bool,
+    b: &mut PlanBuilder,
+) -> Option<ArithSpec> {
+    let fp = fast_path_of(ast, path_node)?;
+    let (rhs, rint, is_int, null_rhs) = num_rhs_of(ast, lit_node, op)?;
+    if matches!(op, BinOp::Mod) && (!is_int || (!flipped && rint == 0)) {
+        return None;
+    }
+    if rhs.to_bits() == 0x8000_0000_0000_0000
+        || (matches!(ast.nodes[lit_node.raw as usize], Node::Negate(_)) && rhs == 0.0)
+    {
+        return None;
+    }
+    let slot = intern_path(b, &fp.keys)?;
+    Some(ArithSpec {
+        slot,
+        op,
+        rhs,
+        rint,
+        is_int,
+        flipped,
+        null_rhs,
+    })
+}
+
 pub(crate) fn compile_field_arith(
     ast: &Ast,
     path_node: NodeId,
@@ -1141,23 +1340,9 @@ pub(crate) fn compile_field_arith(
     flipped: bool,
     b: &mut PlanBuilder,
 ) -> Option<EmitKind> {
-    let fp = fast_path_of(ast, path_node)?;
-    let (rhs, rint, is_int, null_rhs) = num_rhs_of(ast, lit_node, op)?;
-    if rhs.to_bits() == 0x8000_0000_0000_0000
-        || (matches!(ast.nodes[lit_node.raw as usize], Node::Negate(_)) && rhs == 0.0)
-    {
-        return None;
-    }
-    let slot = intern_path(b, &fp.keys)?;
-    Some(EmitKind::FieldArith(ArithSpec {
-        slot,
-        op,
-        rhs,
-        rint,
-        is_int,
-        flipped,
-        null_rhs,
-    }))
+    Some(EmitKind::FieldArith(compile_arith_spec(
+        ast, path_node, lit_node, op, flipped, b,
+    )?))
 }
 
 pub(crate) fn num_rhs_of(ast: &Ast, id: NodeId, op: BinOp) -> Option<(f64, i64, bool, Str)> {
@@ -1676,16 +1861,7 @@ pub(crate) fn build_array_plan_root(
     {
         return None;
     }
-    if matches!(agg, ArrayAgg::Count)
-        && (matches!(fp.emit, EmitKind::Template { .. } | EmitKind::FieldArith(_))
-            || matches!(
-                fp.emit,
-                EmitKind::FieldOp {
-                    op: FieldOp::AsciiDown | FieldOp::AsciiUp | FieldOp::Length,
-                    ..
-                }
-            ))
-    {
+    if matches!(agg, ArrayAgg::Count) && emit_may_fault(&fp.emit) {
         return None;
     }
     let count_any_obj =

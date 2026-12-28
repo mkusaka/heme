@@ -54,7 +54,7 @@ LengthMismatch { old_len: u64, new_len: u64 },
 OutOfBounds { at: u64, len: u64, image_len: u64 },
 /// The image is not a little-endian 64-bit ELF.
 NotElf64,
-/// The ELF header is neither `ET_EXEC` nor `ET_DYN`, or its fixed sizes are wrong.
+/// The ELF is not `ET_EXEC`/`ET_DYN`, has bad fixed sizes, or has an unreadable `.shstrtab`.
 UnsupportedElf,
 /// No executable `PT_LOAD` holds the whole window.
 OutsideExecutableSegment(u64),
@@ -838,6 +838,22 @@ None => return Err(PatchError::OutsideTextSection(at)),
 };
 if at < sh.sh_offset || end > sec_end {
 return Err(PatchError::OutsideTextSection(at));
+}
+} else if !file.shdrs.is_empty() && file.ehdr.e_shstrndx != 0 {
+// An unreadable or unterminated `.shstrtab` must not hide `.text` and skip its proof.
+let shstr = match section_bytes(image, &file, file.ehdr.e_shstrndx) {
+Some(raw) => raw,
+None => return Err(PatchError::UnsupportedElf),
+};
+if shstr.is_empty() || shstr[shstr.len() - 1] != 0 {
+return Err(PatchError::UnsupportedElf);
+}
+let mut i: u64 = 0;
+while i < file.shdrs.len() as u64 {
+if file.shdrs[i as usize].sh_name as u64 >= shstr.len() as u64 {
+return Err(PatchError::UnsupportedElf);
+}
+i += 1;
 }
 }
 if !patch_preimage_ok(image, at, end, old) {

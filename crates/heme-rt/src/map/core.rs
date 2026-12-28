@@ -49,7 +49,7 @@ pub(super) const SWAR_HI: u64 = 0x8080_8080_8080_8080;
 /// gives Knuth multiplicative low-discrepancy bucketing in one `rorx` (vs `shr`+`xor`), feeds
 /// the product's bits 57..63 into bits 25..31 for [[swar_h2]], and preserves a 64-bit mask width
 /// for clean `lea`/`and` codegen.
-pub(super) const SWAR_MIX_MULT: u64 = 0xd134_2543_de82_ef95;
+pub(crate) const SWAR_MIX_MULT: u64 = 0xd134_2543_de82_ef95;
 
 /// The entry index [[seek]] reports for a key the map does not hold.
 pub(super) const NO_ENTRY: u64 = 0xffff_ffff_ffff_ffff;
@@ -85,7 +85,7 @@ pub(super) fn map_max_load(slots: u64) -> u64 {
 }
 
 #[inline(always)]
-pub(super) fn swar_mix(h: u64) -> u64 {
+pub(crate) fn swar_mix(h: u64) -> u64 {
     h.wrapping_mul(SWAR_MIX_MULT).rotate_right(32 as u32)
 }
 
@@ -271,6 +271,7 @@ impl<K, V> Map<K, V> {
                 &mut self.growth_left,
                 &self.hash_lo,
                 target_cap,
+                map_max_load(target_cap),
             );
         }
         let extra: u64 = if additional == u64::MAX {

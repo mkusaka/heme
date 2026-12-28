@@ -2978,3 +2978,130 @@ assert!(count_rows_error(&ok_buf, cap_opts) == (Some(Error::FieldTooLarge { line
 Ok(())
 });
 }
+
+#[derive(Clone, Debug)]
+pub(crate) struct ToggleSink {
+pub(crate) decode: bool,
+pub(crate) seen: u64,
+pub(crate) second: Bytes,
+pub(crate) second_q: Quoting,
+}
+
+impl FieldSink for ToggleSink {
+fn unescape(&self) -> bool {
+self.decode
+}
+fn on_field(&mut self, field: &[u8], _opts: Options, span: FieldSpan) {
+if self.seen == 0 {
+self.decode = !self.decode;
+} else if self.seen == 1 {
+rt::push_bytes(&mut self.second, field);
+self.second_q = span.quoting;
+}
+self.seen += 1;
+}
+fn on_row(&mut self, _row: Row) {
+}
+}
+
+#[test]
+fn scan_all_keeps_the_entry_unescape_setting_when_a_sink_toggles_mid_scan() {
+rt::testing::check(|| {
+let mut buf = Bytes::with_capacity(64);
+rt::push_bytes(&mut buf, "a,\"b\"\"c\"\n".as_bytes());
+push_rep(&mut buf, b'x', 55);
+let opts = Options::rfc4180();
+let mut raw = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = scan_all(&buf, opts, &mut raw)?;
+assert!(&raw.second == b"b\"\"c");
+assert!(raw.second_q == Quoting::Escaped);
+let mut dec = ToggleSink { decode: true, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = scan_all(&buf, opts, &mut dec)?;
+assert!(&dec.second == b"b\"c");
+assert!(dec.second_q == Quoting::Escaped);
+Ok(())
+});
+}
+
+#[test]
+fn scan_all_keeps_entry_unescape_on_cold_and_tail_rows() {
+rt::testing::check(|| {
+let opts = Options::rfc4180();
+let mut cold = Bytes::with_capacity(16);
+rt::push_bytes(&mut cold, "a,\"b\"\"c\"\n".as_bytes());
+let mut raw = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = scan_all(&cold, opts, &mut raw)?;
+assert!(&raw.second == b"b\"\"c");
+let mut dec = ToggleSink { decode: true, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = scan_all(&cold, opts, &mut dec)?;
+assert!(&dec.second == b"b\"c");
+let mut tail = Bytes::with_capacity(128);
+push_rep(&mut tail, b'x', 62);
+rt::push_bytes(&mut tail, ",\"b\"\"c\"\n".as_bytes());
+let mut t_raw = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = scan_all(&tail, opts, &mut t_raw)?;
+assert!(&t_raw.second == b"b\"\"c");
+let mut t_dec = ToggleSink { decode: true, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = scan_all(&tail, opts, &mut t_dec)?;
+assert!(&t_dec.second == b"b\"c");
+Ok(())
+});
+}
+
+pub(crate) fn toggle_sink_reset(s: &mut ToggleSink) {
+s.seen = 0;
+s.second.clear();
+}
+
+#[test]
+fn streaming_sink_keeps_entry_unescape_on_split_carry_and_finish_rows() {
+rt::testing::check(|| {
+let opts = Options::rfc4180();
+let mut split = StreamReader::new(opts);
+let mut r1 = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = split.feed_sink(b"a,\"b\"\"c\"", &mut r1)?;
+let _ = split.feed_sink(b"\n", &mut r1)?;
+assert!(&r1.second == b"b\"\"c");
+let mut split2 = StreamReader::new(opts);
+let mut d1 = ToggleSink { decode: true, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = split2.feed_sink(b"a,\"b\"\"c\"", &mut d1)?;
+let _ = split2.feed_sink(b"\n", &mut d1)?;
+assert!(&d1.second == b"b\"c");
+let mut carry = StreamReader::new(opts);
+let mut c1 = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = carry.feed_sink(b"x", &mut c1)?;
+let _ = carry.feed_sink(b"\n\"e\"\"f\"\n", &mut c1)?;
+assert!(&c1.second == b"e\"\"f");
+let mut carry2 = StreamReader::new(opts);
+let mut c2 = ToggleSink { decode: true, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = carry2.feed_sink(b"x", &mut c2)?;
+let _ = carry2.feed_sink(b"\n\"e\"\"f\"\n", &mut c2)?;
+assert!(&c2.second == b"e\"f");
+let mut fin = StreamReader::new(opts);
+let mut f1 = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = fin.feed_sink(b"x,\"b\"\"c\"", &mut f1)?;
+let _ = fin.finish_sink(&mut f1)?;
+assert!(&f1.second == b"b\"\"c");
+let mut fin2 = StreamReader::new(opts);
+let mut f2 = ToggleSink { decode: true, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = fin2.feed_sink(b"x,\"b\"\"c\"", &mut f2)?;
+let _ = fin2.finish_sink(&mut f2)?;
+assert!(&f2.second == b"b\"c");
+Ok(())
+});
+}
+
+#[test]
+fn streaming_sink_resamples_unescape_at_each_feed_entry() {
+rt::testing::check(|| {
+let opts = Options::rfc4180();
+let mut sr = StreamReader::new(opts);
+let mut s = ToggleSink { decode: false, second: Bytes::new(), seen: 0, second_q: Quoting::Plain };
+let _ = sr.feed_sink(b"x,\"b\"\"c\"\n", &mut s)?;
+assert!(s.decode && &s.second == b"b\"\"c");
+toggle_sink_reset(&mut s);
+let _ = sr.feed_sink(b"y,\"e\"\"f\"\n", &mut s)?;
+assert!(!s.decode && &s.second == b"e\"f");
+Ok(())
+});
+}

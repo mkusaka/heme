@@ -174,91 +174,367 @@ pub(crate) fn selections(
     ready
 }
 
-pub(crate) fn projected(
-    value: Value,
-    prefix: Vec<PathStep>,
-    rev: &Vec<Projection>,
-    out: &mut Vec<PathBranch>,
-) -> Result<(), Fault> {
-    let mut pending = vec![PathBranch {
-        at: rev.len() as u64,
-        prefix,
-        value,
-    }];
-    while !pending.is_empty() {
-        let branch = pending.pop().expect("pop of an empty buffer");
-        let mut path = branch.prefix;
-        let mut node = branch.value;
-        let mut i = branch.at;
-        loop {
-            if i == 0 {
-                out.push_grown(PathBranch {
-                    at: 0,
-                    prefix: path,
-                    value: node,
-                });
-                break;
-            }
-            match &rev[(i - 1) as usize] {
-                Projection::At { step, optional } => {
-                    let child = match read_child(node, step) {
-                        Ok(v) => v,
-                        Err(err) => {
-                            if !*optional {
-                                return Err(err);
-                            }
-                            break;
-                        }
-                    };
-                    node = child;
-                    path.push_grown(step.clone());
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BorrowStep {
+    Hit(u64),
+    Null,
+    Skip,
+    Tail,
+    Each,
+}
+
+/// Classifies one projection step against a borrowed container without cloning it.
+pub(crate) fn classify_borrow_step(v: &Value, proj: &Projection) -> Result<BorrowStep, Fault> {
+    match proj {
+        Projection::Each(optional) => match v {
+            Value::List(_) | Value::Object(_) => Ok(BorrowStep::Each),
+            _ => {
+                if *optional {
+                    Ok(BorrowStep::Skip)
+                } else {
+                    fail_iterate(v)?;
+                    Ok(BorrowStep::Skip)
                 }
-                Projection::Each(optional) => {
-                    if !*optional {
-                        fail_iterate(&node)?;
+            }
+        },
+        Projection::At { step, optional } => {
+            let hit = match path_lookup_step(v, step) {
+                Ok(v) => v,
+                Err(err) => {
+                    if *optional {
+                        return Ok(BorrowStep::Skip);
+                    } else {
+                        return Err(err);
                     }
-                    match &mut node {
-                        Value::List(items) => {
-                            let mut items = rt::deep::take(items);
-                            while !items.is_empty() {
-                                let j = items.len() as u64 - 1;
-                                let mut p = rt::clone_vec(&path);
-                                p.push_grown(array_step(j as i64));
-                                pending.push_grown(PathBranch {
-                                    at: i - 1,
-                                    prefix: p,
-                                    value: items.pop().expect("pop of an empty buffer"),
-                                });
-                            }
-                        }
-                        Value::Object(obj) => {
-                            let obj = rt::deep::take(obj);
-                            let mut ks = obj.keys;
-                            let mut vs = obj.values;
-                            while !vs.is_empty() {
-                                let mut p = rt::clone_vec(&path);
-                                p.push_grown(PathStep::Key(
-                                    ks.pop().expect("pop of an empty buffer"),
-                                ));
-                                pending.push_grown(PathBranch {
-                                    at: i - 1,
-                                    prefix: p,
-                                    value: vs.pop().expect("pop of an empty buffer"),
-                                });
-                            }
-                        }
-                        other => {
-                            let other = rt::deep::take(other);
-                            drop_value_iter(other)
-                        }
-                    }
+                }
+            };
+            match hit {
+                PathLookup::Hit(i) => Ok(BorrowStep::Hit(i)),
+                PathLookup::Miss => Ok(BorrowStep::Null),
+                PathLookup::Tail => Ok(BorrowStep::Tail),
+            }
+        }
+    }
+}
+
+/// Applies `rev[at - 1]` down to `rev[0]` to an owned value without cloning or tracking paths.
+pub(crate) fn project_owned(
+    value: Value,
+    rev: &[Projection],
+    at: u64,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    let mut vals = vec![value];
+    let end_10__ = 'defer_10: {
+        let mut ats: Vec<u64> = vec![at];
+        while !vals.is_empty() {
+            let mut node = vals.pop().expect("pop of an empty buffer");
+            let mut i = ats.pop().expect("pop of an empty buffer");
+            loop {
+                if i == 0 {
+                    out.push_grown(node);
                     break;
                 }
+                match &rev[(i - 1) as usize] {
+                    Projection::At { step, optional } => {
+                        let child = match read_child(node, step) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                if !*optional {
+                                    break 'defer_10 Err(err);
+                                }
+                                break;
+                            }
+                        };
+                        node = child;
+                    }
+                    Projection::Each(optional) => {
+                        if !*optional {
+                            if let Err(err) = fail_iterate(&node) {
+                                drop_value_iter(node);
+                                break 'defer_10 Err(err);
+                            }
+                        }
+                        match &mut node {
+                            Value::List(items) => {
+                                let mut items = rt::deep::take(items);
+                                {
+                                    while !items.is_empty() {
+                                        vals.push_grown(
+                                            items.pop().expect("pop of an empty buffer"),
+                                        );
+                                        ats.push_grown(i - 1);
+                                    }
+                                }
+                            }
+                            Value::Object(obj) => {
+                                let obj = rt::deep::take(obj);
+                                let mut vs = obj.values;
+                                while !vs.is_empty() {
+                                    vals.push_grown(vs.pop().expect("pop of an empty buffer"));
+                                    ats.push_grown(i - 1);
+                                }
+                            }
+                            other => {
+                                let other = rt::deep::take(other);
+                                drop_value_iter(other)
+                            }
+                        }
+                        break;
+                    }
+                }
+                i -= 1;
             }
-            i -= 1;
+        }
+        Ok(())
+    };
+    drain_buf_iter(&mut vals);
+    end_10__
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BorrowFrame {
+    pub(crate) cur: u64,
+    pub(crate) end: u64,
+    pub(crate) at: u64,
+}
+
+/// Borrows the child values slice of an object or list container.
+pub(crate) fn container_values(v: &Value) -> Option<&[Value]> {
+    match v {
+        Value::Object(obj) => Some(&obj.values[..obj.values.len()]),
+        Value::List(items) => Some(&items[..items.len()]),
+        _ => None,
+    }
+}
+
+/// Advances one borrowed projection step at `rev[at - 1]`, emitting leaves, null walks, and
+/// slice/raw tails directly into `out` and returning a cursor frame when descending into `v`.
+pub(crate) fn step_borrowed_deep(
+    v: &Value,
+    rev: &[Projection],
+    at: u64,
+    out: &mut Vec<Value>,
+) -> Result<Option<BorrowFrame>, Fault> {
+    if at == 0 {
+        out.push_grown(clone_value(v));
+        return Ok(None);
+    }
+    let proj = &rev[(at - 1) as usize];
+    let next_at = at - 1;
+    match classify_borrow_step(v, proj)? {
+        BorrowStep::Hit(i) => Ok(Some(BorrowFrame {
+            cur: i,
+            end: i + 1,
+            at: next_at,
+        })),
+        BorrowStep::Null => {
+            project_owned(Value::Null, rev, next_at, out)?;
+            Ok(None)
+        }
+        BorrowStep::Skip => Ok(None),
+        BorrowStep::Tail => {
+            if let Projection::At { step, optional } = proj {
+                if let Some(next) = read_child_borrowed(v, step, *optional)? {
+                    project_owned(next, rev, next_at, out)?;
+                }
+            }
+            Ok(None)
+        }
+        BorrowStep::Each => {
+            let Some(items) = container_values(v) else {
+                return Ok(None);
+            };
+            if items.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(BorrowFrame {
+                    cur: 0,
+                    end: items.len() as u64,
+                    at: next_at,
+                }))
+            }
+        }
+    }
+}
+
+/// Iterative borrowed fallback when a projection exceeds `FAST_WALK_DEPTH` steps.
+/// Keeps one cursor frame per active depth (`O(start)` memory, independent of `.[]` fanout).
+pub(crate) fn project_borrowed_deep(
+    v: &Value,
+    rev: &[Projection],
+    start: u64,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    let Some(first) = step_borrowed_deep(v, rev, start, out)? else {
+        return Ok(());
+    };
+    let Some(root_items) = container_values(v) else {
+        return Ok(());
+    };
+    let mut slices: Vec<&[Value]> = vec![root_items];
+    let mut frames: Vec<BorrowFrame> = vec![first];
+    while !frames.is_empty() {
+        let d = frames.len() as u64 - 1;
+        let frame = frames[d as usize];
+        if frame.cur >= frame.end {
+            slices.truncate(d as usize);
+            frames.truncate(d as usize);
+            continue;
+        }
+        frames[d as usize].cur = frame.cur + 1;
+        let top = slices[d as usize];
+        if let Some(next) = step_borrowed_deep(&top[frame.cur as usize], rev, frame.at, out)? {
+            if let Some(next_items) = container_values(&top[frame.cur as usize]) {
+                slices.push_grown(next_items);
+                frames.push_grown(next);
+            }
         }
     }
     Ok(())
+}
+
+/// Walks `rev[at - 1]` down to `rev[0]` by borrow, cloning only each emitted leaf.
+pub(crate) fn project_borrowed(
+    v: &Value,
+    rev: &[Projection],
+    at: u64,
+    rem: u64,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    if at == 0 {
+        out.push_grown(clone_value(v));
+        return Ok(());
+    }
+    if rem == 0 {
+        project_borrowed_deep(v, rev, at, out)?;
+        return Ok(());
+    }
+    let proj = &rev[(at - 1) as usize];
+    match classify_borrow_step(v, proj)? {
+        BorrowStep::Hit(i) => match v {
+            Value::Object(obj) => {
+                project_borrowed(&obj.values[i as usize], rev, at - 1, rem - 1, out)
+            }
+            Value::List(items) => project_borrowed(&items[i as usize], rev, at - 1, rem - 1, out),
+            _ => project_borrowed(&Value::Null, rev, at - 1, rem - 1, out),
+        },
+        BorrowStep::Null => project_borrowed(&Value::Null, rev, at - 1, rem - 1, out),
+        BorrowStep::Skip => Ok(()),
+        BorrowStep::Tail => {
+            if let Projection::At { step, optional } = proj {
+                if let Some(next) = read_child_borrowed(v, step, *optional)? {
+                    project_owned(next, rev, at - 1, out)?;
+                }
+            };
+            Ok(())
+        }
+        BorrowStep::Each => match v {
+            Value::List(items) => {
+                {
+                    for i in 0..items.len() as u64 {
+                        project_borrowed(&items[i as usize], rev, at - 1, rem - 1, out)?;
+                    }
+                };
+                Ok(())
+            }
+            Value::Object(obj) => {
+                {
+                    for i in 0..obj.values.len() as u64 {
+                        project_borrowed(&obj.values[i as usize], rev, at - 1, rem - 1, out)?;
+                    }
+                };
+                Ok(())
+            }
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Projects `rev` directly from `target` without cloning intermediate containers when `target` is
+/// a single borrowable root (`.`, a literal, a variable, or a leading field/index/slice/iterate).
+pub(crate) fn project_borrowed_values(
+    ast: &Ast,
+    target: NodeId,
+    rev: &[Projection],
+    input: &Value,
+    out: &mut Vec<Value>,
+) -> Result<bool, Fault> {
+    let n = rev.len() as u64;
+    match &ast.nodes[target.raw as usize] {
+        Node::Identity => project_borrowed(input, rev, n, FAST_WALK_DEPTH, out)?,
+        Node::Literal(value) => project_borrowed(value, rev, n, FAST_WALK_DEPTH, out)?,
+        Node::Var(index) => {
+            project_borrowed(
+                &ast.vars[*index as usize].value,
+                rev,
+                n,
+                FAST_WALK_DEPTH,
+                out,
+            )?;
+        }
+        Node::EnvVar { levels, slot } => {
+            let fr = frame_at(ast, *levels);
+            if *slot >= ast.frames[fr as usize].vars.len() as u64 {
+                return Err(runtime("internal: unbound variable"));
+            }
+            project_borrowed(
+                &ast.frames[fr as usize].vars[*slot as usize],
+                rev,
+                n,
+                FAST_WALK_DEPTH,
+                out,
+            )?;
+        }
+        Node::Field { name, optional } => match input {
+            Value::Object(obj) => match json_obj_find_idx(obj, name) {
+                Some(i) => project_borrowed(&obj.values[i as usize], rev, n, FAST_WALK_DEPTH, out)?,
+                None => project_borrowed(&Value::Null, rev, n, FAST_WALK_DEPTH, out)?,
+            },
+            Value::Null => project_borrowed(&Value::Null, rev, n, FAST_WALK_DEPTH, out)?,
+            _ => {
+                if !*optional {
+                    fail_field(input, name)?;
+                }
+            }
+        },
+        Node::Index { index, optional } => match input {
+            Value::List(items) => match resolve_index(items.len() as u64, *index) {
+                Some(i) => project_borrowed(&items[i as usize], rev, n, FAST_WALK_DEPTH, out)?,
+                None => project_borrowed(&Value::Null, rev, n, FAST_WALK_DEPTH, out)?,
+            },
+            Value::Null => project_borrowed(&Value::Null, rev, n, FAST_WALK_DEPTH, out)?,
+            _ => {
+                if !*optional {
+                    fail_index_i64(input, *index)?;
+                }
+            }
+        },
+        Node::Slice { from, to, optional } => {
+            if let Some(next) = read_child_borrowed(input, &range_step(*from, *to), *optional)? {
+                project_owned(next, rev, n, out)?;
+            }
+        }
+        Node::Iterate(optional) => match input {
+            Value::List(items) => {
+                for i in 0..items.len() as u64 {
+                    project_borrowed(&items[i as usize], rev, n, FAST_WALK_DEPTH, out)?;
+                }
+            }
+            Value::Object(obj) => {
+                for i in 0..obj.values.len() as u64 {
+                    project_borrowed(&obj.values[i as usize], rev, n, FAST_WALK_DEPTH, out)?;
+                }
+            }
+            _ => {
+                if !*optional {
+                    fail_iterate(input)?;
+                }
+            }
+        },
+        _ => return Ok(false),
+    }
+    Ok(true)
 }
 
 pub(crate) fn dynamic_into(
@@ -268,56 +544,52 @@ pub(crate) fn dynamic_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let mut held: Option<HeldFault> = None;
-    let end_14__ = 'defer_14: {
+    let end_20__ = 'defer_20: {
         let chains = selections(ast, id, input, &mut held);
         for chain in chains.iter() {
+            if match project_borrowed_values(ast, chain.target, &chain.rev, input, out) {
+                Ok(v) => v,
+                Err(e) => break 'defer_20 Err(e),
+            } {
+                continue;
+            }
             let mut bases = Vec::new();
             let mut failed = eval_held(ast, chain.target, input, &mut bases);
-            let end_16__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_16: {
+            let end_22__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_22: {
                 rt::Flow::Value({
-                    let mut hits: Vec<PathBranch> = Vec::new();
                     let n = bases.len() as u64;
                     for i in 0..n / 2 {
                         bases.swap(i as usize, (n - 1 - i) as usize);
                     }
+                    let rev = &chain.rev[..];
                     while !bases.is_empty() {
-                        if let Err(err) = projected(
+                        if let Err(err) = project_owned(
                             bases.pop().expect("pop of an empty buffer"),
-                            Vec::new(),
-                            &chain.rev,
-                            &mut hits,
+                            rev,
+                            rev.len() as u64,
+                            out,
                         ) {
                             drain_buf_iter(&mut bases);
                             drop_held_fault(&mut failed);
                             failed = Some(hold_fault(ast, err));
                         }
                     }
-                    for i in 0..hits.len() as u64 / 2 {
-                        {
-                            let (i__, j__) = (i as usize, (hits.len() as u64 - 1 - i) as usize);
-                            hits.swap(i__, j__)
-                        };
-                    }
-                    while !hits.is_empty() {
-                        let hit = hits.pop().expect("pop of an empty buffer");
-                        out.push_grown(hit.value);
-                    }
                     match raise_held(ast, &mut failed) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_16 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_22 rt::Flow::Return(Err(e)),
                     };
                 })
             };
             drop_held_fault(&mut failed);
-            match end_16__ {
+            match end_22__ {
                 rt::Flow::Value(()) => {}
-                rt::Flow::Return(v) => break 'defer_14 v,
+                rt::Flow::Return(v) => break 'defer_20 v,
             }
         }
         raise_held(ast, &mut held)
     };
     drop_held_fault(&mut held);
-    end_14__
+    end_20__
 }
 
 pub(crate) fn project_rev_borrowed(
@@ -399,17 +671,17 @@ pub(crate) fn walk_base_and_project_borrowed(
         }
         if let PathStep::Raw(key) = &steps[k as usize] {
             let mut holder = vec![raw_subscript(&Value::Null, key)?];
-            let end_22__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_22: {
+            let end_26__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_26: {
                 rt::Flow::Value({
                     match walk_base_and_project_borrowed(&holder[0], steps, k + 1, path, step, out)
                     {
                         Ok(v) => v,
-                        Err(e) => break 'defer_22 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_26 rt::Flow::Return(Err(e)),
                     };
                 })
             };
             drain_buf_iter(&mut holder);
-            match end_22__ {
+            match end_26__ {
                 rt::Flow::Value(()) => {}
                 rt::Flow::Return(v) => return v,
             }
@@ -419,10 +691,10 @@ pub(crate) fn walk_base_and_project_borrowed(
     match &steps[at as usize] {
         PathStep::Raw(key) => {
             let mut holder = vec![raw_subscript(v, key)?];
-            let end_23__ =
+            let end_27__ =
                 { walk_base_and_project_borrowed(&holder[0], steps, at + 1, path, step, out) };
             drain_buf_iter(&mut holder);
-            end_23__
+            end_27__
         }
         PathStep::Key(name) => {
             fail_field(v, name)?;
@@ -468,15 +740,15 @@ pub(crate) fn walk_base_and_project_borrowed(
         }
         PathStep::Range { start, end, raw } => {
             let mut sliced = Vec::new();
-            let end_24__ = 'defer_24: {
+            let end_28__ = 'defer_28: {
                 match slice_into_raw(v, *start, *end, raw, false, &mut sliced) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_24 Err(e),
+                    Err(e) => break 'defer_28 Err(e),
                 };
                 walk_base_and_project_borrowed(&sliced[0], steps, at + 1, path, step, out)
             };
             drain_buf_iter(&mut sliced);
-            end_24__
+            end_28__
         }
     }
 }

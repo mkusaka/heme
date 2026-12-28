@@ -149,6 +149,8 @@ write!(f, "CountResult {{ consumed: {}, rows: {}, line: {} }}", self.consumed, s
 /// Zero-allocation field and record consumer monomorphized into [[Cursor.scan_row]] and [[scan_all]].
 /// When `unescape` returns `true`, `Quoting.Escaped` fields arrive in `field` already collapsed
 /// (`""` -> `"`) from a hoisted scratch slice; span-only sinks return `false` for zero unescape work.
+/// `unescape` is sampled once at entry to each scan, feed, or finish call; toggling it in
+/// `on_field` or `on_row` takes effect on the next call, not mid-pass.
 pub trait FieldSink {
 fn unescape(&self) -> bool;
 fn on_field(&mut self, field: &[u8], opts: Options, span: FieldSpan);
@@ -592,6 +594,7 @@ impl Cursor {
 /// Scan one record from `c.at` into `sink`, reusing `c`'s cached 64-byte structural block and
 /// growable unescape scratch buffer with zero per-field heap allocations.
 pub fn scan_row<S: FieldSink>(&mut self, data: &[u8], o: Options, sink: &mut S) -> Result<Option<Row>, Error> {
+let unesc = unescape_mode(sink);
 let at = self.at;
 if at >= data.len() as u64 {
 return Ok(None);
@@ -622,7 +625,7 @@ line_at(data, self.anchor.at, self.anchor.line, at)
 line
 };
 let mut plan = ScanPlan { start_at: at, start_line, origin, base_offset: 0, blk: b, blk_valid: b_valid };
-let res = scan_direct(data, sink, &mut plan, o, &mut self.ubuf, &OneRow {  })?;
+let res = scan_direct(data, sink, &mut plan, o, unesc, &mut self.ubuf, &OneRow {  })?;
 if line != 0 {
 self.anchor = origin;
 }
@@ -807,6 +810,7 @@ ScanStats { rows, fields: total, line }
 /// Scan every record of `data` into `sink` using linear 64-byte block streaming and reusable
 /// growable unescape scratch.
 pub fn scan_all<S: FieldSink>(data: &[u8], o: Options, sink: &mut S) -> Result<ScanStats, Error> {
+let unesc = unescape_mode(sink);
 if data.is_empty() {
 return Ok(ScanStats { rows: 0, fields: 0, line: if o.track_lines {
 1
@@ -831,7 +835,7 @@ scan_plain(data, o, 1, sink, &LazyLinePolicy {  }, &AnyCr {  })
 }
 let mut plan = scan_plan(1, 0);
 let mut ubuf = unesc_buf_new();
-let res = scan_direct(data, sink, &mut plan, o, &mut ubuf, &AllRows {  })?;
+let res = scan_direct(data, sink, &mut plan, o, unesc, &mut ubuf, &AllRows {  })?;
 Ok(ScanStats { rows: res.rows, fields: res.fields, line: res.line })
 }
 
@@ -1258,7 +1262,7 @@ Ok(PrefixResult { consumed: n, rows, fields: total, line: end_line })
 
 pub(crate) fn next_batch(data: &[u8], opts: Options, plan: &mut ScanPlan, batch: &mut BatchSink, ubuf: &mut UnescBuf) -> Result<PrefixResult, Error> {
 batch_sink_reset(batch);
-let res = scan_direct(data, batch, plan, opts, ubuf, &RowBatch {  })?;
+let res = { let unesc = unescape_mode(batch); scan_direct(data, batch, plan, opts, unesc, ubuf, &RowBatch {  }) }?;
 plan.start_at = res.consumed;
 plan.start_line = res.line;
 Ok(res)

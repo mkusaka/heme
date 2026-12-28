@@ -273,7 +273,7 @@ fn an_index_replaces_its_target_atomically() {
 }
 
 #[test]
-fn closed_standard_streams_are_errors() {
+fn unusable_standard_streams_are_errors() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("f"), "a\n1\n").unwrap();
     let run = |script: &str| {
@@ -283,6 +283,6 @@ fn closed_standard_streams_are_errors() {
         (out.status.code(), String::from_utf8(out.stderr).unwrap())
     };
     let bad = |stream: &str| (Some(2), format!("hcsv: <{stream}>: Bad file descriptor\n"));
-    assert_eq!(run("\"$0\" count f >&-"), bad("stdout"));
-    assert_eq!(run("\"$0\" count <&-"), bad("stdin"));
+    assert_eq!(run("\"$0\" count f 1</dev/null"), bad("stdout"));
+    assert_eq!(run("\"$0\" count 0>/dev/null"), bad("stdin"));
 }

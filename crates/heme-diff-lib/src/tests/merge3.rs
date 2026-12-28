@@ -8,6 +8,8 @@ use crate::tests_differ::*;
 #[allow(unused_imports)]
 use crate::tests_ffi::*;
 #[allow(unused_imports)]
+use crate::tests_merge3_slide::*;
+#[allow(unused_imports)]
 use crate::tests_patch::*;
 use crate::*;
 

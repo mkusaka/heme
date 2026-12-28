@@ -59,13 +59,14 @@ All tests of Blood are translated and pass; none is left out.
 | Blood | Tests | Heme |
 |---|---:|---|
 | `apps/bbench/bbench_tests.blood` | 69 | `src/tests/bbench.rs` |
-| `pkg/binfmt/binfmt_tests.blood` | 99 | `heme-binfmt`, `src/tests/binfmt.rs` |
-| `pkg/binfmt/binfmt_audit_tests.blood` | 24 | `src/tests/binfmt_audit.rs` |
+| `pkg/binfmt/binfmt_tests.blood` | 101 | `heme-binfmt`, `src/tests/binfmt.rs` |
+| `pkg/binfmt/binfmt_audit_tests.blood` | 28 | `src/tests/binfmt_audit.rs` |
 | `pkg/binfmt/dwarf_line_tests.blood` | 16 | `src/tests/dwarf_line.rs` |
-| `pkg/binfmt/patch_tests.blood` | 13 | `src/tests/patch.rs` |
+| `pkg/binfmt/patch_tests.blood` | 14 | `src/tests/patch.rs` |
 | `pkg/binfmt/patch_miss_tests.blood` | 11 | `src/tests/patch_miss.rs` |
 | `pkg/binfmt/pe_rva_tests.blood` | 7 | `src/tests/pe_rva.rs` |
-| `pkg/binfmt/elf64_tests.blood` | 6 | `src/tests/elf64.rs` |
+| `pkg/binfmt/elf64_tests.blood` | 10 | `src/tests/elf64.rs` |
+| `pkg/binfmt/x86_isa_scan_tests.blood` | 2 | `src/tests/x86_isa_scan.rs` |
 
 ## Differences from Blood
 

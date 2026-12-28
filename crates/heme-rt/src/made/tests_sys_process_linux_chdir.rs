@@ -532,3 +532,216 @@ fn fork_read_caller_path_preserves_raw_non_utf_8_path_bytes_in_isolated_child() 
         }
     });
 }
+
+// std/sys/process/linux_chdir_tests.blood
+#[test]
+#[cfg(test)]
+fn linux_cwd_fallback_preserves_stream_file_when_descriptor_setup_hits_emfile() {
+    rt::testing::check(|| {
+        if !cfg!(target_os = "linux") {
+            return Ok(());
+        }
+        let fds_before = rt::io_test_fd_count()?;
+        let root = rt::os::temp_dir("/tmp", "blood_fork_cwd_emfile")?;
+        let end_1__ = 'defer_1: {
+            let sentinel = "IMPORTANT_DATA_LONG";
+            let pipe_out = rt::path::join(&root, "pipe.out");
+            let null_out = rt::path::join(&root, "null.out");
+            let null_pipe_out = rt::path::join(&root, "null_pipe.out");
+            let lift_read_out = rt::path::join(&root, "lift_read.out");
+            let lift_write_out = rt::path::join(&root, "lift_write.out");
+            let empty_prog_out = rt::path::join(&root, "empty_prog.out");
+            let ok_out = rt::path::join(&root, "ok.out");
+            {
+                let _layer_2 = rt::sys::SystemFs::provide();
+
+                match rt::sys::write_text(&pipe_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::write_text(&null_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::write_text(&null_pipe_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::write_text(&lift_read_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::write_text(&lift_write_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::write_text(&empty_prog_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                match rt::sys::write_text(&ok_out, sentinel) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                }
+            }
+            let pid = rt::raw::sys::tree_probe_sys::fork();
+            assert!(pid >= 0);
+            if pid == 0 {
+                let code = rt::linux_fork_emfile_child(
+                    &root,
+                    &pipe_out,
+                    &null_out,
+                    &null_pipe_out,
+                    &lift_read_out,
+                    &lift_write_out,
+                );
+                rt::raw::sys::proc_sys::_exit(code);
+            }
+            let (reaped, raw_status) = match rt::wait_proc_child(pid) {
+                Ok(v) => v,
+                Err(e) => break 'defer_1 Err(e.into()),
+            };
+            assert_eq!(reaped, pid);
+            assert_eq!(raw_status, 0);
+            {
+                let _layer_3 = rt::sys::SystemFs::provide();
+
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&pipe_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    AsRef::<str>::as_ref(&sentinel)
+                );
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&null_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    AsRef::<str>::as_ref(&sentinel)
+                );
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&null_pipe_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    AsRef::<str>::as_ref(&sentinel)
+                );
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&lift_read_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    AsRef::<str>::as_ref(&sentinel)
+                );
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&lift_write_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    AsRef::<str>::as_ref(&sentinel)
+                );
+            }
+            // Empty program name fails before truncating an existing Stream.File target.
+            // Empty program name fails before truncating an existing Stream.File target.
+            {
+                let mut empty_cmd = rt::sys::command("");
+                rt::sys::in_dir(&mut empty_cmd, &root);
+                empty_cmd.stdout = Stream::File {
+                    path: empty_prog_out.clone(),
+                    append: false,
+                };
+                empty_cmd.stderr = Stream::Null;
+                let mut empty_child = rt::fresh_test_child();
+                let empty_missing = match 'try_4: {
+                    match rt::spawn_child_with_mode(
+                        &mut empty_child,
+                        &empty_cmd,
+                        SpawnStdin::Null,
+                        SpawnGroup::None,
+                        SpawnCwdMode::LinuxFork,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_4 Err(e),
+                    };
+                    Ok(false)
+                } {
+                    Ok(v) => v,
+                    Err(IoError { kind, .. }) => kind == IoKind::NotFound,
+                };
+                let _ = rt::abandon(&mut empty_child);
+                assert!(empty_missing);
+            }
+            {
+                let _layer_5 = rt::sys::SystemFs::provide();
+
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&empty_prog_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    AsRef::<str>::as_ref(&sentinel)
+                );
+            }
+            // Normal fallback success still truncates a longer existing file and leaks no descriptors.
+            // Normal fallback success still truncates a longer existing file and leaks no descriptors.
+            {
+                let mut ok_cmd = rt::sys::command("/bin/sh");
+                rt::sys::in_dir(&mut ok_cmd, &root);
+                rt::sys::arg(&mut ok_cmd, "-c");
+                rt::sys::arg(&mut ok_cmd, "printf 'hi'");
+                ok_cmd.stdout = Stream::File {
+                    path: ok_out.clone(),
+                    append: false,
+                };
+                ok_cmd.stderr = Stream::Null;
+                let mut ok_child = rt::fresh_test_child();
+                match rt::spawn_child_with_mode(
+                    &mut ok_child,
+                    &ok_cmd,
+                    SpawnStdin::Null,
+                    SpawnGroup::None,
+                    SpawnCwdMode::LinuxFork,
+                ) {
+                    Ok(()) => {}
+                    Err(IoError { kind, path }) => {
+                        let _ = rt::abandon(&mut ok_child);
+                        break 'defer_1 Err(rt::sys::io(kind, &path).into());
+                    }
+                };
+                let spawned_pid = match ok_child.phase {
+                    ChildPhase::Spawned(p) => p.value,
+                    ChildPhase::Built | ChildPhase::Reaped { .. } => -1,
+                };
+                assert!(spawned_pid > 0);
+                let (ok_reaped, ok_status) = match rt::wait_proc_child(spawned_pid) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                };
+                assert_eq!(ok_reaped, spawned_pid);
+                assert_eq!(ok_status, 0);
+            }
+            {
+                let _layer_6 = rt::sys::SystemFs::provide();
+
+                assert_eq!(
+                    &*(match rt::sys::fs::read_text(&ok_out) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    }),
+                    "hi"
+                );
+            }
+            assert_eq!(
+                match rt::io_test_fd_count() {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                },
+                fds_before
+            );
+            Ok(())
+        };
+        rt::cleanup_dir_quiet(&root);
+        end_1__
+    });
+}

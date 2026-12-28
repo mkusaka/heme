@@ -214,7 +214,7 @@ pub(crate) struct Ast {
     pub(crate) bind_memo: Vec<BindMemo>,
     pub(crate) regex_cache: Vec<Vec<RegexCacheEntry>>,
     pub(crate) program_origin: Str,
-    pub(crate) libraries: Vec<OsPath>,
+    pub(crate) libraries: Vec<LibraryEntry>,
 }
 
 #[derive(Debug)]

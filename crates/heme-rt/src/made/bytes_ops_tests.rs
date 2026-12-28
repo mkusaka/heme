@@ -81,6 +81,12 @@ pub static COUNT_AND_RFIND_CONST_OK: std::sync::LazyLock<bool> =
 // std/bytes/ops_tests.blood
 #[cfg(test)]
 #[cfg(test)]
+pub static FIND_SHORT_EQ_CONST_OK: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| rt::bytes_ops_tests::find_short_eq_const_ok());
+
+// std/bytes/ops_tests.blood
+#[cfg(test)]
+#[cfg(test)]
 pub(crate) fn bytes_ops_const_edges() -> bool {
     let a: [u8; 132] = [0x80; 132];
     let b: [u8; 132] = [0x80; 132];
@@ -224,4 +230,37 @@ pub(crate) fn count_and_rfind_const_probe() -> bool {
         && rt::bytes::rfind_byte(&b[..600], 0x80) == Some(599)
         && rt::bytes::rfind_byte(&b[..15], 0xff) == Some(0)
         && rt::bytes::rfind_byte(&b[..7], 0xff) == Some(0)
+}
+
+// std/bytes/ops_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn find_short_eq_const_ok() -> bool {
+    let s: Str = Str::lit("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-");
+    let bad: Str = Str::lit("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_+");
+    let b = s.as_bytes();
+    let bb = bad.as_bytes();
+    let u: Str = Str::lit("a\u{00e9}b\u{20ac}c");
+    rt::bytes::find(b, 0, 15, b"o") == 14
+        && rt::bytes::find(b, 0, 16, b"p") == 15
+        && rt::bytes::find(b, 0, 16, b"q") == 16
+        && rt::bytes::find(b, 3, 5, b"de") == 3
+        && rt::bytes::find(b, 3, 5, b"df") == 5
+        && rt::bytes::find(b, 2, 30, b"xyz") == 23
+        && rt::bytes::find(b, 0, 35, b"45678") == 30
+        && rt::bytes::find(b, 0, 36, b"56789") == 31
+        && rt::bytes::find(b, 1, 17, b"bcdefghijklmnopq") == 1
+        && rt::bytes::find(b, 1, 18, b"bcdefghijklmnopqr") == 1
+        && rt::bytes::find(b, 1, 18, b"bcdefghijklmnopqR") == 18
+        && rt::bytes::find(b, 0, 64, b) == 0
+        && rt::bytes::find(b, 0, 64, bb) == 64
+        && rt::bytes::find(b, 20, 50, b"0123456789ABCDEFG") == 26
+        && rt::bytes::find(b, 20, 50, b"0123456789XBCDEFG") == 50
+        && rt::bytes::find(b, 0, 64, b"0123456789ABCDEFG") == 26
+        && s.contains("")
+        && s.contains(&*s)
+        && !s.contains(&*bad)
+        && !"abc".contains(&*s)
+        && rt::text::find_sub_in(&u, 2, 5, "b") == Some(3)
+        && matches!(rt::text::find_sub_in(&u, 2, 3, "b"), None)
 }

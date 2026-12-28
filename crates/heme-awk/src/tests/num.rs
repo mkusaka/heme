@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_array::*;
 #[allow(unused_imports)]
+use crate::tests_compound_assign::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;

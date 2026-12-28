@@ -28,3 +28,12 @@ pub(crate) fn unpack_carrier64(carrier: &MaskCarrier64) -> (u64, u8) {
     let picked = carrier.mask.select(carrier.vec, U8x64::splat(0));
     (carrier.mask.bitmask(), picked.to_array()[63])
 }
+
+// std/simd_tests.blood
+#[cfg(test)]
+#[cfg(test)]
+pub(crate) fn trap_req(mut run: impl FnMut()) {
+    rt::testing::expect_trap_msg("requires_violation", || {
+        run();
+    });
+}

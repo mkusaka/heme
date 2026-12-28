@@ -20,7 +20,7 @@ supported.
 | --- | --- | --- |
 | `bulk_tests.blood` | `tests/bulk.rs` | 16 |
 | `ignore_leaf_tests.blood` | `tests/ignore_leaf.rs` | 3 |
-| `walk_tests.blood` | `tests/walk.rs` | 94 |
+| `walk_tests.blood` | `tests/walk.rs` | 95 |
 
 `tests/parallel.rs` is kept from the first port: the parallel loop finds what the serial walk finds, through the public interface alone. It
 is written for the names and types of this version; what it builds and compares is the same.

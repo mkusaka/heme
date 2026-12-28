@@ -61,7 +61,6 @@ pub mod io_tests;
 pub mod io_tests_chunk_tape;
 pub mod io_transformstep;
 pub mod json;
-pub mod json_bad;
 pub mod json_cursor;
 pub mod json_framer;
 #[cfg(test)]
@@ -152,8 +151,6 @@ pub mod sys_childenv;
 pub mod sys_clock;
 pub mod sys_clock_test;
 pub mod sys_clock_test_control;
-#[cfg(test)]
-pub mod sys_color_tests;
 pub mod sys_colormode;
 pub mod sys_command;
 #[cfg(test)]
@@ -171,8 +168,6 @@ pub mod sys_fs_lock;
 pub mod sys_fs_lock_kind;
 #[cfg(test)]
 pub mod sys_fs_lock_tests;
-#[cfg(test)]
-pub mod sys_fs_lock_tests_clockprobe_calls;
 #[cfg(test)]
 pub mod sys_fs_lock_tests_fsprobe_record;
 #[cfg(test)]
@@ -256,8 +251,6 @@ pub mod tests_bytes_ops;
 #[cfg(test)]
 pub mod tests_bytes_set;
 #[cfg(test)]
-pub mod tests_clock_probe_control;
-#[cfg(test)]
 pub mod tests_core;
 #[cfg(test)]
 pub mod tests_crypto_argon2;
@@ -307,6 +300,8 @@ pub mod tests_io;
 pub mod tests_json;
 #[cfg(test)]
 pub mod tests_json_derive;
+#[cfg(test)]
+pub mod tests_json_derive_runtime;
 #[cfg(test)]
 pub mod tests_json_writer;
 #[cfg(test)]
@@ -390,6 +385,8 @@ pub mod tests_rt_buf;
 #[cfg(test)]
 pub mod tests_rt_buf_realloc;
 #[cfg(test)]
+pub mod tests_rt_futex;
+#[cfg(test)]
 pub mod tests_rt_sync;
 #[cfg(test)]
 pub mod tests_sim_copy_spy_ctrl;
@@ -434,6 +431,8 @@ pub mod tests_sys_fs_lock;
 #[cfg(test)]
 pub mod tests_sys_fs_os;
 #[cfg(test)]
+pub mod tests_sys_fs_tree;
+#[cfg(test)]
 pub mod tests_sys_host;
 #[cfg(test)]
 pub mod tests_sys_mmap_fd;
@@ -442,9 +441,13 @@ pub mod tests_sys_net_vectored_sendfile;
 #[cfg(test)]
 pub mod tests_sys_pal_win_host_console_write;
 #[cfg(test)]
+pub mod tests_sys_pal_win_host_random;
+#[cfg(test)]
 pub mod tests_sys_pal_win_io;
 #[cfg(test)]
 pub mod tests_sys_pal_win_paths;
+#[cfg(test)]
+pub mod tests_sys_pal_win_rename;
 #[cfg(test)]
 pub mod tests_sys_poll;
 #[cfg(test)]
@@ -453,6 +456,8 @@ pub mod tests_sys_process;
 pub mod tests_sys_process_io;
 #[cfg(test)]
 pub mod tests_sys_process_linux_chdir;
+#[cfg(test)]
+pub mod tests_sys_process_spawn;
 #[cfg(test)]
 pub mod tests_sys_read_pipe;
 #[cfg(test)]
@@ -469,6 +474,12 @@ pub mod tests_sys_time;
 pub mod tests_sys_timer_heap;
 #[cfg(test)]
 pub mod tests_sys_unix;
+#[cfg(test)]
+pub mod tests_sys_win_process_drain_race;
+#[cfg(test)]
+pub mod tests_sys_win_process_pipes;
+#[cfg(test)]
+pub mod tests_sys_win_process_stream_trunc;
 #[cfg(test)]
 pub mod tests_tape;
 #[cfg(test)]

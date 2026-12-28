@@ -21,12 +21,13 @@ pub(crate) enum TiLead {
 Key,
 Wait,
 String(ReplyKind),
-Report { ev: Event, end: u64, resumed: bool },
+Report { ev: Event, end: u64, proto: Option<RawProtocol>, is_cpr: bool, resumed: bool },
 }
 
 /// At any ESC (including one inside a key), look only far enough to identify a report: a
-/// terminal's reply (`CSI ?`) or something the host or a driver wrote into the stream (`CSI =`).
-pub(crate) fn ti_lead(input: &[u8], at: u64, final_: bool, form: InputForm, trusted_report: bool) -> TiLead {
+/// terminal's reply (`CSI ?`), an expected CPR (`CSI row ; col R` when `form.expect_cpr` is set),
+/// or something the host or a driver wrote into the stream (`CSI =`).
+pub(crate) fn ti_lead(input: &[u8], at: u64, final_: bool, form: InputForm, trusted_report: bool, opts: Options) -> TiLead {
 let n: u64 = input.len() as u64 - at;
 if n > 1 && input[(at + 1) as usize] == b'[' {
 if n == 2 && !final_ {
@@ -38,13 +39,23 @@ TiLead::Wait
 } else if c.fin == 1 || c.fin == 2 {
 TiLead::Key
 } else {
-let ev: Event = ti_csi_event(c, at, form, trusted_report);
+let ev: Event = ti_csi_event(c, at, form, trusted_report, opts);
 if matches!(ev, Event::Unknown(_)) {
 TiLead::Key
 } else {
 let resumed: bool = trusted_report && c.marker == 61 && c.inter == 0 && c.fin == b't' && c.p0 == 49;
-TiLead::Report { ev, end: c.end, resumed }
+TiLead::Report { ev, end: c.end, proto: Some(RawProtocol::Csi), is_cpr: false, resumed }
 }
+}
+} else if n > 2 && form.expect_cpr && input[(at + 2) as usize].is_ascii_digit() {
+match ti_scan_cpr(input, at) {
+TiCprScan::Complete(end) => TiLead::Report { ev: Event::Unknown(ti_span(at, end)), end, proto: Some(RawProtocol::Csi), is_cpr: true, resumed: false },
+TiCprScan::Partial => if final_ {
+TiLead::Key
+} else {
+TiLead::Wait
+},
+TiCprScan::NotCpr => TiLead::Key,
 }
 } else {
 TiLead::Key
@@ -63,7 +74,7 @@ TiLead::Key
 TiLead::Wait
 }
 } else {
-ti_lead_one(input, at, n, final_, ReplyKind::Rgb).unwrap_or_else(|| ti_lead_one(input, at, n, final_, ReplyKind::Tc).unwrap_or_else(|| ti_lead_one(input, at, n, final_, ReplyKind::Unsupported).unwrap_or_else(|| ti_lead_one(input, at, n, final_, ReplyKind::Version).unwrap_or_else(|| ti_lead_unknown(input, at, n, final_, ReplyKind::UnknownSt)))))
+ti_lead_one(input, at, n, final_, ReplyKind::Rgb).unwrap_or_else(|| ti_lead_one(input, at, n, final_, ReplyKind::Tc).unwrap_or_else(|| ti_lead_one(input, at, n, final_, ReplyKind::Unsupported).unwrap_or_else(|| ti_lead_one(input, at, n, final_, ReplyKind::Version).unwrap_or_else(|| ti_lead_unknown(input, at, n, final_, ReplyKind::UnknownDcs)))))
 }
 } else if input[(at + 1) as usize] == b']' {
 if n == 2 {
@@ -117,6 +128,9 @@ d.mode = InputMode::Key;
 d.scan = 0;
 d.overflow = false;
 d.reply_esc = false;
+d.string_ready = false;
+ti_clear_paste_state(d);
+d.drain_proto = None;
 }
 
 pub(crate) fn ti_lead_one(input: &[u8], at: u64, n: u64, final_: bool, kind: ReplyKind) -> Option<TiLead> {
@@ -137,48 +151,38 @@ None
 }
 }
 
-/// A committed string owns bytes through BEL/ST. Keep only its framing past 128 bytes. ETX
-/// interrupts immediately; it is never payload in any of the supported reports.
-pub(crate) fn ti_string(input: &[u8], d: &mut Decoder, kind: ReplyKind) -> Event {
-let start: u64 = d.at;
-let allow_bel: bool = kind == ReplyKind::Foreground || kind == ReplyKind::Background || kind == ReplyKind::Palette || kind == ReplyKind::UnknownOsc;
+/// Advances `d.scan` over non-terminating payload bytes of an active `InputMode.String` without
+/// emitting an event. Resets `d.string_ready = false` on entry, advances past a trailing `ESC`
+/// with `d.reply_esc = true` so `ST` can match on the next read, and stops on ETX, OSC BEL, or
+/// ST `\` with `d.string_ready = true` so expiry does not discard an already-completed frame or
+/// leak its terminator.
+pub(crate) fn ti_scan_string_payload(input: &[u8], d: &mut Decoder, kind: ReplyKind) {
+d.string_ready = false;
+let start = d.at;
+let limit = ti_string_limit(*d);
+let allow_bel = matches!(kind, ReplyKind::Foreground | ReplyKind::Background | ReplyKind::Palette | ReplyKind::UnknownOsc);
 {
 let mut i: u64 = d.scan;
 loop {
 if i >= input.len() as u64 {
+if input.len() as u64 >= start && input.len() as u64 - start > limit {
+ti_discard_over(d);
+}
 d.scan = input.len() as u64;
 if d.overflow {
 d.at = input.len() as u64;
 }
-break Event::None;
+break;
 }
 if d.reply_esc {
-let b: u8 = input[i as usize];
-if b == 3 {
-ti_end_string(d, i + 1);
-break ti_control(b);
+let b = input[i as usize];
+if b == 3 || b == 92 || (allow_bel && b == 7) {
+d.scan = i;
+d.string_ready = true;
+break;
 }
-if i >= start && i - start >= 128 {
-d.overflow = true;
-}
-if b == 92 || (allow_bel && b == 7) {
-let st: bool = b == 92;
-let body_end: u64 = if st {
-if i > start {
-i - 1
-} else {
-start
-}
-} else {
-i
-};
-let ev: Event = if d.overflow {
-Event::Unknown(ti_span(start, i + 1))
-} else {
-ti_string_event(kind, input, start, body_end, i + 1)
-};
-ti_end_string(d, i + 1);
-break ev;
+if i >= start && i - start >= limit {
+ti_discard_over(d);
 }
 d.reply_esc = b == 27;
 {
@@ -186,37 +190,29 @@ i = i + 1;
 continue;
 };
 }
-let hit: u64 = if allow_bel {
+let hit = if allow_bel {
 rt::bytes::find_byte3(input, i, input.len() as u64, 3, 27, 7)
 } else {
 rt::bytes::find_byte2(input, i, input.len() as u64, 3, 27)
 };
 if hit >= input.len() as u64 {
-if input.len() as u64 >= start && input.len() as u64 - start > 128 {
-d.overflow = true;
+if input.len() as u64 >= start && input.len() as u64 - start > limit {
+ti_discard_over(d);
 }
 d.scan = input.len() as u64;
 if d.overflow {
 d.at = input.len() as u64;
 }
-break Event::None;
+break;
 }
-let b: u8 = input[hit as usize];
-if b == 3 {
-ti_end_string(d, hit + 1);
-break ti_control(b);
+let b = input[hit as usize];
+if b == 3 || (allow_bel && b == 7) {
+d.scan = hit;
+d.string_ready = true;
+break;
 }
-if hit >= start && hit - start >= 128 {
-d.overflow = true;
-}
-if allow_bel && b == 7 {
-let ev: Event = if d.overflow {
-Event::Unknown(ti_span(start, hit + 1))
-} else {
-ti_string_event(kind, input, start, hit, hit + 1)
-};
-ti_end_string(d, hit + 1);
-break ev;
+if hit >= start && hit - start >= limit {
+ti_discard_over(d);
 }
 d.reply_esc = true;
 {
@@ -225,6 +221,72 @@ continue;
 };
 }
 }
+}
+
+/// Effective control-string byte cap for `d`, clamped to `TI_SPAN_MAX` (`0` discards every string).
+#[inline]
+pub(crate) fn ti_string_limit(d: Decoder) -> u64 {
+d.options.max_string_bytes.min(TI_SPAN_MAX)
+}
+
+/// Aborts an open control string on ETX (`0x03`) at `etx_at`, counting overflow past
+/// `ti_string_limit(d)`. When `etx_at > TI_SPAN_MAX`, preserves the active `InputMode.String`
+/// deadline (clearing `d.string_ready` so expiry stays active before compaction) and latches
+/// `d.deferred_etx` so compaction and retry deliver Ctrl+C independently of any saved `ESC` even
+/// after expiry.
+pub(crate) fn ti_string_etx(d: &mut Decoder, start: u64, etx_at: u64) -> Event {
+if etx_at > start && etx_at - start > ti_string_limit(*d) {
+ti_discard_over(d);
+}
+if etx_at > TI_SPAN_MAX {
+d.at = etx_at;
+d.scan = etx_at;
+d.reply_esc = false;
+d.string_ready = false;
+d.deferred_etx = true;
+return Event::None;
+}
+ti_end_string(d, etx_at + 1);
+ti_set_meta(d, ti_span(etx_at, etx_at + 1), None, false, ti_span(0, 0));
+ti_control(3)
+}
+
+/// A committed string owns bytes through BEL/ST. Keep only its framing past `ti_string_limit(d)`
+/// bytes. ETX interrupts immediately; it is never payload in any of the supported reports.
+pub(crate) fn ti_string(input: &[u8], d: &mut Decoder, kind: ReplyKind) -> Event {
+let start = d.at;
+ti_scan_string_payload(input, d, kind);
+if !d.string_ready || d.scan >= input.len() as u64 {
+return Event::None;
+}
+let idx = d.scan;
+let b = input[idx as usize];
+if b == 3 {
+return ti_string_etx(d, start, idx);
+}
+if idx >= start && idx - start >= ti_string_limit(*d) {
+ti_discard_over(d);
+}
+let body_end = if d.reply_esc && b == 92 {
+if idx > start {
+idx - 1
+} else {
+start
+}
+} else {
+idx
+};
+let span = ti_span(start, idx + 1);
+let over = d.overflow;
+let ev: Event = if over {
+Event::Unknown(span)
+} else {
+ti_string_event(kind, input, start, body_end, idx + 1)
+};
+ti_end_string(d, idx + 1);
+ti_set_meta(d, span, Some(ti_reply_protocol(kind)), false, ti_span(0, 0));
+d.last_overflow = over;
+ev
 }
 
 /// XParseColor rgb:R/G/B permits one to four digits per channel, each scaled independently.
@@ -291,6 +353,7 @@ Rgb,
 Tc,
 Unsupported,
 Version,
+UnknownDcs,
 Foreground,
 Background,
 Palette,
@@ -305,6 +368,7 @@ ReplyKind::Rgb => f.write_str("ReplyKind.Rgb"),
 ReplyKind::Tc => f.write_str("ReplyKind.Tc"),
 ReplyKind::Unsupported => f.write_str("ReplyKind.Unsupported"),
 ReplyKind::Version => f.write_str("ReplyKind.Version"),
+ReplyKind::UnknownDcs => f.write_str("ReplyKind.UnknownDcs"),
 ReplyKind::Foreground => f.write_str("ReplyKind.Foreground"),
 ReplyKind::Background => f.write_str("ReplyKind.Background"),
 ReplyKind::Palette => f.write_str("ReplyKind.Palette"),
@@ -314,12 +378,22 @@ ReplyKind::UnknownSt => f.write_str("ReplyKind.UnknownSt"),
 }
 }
 
+/// Raw protocol family for a committed `ReplyKind`.
+pub(crate) fn ti_reply_protocol(kind: ReplyKind) -> RawProtocol {
+match kind {
+ReplyKind::Foreground | ReplyKind::Background | ReplyKind::Palette | ReplyKind::UnknownOsc => RawProtocol::Osc,
+ReplyKind::Rgb | ReplyKind::Tc | ReplyKind::Unsupported | ReplyKind::Version | ReplyKind::UnknownDcs => RawProtocol::Dcs,
+ReplyKind::UnknownSt => RawProtocol::Apc,
+}
+}
+
 pub(crate) fn ti_reply_prefix(kind: ReplyKind) -> Str {
 match kind {
 ReplyKind::Rgb => Str::lit("\u{1b}P1+r524742"),
 ReplyKind::Tc => Str::lit("\u{1b}P1+r5463"),
 ReplyKind::Unsupported => Str::lit("\u{1b}P0+r"),
 ReplyKind::Version => Str::lit("\u{1b}P>|"),
+ReplyKind::UnknownDcs => Str::lit("\u{1b}P"),
 ReplyKind::Foreground => Str::lit("\u{1b}]10;"),
 ReplyKind::Background => Str::lit("\u{1b}]11;"),
 ReplyKind::Palette => Str::lit("\u{1b}]4;"),
@@ -328,13 +402,33 @@ ReplyKind::UnknownSt => Str::lit("\u{1b}_"),
 }
 }
 
+/// XTGETTCAP Tc value: empty means the capability exists, else `=` followed by a non-empty even number of hex digits.
+pub(crate) fn ti_is_tc_val(input: &[u8], body: u64, end: u64) -> bool {
+if body == end {
+return true;
+}
+if body + 1 >= end || input[body as usize] != b'=' {
+return false;
+}
+let val_len = end - (body + 1);
+if val_len % 2 != 0 {
+return false;
+}
+for i in (body + 1)..end {
+if !rt::text::is_ascii_hexdigit(input[i as usize]) {
+return false;
+}
+}
+true
+}
+
 /// Accepts empty, `=38` (`"8"`), or case-insensitive `=382f382f38` (`"8/8/8"`) XTGETTCAP RGB values.
 pub(crate) fn ti_is_rgb_val(input: &[u8], body: u64, end: u64) -> bool {
 if body == end || (end == body + 3 && ti_prefix(input, body, end, "=38")) {
 true
 } else if end == body + 11 && input[body as usize] == b'=' {
 let want: Str = Str::lit("382f382f38");
-'find_3: { for i in 0u64..10 {
+'find_4: { for i in 0u64..10 {
 let b: u8 = input[(body + 1 + i) as usize];
 let lo: u8 = if b >= b'A' && b <= b'Z' {
 b + 32
@@ -342,7 +436,7 @@ b + 32
 b
 };
 if lo != want.as_bytes()[i as usize] {
-break 'find_3 false;
+break 'find_4 false;
 }
 }
 true
@@ -370,15 +464,13 @@ if body > end || end > input.len() as u64 {
 return unknown;
 }
 match kind {
-ReplyKind::Unsupported => unknown,
-ReplyKind::UnknownOsc => unknown,
-ReplyKind::UnknownSt => unknown,
+ReplyKind::Unsupported | ReplyKind::UnknownDcs | ReplyKind::UnknownOsc | ReplyKind::UnknownSt => unknown,
 ReplyKind::Rgb => if ti_is_rgb_val(input, body, end) {
 Event::Truecolor
 } else {
 unknown
 },
-ReplyKind::Tc => if body == end {
+ReplyKind::Tc => if ti_is_tc_val(input, body, end) {
 Event::Truecolor
 } else {
 unknown
@@ -388,73 +480,18 @@ Some(value) => Event::Foreground(value),
 None => unknown,
 },
 ReplyKind::Version => {
-let mut first_space: u64 = end;
-let mut stop: u64 = {
-let mut i: u64 = body;
-loop {
-if i >= end || input[i as usize] == b'(' {
-break i;
-} else if input[i as usize] == b' ' {
-if first_space == end {
-first_space = i;
-}
-let mut j: u64 = i + 1;
-while j < end && input[j as usize] == b' ' {
-j = j + 1;
-}
-if ti_version_starts_at(input, j, end) {
-break i;
-} else {
-{
-i = j;
-continue;
-};
-}
-} else {
-{
-i = i + 1;
-continue;
-};
-}
-}
-};
-let mut name_end: u64 = stop;
-while name_end > body && input[(name_end - 1) as usize] == b' ' {
-name_end = name_end - 1;
-}
-let program: Str = bytes_to_str(&input[body as usize..name_end as usize]).unwrap_or_default();
-let mut detected: Kind = term_kind_from_name(&program);
-if matches!(detected, Kind::Unknown) && first_space < name_end {
-let single: Str = bytes_to_str(&input[body as usize..first_space as usize]).unwrap_or_default();
-let single_kind: Kind = term_kind_from_name(&single);
-if !matches!(single_kind, Kind::Unknown) {
-detected = single_kind;
-stop = first_space;
-}
-}
-if matches!(detected, Kind::Unknown) {
+let xt = &input[body as usize..end as usize];
+if !cap_is_clean_text(xt) {
 unknown
 } else {
-let mut vs: u64 = stop;
-while vs < end && (input[vs as usize] == b' ' || input[vs as usize] == b'(') {
-vs = vs + 1;
-}
-let mut ve: u64 = end;
-while ve > vs && (input[(ve - 1) as usize] == b')' || input[(ve - 1) as usize] == b' ') {
-ve = ve - 1;
-}
-if vs + 1 < ve && (input[vs as usize] == b'v' || input[vs as usize] == b'V') && input[(vs + 1) as usize] >= b'0' && input[(vs + 1) as usize] <= b'9' {
-vs = vs + 1;
-}
-let ver_s_own__;
-let ver_s: &str = if vs < ve {
-ver_s_own__ = bytes_to_str(&input[vs as usize..ve as usize]).unwrap_or_default();
-&*ver_s_own__
+match cap_parse_xtversion_clean(xt) {
+Some(parsed) => if matches!(parsed.kind, Kind::Unknown) {
+unknown
 } else {
-""
-};
-let (major, minor, patch) = parse_version_triple(ver_s);
-Event::TermVersion { kind: detected, major, minor, patch }
+Event::TermVersion { kind: parsed.kind, major: parsed.major, minor: parsed.minor, patch: parsed.patch }
+},
+None => unknown,
+}
 }
 },
 ReplyKind::Palette => {

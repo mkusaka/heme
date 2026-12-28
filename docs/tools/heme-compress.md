@@ -47,7 +47,7 @@ The names in Blood are those of `std/compress`.
 | Upstream | Rust | Tests |
 | --- | --- | --- |
 | `deflate_tests.blood` | `src/deflate/tests/deflate.rs` | 29 |
-| `gzip_tests.blood` | `src/gzip/tests/gzip.rs` | 41 |
+| `gzip_tests.blood` | `src/gzip/tests/gzip.rs` | 43 |
 | `zstd_tests.blood` | `src/zstd/tests/zstd.rs` | 33 |
 | `zstd_dict_tests.blood` | `src/zstd/tests/zstd_dict.rs` | 45 |
 | `zstd_decode_audit_tests.blood` | `src/zstd/tests/zstd_decode_audit.rs` | 6 |

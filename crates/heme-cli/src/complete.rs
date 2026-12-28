@@ -272,24 +272,69 @@ pub(crate) fn cmpl_push(v: &mut Vec<Str>, x: &str) {
     }
 }
 
-/// One value-taking option active at a command, carrying only its unshadowed spellings.
+/// One value-taking option active at a command, carrying its unshadowed standalone spellings and
+/// its inline `--name` spellings (resolved separately via [[lookup_long]]).
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveOption {
     pub(crate) arg: u64,
     pub(crate) spellings: Vec<Str>,
+    pub(crate) inline: Vec<Str>,
+}
+
+/// Command-line token spelled by `alias` (verbatim for exact-token aliases, else `--<alias>`).
+pub(crate) fn cmpl_alias_token(alias: &str) -> Str {
+    if is_exact_alias(alias) {
+        rt::owned(&alias)
+    } else {
+        rt::text(&[&"--", &alias])
+    }
+}
+
+/// Generated `no-<name>` names (without leading `--`) that `scan.blood` resolves as negations
+/// of `s.args[ai]` on `path`: its long name and each bare alias, skipping empty names, `no-`
+/// names, exact-token aliases, and spellings owned by another argument on `path`.
+pub(crate) fn cmpl_negated_names(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    let ArgForm::Flag {
+        long,
+        negatable: true,
+        aliases,
+        ..
+    } = &s.args[ai as usize].form
+    else {
+        return out;
+    };
+    if !long.is_empty()
+        && !long.starts_with("no-")
+        && arg_owns_negate(s, path, ai, &rt::text(&[&"--no-", &long]))
+    {
+        cmpl_push(&mut out, &rt::text(&[&"no-", &long]));
+    }
+    for alias in aliases.iter() {
+        if !alias.is_empty()
+            && !is_exact_alias(alias)
+            && !alias.starts_with("no-")
+            && arg_owns_negate(s, path, ai, &rt::text(&[&"--no-", &alias]))
+        {
+            cmpl_push(&mut out, &rt::text(&[&"no-", &alias]));
+        }
+    }
+    out
 }
 
 /// Every word a shell may offer at command `cmd` (including its `default_child` chain): its short
-/// and long flags, aliases and child command names, plus `-h`/`--help` and, at the root,
-/// `-V`/`--version` when the spec has one and no spelling in `cmd`, an ancestor, or its
-/// `default_child` chain claims it.
+/// and long flags, aliases, owned generated `--no-` forms, and child command names, plus
+/// `-h`/`--help` and, at the root, `-V`/`--version` when the spec has one and no spelling in
+/// `cmd`, an ancestor, or its `default_child` chain claims it.
 pub(crate) fn complete_words(s: &Spec, cmd: CmdId) -> Vec<Str> {
     let c: u64 = cmd.id as u64;
     let mut out: Vec<Str> = Vec::new();
     let mut seen: Set<Str> = rt::Set::new();
+    let path = cmd_path_ids(s, c);
     let chain: Vec<u64> = cmd_default_chain(s, c);
     for &scope in chain.iter() {
-        for a in s.args.iter() {
+        for idx in 0..s.args.len() as u64 {
+            let a = &s.args[idx as usize];
             if a.cmd == scope {
                 match &a.form {
                     ArgForm::Positional => {}
@@ -315,6 +360,9 @@ pub(crate) fn complete_words(s: &Spec, cmd: CmdId) -> Vec<Str> {
                             } else {
                                 cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &alias]));
                             }
+                        }
+                        for neg in cmpl_negated_names(s, &path, idx).iter() {
+                            cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &neg]));
                         }
                     }
                 }
@@ -413,12 +461,38 @@ pub(crate) fn cmpl_spellings(a: &Arg) -> Vec<Str> {
                 out.push(rt::text(&[&"-", &value]));
             }
             for alias in aliases.iter() {
-                if is_exact_alias(alias) {
-                    out.push(rt::owned(&alias));
-                } else {
-                    out.push(rt::text(&[&"--", &alias]));
-                }
+                out.push(cmpl_alias_token(alias));
             }
+        }
+    }
+    out
+}
+
+/// Owned positive standalone spellings of `s.args[ai]` on `path`, in `cmpl_spellings` order and
+/// de-duplicated.
+pub(crate) fn cmpl_owned_spellings(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    for sp in cmpl_spellings(&s.args[ai as usize]).iter() {
+        if arg_owns_positive(s, path, ai, sp) {
+            cmpl_push(&mut out, sp);
+        }
+    }
+    out
+}
+
+/// Owned inline `--<name>` spellings (long name and bare aliases, excluding exact-token aliases)
+/// that [[lookup_long]] resolves directly to `s.args[ai]` on `path`, de-duplicated.
+pub(crate) fn cmpl_inline_spellings(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    let ArgForm::Option { long, aliases, .. } = &s.args[ai as usize].form else {
+        return out;
+    };
+    if arg_owns_inline(s, path, ai, long) {
+        cmpl_push(&mut out, &rt::text(&[&"--", &long]));
+    }
+    for alias in aliases.iter() {
+        if !is_exact_alias(alias) && arg_owns_inline(s, path, ai, alias) {
+            cmpl_push(&mut out, &rt::text(&[&"--", &alias]));
         }
     }
     out
@@ -466,49 +540,22 @@ pub(crate) fn cmpl_alias_paths(s: &Spec, prog: &str) -> Vec<(Str, Str)> {
 }
 
 /// Value-taking options active at command `cmd`, in lookup order (ancestors innermost first, then
-/// `cmd`'s `default_child` chain), each retaining only its unshadowed spellings so a partially
-/// shadowed parent option does not swallow the word after a child's flag.
+/// `cmd`'s `default_child` chain), each retaining only its owned standalone spellings (via
+/// [[arg_owns_positive]]) and owned inline `--name` spellings (via [[arg_owns_inline]]).
 pub(crate) fn cmpl_cmd_options(s: &Spec, cmd: u64) -> Vec<ActiveOption> {
     let mut out: Vec<ActiveOption> = Vec::new();
-    let mut seen: Vec<Str> = Vec::new();
-    let mut seen_set: Set<Str> = rt::Set::new();
-    let scopes: Vec<u64> = cmd_option_scopes(s, cmd);
-    for &scope in scopes.iter() {
+    let path = cmd_path_ids(s, cmd);
+    for &scope in cmd_option_scopes(s, cmd).iter() {
         for idx in 0..s.args.len() as u64 {
             let a = &s.args[idx as usize];
-            if a.cmd == scope && !matches!(a.form, ArgForm::Positional) {
-                let is_opt: bool = matches!(a.form, ArgForm::Option { .. });
-                let mut spellings: Vec<Str> = cmpl_spellings(a);
-                let mut active: Vec<Str> = Vec::new();
-                for spelling in spellings.iter_mut() {
-                    if !seen_set.is_empty() {
-                        if !seen_set.contains(spelling) {
-                            if is_opt {
-                                active.push(spelling.clone());
-                            }
-                            let _ = seen_set.insert(std::mem::replace(spelling, Str::new()));
-                        }
-                    } else if !seen.iter().any(|item__| item__ == spelling) {
-                        if is_opt {
-                            active.push(spelling.clone());
-                        }
-                        let moved: Str = std::mem::replace(spelling, Str::new());
-                        if seen.len() >= 16 {
-                            seen_set.reserve(seen.len() as u64 + 1);
-                            for item in seen.iter_mut() {
-                                let _ = seen_set.insert(std::mem::replace(item, Str::new()));
-                            }
-                            seen.clear();
-                            let _ = seen_set.insert(moved);
-                        } else {
-                            seen.push(moved);
-                        }
-                    }
-                }
-                if is_opt && !active.is_empty() {
+            if a.cmd == scope && matches!(a.form, ArgForm::Option { .. }) {
+                let spellings = cmpl_owned_spellings(s, &path, idx);
+                let inline = cmpl_inline_spellings(s, &path, idx);
+                if !spellings.is_empty() || !inline.is_empty() {
                     out.push(ActiveOption {
                         arg: idx,
-                        spellings: active,
+                        spellings,
+                        inline,
                     });
                 }
             }

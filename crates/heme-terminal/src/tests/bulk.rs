@@ -5,9 +5,13 @@ use crate::tests_caps_encoder::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -26,6 +30,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_input::*;
 #[allow(unused_imports)]
@@ -48,6 +54,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]

@@ -150,111 +150,55 @@ tw_push(w, tag);
 }
 }
 
+#[inline]
+pub(crate) fn for_each_delim_tag(head: u64, tags: &[TagNode], mut each: impl FnMut(Tag)) {
+let is_inline = head >= TAG_INLINE_EM;
+let mut i = head;
+while i != INL_NONE {
+let (tag, next) = if is_inline {
+(inline_to_tag(i), INL_NONE)
+} else {
+let t = tags[i as usize];
+(t.tag, t.next)
+};
+each(tag);
+i = next;
+}
+}
+
 pub(crate) fn htm_emit_delim_tags_slow(o: &mut Out, delims: &[Delim], slot: u64, tags: &[TagNode], w: &mut TagWriter) {
-let ch: u64 = delims[slot as usize].closes_head;
-if ch >= TAG_INLINE_EM {
-if ch != INL_NONE {
-htm_emit_close_tag(o, inline_to_tag(ch), w);
+let d = delims[slot as usize];
+for_each_delim_tag(d.closes_head, tags, |tag| htm_emit_close_tag(o, tag, w));
+if d.literal > 0 {
+out_repeat(o, d.ch, d.literal);
 }
-} else {
-let mut i: u64 = ch;
-while i != INL_NONE {
-let t = tags[i as usize];
-htm_emit_close_tag(o, t.tag, w);
-i = t.next;
-}
-}
-let lit: u64 = delims[slot as usize].literal;
-if lit > 0 {
-out_repeat(o, delims[slot as usize].ch, lit);
-}
-let oh: u64 = delims[slot as usize].opens_head;
-if oh >= TAG_INLINE_EM {
-if oh != INL_NONE {
-htm_emit_open_tag(o, inline_to_tag(oh), w);
-}
-} else {
-let mut i: u64 = oh;
-while i != INL_NONE {
-let t = tags[i as usize];
-htm_emit_open_tag(o, t.tag, w);
-i = t.next;
-}
-}
+for_each_delim_tag(d.opens_head, tags, |tag| htm_emit_open_tag(o, tag, w));
 }
 
 pub(crate) fn emit_delim_tags(o: &mut Out, delims: &[Delim], slot: u64, tags: &[TagNode], attrs: &mut AnsStyle) {
-let ch: u64 = delims[slot as usize].closes_head;
-if ch >= TAG_INLINE_EM {
-if ch != INL_NONE {
-ans_close(o, inline_to_tag(ch), attrs);
+let d = delims[slot as usize];
+for_each_delim_tag(d.closes_head, tags, |tag| ans_close(o, tag, attrs));
+if d.literal > 0 {
+out_repeat(o, d.ch, d.literal);
 }
-} else {
-let mut i: u64 = ch;
-while i != INL_NONE {
-let t = tags[i as usize];
-ans_close(o, t.tag, attrs);
-i = t.next;
-}
-}
-let lit: u64 = delims[slot as usize].literal;
-if lit > 0 {
-out_repeat(o, delims[slot as usize].ch, lit);
-}
-let oh: u64 = delims[slot as usize].opens_head;
-if oh >= TAG_INLINE_EM {
-if oh != INL_NONE {
-ans_open(o, inline_to_tag(oh), attrs);
-}
-} else {
-let mut i: u64 = oh;
-while i != INL_NONE {
-let t = tags[i as usize];
-ans_open(o, t.tag, attrs);
-i = t.next;
-}
-}
+for_each_delim_tag(d.opens_head, tags, |tag| ans_open(o, tag, attrs));
 }
 
 pub(crate) fn emit_inline_delim(delims: &[Delim], slot: u64, tags: &[TagNode], scratch: &mut Out, mut emit: impl FnMut(Inline<'_>)) {
-let ch: u64 = delims[slot as usize].closes_head;
-if ch >= TAG_INLINE_EM {
-if ch != INL_NONE {
-emit(Inline::Close(inline_to_tag(ch)));
-}
-} else {
-let mut i: u64 = ch;
-while i != INL_NONE {
-let t = tags[i as usize];
-emit(Inline::Close(t.tag));
-i = t.next;
-}
-}
-let lit: u64 = delims[slot as usize].literal;
-if lit > 0 {
-let byte: u8 = delims[slot as usize].ch;
-if lit <= 64 {
+let d = delims[slot as usize];
+for_each_delim_tag(d.closes_head, tags, |tag| emit(Inline::Close(tag)));
+if d.literal > 0 {
+let byte: u8 = d.ch;
+if d.literal <= 64 {
 let buf: [u8; 64] = [byte; 64];
-emit(Inline::Text(&buf[..lit as usize]));
+emit(Inline::Text(&buf[..d.literal as usize]));
 } else {
 scratch.clear();
-out_repeat(scratch, byte, lit);
+out_repeat(scratch, byte, d.literal);
 emit(Inline::Text(scratch.view_of()));
 }
 }
-let oh: u64 = delims[slot as usize].opens_head;
-if oh >= TAG_INLINE_EM {
-if oh != INL_NONE {
-emit(Inline::Open(inline_to_tag(oh)));
-}
-} else {
-let mut i: u64 = oh;
-while i != INL_NONE {
-let t = tags[i as usize];
-emit(Inline::Open(t.tag));
-i = t.next;
-}
-}
+for_each_delim_tag(d.opens_head, tags, |tag| emit(Inline::Open(tag)));
 }
 
 pub(crate) fn emit_inline_code(raw: &[u8], scratch: &mut Out, mut emit: impl FnMut(Inline<'_>)) {

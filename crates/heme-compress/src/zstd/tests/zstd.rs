@@ -2087,7 +2087,58 @@ pub(crate) fn fresh_trace(input: &[u8], start: u64) -> Vec<u64> {
     seq_trace(input, start, &mut heads, &mut phase, &mut chain)
 }
 
-pub(crate) fn assert_nodict_16_matches_fast(
+pub(crate) fn assert_nodict_fast_16_dirty_matches_zeroed(
+    input: &[u8],
+    window: u64,
+    hd: &mut Vec<u32>,
+    wd: &mut Vec<u32>,
+    ld: &mut Vec<u8>,
+    sd: &mut Vec<SeqCode>,
+) {
+    let mut had_dirty: bool = false;
+    for i in 0u64..65_536 {
+        if hd[i as usize] != 0 || wd[i as usize] != 0 {
+            had_dirty = true;
+            break;
+        }
+    }
+    assert!(had_dirty);
+    let (mut hf, mut wf): (Vec<u32>, Vec<u32>) = (vec![0; 65_536], vec![0; 65_536]);
+    let (mut lf, mut sf) = (vec![0; input.len()], Vec::new());
+    let (mut pd, mut pf) = (HeadsPhase::Dirty, HeadsPhase::Zeroed);
+    let (mut a0, mut a1, mut a2): (u64, u64, u64) = (1, 4, 8);
+    let (mut b0, mut b1, mut b2): (u64, u64, u64) = (1, 4, 8);
+    let (lld, scd) = find_sequences_nodict_fast(
+        input, hd, 16, &mut pd, wd, ld, sd, &mut a0, &mut a1, &mut a2, 0, window, 0,
+    );
+    let (llf, scf) = find_sequences_nodict_fast(
+        input, &mut hf, 16, &mut pf, &mut wf, &mut lf, &mut sf, &mut b0, &mut b1, &mut b2, 0,
+        window, 0,
+    );
+    assert!(matches!(pd, HeadsPhase::Warm));
+    assert!(matches!(pf, HeadsPhase::Warm));
+    assert_eq!(lld, llf);
+    assert_eq!(scd, scf);
+    assert_eq!(a0, b0);
+    assert_eq!(a1, b1);
+    assert_eq!(a2, b2);
+    assert_eq!(sd.len() as u64, scd);
+    assert_eq!(sf.len() as u64, scf);
+    assert!(&ld[..lld as usize] == &(&lf)[..llf as usize]);
+    for i in 0..scd {
+        let (x, y) = (sd[i as usize], sf[i as usize]);
+        assert_eq!(x.a, y.a);
+        assert_eq!(x.b, y.b);
+        assert_eq!(x.c, y.c);
+        assert_eq!(x.pad, y.pad);
+    }
+    for i in 0u64..65_536 {
+        assert_eq!(hd[i as usize], hf[i as usize]);
+        assert_eq!(wd[i as usize], wf[i as usize]);
+    }
+}
+
+pub(crate) fn check_nodict_fast_16(
     input: &[u8],
     start: u64,
     window: u64,
@@ -2096,43 +2147,18 @@ pub(crate) fn assert_nodict_16_matches_fast(
     r1_in: u64,
     r2_in: u64,
     phase_in: HeadsPhase,
-    h16: &mut Vec<u32>,
-    w16: &mut Vec<u32>,
-    l16: &mut Vec<u8>,
-    s16: &mut Vec<SeqCode>,
-    hf: &mut Vec<u32>,
-    wf: &mut Vec<u32>,
-    lf: &mut Vec<u8>,
-    sf: &mut Vec<SeqCode>,
+    heads: &mut Vec<u32>,
+    wide_buf: &mut Vec<u32>,
+    lits: &mut Vec<u8>,
+    seq_buf: &mut Vec<SeqCode>,
 ) {
-    let (mut p16, mut pf) = (phase_in, phase_in);
-    let (mut a0, mut a1, mut a2) = (r0_in, r1_in, r2_in);
-    let (mut b0, mut b1, mut b2) = (r0_in, r1_in, r2_in);
-    let (ll16, sc16) = find_sequences_nodict_16(
-        input, h16, &mut p16, w16, l16, s16, &mut a0, &mut a1, &mut a2, start, window, origin,
+    let (mut phase, mut r0, mut r1, mut r2) = (phase_in, r0_in, r1_in, r2_in);
+    let (ll, sc) = find_sequences_nodict_fast(
+        input, heads, 16, &mut phase, wide_buf, lits, seq_buf, &mut r0, &mut r1, &mut r2, start,
+        window, origin,
     );
-    let (llf, scf) = find_sequences_nodict_fast(
-        input, hf, 16, &mut pf, wf, lf, sf, &mut b0, &mut b1, &mut b2, start, window, origin,
-    );
-    assert_eq!(ll16, llf);
-    assert_eq!(sc16, scf);
-    assert_eq!(a0, b0);
-    assert_eq!(a1, b1);
-    assert_eq!(a2, b2);
-    assert_eq!(s16.len() as u64, sc16);
-    assert_eq!(sf.len() as u64, scf);
-    assert!(&l16[..ll16 as usize] == &lf[..llf as usize]);
-    for i in 0..sc16 {
-        let (x, y) = (s16[i as usize], sf[i as usize]);
-        assert_eq!(x.a, y.a);
-        assert_eq!(x.b, y.b);
-        assert_eq!(x.c, y.c);
-        assert_eq!(x.pad, y.pad);
-    }
-    for i in 0u64..65_536 {
-        assert_eq!(h16[i as usize], hf[i as usize]);
-        assert_eq!(w16[i as usize], wf[i as usize]);
-    }
+    assert_eq!(seq_buf.len() as u64, sc);
+    assert!(ll <= input.len() as u64 - start);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -3170,8 +3196,8 @@ fn zstd_accepts_two_byte_zero_and_one_sequence_counts_and_rejects_reserved_bits_
                 Error::Truncated,
             );
         }
-        let at_105__ = (inspect_frame_header(&encoded)?.header_len + 3) as usize;
-        encoded[at_105__] ^= 1;
+        let at_106__ = (inspect_frame_header(&encoded)?.header_len + 3) as usize;
+        encoded[at_106__] ^= 1;
         expect_err(
             "payload flip ck",
             decompress(&encoded, 64).err(),
@@ -5217,8 +5243,8 @@ fn zstd_cold_copy_helpers_and_nowrap_entry_guards_hold_across_16_byte_tails_and_
         let (mut rf3m, re3m, sl3m) = make_multi_rle_seq_frame(&seed, 0, 40, 1, &ro3_mix, &tail);
         assert_eq!(sl3m, 71);
         assert_decode_both_caps(&rf3m, &re3m, &mut scratch, &mut out)?;
-        let at_219__ = rf3m.len() - 2;
-        rf3m[at_219__] ^= 0x80;
+        let at_220__ = rf3m.len() - 2;
+        rf3m[at_220__] ^= 0x80;
         out.truncate(0);
         expect_err(
             "flip k=0 ov=3",
@@ -6853,20 +6879,20 @@ fn zstd_streaming_keeps_drained_buffers_bounded_across_1_mib_65_mib_and_amortize
         let target65: u64 = 520 * 131_072;
         assert!(target65 > DEFAULT_MAX_OUT);
         assert!(zst65.len() < 8_192);
-        let def_err: Option<Error> = match 'try_248: {
+        let def_err: Option<Error> = match 'try_249: {
             let (mut d0, mut sc0, mut pos0) = (Decoder::new(), Vec::new(), 0);
             while pos0 < zst65.len() as u64 {
                 let stop = (pos0 + 64).min(zst65.len() as u64);
                 match d0.push(&(&zst65)[pos0 as usize..stop as usize], &mut sc0) {
                     Ok(v) => v,
-                    Err(e) => break 'try_248 Err(e),
+                    Err(e) => break 'try_249 Err(e),
                 };
                 sc0.truncate(0);
                 pos0 = stop;
             }
             let _ = match d0.finish(&mut sc0) {
                 Ok(v) => v,
-                Err(e) => break 'try_248 Err(e),
+                Err(e) => break 'try_249 Err(e),
             };
             Ok(None)
         } {
@@ -7382,7 +7408,7 @@ fn zstd_lz77_head_tables_clear_dirty_state_track_rolling_origins_and_respect_win
 }
 
 #[test]
-fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fast_path_and_grow_seq_buf_lazily()
+fn zstd_nodict_matchers_validate_guards_without_allocating_reset_dirty_tables_and_grow_seq_buf_lazily()
  {
     rt::testing::check(|| {
         let (mut eu32, mut eu8): (Vec<u32>, Vec<u8>) = (Vec::new(), Vec::new());
@@ -7395,9 +7421,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         let (mut phase, mut r0, mut r1, mut r2) = (HeadsPhase::Zeroed, 1, 4, 8);
         let (a0, b0) = (heap_allocs(), rt::perf::heap_bytes());
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &rnd,
                 &mut eu32,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7413,9 +7440,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &rnd,
                 &mut h16,
+                16,
                 &mut phase,
                 &mut eu32,
                 &mut lits,
@@ -7431,9 +7459,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &rnd,
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut eu8,
@@ -7449,9 +7478,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &rnd,
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7467,9 +7497,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &(&rnd)[..7],
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7564,9 +7595,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         assert_eq!(rt::perf::heap_bytes(), b0);
         let (a1, b1) = (heap_allocs(), rt::perf::heap_bytes());
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &(&rnd)[..15],
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7582,9 +7614,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &(&rnd)[..16],
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7600,9 +7633,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &(&rnd)[..16_384],
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7618,9 +7652,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             0
         );
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &rnd,
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut lits,
@@ -7661,9 +7696,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         let (modest, mut modest_seq) = (text_lines(3_277), Vec::new());
         phase = HeadsPhase::Dirty;
         let b2 = rt::perf::heap_bytes();
-        let (_, mcount) = find_sequences_nodict_16(
+        let (_, mcount) = find_sequences_nodict_fast(
             &(&modest)[..BLOCK_MAX as usize],
             &mut h16,
+            16,
             &mut phase,
             &mut w16,
             &mut lits,
@@ -7691,9 +7727,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         assert_dec_eq(&out, DEFAULT_MAX_OUT, &rnd256)?;
         let dense = dense_4byte_match_block(BLOCK_MAX);
         phase = HeadsPhase::Dirty;
-        let (_, c16) = find_sequences_nodict_16(
+        let (_, c16) = find_sequences_nodict_fast(
             &dense,
             &mut h16,
+            16,
             &mut phase,
             &mut w16,
             &mut lits,
@@ -7710,9 +7747,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         assert_eq!(seq_buf.len() as u64, c16);
         phase = HeadsPhase::Dirty;
         let da0 = heap_allocs();
-        let (_, c16_w) = find_sequences_nodict_16(
+        let (_, c16_w) = find_sequences_nodict_fast(
             &dense,
             &mut h16,
+            16,
             &mut phase,
             &mut w16,
             &mut lits,
@@ -7747,9 +7785,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         assert!(c15 <= BLOCK_MAX / 4);
         assert_eq!(seq_fast.len() as u64, c15);
         assert_eq!(
-            find_sequences_nodict_16(
+            find_sequences_nodict_fast(
                 &dense,
                 &mut h16,
+                16,
                 &mut phase,
                 &mut w16,
                 &mut eu8,
@@ -7768,9 +7807,7 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         assert_roundtrip(&dense)?;
         assert_roundtrip(&dense_4byte_match_block(BLOCK_MAX + 32_768))?;
         let cap: u64 = 40_960;
-        let (mut hf, mut wf, mut lf): (Vec<u32>, Vec<u32>, Vec<u8>) =
-            (vec![0; 65_536], vec![0; 65_536], vec![0; cap as usize]);
-        let (mut s16, mut sf, mut l16) = (Vec::new(), Vec::new(), vec![0; cap as usize]);
+        let (mut s16, mut l16) = (Vec::new(), vec![0; cap as usize]);
         let (txt, rnd_p, dense_p) = (
             text_lines(1_500),
             xorshift_bytes(cap, 0x517c_c1b7_2722_0a95),
@@ -7785,7 +7822,7 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
         }
         let t_slice = &(&txt)[..cap as usize];
         for &win in [0u64, 32, 1_024, 4_096, 16_384].iter() {
-            assert_nodict_16_matches_fast(
+            check_nodict_fast_16(
                 t_slice,
                 0,
                 win,
@@ -7798,12 +7835,8 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
                 &mut w16,
                 &mut l16,
                 &mut s16,
-                &mut hf,
-                &mut wf,
-                &mut lf,
-                &mut sf,
             );
-            assert_nodict_16_matches_fast(
+            check_nodict_fast_16(
                 &mix,
                 0,
                 win,
@@ -7816,12 +7849,8 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
                 &mut w16,
                 &mut l16,
                 &mut s16,
-                &mut hf,
-                &mut wf,
-                &mut lf,
-                &mut sf,
             );
-            assert_nodict_16_matches_fast(
+            check_nodict_fast_16(
                 &dense_p,
                 0,
                 win,
@@ -7834,31 +7863,12 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
                 &mut w16,
                 &mut l16,
                 &mut s16,
-                &mut hf,
-                &mut wf,
-                &mut lf,
-                &mut sf,
             );
         }
-        assert_nodict_16_matches_fast(
-            t_slice,
-            0,
-            4_096,
-            0,
-            1,
-            4,
-            8,
-            HeadsPhase::Dirty,
-            &mut h16,
-            &mut w16,
-            &mut l16,
-            &mut s16,
-            &mut hf,
-            &mut wf,
-            &mut lf,
-            &mut sf,
+        assert_nodict_fast_16_dirty_matches_zeroed(
+            t_slice, 4_096, &mut h16, &mut w16, &mut l16, &mut s16,
         );
-        assert_nodict_16_matches_fast(
+        check_nodict_fast_16(
             t_slice,
             16_384,
             4_096,
@@ -7871,12 +7881,8 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             &mut w16,
             &mut l16,
             &mut s16,
-            &mut hf,
-            &mut wf,
-            &mut lf,
-            &mut sf,
         );
-        assert_nodict_16_matches_fast(
+        check_nodict_fast_16(
             &rnd_p,
             0,
             2_048,
@@ -7889,12 +7895,8 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             &mut w16,
             &mut l16,
             &mut s16,
-            &mut hf,
-            &mut wf,
-            &mut lf,
-            &mut sf,
         );
-        assert_nodict_16_matches_fast(
+        check_nodict_fast_16(
             &(&rnd_p)[..16_392],
             0,
             65_536,
@@ -7907,14 +7909,10 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
             &mut w16,
             &mut l16,
             &mut s16,
-            &mut hf,
-            &mut wf,
-            &mut lf,
-            &mut sf,
         );
         let rep7 = cycle_bytes("ABCDEFG", 64);
         for len in 8u64..41 {
-            assert_nodict_16_matches_fast(
+            check_nodict_fast_16(
                 &(&rep7)[..len as usize],
                 0,
                 1_024,
@@ -7927,12 +7925,8 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
                 &mut w16,
                 &mut l16,
                 &mut s16,
-                &mut hf,
-                &mut wf,
-                &mut lf,
-                &mut sf,
             );
-            assert_nodict_16_matches_fast(
+            check_nodict_fast_16(
                 &t_slice[..len as usize],
                 0,
                 16,
@@ -7945,10 +7939,6 @@ fn zstd_nodict_matchers_validate_guards_without_allocating_match_the_generic_fas
                 &mut w16,
                 &mut l16,
                 &mut s16,
-                &mut hf,
-                &mut wf,
-                &mut lf,
-                &mut sf,
             );
         }
         let big256 = text_lines(8_000);
@@ -8245,8 +8235,8 @@ fn zstd_rejects_truncated_prefixes_trailing_bytes_and_tight_caps_and_bounds_muta
             copy_into_u8(&wire, &mut mut_f);
             let flips = 1 + tape.pick(4);
             for _ in 0..flips {
-                let at_277__ = (4 + tape.pick(mut_f.len() as u64 - 4)) as usize;
-                mut_f[at_277__] ^= (1 + tape.pick(255)) as u8;
+                let at_278__ = (4 + tape.pick(mut_f.len() as u64 - 4)) as usize;
+                mut_f[at_278__] ^= (1 + tape.pick(255)) as u8;
             }
             let mf_cap: u64 = if tape.pick(8) == 0 {
                 0
@@ -8474,8 +8464,7 @@ fn zstd_fse_and_huffman_literal_sections_round_trip_random_histograms_and_payloa
 }
 
 #[test]
-fn zstd_sequence_encoding_and_find_sequences_nodict_16_match_reference_decode_and_generic_fast_path()
- {
+fn zstd_sequence_encoding_matches_reference_decode_and_nodict_fast_path_handles_random_inputs() {
     fn run(seed: u64) -> TestResult {
         let mut tape = Tape::fresh(seed);
         let mut ft = fresh_fse_triple();
@@ -8483,14 +8472,9 @@ fn zstd_sequence_encoding_and_find_sequences_nodict_16_match_reference_decode_an
         let (predef_rows, pl_log, po_log, pm_log) = load_predef_seq_tables()?;
         let (mut tmp, mut qout, mut pout): (Vec<u8>, Vec<u8>, Vec<u8>) =
             (Vec::new(), Vec::new(), Vec::new());
-        let (mut h16, mut w16, mut hf, mut wf) = (
-            vec![0; 65_536],
-            vec![0; 65_536],
-            vec![0; 65_536],
-            vec![0; 65_536],
-        );
-        let (mut l16, mut lf): (Vec<u8>, Vec<u8>) = (vec![0; 2_048], vec![0; 2_048]);
-        let (mut s16, mut sf) = (Vec::new(), Vec::new());
+        let (mut h16, mut w16): (Vec<u32>, Vec<u32>) = (vec![0; 65_536], vec![0; 65_536]);
+        let mut l16: Vec<u8> = vec![0; 2_048];
+        let mut s16: Vec<SeqCode> = Vec::new();
         for _ in 0u64..40 {
             let count = 1 + tape.pick(64);
             let (mut raw, mut work) = (
@@ -8578,7 +8562,7 @@ fn zstd_sequence_encoding_and_find_sequences_nodict_16_match_reference_decode_an
             let plain = make_tape_payload(&mut tape, 2_048);
             let win = tape.pick(4_097);
             let orig = tape.pick(4_097);
-            assert_nodict_16_matches_fast(
+            check_nodict_fast_16(
                 &plain,
                 0,
                 win,
@@ -8591,10 +8575,6 @@ fn zstd_sequence_encoding_and_find_sequences_nodict_16_match_reference_decode_an
                 &mut w16,
                 &mut l16,
                 &mut s16,
-                &mut hf,
-                &mut wf,
-                &mut lf,
-                &mut sf,
             );
         }
         Ok(())

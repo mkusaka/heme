@@ -1,5 +1,7 @@
 //! `apps/bjq/builtins_tests.blood`.
 #[allow(unused_imports)]
+use crate::tests_add_fold::*;
+#[allow(unused_imports)]
 use crate::tests_cli::*;
 #[allow(unused_imports)]
 use crate::tests_cli_path_fidelity::*;
@@ -18,7 +20,11 @@ use crate::tests_path_generator::*;
 #[allow(unused_imports)]
 use crate::tests_perf_mode_b::*;
 #[allow(unused_imports)]
+use crate::tests_projection_owned_modules::*;
+#[allow(unused_imports)]
 use crate::tests_read_origin::*;
+#[allow(unused_imports)]
+use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
@@ -1342,6 +1348,115 @@ fn w33bjq_regex_normalize_handles_duplicate_capture_names_colliding_with_generat
         let f4 = re_form("(?<a>y)(?|(?P<g0>x)|(?<a>z))", "")?;
         assert!(!f4.pattern.contains("(?<g0>") && f4.pattern.contains("(?<g1>z)"));
         assert!(matches!(f4.renamed.get_cloned(&Str::lit("g0")), None));
+        Ok(())
+    });
+}
+
+#[test]
+fn regex_builtins_keep_oniguruma_literal_braces_after_b() {
+    rt::testing::check(|| {
+        check_eval(&[
+            (
+                Str::from(r#"test("\\b{start}foo")"#),
+                Str::from(r#""foo""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"match("\\b{start}").string"#),
+                Str::from(r#""a{start}""#),
+                Str::from(r#""{start}""#),
+            ),
+            (
+                Str::from(r#"match("\\b{end}").string"#),
+                Str::from(r#""a{end}""#),
+                Str::from(r#""{end}""#),
+            ),
+            (
+                Str::from(r#"match("\\b{start-half}").string"#),
+                Str::from(r#""a{start-half}""#),
+                Str::from(r#""{start-half}""#),
+            ),
+            (
+                Str::from(r#"match("\\b{end-half}").string"#),
+                Str::from(r#""a{end-half}""#),
+                Str::from(r#""{end-half}""#),
+            ),
+            (
+                Str::from(r#"test("[a[]\\b{start}")"#),
+                Str::from(r#""a{start}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("\\b{start}[a[]")"#),
+                Str::from(r#""a{start}a""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("\\\\b{start}")"#),
+                Str::from(r#""\\b{start}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("\\Q\\b{start}\\E")"#),
+                Str::from(r#""\\b{start}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("(?x)\\b{start}foo")"#),
+                Str::from(r#""foo""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"match("(?x)\\b{start}").string"#),
+                Str::from(r#""a{start}""#),
+                Str::from(r#""{start}""#),
+            ),
+            (
+                Str::from(r#"test("\\b{start-ha\\lf}foo")"#),
+                Str::from(r#""foo""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"match("\\b{start-ha\\lf}").string"#),
+                Str::from(r#""a{start-half}""#),
+                Str::from(r#""{start-half}""#),
+            ),
+            (
+                Str::from(r#"test("(?#\\)[)\\b{start}")"#),
+                Str::from(r#""a{start}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("[a[:b]]foo\\b{start}")"#),
+                Str::from(r#""a]foo{start}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("[a[:b]]\\b{start}foo")"#),
+                Str::from(r#"":foo""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"test("(?x)[[a]#]\\b{start}")"#),
+                Str::from(r#""a""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("(?x)[[a]#]\\b{start}foo")"#),
+                Str::lit("\"#foo\""),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"test("(?#\\b{start})foo")"#),
+                Str::from(r#""foo""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("(?x)a # \\b{start}")"#),
+                Str::from(r#""a""#),
+                Str::lit("true"),
+            ),
+        ])?;
         Ok(())
     });
 }

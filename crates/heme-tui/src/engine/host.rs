@@ -281,7 +281,7 @@ rt.grid.glyphs = rt.caps.glyphs;
 rt.grid.width_method = rt.caps.width_method;
 rt.laid.width_method = rt.caps.width_method;
 rt.view.width_method = rt.caps.width_method;
-{ let look = heme_terminal::look_from_caps(rt.caps, rt.mode); heme_terminal::encoder_follow(&mut rt.enc, look) };
+{ let look = heme_terminal::look_from_caps(&rt.caps, rt.mode); heme_terminal::encoder_follow(&mut rt.enc, look) };
 heme_terminal::redraw(&mut rt.grid, &mut rt.enc);
 rt.dirty = true;
 rt.layout_dirty = true;

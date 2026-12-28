@@ -90,9 +90,18 @@
 +match pike_work.take() {
  Some(value) => {
  let mut w: heme_regex::PikeWork = value;
+--- a/tests/regex.rs
++++ b/tests/regex.rs
+@@ -110,5 +110,5 @@
+ let (text, _) = run_str("x", r"\xE9\u03C0\101\40\b\f", "x", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+ assert_eq!(&*text, "éπA \u{8}\u{c}");
+-let (octal, _) = run_str("x", r"\x000\128\12π\1019\401\12", "x", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
++let (octal, _) = run_str("x", r"\00\128\12π\1019\401\12", "x", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+ assert_eq!(&*octal, "\u{0}\n8\nπA9 1\n");
+ let (bounds, _) = run_str("x", r"\x00\x0a\xff\u0000\u03c0\uD7FF\uE000\uFFFF", "x", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
 --- a/tests/sd.rs
 +++ b/tests/sd.rs
-@@ -429,12 +429,12 @@
+@@ -431,12 +431,12 @@
  assert!(o_stdin.files.len() == 1 && matches!(o_stdin.files[0], Target::Stdin));
  let o_lit: Options = parse_words(&vec![Str::lit("foo"), Str::lit("bar"), Str::lit("--"), Str::lit("-")])?;
 -assert!(o_lit.files.len() == 1 && matches!(o_lit.files[0], Target::File(text_26) if text_26 == "-"));

@@ -615,7 +615,7 @@ pcre_count(self, hay, drop_eof_after_nl, &mut sc)
 }
 }
 
-pub(crate) fn pcre_find_continue(m: &PcreMatcher, hay: &[u8], at: u64, sc: &mut PcreScratch) -> Option<Span> {
+pub(crate) fn pcre_find_continue(m: &PcreMatcher, hay: &[u8], at: u64, sc: &mut PcreScratch, ist: &mut PcreInnerState) -> Option<Span> {
 if at > hay.len() as u64 {
 return None;
 }
@@ -623,7 +623,7 @@ if m.anchored && at > 0 {
 return None;
 }
 if m.is_linear {
-let out: LinearSearch = pcre_search_linear(m, hay, at);
+let out: LinearSearch = pcre_search_linear_state(m, hay, at, ist);
 if matches!(out, LinearSearch::OverBudget) {
 pcre_mark_budget_hit(sc);
 return None;
@@ -636,7 +636,7 @@ return None;
 if !pcre_next_attempt(sc) {
 return None;
 }
-if pcre_search_with_budget(m, hay, at, sc) {
+if pcre_search_with_budget_state(m, hay, at, sc, ist) {
 pcre_cap_span(sc, 0)
 } else {
 None
@@ -645,10 +645,11 @@ None
 
 pub(crate) fn pcre_count(m: &PcreMatcher, hay: &[u8], drop_eof_after_nl: bool, sc: &mut PcreScratch) -> u64 {
 pcre_clear_budget(sc, hay.len() as u64, m.ops.len() as u64);
+let mut ist: PcreInnerState = pcre_inner_state_new();
 let mut count: u64 = 0;
 let mut pos: u64 = 0;
 let mut last_end: Option<u64> = None;
-while let Some(sp) = pcre_find_continue(m, hay, pos, sc) {
+while let Some(sp) = pcre_find_continue(m, hay, pos, sc, &mut ist) {
 if sp.lo < sp.hi {
 count += 1;
 last_end = Some(sp.hi);

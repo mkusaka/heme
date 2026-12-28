@@ -252,19 +252,11 @@ pub(crate) fn step_compressed(
     ext: &[u8],
     use_ext: bool,
     fixed: bool,
-    eof: bool,
 ) -> Result<Step, Error> {
     let feed = std::mem::take(&mut d.feed);
     let lit = std::mem::replace(&mut d.lit, huffman_empty());
     let dist = std::mem::replace(&mut d.dist, huffman_empty());
-    let r = step_compressed_with(
-        d,
-        if use_ext { ext } else { &feed },
-        &lit,
-        &dist,
-        fixed,
-        eof,
-    );
+    let r = step_compressed_with(d, if use_ext { ext } else { &feed }, &lit, &dist, fixed);
     d.feed = feed;
     d.lit = lit;
     d.dist = dist;
@@ -277,7 +269,6 @@ fn step_compressed_with(
     lit: &Huffman,
     dist: &Huffman,
     fixed: bool,
-    eof: bool,
 ) -> Result<Step, Error> {
     if d.win_ring {
         linearize_win(d);
@@ -365,22 +356,17 @@ fn step_compressed_with(
             d.bits = bits;
             return Ok(Step::WindowFull);
         }
-        if !eof && bits.count + ((in_len - bits.at) << 3) < 48 {
-            d.bits = bits;
-            return Ok(Step::NeedInput);
-        }
+        let saved: Bits = bits;
         let tail_sym: Option<u16> = if fixed {
             fixed_lit_slow(input, &mut bits)
         } else {
             hdecode_slow(input, &mut bits, &lit)?
         };
-        let symbol: u64 = match tail_sym {
-            Some(s) => s as u64,
-            None => {
-                d.bits = bits;
-                return Ok(Step::NeedInput);
-            }
+        let Some(s) = tail_sym else {
+            d.bits = saved;
+            return Ok(Step::NeedInput);
         };
+        let symbol: u64 = s as u64;
         if symbol < 256 {
             if !room(d, 1) {
                 d.bits = bits;
@@ -401,16 +387,13 @@ fn step_compressed_with(
             return Err(Error::Corrupt);
         }
         let li: u64 = symbol - 257;
-        let length_extra: u64 = match take_bits(
+        let Some(length_extra) = take_bits(
             input,
             &mut bits,
             crate::deflate::LENGTH_EXTRA[li as usize] as u64,
-        ) {
-            Some(v) => v,
-            None => {
-                d.bits = bits;
-                return Ok(Step::NeedInput);
-            }
+        ) else {
+            d.bits = saved;
+            return Ok(Step::NeedInput);
         };
         let length: u64 = crate::deflate::LENGTH_BASE[li as usize] as u64 + length_extra;
         let tail_dist: Option<u16> = if fixed {
@@ -418,27 +401,22 @@ fn step_compressed_with(
         } else {
             hdecode_slow(input, &mut bits, &dist)?
         };
-        let dsym: u64 = match tail_dist {
-            Some(s) => s as u64,
-            None => {
-                d.bits = bits;
-                return Ok(Step::NeedInput);
-            }
+        let Some(ds) = tail_dist else {
+            d.bits = saved;
+            return Ok(Step::NeedInput);
         };
+        let dsym: u64 = ds as u64;
         if dsym > 29 {
             d.bits = bits;
             return Err(Error::Corrupt);
         }
-        let dist_extra: u64 = match take_bits(
+        let Some(dist_extra) = take_bits(
             input,
             &mut bits,
             crate::deflate::DIST_EXTRA[dsym as usize] as u64,
-        ) {
-            Some(v) => v,
-            None => {
-                d.bits = bits;
-                return Ok(Step::NeedInput);
-            }
+        ) else {
+            d.bits = saved;
+            return Ok(Step::NeedInput);
         };
         let distance: u64 = crate::deflate::DIST_BASE[dsym as usize] as u64 + dist_extra;
         if distance > d.member_out || distance > d.win.len() as u64 || distance > WINDOW {
@@ -453,16 +431,6 @@ fn step_compressed_with(
     }
     d.bits = bits;
     Ok(Step::BlockEnd)
-}
-
-#[inline]
-pub(crate) fn avail_bits_in(bits: Bits, in_len: u64) -> u64 {
-    let left: u64 = if bits.at < in_len {
-        in_len - bits.at
-    } else {
-        0
-    };
-    bits.count + (left << 3u64)
 }
 
 #[inline]
@@ -735,19 +703,13 @@ pub(crate) fn run_src(
             }
             begin_member(d);
         } else if matches!(d.phase, Phase::BlockHeader) {
-            if !eof && avail_bits_in(d.bits, in_len) < 4_096 {
-                return Ok(true);
-            }
             let input = if use_ext { ext } else { &d.feed[..] };
-            let last: u64 = match take_bits(input, &mut d.bits, 1) {
-                Some(v) => v,
-                None => return Ok(true),
+            let mut bits: Bits = d.bits;
+            let Some(hdr) = take_bits(input, &mut bits, 3) else {
+                return Ok(true);
             };
-            let kind: u64 = match take_bits(input, &mut d.bits, 2) {
-                Some(v) => v,
-                None => return Ok(true),
-            };
-            d.last_block = last != 0;
+            let last: bool = (hdr & 1) != 0;
+            let kind: u64 = hdr >> 1u64;
             if kind == 0 {
                 d.have = 0;
                 d.part = 0;
@@ -756,7 +718,7 @@ pub(crate) fn run_src(
                 d.fixed_block = true;
                 d.phase = Phase::Compressed;
             } else if kind == 2 {
-                match dynamic_tables(input, &mut d.bits, &mut d.lit, &mut d.dist)? {
+                match dynamic_tables(input, &mut bits, &mut d.lit, &mut d.dist)? {
                     Some(()) => {
                         d.fixed_block = false;
                         d.phase = Phase::Compressed;
@@ -769,8 +731,11 @@ pub(crate) fn run_src(
                     }
                 }
             } else {
+                d.bits = bits;
                 return Err(Error::Corrupt);
             }
+            d.bits = bits;
+            d.last_block = last;
         } else if matches!(d.phase, Phase::StoredLen) {
             align_byte(&mut d.bits);
             let input = if use_ext { ext } else { &d.feed[..] };
@@ -869,12 +834,15 @@ pub(crate) fn run_src(
             if pending(d) >= EMIT_HIGH {
                 return Ok(false);
             }
-            if !eof && avail_bits_in(d.bits, in_len) < 48 {
+            if d.bits.count == 0 && d.bits.at >= in_len {
+                if eof {
+                    return Err(Error::Truncated);
+                }
                 return Ok(true);
             }
             match {
                 let fixed = d.fixed_block;
-                step_compressed(d, ext, use_ext, fixed, eof)
+                step_compressed(d, ext, use_ext, fixed)
             }? {
                 Step::WindowFull => return Ok(false),
                 Step::NeedInput => {

@@ -46,17 +46,12 @@ file of Blood is the Rust file of the same name.
   instructions of the processor instead, one for each step, which only macOS reports to a process without privileges. On
   other systems the tests in `growth.rs` check what the limits stand for: four times the input takes less than six times the
   CPU time.
-- When the path names a standard output that was closed at the start, the text of the error differs: `hmd /dev/fd/1 >&-` and
-  `hmd /dev/stdout >&-` say "Is a directory" where Blood says "Bad file descriptor" (macOS). Both exit with 2. See "Closed standard streams" in
-  `heme-rt.md`. Without such a path, closed streams give the same text and exit code as in Blood.
 - Windows is not supported.
 
 Changed from the first version, which was written by hand:
 
 - The temporary directory was named `hmd-..`. Its name now has the form of Blood's, see above. Only the message about a missing `TMPDIR`
   shows it.
-- On Linux, the test for closed streams expected "Bad file descriptor" for `hmd /dev/stdin <&-`. Blood says "No such file or directory"
-  there, and so does the test now.
 
 Quirks kept from Blood: footnotes are not implemented, heading ids drop non-ASCII characters, and an image whose whole label is
 another image collapses into one image.
@@ -68,11 +63,11 @@ another image collapses into one image.
 | `pkg/md/block_tests.blood` | `tests/block.rs` | 15 | 0 |
 | `pkg/md/gfm_tests.blood` | `tests/gfm.rs` | 12 | 0 |
 | `pkg/md/inline_tests.blood` | `tests/inline.rs` | 15 | 0 |
-| `pkg/md/md_tests.blood` | `tests/md.rs` | 26 | 0 |
+| `pkg/md/md_tests.blood` | `tests/md.rs` | 60 | 0 |
 | `pkg/md/raw_tests.blood` | `tests/raw.rs` | 8 | 0 |
 | `pkg/md/reference_tests.blood` | `tests/reference.rs` | 14 | 0 |
-| `pkg/md/render_ansi_tests.blood` | `tests/render_ansi.rs` | 21 | 0 |
-| `pkg/ansi/scan_tests.blood` | `tests/scan.rs` | 19 | 0 |
+| `pkg/md/render_ansi_tests.blood` | `tests/render_ansi.rs` | 22 | 0 |
+| `pkg/ansi/scan_tests.blood` | `tests/scan.rs` | 14 | 0 |
 | `apps/bmd/bmd_tests.blood` | `tests/bmd.rs` | 20 | 0 |
 | `pkg/html/entity_tests.blood` | `tests/entity.rs` | 8 | 0 |
 

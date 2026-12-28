@@ -1,9 +1,12 @@
 //! `apps/bsed/vm/addr.blood`.
 use crate::*;
 
-/// Whether an address is decided from `line_num` and `$` alone: folding `G;h;d` must evaluate the
-/// `d` address before the cycle reaches it, so the forms that record state (a regex updates
-/// `last_regex`, a range advances a slot) are refused.
+/// Whether an address may be evaluated ahead of `G;h` when folding `G;h;d`: forms that record VM
+/// state (a regex updates `last_regex`, a range advances a slot) are refused. `.Last` is allowed
+/// even though it may flush due output, latch `broken_pipe`, or probe the reader (opening a later
+/// file, reporting an unreadable file, or failing on a read error), because `G` and unaddressed `h`
+/// always fall straight through to `d` without touching output, the reader, `w` files, or control
+/// flow.
 pub(crate) fn vm_addr_is_pure(addr: AddrRange) -> bool {
 match addr.spec {
 AddrSpec::Any => true,
@@ -69,12 +72,12 @@ AddrKind::Last | AddrKind::Step { .. } | AddrKind::Regex(..) | AddrKind::RelPlus
 }
 }
 
-/// Evaluates one address against this line, updating the last regex and any range state.
+/// Evaluates one address against this line, updating the last regex and probing EOF lazily for `$`.
 /// A `.Step` has a positive stride: the parser represents `M~0` as `.Line(M)`.
-pub(crate) fn vm_match_single(prog: &Program, st: &mut VmState, a: AddrKind) -> Result<bool, SedError> {
+pub(crate) fn vm_match_single(prog: &Program, st: &mut VmState, out: &mut OutWriter, a: AddrKind) -> Result<bool, SedError> {
 match a {
 AddrKind::Line(n) => Ok(st.line_num == n),
-AddrKind::Last => Ok(st.is_last_line),
+AddrKind::Last => vm_is_last_line(st, out),
 AddrKind::Step { first, step } => Ok(st.line_num >= first && (st.line_num - first) % step == 0),
 AddrKind::Regex(re) => {
 let idx: u64 = vm_resolve_regex(st, re)?;
@@ -85,7 +88,7 @@ AddrKind::RelPlus(..) | AddrKind::RelMult(..) => Ok(false),
 }
 
 /// Opens a range whose first address matched: decides whether it also ends on this line.
-pub(crate) fn vm_open_range(prog: &Program, st: &mut VmState, a2: AddrKind, slot: u64) -> Result<MatchKind, SedError> {
+pub(crate) fn vm_open_range(prog: &Program, st: &mut VmState, out: &mut OutWriter, a2: AddrKind, slot: u64) -> Result<MatchKind, SedError> {
 match a2 {
 AddrKind::Line(n) => {
 if n <= st.line_num {
@@ -116,15 +119,8 @@ u64::MAX
 };
 Ok(MatchKind::Inside)
 },
-AddrKind::Last => {
-if st.is_last_line {
-st.range_states[slot as usize].active = false;
-return Ok(MatchKind::End);
-}
-Ok(MatchKind::Inside)
-},
-AddrKind::Step { .. } => {
-let hit: bool = vm_match_single(prog, st, a2)?;
+AddrKind::Last | AddrKind::Step { .. } => {
+let hit: bool = vm_match_single(prog, st, out, a2)?;
 if hit {
 st.range_states[slot as usize].active = false;
 return Ok(MatchKind::End);
@@ -136,7 +132,7 @@ AddrKind::Regex(..) => Ok(MatchKind::Inside),
 }
 
 /// Decides whether a second address ends an open range on this line.
-pub(crate) fn vm_close_range(prog: &Program, st: &mut VmState, a2: AddrKind, slot: u64) -> Result<MatchKind, SedError> {
+pub(crate) fn vm_close_range(prog: &Program, st: &mut VmState, out: &mut OutWriter, a2: AddrKind, slot: u64) -> Result<MatchKind, SedError> {
 match a2 {
 AddrKind::Line(..) => {
 if st.line_num > st.range_states[slot as usize].end_line {
@@ -156,15 +152,8 @@ return Ok(MatchKind::End);
 }
 Ok(MatchKind::Inside)
 },
-AddrKind::Last => {
-if st.is_last_line {
-st.range_states[slot as usize].active = false;
-return Ok(MatchKind::End);
-}
-Ok(MatchKind::Inside)
-},
-AddrKind::Step { .. } | AddrKind::Regex(..) => {
-let hit: bool = vm_match_single(prog, st, a2)?;
+AddrKind::Last | AddrKind::Step { .. } | AddrKind::Regex(_) => {
+let hit: bool = vm_match_single(prog, st, out, a2)?;
 if hit {
 st.range_states[slot as usize].active = false;
 return Ok(MatchKind::End);
@@ -176,7 +165,7 @@ Ok(MatchKind::Inside)
 
 /// A two-address range: `(active, hit_zero)` spells GNU's inactive / active / closed states, since
 /// a range that has already run is `!active && hit_zero`.
-pub(crate) fn vm_eval_range(prog: &Program, st: &mut VmState, a1: AddrKind, a2: AddrKind, slot: u64) -> Result<MatchKind, SedError> {
+pub(crate) fn vm_eval_range(prog: &Program, st: &mut VmState, out: &mut OutWriter, a1: AddrKind, a2: AddrKind, slot: u64) -> Result<MatchKind, SedError> {
 let active: bool = st.range_states[slot as usize].active;
 let started: bool = st.range_states[slot as usize].hit_zero;
 if !active {
@@ -187,7 +176,7 @@ return Ok(MatchKind::No);
 }
 st.range_states[slot as usize].hit_zero = true;
 st.range_states[slot as usize].active = true;
-let hit2: bool = vm_match_single(prog, st, a2)?;
+let hit2: bool = vm_match_single(prog, st, out, a2)?;
 if hit2 {
 st.range_states[slot as usize].active = false;
 return Ok(MatchKind::End);
@@ -206,24 +195,25 @@ st.range_states[slot as usize].hit_zero = true;
 return Ok(MatchKind::No);
 }
 } else {
-let hit1: bool = vm_match_single(prog, st, a1)?;
+let hit1: bool = vm_match_single(prog, st, out, a1)?;
 if !hit1 {
 return Ok(MatchKind::No);
 }
 }
 st.range_states[slot as usize].hit_zero = true;
 st.range_states[slot as usize].active = true;
-return vm_open_range(prog, st, a2, slot);
+return vm_open_range(prog, st, out, a2, slot);
 }
-vm_close_range(prog, st, a2, slot)
+vm_close_range(prog, st, out, a2, slot)
 }
 
-/// Evaluates a command's address range, including `!`.
-pub(crate) fn vm_eval_addr(prog: &Program, st: &mut VmState, addr: AddrRange) -> Result<MatchKind, SedError> {
+/// Evaluates a command's address range, including `!`. Callers must check `st.broken_pipe` because
+/// probing `$` flushes due output before reading or opening a later file.
+pub(crate) fn vm_eval_addr(prog: &Program, st: &mut VmState, out: &mut OutWriter, addr: AddrRange) -> Result<MatchKind, SedError> {
 match addr.spec {
 AddrSpec::Any => Ok(vm_apply_neg(MatchKind::End, addr.negated)),
 AddrSpec::One(a1) => {
-let hit: bool = vm_match_single(prog, st, a1)?;
+let hit: bool = vm_match_single(prog, st, out, a1)?;
 let base: MatchKind = if hit {
 MatchKind::End
 } else {
@@ -232,7 +222,7 @@ MatchKind::No
 Ok(vm_apply_neg(base, addr.negated))
 },
 AddrSpec::Range { a1, a2, slot } => {
-let raw: MatchKind = vm_eval_range(prog, st, a1, a2, slot as u64)?;
+let raw: MatchKind = vm_eval_range(prog, st, out, a1, a2, slot as u64)?;
 Ok(vm_apply_neg(raw, addr.negated))
 },
 }

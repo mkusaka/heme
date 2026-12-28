@@ -83,6 +83,106 @@ fn hex_digit_lower_and_hex_digit_upper_match_hex_digit_in_for_all_nibbles() {
 // std/enc_tests.blood
 #[test]
 #[cfg(test)]
+fn base64_encode_into_matches_reference_across_alphabets_tails_bulk_boundaries_and_zero_allocs() {
+    rt::testing::check(|| {
+        assert!((*rt::enc_tests::B64_ENCODE_INTO_CONST_OK));
+        let alphabets: [Base64; 4] = [
+            Base64::Standard,
+            Base64::StandardNoPad,
+            Base64::Url,
+            Base64::UrlNoPad,
+        ];
+        let mut raw: Vec<u8> = Vec::with_capacity(1600);
+        for i in 0u64..1600 {
+            raw.push(((i * 53 + 17) & 255) as u8);
+        }
+        let rv = &raw[..];
+        // Empty input into an empty slice succeeds without allocating or writing.
+        // Empty input into an empty slice succeeds without allocating or writing.
+        let mut bytes_out: Bytes = vec![0; 100];
+        for &a in alphabets.iter() {
+            assert_eq!(rt::enc::base64_encoded_len(0, a), 0);
+            let empty_dst = &mut bytes_out[..0];
+            assert_eq!(
+                rt::enc_tests::budget_base64_encode_into(b"", a, empty_dst),
+                0
+            );
+        }
+        // Lengths 0..=64 cover all pad residues, bulk8 (24/28), and the 48-byte PEM line chunk.
+        // Lengths 0..=64 cover all pad residues, bulk8 (24/28), and the 48-byte PEM line chunk.
+        for len in 0u64..65 {
+            for &a in alphabets.iter() {
+                let want: Str = rt::enc_tests::ref_b64_encode(rv, len, a);
+                let need: u64 = rt::enc::base64_encoded_len(len, a);
+                assert_eq!(need, want.len() as u64);
+                bytes_out[need as usize] = 0xA5;
+                {
+                    let dst = &mut bytes_out[..(need + 1) as usize];
+                    let wrote: u64 =
+                        rt::enc_tests::budget_base64_encode_into(&rv[..len as usize], a, dst);
+                    assert_eq!(wrote, need);
+                }
+                assert_eq!(
+                    &*bytes_to_str(&(&bytes_out)[..need as usize]).unwrap_or_default(),
+                    &*want
+                );
+                assert_eq!(bytes_out[need as usize], 0xA5);
+            }
+        }
+        // Bulk512 boundary: exact 1536 B (no +4 headroom) and 1600 B (> 1540 B).
+        // Bulk512 boundary: exact 1536 B (no +4 headroom) and 1600 B (> 1540 B).
+        let mut exact: Vec<u8> = Vec::with_capacity(1536);
+        for i in 0u64..1536 {
+            exact.push(rv[i as usize]);
+        }
+        let mut vec_out: Vec<u8> = vec![0x5A; 2200];
+        for &a in alphabets.iter() {
+            let want_ex: Str = rt::enc_tests::ref_b64_encode(&exact, 1536, a);
+            let need_ex: u64 = rt::enc::base64_encoded_len(1536, a);
+            assert_eq!(need_ex, want_ex.len() as u64);
+            {
+                let guard = &mut vec_out[need_ex as usize..(need_ex + 1) as usize];
+                guard[0] = 0x5A;
+            }
+            {
+                let dst = &mut vec_out[..need_ex as usize];
+                assert_eq!(
+                    rt::enc_tests::budget_base64_encode_into(&exact, a, dst),
+                    need_ex
+                );
+            }
+            assert_eq!(
+                &*bytes_to_str(&(&vec_out)[..need_ex as usize]).unwrap_or_default(),
+                &*want_ex
+            );
+            assert_eq!((&vec_out)[need_ex as usize], 0x5A);
+            let want_big: Str = rt::enc_tests::ref_b64_encode(rv, 1600, a);
+            let need_big: u64 = rt::enc::base64_encoded_len(1600, a);
+            assert_eq!(need_big, want_big.len() as u64);
+            {
+                let guard = &mut vec_out[need_big as usize..(need_big + 1) as usize];
+                guard[0] = 0x5A;
+            }
+            {
+                let dst = &mut vec_out[..need_big as usize];
+                assert_eq!(
+                    rt::enc_tests::budget_base64_encode_into(rv, a, dst),
+                    need_big
+                );
+            }
+            assert_eq!(
+                &*bytes_to_str(&(&vec_out)[..need_big as usize]).unwrap_or_default(),
+                &*want_big
+            );
+            assert_eq!((&vec_out)[need_big as usize], 0x5A);
+        }
+        Ok(())
+    });
+}
+
+// std/enc_tests.blood
+#[test]
+#[cfg(test)]
 fn is_lower_hex_byte_matches_all_256_bytes_and_is_lower_hex_validates_strings() {
     rt::testing::check(|| {
         assert!((*rt::enc_tests::IS_LOWER_HEX_CONST_OK));

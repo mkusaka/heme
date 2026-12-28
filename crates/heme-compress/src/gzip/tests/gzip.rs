@@ -599,7 +599,7 @@ fn gzip_tolerates_zero_padding_after_a_complete_member_like_gzip_and_rg_z() {
             let (_, made) = dec.push_bounded(&view[i as usize..(i + 1) as usize], 3, &mut out)?;
             assert!(made <= 3);
         }
-        while true {
+        loop {
             let (_, made) = dec.push_bounded(&view[..0], 3, &mut out)?;
             if made == 0 {
                 break;
@@ -648,7 +648,7 @@ fn gzip_streaming_decoder_accepts_single_byte_chunks_and_tiny_steps() {
             at += used;
             assert!(made <= 7);
         }
-        while true {
+        loop {
             let (_, made) = dec.push_bounded(&DYNAMIC_GZ[..0], 7, &mut out)?;
             if made == 0 {
                 break;
@@ -680,7 +680,7 @@ fn gzip_streaming_decoder_splits_a_multi_member_stream_at_every_chunk_size() {
                 at += used;
                 assert!(made <= 5);
             }
-            while true {
+            loop {
                 let (_, made) = dec.push_bounded(&MULTI_GZ[..0], 5, &mut out)?;
                 if made == 0 {
                     break;
@@ -698,10 +698,137 @@ fn gzip_streaming_decoder_splits_a_multi_member_stream_at_every_chunk_size() {
 }
 
 #[test]
+fn gzip_streaming_flushes_fixed_huffman_sync_flush_chunks_immediately() {
+    rt::testing::check(|| {
+        let z1: [u8; 27] = *b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x13\x4a\x49\x2c\x49\xb4\x52\xc8\xcf\x4b\xe5\xe2\x02\x00\x00\x00\xff\xff";
+        let z2: [u8; 14] = *b"\x4a\x01\x33\x4b\xca\xf3\xb9\xb8\x00\x00\x00\x00\xff\xff";
+        let zf: [u8; 10] = *b"\x03\x00\xa2\x0d\x4a\x3f\x16\x00\x00\x00";
+        let mut dec = Decoder::new();
+        let mut out: Vec<u8> = Vec::new();
+        let (u1, m1) = dec.push_bounded(&z1, 0, &mut out)?;
+        assert_eq!(u1, z1.len() as u64);
+        assert_eq!(m1, 11);
+        assert_eq!(dec.staged_input(), 0);
+        assert!(&out == b"data: one\n\n");
+        let (_, m2) = dec.push_bounded(&z2, 0, &mut out)?;
+        assert_eq!(m2, 11);
+        assert_eq!(dec.staged_input(), 0);
+        assert!(&out == b"data: one\n\ndata: two\n\n");
+        let (_, mf) = dec.push_bounded(&zf, 0, &mut out)?;
+        assert_eq!(mf, 0);
+        assert_eq!(dec.finish(&mut out)?, 22);
+        assert!(dec.is_finished());
+        assert_eq!(dec.members(), 1);
+        let mut one = Decoder::new();
+        let mut one_out: Vec<u8> = Vec::new();
+        for i in 0..z1.len() as u64 {
+            let _ = one.push_bounded(&z1[i as usize..(i + 1) as usize], 0, &mut one_out)?;
+        }
+        assert!(&one_out == b"data: one\n\n");
+        assert_eq!(one.staged_input(), 0);
+        for i in 0..z2.len() as u64 {
+            let _ = one.push_bounded(&z2[i as usize..(i + 1) as usize], 0, &mut one_out)?;
+        }
+        assert!(&one_out == b"data: one\n\ndata: two\n\n");
+        assert_eq!(one.staged_input(), 0);
+        for i in 0..zf.len() as u64 {
+            let _ = one.push_bounded(&zf[i as usize..(i + 1) as usize], 0, &mut one_out)?;
+        }
+        assert_eq!(one.finish(&mut one_out)?, 22);
+        assert!(one.is_finished());
+        assert_eq!(one.members(), 1);
+        Ok(())
+    });
+}
+
+#[test]
+fn gzip_streaming_flushes_dynamic_huffman_sync_flush_chunks_immediately() {
+    rt::testing::check(|| {
+        let chunk1: [u8; 28] = *b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x04\xc0\x81\x08\x00\x00\x00\x00\x20\xd6\xfd\x25\x0e\x02\x00\x00\xff\xff";
+        let chunk2: [u8; 10] = *b"\x03\x00\x45\xe5\x98\xad\x04\x00\x00\x00";
+        let mut dec = Decoder::new();
+        let mut out: Vec<u8> = Vec::new();
+        let (used, made) = dec.push_bounded(&chunk1, 0, &mut out)?;
+        assert_eq!(used, chunk1.len() as u64);
+        assert_eq!(made, 4);
+        assert_eq!(dec.staged_input(), 0);
+        assert!(&out == b"aaaa");
+        let (_, made2) = dec.push_bounded(&chunk2, 0, &mut out)?;
+        assert_eq!(made2, 0);
+        assert_eq!(dec.finish(&mut out)?, 4);
+        assert!(dec.is_finished());
+        let mut byte_dec = Decoder::new();
+        let mut byte_out: Vec<u8> = Vec::new();
+        for i in 0..chunk1.len() as u64 {
+            let _ =
+                byte_dec.push_bounded(&chunk1[i as usize..(i + 1) as usize], 0, &mut byte_out)?;
+        }
+        assert!(&byte_out == b"aaaa");
+        assert_eq!(byte_dec.staged_input(), 0);
+        for i in 0..chunk2.len() as u64 {
+            let _ =
+                byte_dec.push_bounded(&chunk2[i as usize..(i + 1) as usize], 0, &mut byte_out)?;
+        }
+        assert_eq!(byte_dec.finish(&mut byte_out)?, 4);
+        assert!(byte_dec.is_finished());
+        for cut in 1..chunk1.len() as u64 {
+            let mut split_dec = Decoder::new();
+            let mut split_out: Vec<u8> = Vec::new();
+            let _ = split_dec.push_bounded(&chunk1[..cut as usize], 0, &mut split_out)?;
+            let _ =
+                split_dec.push_bounded(&chunk1[cut as usize..chunk1.len()], 0, &mut split_out)?;
+            assert!(&split_out == b"aaaa");
+            let _ = split_dec.push_bounded(&chunk2, 0, &mut split_out)?;
+            assert_eq!(split_dec.finish(&mut split_out)?, 4);
+            assert!(split_dec.is_finished());
+        }
+        let mut cut_dec = Decoder::new();
+        let mut cut_out: Vec<u8> = Vec::new();
+        let _ = cut_dec.push_bounded(&chunk1[..18], 0, &mut cut_out)?;
+        assert_eq!(
+            finish_bounded_err_code(&mut cut_dec, 0, &mut cut_out),
+            gzip_err_code(Error::Truncated)
+        );
+        let reserved: [u8; 11] = *b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x07";
+        let mut bad_dec = Decoder::new();
+        let mut bad_out: Vec<u8> = Vec::new();
+        assert_eq!(
+            push_err_code(&mut bad_dec, &reserved, 0, &mut bad_out),
+            gzip_err_code(Error::Corrupt)
+        );
+        assert_eq!(bad_out.len() as u64, 0);
+        let unaligned: [u8; 32] = *b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x02\x08\x20\x00\x01\x70\x20\x02\x00\x00\x00\x00\x88\x75\x7f\x89\x83\x00\x00\x00\xff\xff";
+        let mut unaligned_dec = Decoder::new();
+        let mut unaligned_out: Vec<u8> = Vec::new();
+        for i in 0..unaligned.len() as u64 {
+            let _ = unaligned_dec.push_bounded(
+                &unaligned[i as usize..(i + 1) as usize],
+                0,
+                &mut unaligned_out,
+            )?;
+        }
+        assert!(&unaligned_out == b"aaaa");
+        assert_eq!(unaligned_dec.staged_input(), 0);
+        let (_, unaligned_end) = unaligned_dec.push_bounded(&chunk2, 0, &mut unaligned_out)?;
+        assert_eq!(unaligned_end, 0);
+        assert_eq!(unaligned_dec.finish(&mut unaligned_out)?, 4);
+        assert!(unaligned_dec.is_finished());
+        let mut unaligned_cut = Decoder::new();
+        let mut unaligned_cut_out: Vec<u8> = Vec::new();
+        let _ = unaligned_cut.push_bounded(&unaligned[..14], 0, &mut unaligned_cut_out)?;
+        assert_eq!(
+            finish_bounded_err_code(&mut unaligned_cut, 0, &mut unaligned_cut_out),
+            gzip_err_code(Error::Truncated)
+        );
+        Ok(())
+    });
+}
+
+#[test]
 fn gzip_streams_a_real_file_descriptor_into_bounded_chunks() {
     rt::testing::check(|| {
-        let _layer_45 = rt::sys::SystemFs::provide();
-        let _layer_46 = rt::sys::SystemEnv::provide();
+        let _layer_52 = rt::sys::SystemFs::provide();
+        let _layer_53 = rt::sys::SystemEnv::provide();
 
         let dir = rt::TempDir::with_prefix("gzip")?;
         let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -712,16 +839,16 @@ fn gzip_streams_a_real_file_descriptor_into_bounded_chunks() {
         encoded.extend_from_slice(&RLE_GZ);
         rt::sys::fs::write(&path.clone(), &encoded)?;
         let fd = rt::os::open(&path, 0, 0)?;
-        let end_43__ = 'defer_43: {
+        let end_50__ = 'defer_50: {
             let borrowed = fd;
             let mut reader = Reader::open(borrowed);
             let mut out: Vec<u8> = Vec::new();
             let mut total: u64 = 0;
-            while true {
+            loop {
                 out.clear();
                 match match reader.next(&mut out, READ_CHUNK) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_43 Err(e.into()),
+                    Err(e) => break 'defer_50 Err(e.into()),
                 } {
                     Some(n) => {
                         assert!(n > 0 && n <= READ_CHUNK);
@@ -736,15 +863,15 @@ fn gzip_streams_a_real_file_descriptor_into_bounded_chunks() {
             Ok(())
         };
         rt::os::close_quiet(fd);
-        end_43__
+        end_50__
     });
 }
 
 #[test]
 fn gzip_decompress_fd_streams_a_descriptor_and_honors_its_cap() {
     rt::testing::check(|| {
-        let _layer_50 = rt::sys::SystemFs::provide();
-        let _layer_51 = rt::sys::SystemEnv::provide();
+        let _layer_57 = rt::sys::SystemFs::provide();
+        let _layer_58 = rt::sys::SystemEnv::provide();
 
         let dir = rt::TempDir::with_prefix("gzip-fd")?;
         let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -755,23 +882,23 @@ fn gzip_decompress_fd_streams_a_descriptor_and_honors_its_cap() {
         encoded.extend_from_slice(&HELLO_GZ);
         rt::sys::fs::write(&path.clone(), &encoded)?;
         let fd = rt::os::open(&path, 0, 0)?;
-        let end_47__ = 'defer_47: {
+        let end_54__ = 'defer_54: {
             let borrowed = fd;
             let total = match decompress_fd(borrowed, u64::MAX, |_chunk| true) {
                 Ok(v) => v,
-                Err(e) => break 'defer_47 Err(e.into()),
+                Err(e) => break 'defer_54 Err(e.into()),
             };
             assert_eq!(total, 12);
             let fd2 = match rt::os::open(&path.clone(), 0, 0) {
                 Ok(v) => v,
-                Err(e) => break 'defer_47 Err(e.into()),
+                Err(e) => break 'defer_54 Err(e.into()),
             };
-            let end_48__ = {
+            let end_55__ = {
                 let capped = fd2;
-                let cap_code: u64 = match 'try_49: {
+                let cap_code: u64 = match 'try_56: {
                     let _ = match decompress_fd(capped, 8, |_chunk| true) {
                         Ok(v) => v,
-                        Err(e) => break 'try_49 Err(e),
+                        Err(e) => break 'try_56 Err(e),
                     };
                     Ok(0)
                 } {
@@ -788,18 +915,18 @@ fn gzip_decompress_fd_streams_a_descriptor_and_honors_its_cap() {
                 Ok(())
             };
             rt::os::close_quiet(fd2);
-            end_48__
+            end_55__
         };
         rt::os::close_quiet(fd);
-        end_47__
+        end_54__
     });
 }
 
 #[test]
 fn gzip_reader_yields_every_byte_of_a_small_multi_member_stream_under_a_tiny_step_cap() {
     rt::testing::check(|| {
-        let _layer_55 = rt::sys::SystemFs::provide();
-        let _layer_56 = rt::sys::SystemEnv::provide();
+        let _layer_62 = rt::sys::SystemFs::provide();
+        let _layer_63 = rt::sys::SystemEnv::provide();
 
         let dir = rt::TempDir::with_prefix("gzip-tiny")?;
         let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -811,16 +938,16 @@ fn gzip_reader_yields_every_byte_of_a_small_multi_member_stream_under_a_tiny_ste
         encoded.extend_from_slice(&MULTI_GZ);
         rt::sys::fs::write(&path.clone(), &encoded)?;
         let fd = rt::os::open(&path, 0, 0)?;
-        let end_52__ = 'defer_52: {
+        let end_59__ = 'defer_59: {
             let mut reader = Reader::open(fd);
             let want: Str = Str::lit("hello world\nfirst\nsecond\n");
             let mut got: Vec<u8> = Vec::new();
             let mut steps: u64 = 0;
-            while true {
+            loop {
                 let mut chunk: Vec<u8> = Vec::new();
                 match match reader.next(&mut chunk, 8) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_52 Err(e.into()),
+                    Err(e) => break 'defer_59 Err(e.into()),
                 } {
                     Some(n) => {
                         assert!(n > 0 && n <= 8);
@@ -839,15 +966,15 @@ fn gzip_reader_yields_every_byte_of_a_small_multi_member_stream_under_a_tiny_ste
             Ok(())
         };
         rt::os::close_quiet(fd);
-        end_52__
+        end_59__
     });
 }
 
 #[test]
 fn gzip_reader_keeps_its_staged_input_bounded_on_a_stream_that_spans_many_reads() {
     rt::testing::check(|| {
-        let _layer_59 = rt::sys::SystemFs::provide();
-        let _layer_60 = rt::sys::SystemEnv::provide();
+        let _layer_66 = rt::sys::SystemFs::provide();
+        let _layer_67 = rt::sys::SystemEnv::provide();
 
         let dir = rt::TempDir::with_prefix("gzip-staged")?;
         let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -858,15 +985,15 @@ fn gzip_reader_keeps_its_staged_input_bounded_on_a_stream_that_spans_many_reads(
         assert!(encoded.len() as u64 > 3 * READ_CHUNK);
         rt::sys::fs::write(&path.clone(), &encoded)?;
         let fd = rt::os::open(&path, 0, 0)?;
-        let end_57__ = 'defer_57: {
+        let end_64__ = 'defer_64: {
             let mut reader = Reader::open(fd);
             let mut total: u64 = 0;
             let mut peak: u64 = 0;
-            while true {
+            loop {
                 let mut chunk: Vec<u8> = Vec::new();
                 match match reader.next(&mut chunk, 4_096) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_57 Err(e.into()),
+                    Err(e) => break 'defer_64 Err(e.into()),
                 } {
                     Some(n) => {
                         assert!(n > 0 && n <= 4_096);
@@ -884,7 +1011,7 @@ fn gzip_reader_keeps_its_staged_input_bounded_on_a_stream_that_spans_many_reads(
             Ok(())
         };
         rt::os::close_quiet(fd);
-        end_57__
+        end_64__
     });
 }
 
@@ -901,10 +1028,10 @@ fn gzip_refuses_a_member_that_back_references_the_previous_member_s_window() {
         stream.extend_from_slice(&body);
         let trailer: [u8; 8] = [0, 0, 0, 0, 3, 0, 0, 0];
         stream.extend_from_slice(&trailer);
-        let code: u64 = match 'try_61: {
+        let code: u64 = match 'try_68: {
             let _ = match decompress(&stream, DEFAULT_MAX_OUT) {
                 Ok(v) => v,
-                Err(e) => break 'try_61 Err(e),
+                Err(e) => break 'try_68 Err(e),
             };
             Ok(0)
         } {
@@ -1030,10 +1157,10 @@ fn gzip_sizes_its_output_from_the_trailer_without_trusting_a_crafted_isize() {
         bomb[(tail + 3) as usize] = 0xff;
         let h0: u64 = rt::perf::heap_bytes();
         assert!(
-            (match 'try_67: {
+            (match 'try_74: {
                 match decompress(&bomb, u64::MAX) {
                     Ok(v) => v,
-                    Err(e) => break 'try_67 Err(e),
+                    Err(e) => break 'try_74 Err(e),
                 };
                 Ok(false)
             } {
@@ -1046,10 +1173,10 @@ fn gzip_sizes_its_output_from_the_trailer_without_trusting_a_crafted_isize() {
         assert!((if h1 >= h0 { h1 - h0 } else { 0 }) < 1_048_576);
         // The same claim under a cap smaller than the member's real output is refused while decoding.
         assert!(
-            (match 'try_68: {
+            (match 'try_75: {
                 match decompress(&bomb, 8) {
                     Ok(v) => v,
-                    Err(e) => break 'try_68 Err(e),
+                    Err(e) => break 'try_75 Err(e),
                 };
                 Ok(false)
             } {
@@ -1133,10 +1260,10 @@ fn gzip_compress_round_trips_empty_text_binary_nul_multi_block_64_kib_concatenat
         let mut bad_crc: Vec<u8> = small_gz;
         let crc_idx: u64 = bad_crc.len() as u64 - 8;
         bad_crc[crc_idx as usize] = bad_crc[crc_idx as usize] ^ 0x01;
-        let crc_err: u64 = match 'try_75: {
+        let crc_err: u64 = match 'try_82: {
             let _ = match decompress(&bad_crc, DEFAULT_MAX_OUT) {
                 Ok(v) => v,
-                Err(e) => break 'try_75 Err(e),
+                Err(e) => break 'try_82 Err(e),
             };
             Ok(0)
         } {
@@ -1284,10 +1411,10 @@ fn gzip_refuses_an_unassigned_literal_code_instead_of_looping_forever() {
             stream.push(0);
         }
         assert!(
-            (match 'try_85: {
+            (match 'try_92: {
                 match decompress(&stream, DEFAULT_MAX_OUT) {
                     Ok(v) => v,
-                    Err(e) => break 'try_85 Err(e),
+                    Err(e) => break 'try_92 Err(e),
                 };
                 Ok(false)
             } {
@@ -1355,10 +1482,10 @@ fn gzip_refuses_an_unassigned_distance_code_instead_of_decoding_distance_one() {
             stream.push(0);
         }
         assert!(
-            (match 'try_88: {
+            (match 'try_95: {
                 match decompress(&stream, DEFAULT_MAX_OUT) {
                     Ok(v) => v,
-                    Err(e) => break 'try_88 Err(e),
+                    Err(e) => break 'try_95 Err(e),
                 };
                 Ok(false)
             } {
@@ -1382,10 +1509,10 @@ fn gzip_bounds_a_member_after_a_live_regrow_overshoots_max_out() {
         stream.extend_from_slice(&big);
         stream.extend_from_slice(&EMPTY_GZ);
         assert!(
-            (match 'try_89: {
+            (match 'try_96: {
                 match decompress(&stream, 400_000) {
                     Ok(v) => v,
-                    Err(e) => break 'try_89 Err(e),
+                    Err(e) => break 'try_96 Err(e),
                 };
                 Ok(false)
             } {
@@ -1396,10 +1523,10 @@ fn gzip_bounds_a_member_after_a_live_regrow_overshoots_max_out() {
         );
         // A single high-ratio member whose own trailer already clamps the hint still refuses.
         assert!(
-            (match 'try_90: {
+            (match 'try_97: {
                 match decompress(&RLE_GZ, 600_000) {
                     Ok(v) => v,
-                    Err(e) => break 'try_90 Err(e),
+                    Err(e) => break 'try_97 Err(e),
                 };
                 Ok(false)
             } {
@@ -1421,10 +1548,10 @@ fn gzip_one_byte_remainder_gives_the_stream_s_badmagic_and_truncated_answers() {
         bad.extend_from_slice(&HELLO_GZ);
         bad.push(0x2a);
         assert!(
-            (match 'try_91: {
+            (match 'try_98: {
                 match decompress(&bad, DEFAULT_MAX_OUT) {
                     Ok(v) => v,
-                    Err(e) => break 'try_91 Err(e),
+                    Err(e) => break 'try_98 Err(e),
                 };
                 Ok(false)
             } {
@@ -1435,10 +1562,10 @@ fn gzip_one_byte_remainder_gives_the_stream_s_badmagic_and_truncated_answers() {
         );
         let lone: Vec<u8> = vec![0x2a];
         assert!(
-            (match 'try_92: {
+            (match 'try_99: {
                 match decompress(&lone, DEFAULT_MAX_OUT) {
                     Ok(v) => v,
-                    Err(e) => break 'try_92 Err(e),
+                    Err(e) => break 'try_99 Err(e),
                 };
                 Ok(false)
             } {
@@ -1449,10 +1576,10 @@ fn gzip_one_byte_remainder_gives_the_stream_s_badmagic_and_truncated_answers() {
         );
         let magic: Vec<u8> = vec![0x1f];
         assert!(
-            (match 'try_93: {
+            (match 'try_100: {
                 match decompress(&magic, DEFAULT_MAX_OUT) {
                     Ok(v) => v,
-                    Err(e) => break 'try_93 Err(e),
+                    Err(e) => break 'try_100 Err(e),
                 };
                 Ok(false)
             } {
@@ -1479,10 +1606,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
         assert_eq!(decompress_into(&EMPTY_GZ, 0, &mut out)?, 0);
         assert!(out.len() == 4 && &out == &prefix);
         assert!(
-            (match 'try_94: {
+            (match 'try_101: {
                 let _ = match decompress_into(&HELLO_GZ, 0, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_94 Err(e),
+                    Err(e) => break 'try_101 Err(e),
                 };
                 Ok(false)
             } {
@@ -1492,10 +1619,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
             })
         );
         assert!(
-            (match 'try_95: {
+            (match 'try_102: {
                 let _ = match decompress_into(&STORED_GZ, 0, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_95 Err(e),
+                    Err(e) => break 'try_102 Err(e),
                 };
                 Ok(false)
             } {
@@ -1507,10 +1634,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
         assert!(out.len() == 4 && &out == &prefix);
         // max_out bounds only newly appended bytes, including across concatenated members.
         assert!(
-            (match 'try_96: {
+            (match 'try_103: {
                 let _ = match decompress_into(&HELLO_GZ, 11, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_96 Err(e),
+                    Err(e) => break 'try_103 Err(e),
                 };
                 Ok(false)
             } {
@@ -1529,10 +1656,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
         // Single-member and multi-member failures restore the exact prefix.
         out.truncate(4);
         assert!(
-            (match 'try_97: {
+            (match 'try_104: {
                 let _ = match decompress_into(&BAD_MAGIC_GZ, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_97 Err(e),
+                    Err(e) => break 'try_104 Err(e),
                 };
                 Ok(false)
             } {
@@ -1542,10 +1669,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
             })
         );
         assert!(
-            (match 'try_98: {
+            (match 'try_105: {
                 let _ = match decompress_into(&RESERVED_GZ, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_98 Err(e),
+                    Err(e) => break 'try_105 Err(e),
                 };
                 Ok(false)
             } {
@@ -1555,10 +1682,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
             })
         );
         assert!(
-            (match 'try_99: {
+            (match 'try_106: {
                 let _ = match decompress_into(&BAD_CRC_GZ, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_99 Err(e),
+                    Err(e) => break 'try_106 Err(e),
                 };
                 Ok(false)
             } {
@@ -1568,10 +1695,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
             })
         );
         assert!(
-            (match 'try_100: {
+            (match 'try_107: {
                 let _ = match decompress_into(&TRUNC_GZ, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_100 Err(e),
+                    Err(e) => break 'try_107 Err(e),
                 };
                 Ok(false)
             } {
@@ -1581,10 +1708,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
             })
         );
         assert!(
-            (match 'try_101: {
+            (match 'try_108: {
                 let _ = match decompress_into(&BAD_HCRC_GZ, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_101 Err(e),
+                    Err(e) => break 'try_108 Err(e),
                 };
                 Ok(false)
             } {
@@ -1597,10 +1724,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
         bad_second.extend_from_slice(&HELLO_GZ);
         bad_second.extend_from_slice(&BAD_CRC_GZ);
         assert!(
-            (match 'try_102: {
+            (match 'try_109: {
                 let _ = match decompress_into(&bad_second, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_102 Err(e),
+                    Err(e) => break 'try_109 Err(e),
                 };
                 Ok(false)
             } {
@@ -1613,10 +1740,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
         trunc_second.extend_from_slice(&HELLO_GZ);
         trunc_second.extend_from_slice(&TRUNC_GZ);
         assert!(
-            (match 'try_103: {
+            (match 'try_110: {
                 let _ = match decompress_into(&trunc_second, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_103 Err(e),
+                    Err(e) => break 'try_110 Err(e),
                 };
                 Ok(false)
             } {
@@ -1629,10 +1756,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
         over_second.extend_from_slice(&HELLO_GZ);
         over_second.extend_from_slice(&HELLO_GZ);
         assert!(
-            (match 'try_104: {
+            (match 'try_111: {
                 let _ = match decompress_into(&over_second, 23, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_104 Err(e),
+                    Err(e) => break 'try_111 Err(e),
                 };
                 Ok(false)
             } {
@@ -1647,10 +1774,10 @@ fn gzip_decompress_into_appends_bounds_and_preserves_prefix_on_error() {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         assert!(
-            (match 'try_105: {
+            (match 'try_112: {
                 let _ = match decompress_into(&back_ref, DEFAULT_MAX_OUT, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_105 Err(e),
+                    Err(e) => break 'try_112 Err(e),
                 };
                 Ok(false)
             } {
@@ -1823,7 +1950,7 @@ pub(crate) fn verify_stored_window_bound(
         assert!(pending(&dec) <= EMIT_HIGH);
         at += used;
     }
-    while true {
+    loop {
         let (used, made) = dec.push_bounded(&wire[..0], step_out, &mut out)?;
         assert_eq!(used, 0);
         if step_out > 0 {
@@ -1835,7 +1962,7 @@ pub(crate) fn verify_stored_window_bound(
             break;
         }
     }
-    while true {
+    loop {
         let fin: u64 = dec.finish_bounded(step_out, &mut out)?;
         if step_out > 0 {
             assert!(fin <= step_out);
@@ -2050,10 +2177,10 @@ fn gzip_stored_block_after_compressed_block_at_emit_high_minus_3_stops_at_emit_h
 }
 
 pub(crate) fn push_err_code(dec: &mut Decoder, chunk: &[u8], step: u64, out: &mut Vec<u8>) -> u64 {
-    match 'try_122: {
+    match 'try_129: {
         let _ = match dec.push_bounded(chunk, step, out) {
             Ok(v) => v,
-            Err(e) => break 'try_122 Err(e),
+            Err(e) => break 'try_129 Err(e),
         };
         Ok(0)
     } {
@@ -2063,10 +2190,10 @@ pub(crate) fn push_err_code(dec: &mut Decoder, chunk: &[u8], step: u64, out: &mu
 }
 
 pub(crate) fn finish_bounded_err_code(dec: &mut Decoder, step: u64, out: &mut Vec<u8>) -> u64 {
-    match 'try_123: {
+    match 'try_130: {
         let _ = match dec.finish_bounded(step, out) {
             Ok(v) => v,
-            Err(e) => break 'try_123 Err(e),
+            Err(e) => break 'try_130 Err(e),
         };
         Ok(0)
     } {
@@ -2089,11 +2216,11 @@ pub(crate) fn assert_drains_then_err(
     while at < wire.len() as u64 && got_err == 0 {
         let end: u64 = (at + chunk_in).min(wire.len() as u64);
         let before: u64 = out.len() as u64;
-        let code: u64 = match 'try_125: {
+        let code: u64 = match 'try_132: {
             let (used, made) =
                 match dec.push_bounded(&wire[at as usize..end as usize], step_out, &mut out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_125 Err(e),
+                    Err(e) => break 'try_132 Err(e),
                 };
             assert_eq!(used, end - at);
             assert!(made <= step_out);
@@ -2110,10 +2237,10 @@ pub(crate) fn assert_drains_then_err(
     }
     while got_err == 0 {
         let before: u64 = out.len() as u64;
-        let outcome: i64 = match 'try_127: {
+        let outcome: i64 = match 'try_134: {
             let (used, made) = match dec.push_bounded(&wire[..0], step_out, &mut out) {
                 Ok(v) => v,
-                Err(e) => break 'try_127 Err(e),
+                Err(e) => break 'try_134 Err(e),
             };
             assert_eq!(used, 0);
             assert!(made <= step_out);
@@ -2133,10 +2260,10 @@ pub(crate) fn assert_drains_then_err(
     }
     while got_err == 0 {
         let before: u64 = out.len() as u64;
-        let outcome: i64 = match 'try_129: {
+        let outcome: i64 = match 'try_136: {
             let fin: u64 = match dec.finish_bounded(step_out, &mut out) {
                 Ok(v) => v,
-                Err(e) => break 'try_129 Err(e),
+                Err(e) => break 'try_136 Err(e),
             };
             assert!(fin <= step_out);
             assert_eq!(out.len() as u64, before + fin);
@@ -2179,21 +2306,21 @@ fn gzip_streaming_drains_all_pending_bytes_before_surfacing_corrupt_crc_or_isize
         let hello: Vec<u8> = "hello world\n".as_bytes().to_vec();
         let mut bad_isize: Vec<u8> = Vec::new();
         bad_isize.extend_from_slice(&HELLO_GZ);
-        let at_130__ = bad_isize.len() - 4;
-        bad_isize[at_130__] = bad_isize[bad_isize.len() - 4] ^ 0x01;
+        let at_137__ = bad_isize.len() - 4;
+        bad_isize[at_137__] = bad_isize[bad_isize.len() - 4] ^ 0x01;
         let crc_code: u64 = gzip_err_code(Error::ChecksumMismatch);
         assert_drains_then_err(&BAD_CRC_GZ, &hello, 5, 5, crc_code);
         assert_drains_then_err(&BAD_CRC_GZ, &hello, BAD_CRC_GZ.len() as u64, 5, crc_code);
         assert_drains_then_err(&bad_isize, &hello, 5, 5, crc_code);
         assert_drains_then_err(&bad_isize, &hello, bad_isize.len() as u64, 5, crc_code);
-        // Larger member (>= 512 bytes) so the trailer fails inside push_bounded itself.
+        // Member whose trailer fails inside push_bounded itself.
         let big: Vec<u8> = make_pattern(1_024, 13);
         let mut big_bad_crc: Vec<u8> = stored_blocks_gz(&big, 1_024);
-        let at_131__ = big_bad_crc.len() - 8;
-        big_bad_crc[at_131__] = big_bad_crc[big_bad_crc.len() - 8] ^ 0x80;
+        let at_138__ = big_bad_crc.len() - 8;
+        big_bad_crc[at_138__] = big_bad_crc[big_bad_crc.len() - 8] ^ 0x80;
         let mut big_bad_isize: Vec<u8> = stored_blocks_gz(&big, 1_024);
-        let at_132__ = big_bad_isize.len() - 4;
-        big_bad_isize[at_132__] = big_bad_isize[big_bad_isize.len() - 4] ^ 0x04;
+        let at_139__ = big_bad_isize.len() - 4;
+        big_bad_isize[at_139__] = big_bad_isize[big_bad_isize.len() - 4] ^ 0x04;
         assert_drains_then_err(&big_bad_crc, &big, big_bad_crc.len() as u64, 5, crc_code);
         assert_drains_then_err(
             &big_bad_isize,
@@ -2210,10 +2337,10 @@ fn gzip_streaming_drains_all_pending_bytes_before_surfacing_corrupt_crc_or_isize
         let (u1, m1) = dec.push_bounded(&HELLO_GZ, 5, &mut out)?;
         assert!(u1 == HELLO_GZ.len() as u64 && m1 == 5);
         // Unbounded finish still delivers every remaining byte before returning ChecksumMismatch.
-        let fin_code: u64 = match 'try_133: {
+        let fin_code: u64 = match 'try_140: {
             let _ = match dec.finish(&mut out) {
                 Ok(v) => v,
-                Err(e) => break 'try_133 Err(e),
+                Err(e) => break 'try_140 Err(e),
             };
             Ok(0)
         } {
@@ -2225,8 +2352,8 @@ fn gzip_streaming_drains_all_pending_bytes_before_surfacing_corrupt_crc_or_isize
         assert!(&out == &big);
         // Reader also drains every valid byte before surfacing ChecksumMismatch.
         {
-            let _layer_137 = rt::sys::SystemFs::provide();
-            let _layer_138 = rt::sys::SystemEnv::provide();
+            let _layer_144 = rt::sys::SystemFs::provide();
+            let _layer_145 = rt::sys::SystemEnv::provide();
 
             let dir = rt::TempDir::with_prefix("gzip-crc")?;
             let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -2236,14 +2363,14 @@ fn gzip_streaming_drains_all_pending_bytes_before_surfacing_corrupt_crc_or_isize
             bytes.extend_from_slice(&BAD_CRC_GZ);
             rt::sys::fs::write(&path.clone(), &bytes)?;
             let fd = rt::os::open(&path, 0, 0)?;
-            let end_134__ = {
+            let end_141__ = {
                 let mut reader = Reader::open(fd);
                 let mut got: Vec<u8> = Vec::new();
-                let rcode: u64 = match 'try_135: {
-                    while true {
+                let rcode: u64 = match 'try_142: {
+                    loop {
                         match match reader.next(&mut got, 5) {
                             Ok(v) => v,
-                            Err(e) => break 'try_135 Err(e),
+                            Err(e) => break 'try_142 Err(e),
                         } {
                             Some(n) => {
                                 assert!(n > 0 && n <= 5);
@@ -2262,7 +2389,7 @@ fn gzip_streaming_drains_all_pending_bytes_before_surfacing_corrupt_crc_or_isize
                 Ok(())
             };
             rt::os::close_quiet(fd);
-            end_134__
+            end_141__
         }
     });
 }
@@ -2288,8 +2415,8 @@ fn gzip_multi_member_late_errors_outputtoolarge_and_truncated_drain_pending_byte
         let mut bad_second_isize: Vec<u8> = Vec::new();
         bad_second_isize.extend_from_slice(&HELLO_GZ);
         bad_second_isize.extend_from_slice(&HELLO_GZ);
-        let at_139__ = bad_second_isize.len() - 4;
-        bad_second_isize[at_139__] = bad_second_isize[bad_second_isize.len() - 4] ^ 0x02;
+        let at_146__ = bad_second_isize.len() - 4;
+        bad_second_isize[at_146__] = bad_second_isize[bad_second_isize.len() - 4] ^ 0x02;
         assert_drains_then_err(&bad_second_isize, &both_want, 5, 5, crc_code);
         // OutputTooLarge: never emit past max_out, drain decoded bytes within max_out, then fail.
         let two_blocks_raw: Vec<u8> = make_pattern(2_000, 41);
@@ -2300,11 +2427,11 @@ fn gzip_multi_member_late_errors_outputtoolarge_and_truncated_drain_pending_byte
         let (cu, cm) = cap_dec.push_bounded(&two_blocks_gz, 100, &mut cap_out)?;
         assert!(cu == two_blocks_gz.len() as u64 && cm == 100);
         while cap_err == 0 {
-            let step_res: i64 = match 'try_141: {
+            let step_res: i64 = match 'try_148: {
                 let (_, made) =
                     match cap_dec.push_bounded(&(&two_blocks_gz)[..0], 100, &mut cap_out) {
                         Ok(v) => v,
-                        Err(e) => break 'try_141 Err(e),
+                        Err(e) => break 'try_148 Err(e),
                     };
                 Ok(made as i64)
             } {
@@ -2361,7 +2488,7 @@ fn gzip_multi_member_late_errors_outputtoolarge_and_truncated_drain_pending_byte
 }
 
 pub(crate) fn stream_decode_chunks(wire: &[u8], chunk: u64) -> Result<Vec<u8>, Error> {
-    match 'try_142: {
+    match 'try_149: {
         let mut dec = Decoder::new();
         let mut out: Vec<u8> = Vec::new();
         let mut pos: u64 = 0;
@@ -2373,13 +2500,13 @@ pub(crate) fn stream_decode_chunks(wire: &[u8], chunk: u64) -> Result<Vec<u8>, E
             };
             let _ = match dec.push_bounded(&wire[pos as usize..end as usize], 1_024, &mut out) {
                 Ok(v) => v,
-                Err(e) => break 'try_142 Err(e),
+                Err(e) => break 'try_149 Err(e),
             };
             pos = end;
         }
         let _ = match dec.finish(&mut out) {
             Ok(v) => v,
-            Err(e) => break 'try_142 Err(e),
+            Err(e) => break 'try_149 Err(e),
         };
         Ok(Ok(out))
     } {
@@ -2389,10 +2516,10 @@ pub(crate) fn stream_decode_chunks(wire: &[u8], chunk: u64) -> Result<Vec<u8>, E
 }
 
 pub(crate) fn assert_both_corrupt(wire: &[u8]) {
-    let one_shot: Result<Vec<u8>, Error> = match 'try_144: {
+    let one_shot: Result<Vec<u8>, Error> = match 'try_151: {
         Ok(Ok(match decompress(wire, DEFAULT_MAX_OUT) {
             Ok(v) => v,
-            Err(e) => break 'try_144 Err(e),
+            Err(e) => break 'try_151 Err(e),
         }))
     } {
         Ok(v) => v,
@@ -2494,10 +2621,10 @@ fn gzip_wave1_fast_inflate_direct_stored_multi_member_scratch_and_boundary_parit
         let dist_gz: Vec<u8> = compress(&dist_plain);
         assert!(&decompress(&dist_gz, dist_plain.len() as u64)? == &dist_plain);
         assert!(
-            (match 'try_149: {
+            (match 'try_156: {
                 match decompress(&dist_gz, dist_plain.len() as u64 - 1) {
                     Ok(v) => v,
-                    Err(e) => break 'try_149 Err(e),
+                    Err(e) => break 'try_156 Err(e),
                 };
                 Ok(false)
             } {
@@ -2591,10 +2718,10 @@ fn gzip_wave1_fast_inflate_direct_stored_multi_member_scratch_and_boundary_parit
             assert!(&decompress(&gz, n)? == &p);
             if n > 0 {
                 assert!(
-                    (match 'try_156: {
+                    (match 'try_163: {
                         match decompress(&gz, n - 1) {
                             Ok(v) => v,
-                            Err(e) => break 'try_156 Err(e),
+                            Err(e) => break 'try_163 Err(e),
                         };
                         Ok(false)
                     } {
@@ -2609,14 +2736,14 @@ fn gzip_wave1_fast_inflate_direct_stored_multi_member_scratch_and_boundary_parit
                 assert!(dec.finish(&mut out)? == n && &out == &p);
                 let mut dec_lo = Decoder::with_options(Options { max_out: n - 1 });
                 let mut out_lo: Vec<u8> = Vec::new();
-                let got_lo: u64 = match 'try_157: {
+                let got_lo: u64 = match 'try_164: {
                     let _ = match dec_lo.push_bounded(&gz, 0, &mut out_lo) {
                         Ok(v) => v,
-                        Err(e) => break 'try_157 Err(e),
+                        Err(e) => break 'try_164 Err(e),
                     };
                     let _ = match dec_lo.finish(&mut out_lo) {
                         Ok(v) => v,
-                        Err(e) => break 'try_157 Err(e),
+                        Err(e) => break 'try_164 Err(e),
                     };
                     Ok(0)
                 } {
@@ -2679,10 +2806,10 @@ fn gzip_wave1_fast_inflate_direct_stored_multi_member_scratch_and_boundary_parit
         assert!(&(&pref_out)[3..pref_out.len()] == &mm_want);
         pref_out.truncate(3);
         assert!(
-            (match 'try_163: {
+            (match 'try_170: {
                 match decompress_into(&mm_wire, mm_want.len() as u64 - 1, &mut pref_out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_163 Err(e),
+                    Err(e) => break 'try_170 Err(e),
                 };
                 Ok(false)
             } {
@@ -2744,10 +2871,10 @@ fn gzip_wave1_fast_inflate_direct_stored_multi_member_scratch_and_boundary_parit
         bad_hdr.push(small_hdr[27] ^ 0x01);
         bad_hdr.extend_from_slice(&(&small_hdr)[28..small_hdr.len()]);
         assert!(
-            (match 'try_168: {
+            (match 'try_175: {
                 match decompress(&bad_hdr, 37) {
                     Ok(v) => v,
-                    Err(e) => break 'try_168 Err(e),
+                    Err(e) => break 'try_175 Err(e),
                 };
                 Ok(false)
             } {
@@ -2767,10 +2894,10 @@ fn gzip_wave1_fast_inflate_direct_stored_multi_member_scratch_and_boundary_parit
         // Truncate header-rich member at every byte: one-shot and streaming (1B & full) must yield Truncated.
         for cut in 0u64..small_hdr.len() as u64 {
             let sl = &(&small_hdr)[..cut as usize];
-            let r_one: u64 = match 'try_171: {
+            let r_one: u64 = match 'try_178: {
                 let _ = match decompress(sl, 1_024) {
                     Ok(v) => v,
-                    Err(e) => break 'try_171 Err(e),
+                    Err(e) => break 'try_178 Err(e),
                 };
                 Ok(0)
             } {
@@ -2846,10 +2973,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         // Exact tight max_out - 1 refuses and preserves prefix.
         pref.truncate(2);
         assert!(
-            (match 'try_174: {
+            (match 'try_181: {
                 match decompress_into(&mm_wire, mm_want.len() as u64 - 1, &mut pref) {
                     Ok(v) => v,
-                    Err(e) => break 'try_174 Err(e),
+                    Err(e) => break 'try_181 Err(e),
                 };
                 Ok(false)
             } {
@@ -2861,10 +2988,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         assert!(pref.len() == 2 && pref[0] == 0xaa && pref[1] == 0xbb);
         // Tight max_out < 1_408 refuses and stays bounded.
         assert!(
-            (match 'try_175: {
+            (match 'try_182: {
                 match decompress_into(&mm_wire, 512, &mut pref) {
                     Ok(v) => v,
-                    Err(e) => break 'try_175 Err(e),
+                    Err(e) => break 'try_182 Err(e),
                 };
                 Ok(false)
             } {
@@ -2886,10 +3013,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         bad_tail.extend_from_slice(&mm_wire);
         bad_tail.push(0x42);
         assert!(
-            (match 'try_176: {
+            (match 'try_183: {
                 let _ = match decompress(&bad_tail, mm_want.len() as u64) {
                     Ok(v) => v,
-                    Err(e) => break 'try_176 Err(e),
+                    Err(e) => break 'try_183 Err(e),
                 };
                 Ok(false)
             } {
@@ -2902,10 +3029,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         trunc_tail.extend_from_slice(&mm_wire);
         trunc_tail.push(0x1f);
         assert!(
-            (match 'try_177: {
+            (match 'try_184: {
                 let _ = match decompress(&trunc_tail, mm_want.len() as u64) {
                     Ok(v) => v,
-                    Err(e) => break 'try_177 Err(e),
+                    Err(e) => break 'try_184 Err(e),
                 };
                 Ok(false)
             } {
@@ -2920,10 +3047,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         bad_crc.push(mm_wire[mm_wire.len() - 6] ^ 0x01);
         bad_crc.extend_from_slice(&(&mm_wire)[mm_wire.len() - 5..mm_wire.len()]);
         assert!(
-            (match 'try_178: {
+            (match 'try_185: {
                 let _ = match decompress(&bad_crc, mm_want.len() as u64) {
                     Ok(v) => v,
-                    Err(e) => break 'try_178 Err(e),
+                    Err(e) => break 'try_185 Err(e),
                 };
                 Ok(false)
             } {
@@ -2936,10 +3063,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         bad_isize.extend_from_slice(&(&mm_wire)[..mm_wire.len() - 1]);
         bad_isize.push(mm_wire[mm_wire.len() - 1] ^ 0x01);
         assert!(
-            (match 'try_179: {
+            (match 'try_186: {
                 let _ = match decompress(&bad_isize, mm_want.len() as u64) {
                     Ok(v) => v,
-                    Err(e) => break 'try_179 Err(e),
+                    Err(e) => break 'try_186 Err(e),
                 };
                 Ok(false)
             } {
@@ -2948,8 +3075,9 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
                 Err(e) => return Err(e.into()),
             })
         );
-        // 2. Stored-block streaming ring wrap + split 5-byte stored header bridge across all 1..=4 seams,
-        //    followed by a compressed block whose back-reference crosses the ring wrap point.
+        // 2. Stored-block streaming ring wrap + split stored block headers across all 1..=4 seams
+        //    (unbounded .StoredLen and max_step_out-staged 5-byte bridge), followed by a compressed
+        //    block whose back-reference crosses the ring wrap point.
         let big_stored: Vec<u8> = make_pattern(150_000, 53);
         let bs_gz: Vec<u8> = stored_blocks_gz(&big_stored, 20_000);
         // Fixed chunk sizes wrapping the 32 KiB ring (explicit header splits 1..=4 follow below).
@@ -2974,10 +3102,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         let st_gz: Vec<u8> = stored_blocks_gz(&st_raw, 65_535);
         assert!(&decompress(&st_gz, 2_000)? == &st_raw);
         assert!(
-            (match 'try_182: {
+            (match 'try_189: {
                 let _ = match decompress(&st_gz, 1_999) {
                     Ok(v) => v,
-                    Err(e) => break 'try_182 Err(e),
+                    Err(e) => break 'try_189 Err(e),
                 };
                 Ok(false)
             } {
@@ -2991,10 +3119,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         st_bad.push(st_gz[st_gz.len() - 7] ^ 0x80);
         st_bad.extend_from_slice(&(&st_gz)[st_gz.len() - 6..st_gz.len()]);
         assert!(
-            (match 'try_183: {
+            (match 'try_190: {
                 let _ = match decompress(&st_bad, 2_000) {
                     Ok(v) => v,
-                    Err(e) => break 'try_183 Err(e),
+                    Err(e) => break 'try_190 Err(e),
                 };
                 Ok(false)
             } {
@@ -3057,7 +3185,7 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         let _ = dec_m.finish(&mut out_m)?;
         assert!(&out_m == &mixed_want);
         assert!(&decompress(&mixed, mixed_want.len() as u64)? == &mixed_want);
-        // Corrupt stored NLEN straddling d.feed (flen = 2) must fail Corrupt.
+        // Corrupt stored NLEN split across two pushes must fail Corrupt.
         let bad_st: Vec<u8> = vec![
             0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0x03, 0x00, 0x01, 0x00, 0xfe, 0xff, 0x41, 0x01,
             0x04, 0x00, 0x00, 0x00, 1, 2, 3, 4,
@@ -3065,19 +3193,25 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         let mut dec_bs = Decoder::new();
         let mut out_bs: Vec<u8> = Vec::new();
         let (_, _) = dec_bs.push_bounded(&(&bad_st)[..18], 0, &mut out_bs)?;
-        let (_, _) = dec_bs.push_bounded(&(&bad_st)[18..bad_st.len()], 0, &mut out_bs)?;
-        assert!(
-            (match 'try_187: {
-                let _ = match dec_bs.finish(&mut out_bs) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_187 Err(e),
-                };
-                Ok(false)
-            } {
-                Ok(v) => v,
-                Err(Error::Corrupt) => true,
-                Err(e) => return Err(e.into()),
-            })
+        assert!(&out_bs == b"A");
+        assert_eq!(
+            push_err_code(&mut dec_bs, &(&bad_st)[18..bad_st.len()], 0, &mut out_bs),
+            gzip_err_code(Error::Corrupt)
+        );
+        // max_step_out-staged 5-byte stored-header bridge falls through on corrupt NLEN.
+        let mut dec_bs_bridge = Decoder::new();
+        let mut out_bs_bridge: Vec<u8> = Vec::new();
+        let (_, _) = dec_bs_bridge.push_bounded(&(&bad_st)[..18], 1, &mut out_bs_bridge)?;
+        assert_eq!(dec_bs_bridge.staged_input(), 2);
+        assert!(&out_bs_bridge == b"A");
+        assert_eq!(
+            push_err_code(
+                &mut dec_bs_bridge,
+                &(&bad_st)[18..bad_st.len()],
+                0,
+                &mut out_bs_bridge
+            ),
+            gzip_err_code(Error::Corrupt)
         );
         // Corrupt 49-byte FHCRC header inside multi-member stream fails ChecksumMismatch.
         let mut bh: Vec<u8> = vec![0x1f, 0x8b, 0x08, 0x1e, 0, 0, 0, 0, 0, 0x03, 8, 0];
@@ -3088,10 +3222,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         bh.push(((bhc >> 8u32) & 0xff) as u8);
         bh.extend_from_slice(&HELLO_GZ[10..HELLO_GZ.len()]);
         assert!(
-            (match 'try_188: {
+            (match 'try_194: {
                 let _ = match decompress(&bh, 64) {
                     Ok(v) => v,
-                    Err(e) => break 'try_188 Err(e),
+                    Err(e) => break 'try_194 Err(e),
                 };
                 Ok(false)
             } {
@@ -3100,19 +3234,33 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
                 Err(e) => return Err(e.into()),
             })
         );
-        // Explicit stored-header 5-byte bridge splits (header 1 sits at 20_015..20_020; flen = 1..=4).
+        // Stored-header splits across the block-1 header (20_015..20_020): unbounded .StoredLen and
+        // the max_step_out-staged 5-byte stored-header bridge.
         let splits: [u64; 4] = [20_016, 20_017, 20_018, 20_019];
         for si in 0u64..4 {
             let cut: u64 = splits[si as usize];
             let mut dec_sp = Decoder::new();
             let mut out_sp: Vec<u8> = Vec::new();
             let (u0, _) = dec_sp.push_bounded(&(&bs_gz)[..cut as usize], 0, &mut out_sp)?;
-            assert!(u0 == cut && dec_sp.staged_input() == cut - 20_015);
+            assert_eq!(u0, cut);
+            assert_eq!(dec_sp.staged_input(), 0);
             let (u1, _) =
                 dec_sp.push_bounded(&(&bs_gz)[cut as usize..bs_gz.len()], 0, &mut out_sp)?;
             assert_eq!(u1, bs_gz.len() as u64 - cut);
             let _ = dec_sp.finish(&mut out_sp)?;
             assert!(&out_sp == &big_stored);
+            let mut dec_br = Decoder::new();
+            let mut out_br: Vec<u8> = Vec::new();
+            let (u0_b, m0_b) =
+                dec_br.push_bounded(&(&bs_gz)[..cut as usize], 20_000, &mut out_br)?;
+            assert_eq!(u0_b, cut);
+            assert_eq!(m0_b, 20_000);
+            assert_eq!(dec_br.staged_input(), cut - 20_015);
+            let (u1_b, _) =
+                dec_br.push_bounded(&(&bs_gz)[cut as usize..bs_gz.len()], 0, &mut out_br)?;
+            assert_eq!(u1_b, bs_gz.len() as u64 - cut);
+            let _ = dec_br.finish(&mut out_br)?;
+            assert!(&out_br == &big_stored);
         }
         // 3. Empty-chunk push must keep draining pending output after staged input is exhausted.
         let ep_raw: Vec<u8> = make_pattern(1_000, 131);
@@ -3149,8 +3297,8 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         // Pending bytes drain completely on empty pushes before surfacing ChecksumMismatch (#2474).
         let mut ep_bad: Vec<u8> = Vec::new();
         ep_bad.extend_from_slice(&ep_gz);
-        let at_191__ = ep_bad.len() - 8;
-        ep_bad[at_191__] = ep_bad[ep_bad.len() - 8] ^ 0x01;
+        let at_197__ = ep_bad.len() - 8;
+        ep_bad[at_197__] = ep_bad[ep_bad.len() - 8] ^ 0x01;
         let mut ep_dec3 = Decoder::new();
         let mut ep_out3: Vec<u8> = Vec::new();
         let (ei30, em30) = ep_dec3.push_bounded(&ep_bad, 100, &mut ep_out3)?;
@@ -3160,10 +3308,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
             assert!(ei == 0 && em == 100);
         }
         assert!(
-            (match 'try_193: {
+            (match 'try_199: {
                 let _ = match ep_dec3.push_bounded(b"", 100, &mut ep_out3) {
                     Ok(v) => v,
-                    Err(e) => break 'try_193 Err(e),
+                    Err(e) => break 'try_199 Err(e),
                 };
                 Ok(false)
             } {
@@ -3187,10 +3335,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         assert!(fm_wire.len() > 4_160 && (fm_wire[10] & 7) == 3);
         assert!(&decompress(&fm_wire, fm_want.len() as u64)? == &fm_want);
         assert!(
-            (match 'try_196: {
+            (match 'try_202: {
                 let _ = match decompress(&fm_wire, 1_408) {
                     Ok(v) => v,
-                    Err(e) => break 'try_196 Err(e),
+                    Err(e) => break 'try_202 Err(e),
                 };
                 Ok(false)
             } {
@@ -3200,10 +3348,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
             })
         );
         assert!(
-            (match 'try_197: {
+            (match 'try_203: {
                 let _ = match decompress(&fm_wire, 1_409) {
                     Ok(v) => v,
-                    Err(e) => break 'try_197 Err(e),
+                    Err(e) => break 'try_203 Err(e),
                 };
                 Ok(false)
             } {
@@ -3234,10 +3382,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         assert!(prec_gz.len() > 4_110 && (prec_gz[10] & 7) == 3);
         let mut prec_out: Vec<u8> = vec![0x55];
         assert!(
-            (match 'try_200: {
+            (match 'try_206: {
                 let _ = match decompress_into(&prec_gz, 1_408, &mut prec_out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_200 Err(e),
+                    Err(e) => break 'try_206 Err(e),
                 };
                 Ok(false)
             } {
@@ -3248,10 +3396,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         );
         assert!(prec_out.len() == 1 && prec_out[0] == 0x55);
         assert!(
-            (match 'try_201: {
+            (match 'try_207: {
                 let _ = match decompress_into(&prec_gz, 2_000, &mut prec_out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_201 Err(e),
+                    Err(e) => break 'try_207 Err(e),
                 };
                 Ok(false)
             } {
@@ -3290,10 +3438,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
                 rv.push(0);
             }
             assert!(
-                (match 'try_204: {
+                (match 'try_210: {
                     let _ = match decompress(&rv, 64) {
                         Ok(v) => v,
-                        Err(e) => break 'try_204 Err(e),
+                        Err(e) => break 'try_210 Err(e),
                     };
                     Ok(false)
                 } {
@@ -3305,14 +3453,14 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
             let mut rdec = Decoder::new();
             let mut rout: Vec<u8> = Vec::new();
             assert!(
-                (match 'try_205: {
+                (match 'try_211: {
                     let _ = match rdec.push_bounded(&rv, 0, &mut rout) {
                         Ok(v) => v,
-                        Err(e) => break 'try_205 Err(e),
+                        Err(e) => break 'try_211 Err(e),
                     };
                     let _ = match rdec.finish(&mut rout) {
                         Ok(v) => v,
-                        Err(e) => break 'try_205 Err(e),
+                        Err(e) => break 'try_211 Err(e),
                     };
                     Ok(false)
                 } {
@@ -3325,10 +3473,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
                 rv.push(0);
             }
             assert!(
-                (match 'try_207: {
+                (match 'try_213: {
                     let _ = match decompress(&rv, 4_096) {
                         Ok(v) => v,
-                        Err(e) => break 'try_207 Err(e),
+                        Err(e) => break 'try_213 Err(e),
                     };
                     Ok(false)
                 } {
@@ -3353,10 +3501,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         bomb.push(0xff);
         bomb.push(0xff);
         assert!(
-            (match 'try_209: {
+            (match 'try_215: {
                 let _ = match decompress(&bomb, 25_600) {
                     Ok(v) => v,
-                    Err(e) => break 'try_209 Err(e),
+                    Err(e) => break 'try_215 Err(e),
                 };
                 Ok(false)
             } {
@@ -3367,10 +3515,10 @@ fn gzip_wave2_fixed_const_multi_member_fast_paths_and_stored_ring_parity() {
         );
         // Tight max_out on first member of zip-bomb stream.
         assert!(
-            (match 'try_210: {
+            (match 'try_216: {
                 let _ = match decompress(&bomb, 32) {
                     Ok(v) => v,
-                    Err(e) => break 'try_210 Err(e),
+                    Err(e) => break 'try_216 Err(e),
                 };
                 Ok(false)
             } {

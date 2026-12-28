@@ -196,15 +196,20 @@ fn a_closed_reader_is_not_an_error() {
     }
 }
 
-/// Runs with the given descriptors closed from the start.
-fn run_closed(bin: &Path, args: &[&str], fds: &'static [i32]) -> (Option<i32>, String, String) {
+/// Runs with the given descriptors open in the wrong direction only.
+fn run_unusable(bin: &Path, args: &[&str], fds: &'static [i32]) -> (Option<i32>, String, String) {
     let mut c = Command::new(bin);
     c.args(args);
-    // SAFETY: close is async-signal-safe and runs only in the new process.
+    // SAFETY: the calls are async-signal-safe and runs only in the new process.
     unsafe {
         c.pre_exec(move || {
             for fd in fds {
-                libc::close(*fd);
+                let how = if *fd == 0 {
+                    libc::O_WRONLY
+                } else {
+                    libc::O_RDONLY
+                };
+                libc::dup2(libc::open(c"/dev/null".as_ptr(), how), *fd);
             }
             Ok(())
         });
@@ -215,7 +220,7 @@ fn run_closed(bin: &Path, args: &[&str], fds: &'static [i32]) -> (Option<i32>, S
 }
 
 #[test]
-fn output_lost_to_a_closed_stdout_is_an_error() {
+fn output_lost_to_an_unwritable_stdout_is_an_error() {
     let bash = ["--completions", "bash"];
     let prints: [&[&str]; 7] = [
         &["--json"],
@@ -229,17 +234,21 @@ fn output_lost_to_a_closed_stdout_is_an_error() {
     let lost = "hpm: <stdout>: Bad file descriptor\n";
     for args in prints {
         for fds in [&[1][..], &[0, 1]] {
-            let got = run_closed(&hpm(), args, fds);
+            let got = run_unusable(&hpm(), args, fds);
             assert_eq!(
                 got,
                 (Some(1), String::new(), lost.into()),
                 "{args:?} {fds:?}"
             );
         }
-        assert_eq!(run_closed(&hpm(), args, &[0, 1, 2]).0, Some(1), "{args:?}");
+        assert_eq!(
+            run_unusable(&hpm(), args, &[0, 1, 2]).0,
+            Some(1),
+            "{args:?}"
+        );
         // Neither stdin nor stderr is needed.
         for fds in [&[0][..], &[2], &[0, 2]] {
-            let (code, out, err) = run_closed(&hpm(), args, fds);
+            let (code, out, err) = run_unusable(&hpm(), args, fds);
             assert_eq!((code, &err[..]), (Some(0), ""), "{args:?} {fds:?}");
             assert!(!out.is_empty());
         }
@@ -247,14 +256,18 @@ fn output_lost_to_a_closed_stdout_is_an_error() {
     let errors: [&[&str]; 2] = [&["--bogus"], &["--tui"]];
     for args in errors {
         for fds in [&[0][..], &[1], &[0, 1], &[0, 1, 2]] {
-            assert_eq!(run_closed(&hpm(), args, fds).0, Some(2), "{args:?} {fds:?}");
+            assert_eq!(
+                run_unusable(&hpm(), args, fds).0,
+                Some(2),
+                "{args:?} {fds:?}"
+            );
         }
     }
     let Some(blood) = blood() else { return };
     for args in prints.into_iter().chain(errors) {
         for fds in [&[0][..], &[1], &[2], &[0, 1], &[0, 2], &[1, 2], &[0, 1, 2]] {
-            let (code, out, err) = run_closed(&hpm(), args, fds);
-            let (bcode, bout, berr) = run_closed(&blood, args, fds);
+            let (code, out, err) = run_unusable(&hpm(), args, fds);
+            let (bcode, bout, berr) = run_unusable(&blood, args, fds);
             let err = err.replace("hpm", "bpm");
             assert_eq!((code, err), (bcode, berr), "{args:?} {fds:?}");
             assert_eq!(out.is_empty(), bout.is_empty());

@@ -331,64 +331,58 @@ return None;
 Some(read_phdr_at(bytes, at))
 }
 
-/// The name of section `index`, read through the section-header string table.
+/// The name of section `index`, or `None` when its string table or name is out of bounds,
+/// `SHT_NOBITS`, or not NUL-terminated.
 pub fn section_name(bytes: &[u8], file: &Elf64File, index: u64) -> Option<Str> {
 if index >= file.shdrs.len() as u64 {
 return None;
 }
-let sh: Shdr = file.shdrs[index as usize];
 let si: u64 = file.ehdr.e_shstrndx;
-if si == 0 || si >= file.shdrs.len() as u64 {
+if si == 0 {
 return None;
 }
-let strtab: Shdr = file.shdrs[si as usize];
-if sh.sh_name as u64 >= strtab.sh_size {
+let raw = section_bytes(bytes, file, si)?;
+let off: u64 = file.shdrs[index as usize].sh_name as u64;
+if off >= raw.len() as u64 {
 return None;
 }
-let at: u64 = checked_add(strtab.sh_offset, sh.sh_name as u64)?;
-cstr(bytes, at, strtab.sh_size - sh.sh_name as u64)
+let nul: u64 = rt::bytes::find_byte(raw, off, raw.len() as u64, 0);
+if nul >= raw.len() as u64 {
+return None;
+}
+Some(rt::text::from_utf8_lossy(&raw[off as usize..nul as usize]))
 }
 
-/// The first section named `name`.
+/// The first section named `name`, or `None` if absent, unreadable, or not NUL-terminated.
 pub fn find_section(bytes: &[u8], file: &Elf64File, name: &str) -> Option<u64> {
 let si: u64 = file.ehdr.e_shstrndx;
-if si == 0 || si >= file.shdrs.len() as u64 {
+if si == 0 {
 return None;
 }
-let strtab: Shdr = file.shdrs[si as usize];
-if strtab.sh_offset > bytes.len() as u64 {
-return None;
-}
+let raw = section_bytes(bytes, file, si)?;
 let nb = name.as_bytes();
 if rt::bytes::find_byte(nb, 0, nb.len() as u64, 0) < nb.len() as u64 {
 return None;
 }
 let has_fffd: bool = rt::bytes::find(nb, 0, nb.len() as u64, "\u{FFFD}".as_bytes()) < nb.len() as u64;
-let avail: u64 = bytes.len() as u64 - strtab.sh_offset;
-let st_end: u64 = strtab.sh_offset + (if strtab.sh_size < avail {
-strtab.sh_size
-} else {
-avail
-});
 let mut i: u64 = 0;
 while i < file.shdrs.len() as u64 {
 let off: u64 = file.shdrs[i as usize].sh_name as u64;
-if off < strtab.sh_size && off <= avail {
-let at: u64 = strtab.sh_offset + off;
-let rem: u64 = st_end - at;
+if off < raw.len() as u64 {
+let rem: u64 = raw.len() as u64 - off;
 let hit: bool = if !has_fffd {
-(nb.len() as u64) <= rem && (nb.len() as u64 == rem || bytes[(at + nb.len() as u64) as usize] == 0) && (nb.is_empty() || (bytes[at as usize] == nb[0] && rt::bytes::eq(&bytes[at as usize..(at + nb.len() as u64) as usize], nb)))
+(nb.len() as u64) < rem && raw[(off + nb.len() as u64) as usize] == 0 && (nb.is_empty() || (raw[off as usize] == nb[0] && rt::bytes::eq(&raw[off as usize..(off + nb.len() as u64) as usize], nb)))
 } else {
 // Valid UTF-8 keeps byte length and each 1..=3 byte invalid subpart becomes
 // 3-byte U+FFFD, so from_utf8_lossy(s).len >= s.len and any matching NUL-terminated
 // name must end within nb.len bytes.
 let scan_cap: u64 = if rem > nb.len() as u64 {
-at + nb.len() as u64 + 1
+off + nb.len() as u64 + 1
 } else {
-st_end
+raw.len() as u64
 };
-let end: u64 = rt::bytes::find_byte(bytes, at, scan_cap, 0);
-end - at <= nb.len() as u64 && rt::text::from_utf8_lossy(&bytes[at as usize..end as usize]) == *name
+let end: u64 = rt::bytes::find_byte(raw, off, scan_cap, 0);
+end < scan_cap && rt::text::from_utf8_lossy(&raw[off as usize..end as usize]) == *name
 };
 if hit {
 return Some(i);
@@ -424,13 +418,19 @@ i += 1;
 None
 }
 
-/// `PT_INTERP`'s interpreter path, or `None` for a statically linked image.
+/// `PT_INTERP`'s interpreter path, or `None` when absent, empty, out of bounds, or not
+/// NUL-terminated within `p_filesz`.
 pub fn interp(bytes: &[u8], file: &Elf64File) -> Option<Str> {
 let ph: Phdr = find_phdr(file, PT_INTERP)?;
 if ph.p_filesz == 0 {
 return None;
 }
-cstr(bytes, ph.p_offset, ph.p_filesz)
+let raw = span(bytes, ph.p_offset, ph.p_filesz)?;
+let nul: u64 = rt::bytes::find_byte(raw, 0, raw.len() as u64, 0);
+if nul >= raw.len() as u64 {
+return None;
+}
+Some(rt::text::from_utf8_lossy(&raw[..nul as usize]))
 }
 
 /// Translates a virtual address to a file offset through the `PT_LOAD` segment that holds it.
@@ -769,15 +769,16 @@ let pb: Vec<u64> = parse_version(b)?;
 Some(compare_version_parts(&pa, &pb))
 }
 
-/// Every version named by `.gnu.version_r`, and the highest numeric one.
+/// Every version named by `.gnu.version_r`, and the highest numeric one, or `None` when the
+/// table or its string table is unreadable, unterminated, or holds a non-UTF-8 `vna_name`.
 pub fn glibc_needs(bytes: &[u8], file: &Elf64File) -> Option<GlibcNeeds> {
 let section: Option<u64> = find_section_by_type(file, SHT_GNU_VERNEED);
 let si: u64 = section?;
 let sh: Shdr = file.shdrs[si as usize];
-if sh.sh_link == 0 || sh.sh_link as u64 >= file.shdrs.len() as u64 {
+if sh.sh_link == 0 {
 return None;
 }
-let strtab: Shdr = file.shdrs[sh.sh_link as u64 as usize];
+let strtab = section_bytes(bytes, file, sh.sh_link as u64)?;
 let table = span(bytes, sh.sh_offset, sh.sh_size)?;
 let mut versions: Vec<Str> = Vec::new();
 let mut at: u64 = 0;
@@ -800,14 +801,7 @@ return None;
 vernaux_total += 1;
 let vna_name: u64 = u32_le(table, aux + 8)? as u64;
 let vna_next: u64 = u32_le(table, aux + 12)? as u64;
-let name: Option<Str> = if vna_name < strtab.sh_size {
-match checked_add(strtab.sh_offset, vna_name) {
-Some(name_at) => cstr(bytes, name_at, (strtab.sh_size - vna_name).min(MAX_ELF_NAME_BYTES + 1)),
-None => None,
-}
-} else {
-None
-};
+let name: Option<Str> = elf64_cstr_checked(strtab, 0, strtab.len() as u64, vna_name);
 match &name {
 Some(full) => {
 if full.len() as u64 > MAX_ELF_NAME_BYTES || full.len() as u64 > MAX_ELF_STRING_BYTES - total_bytes {
@@ -872,19 +866,25 @@ None
 
 /// The `GNU_PROPERTY_X86_ISA_1_NEEDED` bits in the image's `NT_GNU_PROPERTY_TYPE_0` note. Every
 /// `PT_NOTE`/`PT_GNU_PROPERTY` segment and then every `SHT_NOTE` section is scanned, because an
-/// image may carry several notes (build id, ABI tag, gold version) before the property one.
+/// image may carry several notes (build id, ABI tag, gold version) or multiple property entries;
+/// all matching `GNU_PROPERTY_X86_ISA_1_NEEDED` bitmasks are OR-ed together.
 /// `present = false` means no property note exists at all, never that the first note was another
 /// kind; `None` means a note segment, section, header or property entry is out of bounds,
 /// truncated, overflowing or exceeds the note scan bound.
 pub fn x86_isa_needed(bytes: &[u8], file: &Elf64File) -> Option<X86IsaNote> {
 let mut note_budget: u64 = 1024;
 let mut prop_budget: u64 = 1024;
+let mut present: bool = false;
+let mut needed: u32 = 0;
 let mut i: u64 = 0;
 while i < file.phdrs.len() as u64 {
 let ph: Phdr = file.phdrs[i as usize];
 if ph.p_type == PT_NOTE || ph.p_type == PT_GNU_PROPERTY {
 match scan_property_notes_budgeted(span(bytes, ph.p_offset, ph.p_filesz)?, ph.p_align == 8, &mut note_budget, &mut prop_budget) {
-NoteScan::Found(note) => return Some(note),
+NoteScan::Found(note) => {
+present = true;
+needed = needed | note.needed;
+},
 NoteScan::Malformed => return None,
 NoteScan::Absent => {},
 }
@@ -896,14 +896,17 @@ while j < file.shdrs.len() as u64 {
 let sh: Shdr = file.shdrs[j as usize];
 if sh.sh_type == SHT_NOTE {
 match scan_property_notes_budgeted(span(bytes, sh.sh_offset, sh.sh_size)?, sh.sh_addralign == 8, &mut note_budget, &mut prop_budget) {
-NoteScan::Found(note) => return Some(note),
+NoteScan::Found(note) => {
+present = true;
+needed = needed | note.needed;
+},
 NoteScan::Malformed => return None,
 NoteScan::Absent => {},
 }
 }
 j += 1;
 }
-Some(X86IsaNote { present: false, needed: 0 })
+Some(X86IsaNote { present, needed })
 }
 
 /// Internal scan outcome keeping absent notes distinct from malformed ones.
@@ -930,6 +933,8 @@ scan_property_notes_budgeted(notes, use_align8, &mut note_budget, &mut prop_budg
 }
 
 pub(crate) fn scan_property_notes_budgeted(notes: &[u8], use_align8: bool, note_budget: &mut u64, prop_budget: &mut u64) -> NoteScan {
+let mut present: bool = false;
+let mut needed: u32 = 0;
 let mut at: u64 = 0;
 while at < notes.len() as u64 {
 if *note_budget == 0 {
@@ -966,7 +971,10 @@ return NoteScan::Malformed;
 let desc = &notes[desc_off as usize..(desc_off + descsz) as usize];
 if kind == NT_GNU_PROPERTY_TYPE_0 && name.len() == 4 && name[0] == b'G' && name[1] == b'N' && name[2] == b'U' && name[3] == 0 {
 match scan_properties_budgeted(desc, prop_budget) {
-NoteScan::Found(note) => return NoteScan::Found(note),
+NoteScan::Found(note) => {
+present = true;
+needed = needed | note.needed;
+},
 NoteScan::Malformed => return NoteScan::Malformed,
 NoteScan::Absent => {},
 }
@@ -977,7 +985,11 @@ align8(desc_off + descsz)
 align4(desc_off + descsz)
 };
 }
+if present {
+NoteScan::Found(X86IsaNote { present: true, needed })
+} else {
 NoteScan::Absent
+}
 }
 
 /// Scans one property array for `GNU_PROPERTY_X86_ISA_1_NEEDED`.
@@ -991,6 +1003,8 @@ NoteScan::Malformed => None,
 }
 
 pub(crate) fn scan_properties_budgeted(desc: &[u8], prop_budget: &mut u64) -> NoteScan {
+let mut present: bool = false;
+let mut needed: u32 = 0;
 let mut at: u64 = 0;
 while at < desc.len() as u64 {
 if *prop_budget == 0 {
@@ -1015,14 +1029,19 @@ if pr_type == GNU_PROPERTY_X86_ISA_1_NEEDED {
 if pr_datasz < 4 {
 return NoteScan::Malformed;
 }
-let Some(needed) = u32_le(desc, data_off) else {
+let Some(bits) = u32_le(desc, data_off) else {
 return NoteScan::Malformed;
 };
-return NoteScan::Found(X86IsaNote { present: true, needed });
+present = true;
+needed = needed | bits;
 }
 at = align8(data_off + pr_datasz);
 }
+if present {
+NoteScan::Found(X86IsaNote { present: true, needed })
+} else {
 NoteScan::Absent
+}
 }
 
 /// Whether the note declares x86-64-v3 (or v4, which includes v3).

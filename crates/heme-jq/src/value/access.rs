@@ -297,66 +297,64 @@ pub(crate) fn resolve_index(len: u64, index: i64) -> Option<u64> {
 }
 
 /// `input.key`: null when the key is missing, an error when the input is not an object, and
-/// nothing at all when the step was written `?`.
+/// `.None` when the step was written `?`.
+#[inline]
+pub(crate) fn field_one(input: &Value, name: &str, optional: bool) -> Result<Option<Value>, Fault> {
+    match input {
+        Value::Object(obj) => match json_obj_find_idx(obj, name) {
+            Some(i) => Ok(Some(clone_value(&obj.values[i as usize]))),
+            None => Ok(Some(Value::Null)),
+        },
+        Value::Null => Ok(Some(Value::Null)),
+        _ => {
+            if !optional {
+                fail_field(input, name)?;
+            }
+            Ok(None)
+        }
+    }
+}
+
 pub(crate) fn field_into(
     input: &Value,
     name: &str,
     optional: bool,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
+    if let Some(v) = field_one(input, name, optional)? {
+        out.push_grown(v);
+    };
+    Ok(())
+}
+
+/// `input[i]`: negative counts from the end, an index outside the array is null.
+#[inline]
+pub(crate) fn index_one(input: &Value, index: i64, optional: bool) -> Result<Option<Value>, Fault> {
     match input {
-        Value::Object(obj) => match json_obj_find_idx(obj, name) {
-            Some(i) => {
-                out.push_grown(clone_value(&obj.values[i as usize]));
-                Ok(())
-            }
-            None => {
-                out.push_grown(Value::Null);
-                Ok(())
-            }
+        Value::List(items) => match resolve_index(items.len() as u64, index) {
+            Some(at) => Ok(Some(clone_value(&items[at as usize]))),
+            None => Ok(Some(Value::Null)),
         },
-        Value::Null => {
-            out.push_grown(Value::Null);
-            Ok(())
-        }
+        Value::Null => Ok(Some(Value::Null)),
         _ => {
             if !optional {
-                fail_field(input, name)?;
-            };
-            Ok(())
+                fail_index_i64(input, index)?;
+            }
+            Ok(None)
         }
     }
 }
 
-/// `input[i]`: negative counts from the end, an index outside the array is null.
 pub(crate) fn index_into(
     input: &Value,
     index: i64,
     optional: bool,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    match input {
-        Value::List(items) => match resolve_index(items.len() as u64, index) {
-            Some(at) => {
-                out.push_grown(clone_value(&items[at as usize]));
-                Ok(())
-            }
-            None => {
-                out.push_grown(Value::Null);
-                Ok(())
-            }
-        },
-        Value::Null => {
-            out.push_grown(Value::Null);
-            Ok(())
-        }
-        _ => {
-            if !optional {
-                fail_index_i64(input, index)?;
-            };
-            Ok(())
-        }
-    }
+    if let Some(v) = index_one(input, index, optional)? {
+        out.push_grown(v);
+    };
+    Ok(())
 }
 
 /// Owned `input.key`: extracts the selected value in O(1) without cloning its subtree and drops
@@ -480,40 +478,53 @@ pub(crate) fn index_owned_into(
 
 /// Dynamic `input[key]`: string indexes object/null, number indexes array/null (`NaN` -> `null`),
 /// and container/boolean/null keys follow jq 1.8.2's `jv_get` slice/subarray/fault contract.
+pub(crate) fn dyn_index_one(
+    input: &Value,
+    key: &Value,
+    optional: bool,
+) -> Result<Option<Value>, Fault> {
+    match key {
+        Value::Str(value) => field_one(input, value, optional),
+        Value::Number(value) => {
+            if matches!(input, Value::List(_) | Value::Null)
+                && let Some(idx) = exact_int_key(&value.text)
+            {
+                return index_one(input, idx, optional);
+            }
+            if is_nan_text(&value.text) {
+                return Ok(match input {
+                    Value::List(_) | Value::Null => Some(Value::Null),
+                    _ => {
+                        if !optional {
+                            fail_index_nan(input)?;
+                        }
+                        None
+                    }
+                });
+            }
+            if matches!(input, Value::List(_) | Value::Null) {
+                index_one(input, index_int_of(&value.text), optional)
+            } else {
+                if !optional {
+                    fail_index_num_text(input, &value.text)?;
+                }
+                Ok(None)
+            }
+        }
+        other => read_child_borrowed(input, &dynamic_step(other), optional),
+    }
+}
+
 pub(crate) fn dyn_index_into(
     input: &Value,
     key: &Value,
     optional: bool,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    match key {
-        Value::Str(value) => field_into(input, value, optional, out),
-        Value::Number(value) => {
-            if is_nan_text(&value.text) {
-                match input {
-                    Value::List(..) | Value::Null => out.push_grown(Value::Null),
-                    _ => {
-                        if !optional {
-                            fail_index_nan(input)?;
-                        }
-                    }
-                }
-                return Ok(());
-            }
-            if matches!(input, Value::List(_) | Value::Null) {
-                index_into(input, index_int_of(&value.text), optional, out)?;
-            } else if !optional {
-                fail_index_num_text(input, &value.text)?;
-            };
-            Ok(())
-        }
-        other => {
-            if let Some(v) = read_child_borrowed(input, &dynamic_step(other), optional)? {
-                out.push_grown(v);
-            };
-            Ok(())
-        }
-    }
+    if let Some(v) = dyn_index_one(input, key, optional)? {
+        out.push_grown(v);
+    };
+    Ok(())
 }
 
 pub(crate) fn clamp_bound(bound: i64, n: i64) -> i64 {
@@ -570,7 +581,11 @@ pub(crate) fn resolve_slice_hi(bound: Option<SliceBound>, n: i64) -> i64 {
     }
 }
 
+#[inline]
 pub(crate) fn slice_bound_of_text(text: &str) -> SliceBound {
+    if let Some(n) = exact_int_key(text) {
+        return SliceBound::Int(n);
+    }
     if is_plain_int(text) {
         return SliceBound::Int(int_of(text));
     }
@@ -579,28 +594,26 @@ pub(crate) fn slice_bound_of_text(text: &str) -> SliceBound {
 
 /// `input[from:to]` on an array or a string, its bounds clamped to the length (with jq 1.8's
 /// `floor(start)` / `ceil(end)` rounding for floats), negative counting from the end.
-pub(crate) fn slice_into_raw(
+pub(crate) fn slice_one_raw(
     input: &Value,
     from: Option<SliceBound>,
     to: Option<SliceBound>,
     raw: &Option<Value>,
     optional: bool,
-    out: &mut Vec<Value>,
-) -> Result<(), Fault> {
+) -> Result<Option<Value>, Fault> {
     match input {
         Value::List(items) => {
             let n: i64 = items.len() as u64 as i64;
             let lo: i64 = resolve_slice_lo(from, n);
             let hi: i64 = resolve_slice_hi(to, n);
-            let mut sliced: Vec<Value> = Vec::new();
+            let mut sliced = Vec::new();
             if lo < hi {
                 buf_reserve(&mut sliced, (hi - lo) as u64);
                 for i in lo..hi {
                     sliced.push_grown(clone_value(&items[i as u64 as usize]));
                 }
             }
-            out.push_grown(Value::List(sliced));
-            Ok(())
+            Ok(Some(Value::List(sliced)))
         }
         Value::Str(value) => {
             let from_nonneg: Option<u64> = match from {
@@ -611,48 +624,61 @@ pub(crate) fn slice_into_raw(
             if let Some(lo_u) = from_nonneg {
                 match to {
                     None => {
-                        let a: u64 = char_byte_from(value, 0, lo_u);
-                        out.push_grown(Value::Str(Str::from(&value[a as usize..value.len()])));
-                        return Ok(());
+                        let a = char_byte_from(value, 0, lo_u);
+                        return Ok(Some(Value::Str(Str::from(&value[a as usize..value.len()]))));
                     }
                     Some(SliceBound::Int(t)) if t >= 0 => {
-                        let hi_u: u64 = t as u64;
+                        let hi_u = t as u64;
                         if lo_u >= hi_u {
-                            out.push_grown(Value::Str(Str::new()));
-                            return Ok(());
+                            return Ok(Some(Value::Str(Str::new())));
                         }
-                        let a: u64 = char_byte_from(value, 0, lo_u);
-                        let b: u64 = char_byte_from(value, a, hi_u - lo_u);
-                        out.push_grown(Value::Str(Str::from(&value[a as usize..b as usize])));
-                        return Ok(());
+                        let a = char_byte_from(value, 0, lo_u);
+                        let b = char_byte_from(value, a, hi_u - lo_u);
+                        return Ok(Some(Value::Str(Str::from(&value[a as usize..b as usize]))));
                     }
                     _ => {}
                 }
             }
-            let n: i64 = rt::text::char_count(value) as i64;
-            let lo: i64 = resolve_slice_lo(from, n);
-            let hi: i64 = resolve_slice_hi(to, n);
+            let n_u = rt::text::char_count(value);
+            let n = n_u as i64;
+            let lo = resolve_slice_lo(from, n);
+            let hi = resolve_slice_hi(to, n);
             if lo >= hi {
-                out.push_grown(Value::Str(Str::new()));
-                return Ok(());
+                return Ok(Some(Value::Str(Str::new())));
             }
-            let lo_u: u64 = lo as u64;
-            let a: u64 = char_byte_from(value, 0, lo_u);
-            let b: u64 = char_byte_from(value, a, hi as u64 - lo_u);
-            out.push_grown(Value::Str(Str::from(&value[a as usize..b as usize])));
-            Ok(())
+            let lo_u = lo as u64;
+            let hi_u = hi as u64;
+            if n_u == value.len() as u64 {
+                return Ok(Some(Value::Str(Str::from(
+                    &value[lo_u as usize..hi_u as usize],
+                ))));
+            }
+            let a = char_byte_from(value, 0, lo_u);
+            let b = char_byte_from(value, a, hi_u - lo_u);
+            Ok(Some(Value::Str(Str::from(&value[a as usize..b as usize]))))
         }
-        Value::Null => {
-            out.push_grown(Value::Null);
-            Ok(())
-        }
+        Value::Null => Ok(Some(Value::Null)),
         _ => {
             if !optional {
                 fail_slice_raw(input, from, to, raw)?;
-            };
-            Ok(())
+            }
+            Ok(None)
         }
     }
+}
+
+pub(crate) fn slice_into_raw(
+    input: &Value,
+    from: Option<SliceBound>,
+    to: Option<SliceBound>,
+    raw: &Option<Value>,
+    optional: bool,
+    out: &mut Vec<Value>,
+) -> Result<(), Fault> {
+    if let Some(v) = slice_one_raw(input, from, to, raw, optional)? {
+        out.push_grown(v);
+    };
+    Ok(())
 }
 
 pub(crate) fn slice_into(
@@ -665,16 +691,30 @@ pub(crate) fn slice_into(
     slice_into_raw(input, from, to, &None, optional, out)
 }
 
-/// Byte offset `delta` codepoints after byte offset `start_byte` (capped at `s.len`).
+/// Byte offset `delta` codepoints after byte offset `start_byte` (capped at `s.len()`).
 pub(crate) fn char_byte_from(s: &str, start_byte: u64, delta: u64) -> u64 {
+    let bytes = s.as_bytes();
+    if start_byte >= bytes.len() as u64 || delta == 0 {
+        return if start_byte > bytes.len() as u64 {
+            bytes.len() as u64
+        } else {
+            start_byte
+        };
+    }
+    let rem = bytes.len() as u64 - start_byte;
+    let span = if delta < rem { delta } else { rem };
+    let end = start_byte + span;
+    if rt::bytes::is_ascii(&bytes[start_byte as usize..end as usize]) {
+        return end;
+    }
     let mut i: u64 = start_byte;
     let mut c: u64 = 0;
-    while i < s.len() as u64 && c < delta {
-        i = i + rt::text::scalar_len(s.as_bytes()[i as usize]);
-        c = c + 1;
+    while i < bytes.len() as u64 && c < delta {
+        i += rt::text::scalar_len(bytes[i as usize]);
+        c += 1;
     }
-    if i > s.len() as u64 {
-        s.len() as u64
+    if i > bytes.len() as u64 {
+        bytes.len() as u64
     } else {
         i
     }

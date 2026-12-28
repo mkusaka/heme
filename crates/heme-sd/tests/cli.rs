@@ -264,16 +264,25 @@ fn a_full_device_is_reported() {
     assert!(out.stderr.starts_with(b"hsd: stdout: "));
 }
 
-/// Runs the program with some of its standard descriptors closed.
-fn with_closed(dir: &Path, args: &[&str], closed: &'static [i32]) -> (Option<i32>, String, String) {
+/// Runs the program with standard descriptors of the wrong direction: `/dev/null`, but only for writing or only for reading.
+fn with_unusable(
+    dir: &Path,
+    args: &[&str],
+    closed: &'static [i32],
+) -> (Option<i32>, String, String) {
     use std::os::unix::process::CommandExt;
     let mut c = Command::new(env!("CARGO_BIN_EXE_hsd"));
     c.args(args).current_dir(dir).stdin(Stdio::null());
-    // SAFETY: closing a descriptor is async-signal-safe.
+    // SAFETY: the calls are async-signal-safe.
     unsafe {
         c.pre_exec(|| {
             closed.iter().for_each(|fd| {
-                libc::close(*fd);
+                let how = if *fd == 0 {
+                    libc::O_WRONLY
+                } else {
+                    libc::O_RDONLY
+                };
+                libc::dup2(libc::open(c"/dev/null".as_ptr(), how), *fd);
             });
             Ok(())
         });
@@ -285,11 +294,11 @@ fn with_closed(dir: &Path, args: &[&str], closed: &'static [i32]) -> (Option<i32
 
 type Closed = (&'static [&'static str], &'static [i32], i32, String, String);
 
-fn check_closed(cases: Vec<Closed>) {
+fn check_unusable(cases: Vec<Closed>) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("t"), "a\n").unwrap();
     for (args, closed, code, out, err) in cases {
-        let got = with_closed(dir.path(), args, closed);
+        let got = with_unusable(dir.path(), args, closed);
         assert_eq!(got, (Some(code), out, err), "{args:?} without {closed:?}");
     }
     assert_eq!(fs::read(dir.path().join("t")).unwrap(), b"a\n");
@@ -297,13 +306,13 @@ fn check_closed(cases: Vec<Closed>) {
 
 /// Expected values come from `blood-sd`.
 #[test]
-fn closed_standard_streams_are_errors() {
+fn unusable_standard_streams_are_errors() {
     let none = String::new;
     let output = || "hsd: stdout: <stdout> Bad file descriptor\n".to_string();
     let input = || "hsd: <stdin>: Bad file descriptor\n".to_string();
     let json =
         |n| format!("{{\"files_scanned\":{n},\"files_changed\":{n},\"replacements\":{n}}}\n");
-    check_closed(vec![
+    check_unusable(vec![
         (&["-p", "a", "X", "t"], &[1], 2, none(), output()),
         (&["--json", "a", "a", "t"], &[1], 2, none(), output()),
         (&["--help"], &[1], 2, none(), output()),
@@ -330,7 +339,7 @@ fn closed_standard_streams_are_errors() {
 #[test]
 fn a_rewritten_stream_without_a_destination_is_an_error() {
     let out = Command::new("/bin/sh")
-        .args(["-c", "echo a | \"$0\" a X >&-"])
+        .args(["-c", "echo a | \"$0\" a X 1</dev/null"])
         .arg(env!("CARGO_BIN_EXE_hsd"))
         .output()
         .unwrap();

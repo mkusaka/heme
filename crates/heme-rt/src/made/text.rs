@@ -496,11 +496,22 @@ pub fn column_widths(rows: &Vec<Vec<Str>>) -> Vec<u64> {
 }
 
 // std/text.blood
+#[inline]
 pub fn contains(s: &str, needle: &str) -> bool {
-    matches!(
-        rt::text::find_sub_in(s, 0, s.len() as u64, needle),
-        Some(..)
-    )
+    let m: u64 = needle.len() as u64;
+    if m == 0 {
+        return true;
+    }
+    let n: u64 = s.len() as u64;
+    if m > n {
+        return false;
+    }
+    if m == n {
+        return s == needle;
+    }
+    let hay = s.as_bytes();
+    let nd = needle.as_bytes();
+    rt::find_in_slice(hay, nd) < n
 }
 
 // std/text.blood
@@ -922,13 +933,14 @@ pub fn find_sub_in(s: &str, from: u64, to: u64, needle: &str) -> Option<u64> {
     if m == 0 {
         return Some(from);
     }
-    if m > to - from {
+    let rem: u64 = to - from;
+    if m > rem {
         return None;
     }
     let hay = s.as_bytes();
     let nd = needle.as_bytes();
-    let hit: u64 = rt::bytes::find(hay, from, to, nd);
-    if hit < to { Some(hit) } else { None }
+    let hit: u64 = rt::find_in_slice(&hay[from as usize..to as usize], nd);
+    if hit < rem { Some(from + hit) } else { None }
 }
 
 // std/text/utf8.blood
@@ -1710,10 +1722,11 @@ pub fn lower_char(c: u32) -> u32 {
 ///
 /// The scans here are counted `for` loops, which the checker proves end, so a refined type's
 /// law, a guard or a `const` may call them: `type Abs = str where self.starts_with("/")`.
-#[inline]
+#[inline(always)]
 pub fn matches_at(s: &str, at: u64, needle: &str) -> bool {
     let m: u64 = needle.len() as u64;
-    if at > s.len() as u64 || m > (s.len() as u64).wrapping_sub(at) {
+    let n: u64 = s.len() as u64;
+    if at > n || m > n.wrapping_sub(at) {
         return false;
     }
     if m == 0 {
@@ -1722,29 +1735,25 @@ pub fn matches_at(s: &str, at: u64, needle: &str) -> bool {
     let sb = s.as_bytes();
     let sub = &sb[at as usize..at.wrapping_add(m) as usize];
     let nb = needle.as_bytes();
-    if m >= 32 {
-        rt::matches_long(sub, nb, m)
-    } else if m >= 16 {
-        let tail: u64 = m.wrapping_sub(16);
-        U8x16::load(sub, 0).eq(U8x16::load(nb, 0)).all()
-            && U8x16::load(sub, tail as usize)
-                .eq(U8x16::load(nb, tail as usize))
-                .all()
-    } else if m >= 8 {
-        let tail: u64 = m.wrapping_sub(8);
-        ((load_u64_le(sub, 0) ^ load_u64_le(nb, 0))
-            | (load_u64_le(sub, tail) ^ load_u64_le(nb, tail)))
+    if m < 4 {
+        let mid: u64 = m >> 1u64;
+        let last: u64 = m.wrapping_sub(1);
+        ((sub[0] ^ nb[0])
+            | (sub[mid as usize] ^ nb[mid as usize])
+            | (sub[last as usize] ^ nb[last as usize]))
             == 0
-    } else if m >= 4 {
+    } else if m < 8 {
         let tail: u64 = m.wrapping_sub(4);
         ((load_u32_le(sub, 0) ^ load_u32_le(nb, 0))
             | (load_u32_le(sub, tail) ^ load_u32_le(nb, tail)))
             == 0
-    } else {
-        ((sub[0] ^ nb[0])
-            | (sub[(m >> 1u64) as usize] ^ nb[(m >> 1u64) as usize])
-            | (sub[m.wrapping_sub(1) as usize] ^ nb[m.wrapping_sub(1) as usize]))
+    } else if m <= 16 {
+        let tail: u64 = m.wrapping_sub(8);
+        ((load_u64_le(sub, 0) ^ load_u64_le(nb, 0))
+            | (load_u64_le(sub, tail) ^ load_u64_le(nb, tail)))
             == 0
+    } else {
+        rt::matches_wide(sub, nb)
     }
 }
 
@@ -2249,9 +2258,7 @@ pub fn push_pad_start(s: &mut Str, x: &str, width: u64, fill: u32) {
 /// columns, then a newline. The last cell is not padded, and a cell with no width is written as it
 /// is.
 pub fn push_row(s: &mut Str, cells: &Vec<Str>, widths: &Vec<u64>) {
-    let sp64 = &rt::ROW_SPACES_64;
-    let sp16 = &rt::ROW_SPACES_16;
-    let sp16b: [u8; 16] = rt::ROW_SPACES_16_BYTES;
+    let sp64 = &rt::PAD_SPACES_64;
     let n: u64 = cells.len() as u64;
     let wlen: u64 = widths.len() as u64;
     for i in 0..n {
@@ -2260,18 +2267,8 @@ pub fn push_row(s: &mut Str, cells: &Vec<Str>, widths: &Vec<u64>) {
         if i + 1 < n {
             let have: u64 = rt::text::char_count(cell);
             let want: u64 = if i < wlen { widths[i as usize] } else { 0 };
-            let mut pad: u64 = (if want > have { want - have } else { 0 }) + 2;
-            while pad >= 64 {
-                s.push_str(sp64);
-                pad = pad - 64;
-            }
-            while pad >= 16 {
-                s.push_str(sp16);
-                pad = pad - 16;
-            }
-            if pad > 0 {
-                s.push_str(rt::raw_str_view(&sp16b[..pad as usize]));
-            }
+            let pad: u64 = (if want > have { want - have } else { 0 }) + 2;
+            rt::push_view_chunks(s, sp64, pad);
         }
     }
     s.push_str("\n");
@@ -2935,6 +2932,7 @@ pub fn splitn(s: &str, sep: &str, n: u64) -> Vec<Str> {
 }
 
 // std/text.blood
+#[inline(always)]
 pub fn starts_with(s: &str, prefix: &str) -> bool {
     rt::text::matches_at(s, 0, prefix)
 }

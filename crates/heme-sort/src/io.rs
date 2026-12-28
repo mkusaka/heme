@@ -219,37 +219,38 @@ return Err(fault.clone());
 Ok(())
 }
 
-/// The `(dev, inode)` pair from `Fs.stat_follow_os` / `Fs.stat_fd` so path identity honors the
-/// active `std.sys.Fs` provider (`SystemFs`, `MemFs`, `SimFs`, or decorator layers).
-pub(crate) fn io_stat_meta_id(st: Stat) -> (u64, u64) {
-(st.dev, st.inode)
+/// Outcome of probing a path with `Fs.stat_follow_os` for alias detection. Only confirmed
+/// absence (`.NotFound` or `.NotDir`) yields `.Absent`; other errors yield `.Unknown` so
+/// output/input overlap checks fail closed instead of treating an unreadable path as missing.
+#[derive(Debug)]
+pub(crate) enum StatProbe {
+Present(Stat),
+Absent,
+Unknown,
 }
 
-/// `io_stat_meta_id` of the file `path` refers to (following symlinks via `Fs.stat_follow_os`),
-/// or `None` when nothing stands there.
-pub(crate) fn io_path_id_os(path: &OsPath) -> Option<(u64, u64)> {
-match 'try_3: {
-Ok(Some(io_stat_meta_id(match rt::sys::fs::stat_follow_os(path) { Ok(v) => v, Err(e) => break 'try_3 Err(e) })))
-} { Ok(v) => v, Err(IoError { .. }) => None, }
+/// Metadata of the file `path` refers to (following symlinks via `Fs.stat_follow_os`), honoring
+/// the active `std.sys.Fs` provider (`SystemFs`, `MemFs`, `SimFs`, or decorator layers).
+pub(crate) fn io_stat_follow_os(path: &OsPath) -> StatProbe {
+match rt::sys::fs::stat_follow_os(path) {
+Ok(st) => StatProbe::Present(st),
+Err(e) => if matches!(e.kind, IoKind::NotFound | IoKind::NotDir) {
+StatProbe::Absent
+} else {
+StatProbe::Unknown
+},
+}
 }
 
-/// `io_stat_meta_id` of descriptor number `fd_no` via `Fs.stat_fd`. This is the one
-/// place a descriptor number is not an owned `Fd`: the question is about standard input,
-/// which this run borrows and never closes.
-pub(crate) fn io_fd_id(fd_no: i32) -> Option<(u64, u64)> {
-let fd: Fd = rt::os::from_raw(fd_no);
-let id: Option<(u64, u64)> = match 'try_4: {
-Ok(Some(io_stat_meta_id(match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(e) => break 'try_4 Err(e) })))
-} { Ok(v) => v, Err(IoError { .. }) => None, };
-let _ = rt::os::into_raw(fd);
-id
+/// Whether two `Stat` records may name one file, using the full `std.sys.Stat.file_id()` (including
+/// `inode_hi` on ReFS). When either identity is unavailable (for example volumes lacking
+/// `FileIdInfo`), two existing regular files are conservatively treated as overlapping so `-m -o`
+/// stages through a temp file and `mmap` is skipped.
+pub(crate) fn io_stats_may_alias(a: Stat, b: Stat) -> bool {
+match (a.file_id(), b.file_id()) {
+(Some(id_a), Some(id_b)) => id_a == id_b,
+_ => matches!(a.kind, FileKind::File) && matches!(b.kind, FileKind::File),
 }
-
-/// Whether two `(st_dev, st_ino)` pairs name one file.
-pub(crate) fn io_same_id(a: (u64, u64), b: (u64, u64)) -> bool {
-let (dev_a, ino_a): (u64, u64) = a;
-let (dev_b, ino_b): (u64, u64) = b;
-ino_a != 0 && dev_a == dev_b && ino_a == ino_b
 }
 
 /// Whether resolving both paths under the working directory answers the same absolute path.
@@ -260,19 +261,49 @@ _ => false,
 }
 }
 
-/// Whether `path_a` and `path_b` name one file: by `dev`/`inode` (following symlinks via `Fs`)
-/// when both exist, else by parent-directory inode + exact raw leaf bytes, else by UTF-8 `Fs.resolve`.
+/// Whether `path_a` and `path_b` may name one file: by `Stat.file_id()` (following symlinks via
+/// `Fs`, conservative for regular files without a `FileId`) when both exist, else by
+/// parent-directory `FileId` + exact raw leaf bytes, else by UTF-8 `Fs.resolve`.
 pub(crate) fn io_is_same_file_os(path_a: &OsPath, path_b: &OsPath) -> bool {
-let ra = path_a.view_of();
-let rb = path_b.view_of();
-if ra.is_empty() || rb.is_empty() {
-return ra.len() == rb.len();
-}
-if rt::bytes::eq(ra, rb) {
+if rt::bytes::eq(path_a.view_of(), path_b.view_of()) {
 return true;
 }
-if let Some(id_a) = io_path_id_os(path_a) && let Some(id_b) = io_path_id_os(path_b) && io_same_id(id_a, id_b) {
+if path_a.len() == 0 || path_b.len() == 0 {
+return false;
+}
+same_file_with_stat_os(path_a, &io_stat_follow_os(path_a), path_b)
+}
+
+pub(crate) fn same_file_with_stat_os(path_a: &OsPath, st_a_probe: &StatProbe, path_b: &OsPath) -> bool {
+if rt::bytes::eq(path_a.view_of(), path_b.view_of()) {
 return true;
+}
+if path_a.len() == 0 || path_b.len() == 0 {
+return false;
+}
+match st_a_probe {
+StatProbe::Absent => {},
+StatProbe::Present(st_a) => match io_stat_follow_os(path_b) {
+StatProbe::Present(st_b) => {
+if let Some(id_a) = st_a.file_id() && let Some(id_b) = st_b.file_id() {
+return id_a == id_b;
+}
+if io_stats_may_alias(*st_a, st_b) {
+return true;
+}
+},
+StatProbe::Unknown => if matches!(st_a.kind, FileKind::File) {
+return true;
+},
+StatProbe::Absent => {},
+},
+StatProbe::Unknown => match io_stat_follow_os(path_b) {
+StatProbe::Present(st_b) => if matches!(st_b.kind, FileKind::File) {
+return true;
+},
+StatProbe::Unknown => return true,
+StatProbe::Absent => {},
+},
 }
 let flavor: PathFlavor = rt::path::host_flavor();
 if let Some(la) = path_a.file_name_in(flavor) && let Some(lb) = path_b.file_name_in(flavor) && rt::bytes::eq(la, lb) {
@@ -284,7 +315,7 @@ let dir_b: &[u8] = match path_b.parent_in(flavor) {
 Some(d) if !d.is_empty() => d,
 _ => &b"."[..],
 };
-if let Some(da) = io_path_id_os(&rt::OsPath::from_bytes(dir_a)) && let Some(db) = io_path_id_os(&rt::OsPath::from_bytes(dir_b)) && io_same_id(da, db) {
+if let StatProbe::Present(da) = io_stat_follow_os(&rt::OsPath::from_bytes(dir_a)) && let StatProbe::Present(db) = io_stat_follow_os(&rt::OsPath::from_bytes(dir_b)) && let Some(id_a) = da.file_id() && let Some(id_b) = db.file_id() && id_a == id_b {
 return true;
 }
 }
@@ -294,25 +325,35 @@ return io_same_resolved(&sa, &sb);
 false
 }
 
-/// Whether standard input shares the same file identity as `out_id`.
-pub(crate) fn io_stdin_matches(out_id: Option<(u64, u64)>) -> bool {
-(if let Some(stdin_id) = io_fd_id(0) && let Some(id) = out_id && io_same_id(stdin_id, id) { true } else { false })
+/// Whether standard input may refer to the same file as `out_st`.
+pub(crate) fn io_stdin_matches(out_st: &StatProbe) -> bool {
+if matches!(out_st, StatProbe::Absent) {
+return false;
+}
+let Some(stdin_st) = rt::sys::stdin_stat() else {
+return false;
+};
+match out_st {
+StatProbe::Present(st) => io_stats_may_alias(stdin_st, *st),
+StatProbe::Unknown => matches!(stdin_st.kind, FileKind::File),
+StatProbe::Absent => false,
+}
 }
 
-/// Whether writing `out_path` would overwrite one of `files`.
+/// Whether writing `out_path` may overwrite one of `files`.
 pub(crate) fn io_output_overlaps_inputs_os(out_path: &OsPath, files: &Vec<OsPath>) -> bool {
 if out_path.len() == 0 {
 return false;
 }
-let out_id: Option<(u64, u64)> = io_path_id_os(out_path);
+let out_st: StatProbe = io_stat_follow_os(out_path);
 if files.is_empty() {
-return io_stdin_matches(out_id);
+return io_stdin_matches(&out_st);
 }
 for name in files.iter() {
 let hit: bool = if name.is_dash() {
-io_stdin_matches(out_id)
+io_stdin_matches(&out_st)
 } else {
-io_is_same_file_os(out_path, name)
+same_file_with_stat_os(out_path, &out_st, name)
 };
 if hit {
 return true;

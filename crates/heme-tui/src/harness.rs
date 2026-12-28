@@ -13,7 +13,7 @@ impl<Msg> TestApp<Msg> {
 pub fn new(cols: u16, rows: u16) -> TestApp<Msg> {
 let theme = heme_ui_tokens::Theme::Dark;
 let caps = heme_terminal::caps_for_env("xterm-256color", "truecolor", &None, &Some(Str::lit("ghostty")), false);
-let rt = Runtime::<Msg>::new(cols, rows, theme, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let rt = Runtime::<Msg>::new(cols, rows, theme, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 TestApp::<Msg> { rt, now_ns: 0 }
 }
 }
@@ -23,7 +23,7 @@ impl<Msg> TestApp<Msg> {
 pub fn new_mono(cols: u16, rows: u16) -> TestApp<Msg> {
 let theme = heme_ui_tokens::Theme::Dark;
 let caps = heme_terminal::caps_for_env("dumb", "", &None, &None, true);
-let rt = Runtime::<Msg>::new(cols, rows, theme, caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let rt = Runtime::<Msg>::new(cols, rows, theme, &caps, &RunConfig { alt_screen: true, inline_rows: 0, mouse: true, kitty: true, probes: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 TestApp::<Msg> { rt, now_ns: 0 }
 }
 }

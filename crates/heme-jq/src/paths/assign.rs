@@ -205,24 +205,16 @@ pub(crate) fn write_owned_nested_key_owned(
         Some(ip) => take_slot(&mut inner_acc.values, ip),
         None => Value::Null,
     };
-    let replacement = match updated_one_owned_rv(ast, op, rhs, rv, current) {
+    let replacement = match updated_one_owned_rv(ast, op, rhs, rv, current, 2) {
         Ok(v) => v,
         Err(err) => {
             drop_value_iter(inner_acc.into_value());
             drop_value_iter(outer_acc.into_value());
-            return Err(err.clone());
+            return Err(err);
         }
     };
     match replacement {
-        Some(rep) => {
-            let checked = match graft_depth_guard(ast, rep, 2) {
-                Ok(v) => v,
-                Err(err) => {
-                    drop_value_iter(inner_acc.into_value());
-                    drop_value_iter(outer_acc.into_value());
-                    return Err(err);
-                }
-            };
+        Some(checked) => {
             match inner_pos {
                 Some(ip) => put_slot(&mut inner_acc.values, ip, checked),
                 None => inner_acc.push_unique_owned(key_str, checked),
@@ -274,27 +266,18 @@ pub(crate) fn write_owned_root_key_owned(
         Some(p) => take_slot(&mut acc.values, p),
         None => Value::Null,
     };
-    let replacement = match updated_one_owned_rv(ast, op, rhs, rv, current) {
+    let replacement = match updated_one_owned_rv(ast, op, rhs, rv, current, 1) {
         Ok(v) => v,
         Err(err) => {
             drop_value_iter(acc.into_value());
-            return Err(err.clone());
+            return Err(err);
         }
     };
     match replacement {
-        Some(rep) => {
-            let checked = match graft_depth_guard(ast, rep, 1) {
-                Ok(v) => v,
-                Err(err) => {
-                    drop_value_iter(acc.into_value());
-                    return Err(err);
-                }
-            };
-            match pos {
-                Some(p) => put_slot(&mut acc.values, p, checked),
-                None => acc.push_unique_owned(name, checked),
-            }
-        }
+        Some(checked) => match pos {
+            Some(p) => put_slot(&mut acc.values, p, checked),
+            None => acc.push_unique_owned(name, checked),
+        },
         None => {
             if let Some(p) = pos {
                 close_gap(&mut acc.values, p);
@@ -362,7 +345,12 @@ pub(crate) fn write_owned_slot(
                 break 'defer_10 Err(err.clone());
             }
         };
-        let replacement: Option<Value> = if iterate {
+        let eff_steps = if iterate {
+            steps.len() as u64
+        } else {
+            effective_path_depth(steps)
+        };
+        let checked: Option<Value> = if iterate {
             if let Err(err) = fail_iterate(&current) {
                 drop_value_iter(current);
                 drop_value_iter(rv);
@@ -375,26 +363,18 @@ pub(crate) fn write_owned_slot(
                 break 'defer_10 Err(err);
             }
             drop_value_iter(rv);
-            Some(made.pop().expect("pop of an empty buffer"))
+            Some(
+                match graft_depth_guard(ast, made.pop().expect("pop of an empty buffer"), eff_steps)
+                {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_10 Err(e),
+                },
+            )
         } else {
-            match updated_one_owned_rv(ast, op, rhs, rv, current) {
+            match updated_one_owned_rv(ast, op, rhs, rv, current, eff_steps) {
                 Ok(v) => v,
                 Err(e) => break 'defer_10 Err(e),
             }
-        };
-        let eff_steps = if iterate {
-            steps.len() as u64
-        } else if !steps.is_empty() && matches!(steps[steps.len() - 1], PathStep::Range { .. }) {
-            steps.len() as u64 - 1
-        } else {
-            steps.len() as u64
-        };
-        let checked: Option<Value> = match replacement {
-            Some(rep) => Some(match graft_depth_guard(ast, rep, eff_steps) {
-                Ok(v) => v,
-                Err(e) => break 'defer_10 Err(e),
-            }),
-            None => None,
         };
         let rebuilt = match restore_path(steps, &mut frames, checked) {
             Ok(v) => v,

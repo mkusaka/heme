@@ -68,12 +68,17 @@ fn an_early_closed_pipe_is_a_write_error_when_the_signal_is_ignored() {
     );
 }
 
-fn with_closed(args: &[&str], fd: i32) -> Output {
+fn with_unusable(args: &[&str], fd: i32) -> Output {
     let mut c = hjq(args);
-    // SAFETY: `close` is async-signal-safe, and nothing in the child uses the descriptor.
+    // SAFETY: the calls are async-signal-safe, and nothing in the child uses the descriptor.
     unsafe {
         c.pre_exec(move || {
-            libc::close(fd);
+            let how = if fd == 0 {
+                libc::O_WRONLY
+            } else {
+                libc::O_RDONLY
+            };
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), how), fd);
             Ok(())
         });
     }
@@ -81,17 +86,17 @@ fn with_closed(args: &[&str], fd: i32) -> Output {
 }
 
 #[test]
-fn closed_descriptors_are_reported() {
-    let out = with_closed(&["-n", "1"], 1);
+fn unusable_descriptors_are_reported() {
+    let out = with_unusable(&["-n", "1"], 1);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         text(&out.stderr),
         "jq: error: writing output failed: Bad file descriptor\n"
     );
-    assert_eq!(with_closed(&["--version"], 1).status.code(), Some(2));
-    assert_eq!(with_closed(&["--help"], 1).status.code(), Some(0));
+    assert_eq!(with_unusable(&["--version"], 1).status.code(), Some(2));
+    assert_eq!(with_unusable(&["--help"], 1).status.code(), Some(0));
 
-    let out = with_closed(&["."], 0);
+    let out = with_unusable(&["."], 0);
     assert_eq!(out.status.code(), Some(2));
     let want = "jq: error: Could not open file <stdin>: Bad file descriptor\n";
     assert_eq!(text(&out.stderr), want);

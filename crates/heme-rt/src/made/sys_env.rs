@@ -6,6 +6,68 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/sys/env.blood
+/// An empty, zero-allocation immutable [[std.sys.Env]] with no variables, no arguments, and an
+/// empty host name.
+pub struct Empty;
+impl Empty {
+    pub fn provide() -> rt::service::Provided {
+        ENV.provide_fixed(&(&Self as &dyn Env))
+    }
+}
+impl Env for Empty {
+    fn var(&self, _name: &str) -> Option<Str> {
+        None
+    }
+    fn var_bytes(&self, _name: &str) -> Option<Bytes> {
+        None
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        Vec::new()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::new())
+    }
+}
+
+// std/sys/env.blood
+/// An immutable [[std.sys.Env]] served from `map`, with no arguments and an empty host name.
+pub struct Fixed {
+    map: EnvMap,
+}
+impl Fixed {
+    pub fn provide(map: EnvMap) -> rt::service::Provided {
+        let layer = std::sync::Arc::new(Self { map });
+        ENV.provide(layer)
+    }
+}
+impl Env for Fixed {
+    fn var(&self, name: &str) -> Option<Str> {
+        self.map.get(name)
+    }
+    fn var_bytes(&self, name: &str) -> Option<Bytes> {
+        self.map.get_bytes(name)
+    }
+    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
+        self.map.entries_bytes()
+    }
+    fn arg(&self, _i: u64) -> Option<Str> {
+        None
+    }
+    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
+        None
+    }
+    fn hostname(&self) -> Result<Str, IoError> {
+        Ok(Str::new())
+    }
+}
+
+// std/sys/env.blood
 /// Layers `patch` over the enclosing [[std.sys.Env]] using [[std.sys.EnvCase.host]] without
 /// mutating process state. Single-key lookups scan `patch` in reverse in O(ops) before querying
 /// the outer layer; `arg`, `arg0_bytes`, `arg_bytes`, and `hostname` delegate directly to the
@@ -21,7 +83,7 @@ impl Overlay {
 }
 impl Env for Overlay {
     fn var(&self, name: &str) -> Option<Str> {
-        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name) {
+        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name.as_bytes()) {
             EnvPatchHit::Pass => rt::sys::env::var(name),
             EnvPatchHit::Unset => None,
             EnvPatchHit::Set(index) => match &self.patch.ops[index as usize] {
@@ -39,7 +101,7 @@ impl Env for Overlay {
         }
     }
     fn var_bytes(&self, name: &str) -> Option<Bytes> {
-        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name) {
+        match rt::env_patch_find_str(&self.patch, rt::EnvCase::host(), name.as_bytes()) {
             EnvPatchHit::Pass => rt::sys::env::var_bytes(name),
             EnvPatchHit::Unset => None,
             EnvPatchHit::Set(index) => match &self.patch.ops[index as usize] {
@@ -272,74 +334,6 @@ pub trait TestControl: Send + Sync {
     }
 }
 pub static TEST_CONTROL: rt::service::Service<dyn TestControl> = rt::service::Service::new();
-
-// std/sys/env.blood
-/// An immutable [[std.sys.Env]] served from `map`, with no arguments and an empty host name.
-#[cfg(test)]
-pub struct Fixed {
-    map: EnvMap,
-}
-#[cfg(test)]
-impl Fixed {
-    pub fn provide(map: EnvMap) -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self { map });
-        ENV.provide(layer)
-    }
-}
-#[cfg(test)]
-impl Env for Fixed {
-    fn var(&self, name: &str) -> Option<Str> {
-        self.map.get(name)
-    }
-    fn var_bytes(&self, name: &str) -> Option<Bytes> {
-        self.map.get_bytes(name)
-    }
-    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
-        self.map.entries_bytes()
-    }
-    fn arg(&self, _i: u64) -> Option<Str> {
-        None
-    }
-    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
-        None
-    }
-    fn hostname(&self) -> Result<Str, IoError> {
-        Ok(Str::new())
-    }
-}
-
-// std/sys/env.blood
-/// An empty, zero-allocation immutable [[std.sys.Env]] with no variables, no arguments, and an
-/// empty host name.
-#[cfg(test)]
-pub struct Empty;
-#[cfg(test)]
-impl Empty {
-    pub fn provide() -> rt::service::Provided {
-        ENV.provide_fixed(&(&Self as &dyn Env))
-    }
-}
-#[cfg(test)]
-impl Env for Empty {
-    fn var(&self, _name: &str) -> Option<Str> {
-        None
-    }
-    fn var_bytes(&self, _name: &str) -> Option<Bytes> {
-        None
-    }
-    fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
-        Vec::new()
-    }
-    fn arg(&self, _i: u64) -> Option<Str> {
-        None
-    }
-    fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
-        None
-    }
-    fn hostname(&self) -> Result<Str, IoError> {
-        Ok(Str::new())
-    }
-}
 
 // std/sys/host.blood
 /// The machine's environment read from one immutable snapshot, the way Go's `syscall.Getenv`

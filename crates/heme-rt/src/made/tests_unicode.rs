@@ -764,3 +764,68 @@ fn unicode_ascii_simd_fast_paths_match_across_const_eval_boundaries_crlf_control
         Ok(())
     });
 }
+
+// std/unicode_tests.blood
+#[test]
+#[cfg(test)]
+fn kirat_rai_vowel_signs_have_width_1_while_keeping_gcb_v_and_hangul_width_0() {
+    rt::testing::check(|| {
+        let word = "\u{16D43}\u{16D63}";
+        assert_eq!(rt::text::grapheme_count(word), 2);
+        assert_eq!(rt::text::str_width(word), 2);
+        assert_eq!(rt::text::str_width_range(word, 0, word.len() as u64), 2);
+        let cluster = rt::text::cluster_at(word, 4);
+        assert_eq!(cluster.width, 1);
+        assert_eq!(cluster.end, 8);
+        assert_eq!(rt::text::cluster_bounded(word, 4, 8).width, 1);
+        assert_eq!(rt::text::cluster_in(word, 4, 8).width, 1);
+        // All five edited scalars stay GCB=V (join Hangul L and V, break after Other) with width 1.
+        // All five edited scalars stay GCB=V (join Hangul L and V, break after Other) with width 1.
+        for &vowel in [
+            "\u{16D63}",
+            "\u{16D67}",
+            "\u{16D68}",
+            "\u{16D69}",
+            "\u{16D6A}",
+        ]
+        .iter()
+        {
+            assert_eq!(rt::text::str_width(vowel), 1);
+            assert_eq!(rt::text::grapheme_width(vowel), 1);
+            assert_eq!(
+                rt::text::grapheme_count(&rt::text(&[&"\u{1100}", &vowel])),
+                1
+            );
+            assert_eq!(
+                rt::text::grapheme_count(&rt::text(&[&"\u{1161}", &vowel])),
+                1
+            );
+            assert_eq!(
+                rt::text::grapheme_count(&rt::text(&[&"\u{16D43}", &vowel])),
+                2
+            );
+            assert_eq!(rt::text::str_width(&rt::text(&[&"\u{16D43}", &vowel])), 2);
+        }
+        // U+16D68 decomposes to U+16D67 + U+16D67; GCB=V keeps them in one 1-cell cluster (GB7).
+        // U+16D68 decomposes to U+16D67 + U+16D67; GCB=V keeps them in one 1-cell cluster (GB7).
+        let pair = "\u{16D67}\u{16D67}";
+        assert_eq!(rt::text::grapheme_count(pair), 1);
+        assert_eq!(rt::text::str_width(pair), 1);
+        assert_eq!(rt::text::grapheme_width(pair), 1);
+        assert_eq!(rt::text::next_grapheme(pair, 0), 8);
+        assert_eq!(rt::text::prev_grapheme(pair, 8), 0);
+        // Full 64-entry U+16D40..U+16D7F chunk, overlapping U+13440..U+1347F tail, and Hangul V.
+        // Full 64-entry U+16D40..U+16D7F chunk, overlapping U+13440..U+1347F tail, and Hangul V.
+        for cp in 0x16D40u32..0x16D80 {
+            assert_eq!(rt::text::char_width(rt::text::Char(cp)), 1);
+        }
+        assert_eq!(rt::text::char_width(rt::text::Char(0x1347F)), 1);
+        for cp in 0x1160u32..0x11A8 {
+            assert_eq!(rt::text::char_width(rt::text::Char(cp)), 0);
+        }
+        for cp in 0xD7B0u32..0xD7C7 {
+            assert_eq!(rt::text::char_width(rt::text::Char(cp)), 0);
+        }
+        Ok(())
+    });
+}

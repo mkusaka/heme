@@ -1415,26 +1415,6 @@ Ok(())
 });
 }
 
-pub struct UtcTestClock;
-impl UtcTestClock {
-pub fn provide() -> rt::service::Provided {
-rt::sys::CLOCK.provide_fixed(&(&Self as &dyn rt::sys::Clock))
-}
-}
-impl rt::sys::Clock for UtcTestClock {
-fn now(&self) -> u64 {
-0
-}
-fn wall(&self) -> Timestamp {
-Timestamp { ns: 0 }
-}
-fn zone_offset(&self, _t: Timestamp) -> Result<i64, IoError> {
-Ok(0)
-}
-fn sleep(&self, _d: Duration) {
-}
-}
-
 pub struct FixedOffsetTestClock;
 impl FixedOffsetTestClock {
 pub fn provide() -> rt::service::Provided {
@@ -1463,7 +1443,7 @@ let _layer_127 = rt::tasks::deterministic();
 let _layer_128 = rt::sys::SystemEnv::provide();
 let _layer_129 = rt::sys::SystemFs::provide();
 let _layer_130 = rt::sys::SystemProcess::provide();
-let _layer_131 = UtcTestClock::provide();
+let _layer_131 = rt::sys::clock::Fixed::provide();
 let _layer_132 = rt::sys::stdio::Capture::provide();
 
 let root: Str = fresh_dir_hard("b75-du")?;
@@ -1642,7 +1622,7 @@ end_125__
 fn b75_push_du_time_handles_i64_min_and_i64_max_without_overflow() {
 rt::testing::check(|| {
 {
-let _layer_133 = UtcTestClock::provide();
+let _layer_133 = rt::sys::clock::Fixed::provide();
 
 let mut lo: Bytes = Bytes::new();
 push_du_time(&mut lo, i64::MIN);

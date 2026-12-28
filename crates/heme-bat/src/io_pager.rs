@@ -490,16 +490,16 @@ let _ = rt::os::into_raw(fa);
 let Some(sta) = sa else {
 return false;
 };
-if sta.dev == 0 && sta.inode == 0 {
+let Some(id_a) = sta.file_id() else {
 return false;
-}
+};
 let fb: Fd = rt::os::from_raw(b);
 let sb: Option<Stat> = rt::sys::fs::stat_fd(fb).ok();
 let _ = rt::os::into_raw(fb);
 let Some(stb) = sb else {
 return false;
 };
-sta.dev == stb.dev && sta.inode == stb.inode && sta.inode_hi == stb.inode_hi
+matches!(stb.file_id(), Some(id_b) if id_a == id_b)
 }
 
 pub(crate) fn fd_matches_watch_pipes(raw_fd: i32, watch: &Option<PagerWatchGuard>) -> bool {

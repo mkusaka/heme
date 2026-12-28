@@ -1468,7 +1468,7 @@ let borrowed = fd;
 let mut s = match stream_from_fd(borrowed, &GZIP_BIG, &path, 0) { Ok(v) => v, Err(e) => break 'defer_123 Err(e.into()) };
 let mut out: Vec<u8> = Vec::new();
 let mut total: u64 = 0;
-while true {
+loop {
 out.clear();
 match match stream_next(&mut s, &mut out, 4_096) { Ok(v) => v, Err(e) => break 'defer_123 Err(e.into()) } {
 Some(n) => {
@@ -1507,7 +1507,7 @@ let borrowed = fd;
 let mut s = match stream_from_fd(borrowed, &ZSTD_BIG, &path, 0) { Ok(v) => v, Err(e) => break 'defer_128 Err(e.into()) };
 let mut out: Vec<u8> = Vec::new();
 let mut total: u64 = 0;
-while true {
+loop {
 out.clear();
 match match stream_next(&mut s, &mut out, 65_536) { Ok(v) => v, Err(e) => break 'defer_128 Err(e.into()) } {
 Some(n) => { total += n; },
@@ -1671,7 +1671,7 @@ let mut s = match stream_from_fd(fd, &GZIP_HELLO, &path, 0) { Ok(v) => v, Err(e)
 let want: Str = Str::lit("hello gzip\nfirst gz\nsecond gz\n");
 let mut got: Vec<u8> = Vec::new();
 let mut steps: u64 = 0;
-while true {
+loop {
 let mut chunk: Vec<u8> = Vec::new();
 match match stream_next(&mut s, &mut chunk, 8) { Ok(v) => v, Err(e) => break 'defer_145 Err(e.into()) } {
 Some(n) => {
@@ -1716,7 +1716,7 @@ let end_151__ = 'defer_151: {
 let mut s = match stream_from_fd(fd, &GZIP_HELLO, &path, 0) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) };
 let mut total: u64 = 0;
 let mut peak: u64 = 0;
-while true {
+loop {
 let mut chunk: Vec<u8> = Vec::new();
 match match stream_next(&mut s, &mut chunk, 4_096) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) } {
 Some(n) => {

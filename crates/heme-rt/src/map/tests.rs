@@ -6184,3 +6184,95 @@ fn coldstrhome_slow_covers_exhausted_growth_left_and_full_16_lane_home_groups_ac
         Ok(())
     });
 }
+
+#[test]
+fn map_tombstone_reindex_grows_near_max_load_and_keeps_cap_8_headroom() {
+    // swar_mix(i << 38) & 0x1E == 0: every key below homes in group 0 of tables up to 512 slots.
+    // n = 20 at cap 32 keeps headroom 24 - 20 == 4 == 32 / 8, so tombstone rebuilds stay at 32.
+    let mut m20: Map<u64, u64> = Map::with_capacity(20);
+    assert!(m20.capacity() == 32u64);
+    for i in 0..20u64 {
+        m20.insert(i << 38u64, i * 2u64 + 1u64);
+    }
+    assert!(m20.growth_left == 4u64);
+    for r in 0..10u64 {
+        assert!(m20.remove(&(r << 38u64)) == Some(r * 2u64 + 1u64));
+        m20.insert((1000u64 + r) << 38u64, 100000u64 + r);
+    }
+    assert!(m20.capacity() == 32u64);
+    assert!(m20.len() == 20u64);
+    assert!(m20.growth_left == 4u64);
+    for i in 10..20u64 {
+        assert!(m20.get(&(i << 38u64)).unwrap_or(0) == i * 2u64 + 1u64);
+    }
+    for r in 0..10u64 {
+        assert!(m20.get(&((1000u64 + r) << 38u64)).unwrap_or(0) == 100000u64 + r);
+        assert!(!m20.contains(&(r << 38u64)));
+    }
+    // n = 21 at cap 32: 24 - 21 == 3 < 32 / 8, so a tombstone rebuild grows to 128 slots.
+    let mut g21: Map<u64, u64> = Map::with_capacity(21);
+    for i in 0..21u64 {
+        g21.insert(i << 38u64, i * 2u64 + 1u64);
+    }
+    assert!(g21.capacity() == 32u64);
+    assert!(g21.growth_left == 3u64);
+    for r in 0..4u64 {
+        assert!(g21.remove(&(r << 38u64)) == Some(r * 2u64 + 1u64));
+        g21.insert((1000u64 + r) << 38u64, 100000u64 + r);
+    }
+    assert!(g21.capacity() == 128u64);
+    assert!(g21.len() == 21u64);
+    assert!(g21.growth_left == 75u64);
+    for i in 4..21u64 {
+        assert!(g21.get(&(i << 38u64)).unwrap_or(0) == i * 2u64 + 1u64);
+    }
+    for r in 0..4u64 {
+        assert!(g21.get(&((1000u64 + r) << 38u64)).unwrap_or(0) == 100000u64 + r);
+        assert!(!g21.contains(&(r << 38u64)));
+    }
+    // n = 23 at cap 32 (one growth slot): a tombstone rebuild grows to 128 slots.
+    let mut g23: Map<u64, u64> = Map::with_capacity(23);
+    for i in 0..23u64 {
+        g23.insert(i << 38u64, i * 2u64 + 1u64);
+    }
+    assert!(g23.capacity() == 32u64);
+    assert!(g23.growth_left == 1u64);
+    for r in 0..2u64 {
+        assert!(g23.remove(&(r << 38u64)) == Some(r * 2u64 + 1u64));
+        g23.insert((1000u64 + r) << 38u64, 100000u64 + r);
+    }
+    assert!(g23.capacity() == 128u64);
+    assert!(g23.len() == 23u64);
+    assert!(g23.growth_left == 73u64);
+    for i in 2..23u64 {
+        assert!(g23.get(&(i << 38u64)).unwrap_or(0) == i * 2u64 + 1u64);
+    }
+    for r in 0..2u64 {
+        assert!(g23.get(&((1000u64 + r) << 38u64)).unwrap_or(0) == 100000u64 + r);
+        assert!(!g23.contains(&(r << 38u64)));
+    }
+    // A 128-slot table rebuilt at n = 22 must stay 128 (not shrink to 32 with 2 slots headroom).
+    let mut sh: Map<u64, u64> = Map::with_capacity(95);
+    for i in 0..96u64 {
+        sh.insert(i << 38u64, i * 2u64 + 1u64);
+    }
+    assert!(sh.capacity() == 128u64);
+    assert!(sh.len() == 96u64);
+    assert!(sh.growth_left == 0u64);
+    for i in 0..75u64 {
+        assert!(sh.remove(&(i << 38u64)) == Some(i * 2u64 + 1u64));
+    }
+    assert!(sh.len() == 21u64);
+    assert!(sh.growth_left == 0x8000_0000_0000_0000u64);
+    sh.insert(1000u64 << 38u64, 100000u64);
+    assert!(sh.capacity() == 128u64);
+    assert!(sh.len() == 22u64);
+    assert!(sh.growth_left == 74u64);
+    for i in 75..96u64 {
+        assert!(sh.get(&(i << 38u64)).unwrap_or(0) == i * 2u64 + 1u64);
+    }
+    assert!(sh.get(&(1000u64 << 38u64)).unwrap_or(0) == 100000u64);
+    for i in 0..75u64 {
+        assert!(!sh.contains(&(i << 38u64)));
+    }
+}

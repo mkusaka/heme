@@ -1,4 +1,5 @@
 const std.os.macos
+layer std.sys.Clock.Fixed
 layer std.sys.Clock.Live
 layer std.sys.Stdio.BrokenPipe
 layer std.sys.Stdio.Capture

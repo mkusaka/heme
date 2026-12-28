@@ -1566,7 +1566,7 @@ pub dirty: bool,
 pub fn init_tui(p: &Plan, ws: heme_terminal::Winsize) -> TuiSession {
 let cfg: heme_tui::RunConfig = tui_config();
 let caps: heme_terminal::Caps = heme_terminal::caps_from_env();
-let mut rt: heme_tui::Runtime<u8> = heme_tui::Runtime::<u8>::new(ws.ws_col, ws.ws_row, heme_ui_tokens::Theme::Dark, caps, &cfg);
+let mut rt: heme_tui::Runtime<u8> = heme_tui::Runtime::<u8>::new(ws.ws_col, ws.ws_row, heme_ui_tokens::Theme::Dark, &caps, &cfg);
 rt.note_host_size(ws);
 let mono: bool = caps.color == heme_terminal::ColorDepth::Mono;
 let u: Ui = Ui { view: p.view.clone(), width: rt.cols as u64, height: rt.rows as u64, pal: if mono {

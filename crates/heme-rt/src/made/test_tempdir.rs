@@ -86,7 +86,7 @@ impl TempDir {
 
 // std/test/temp_dir.blood
 impl TempDir {
-    /// A fresh temporary directory named `.<prefix>.heme-tmp-<pid>-<n>` under `base`, which is
+    /// A fresh temporary directory named `.<prefix>.heme-tmp-<pid>-<n>` (lowercase base36 `<pid>` and `<n>`) under `base`, which is
     /// resolved first and must be an existing absolute directory. A taken name steps to the next of
     /// 64, then fails `Exists`; `close` removes the tree.
     pub fn new_in(base: &str, prefix: &str) -> Result<TempDir, IoError> {
@@ -109,7 +109,7 @@ impl TempDir {
 
 // std/test/temp_dir.blood
 impl TempDir {
-    /// A fresh temporary directory named `.<prefix>.heme-tmp-<pid>-<n>` under the resolved temp root.
+    /// A fresh temporary directory named `.<prefix>.heme-tmp-<pid>-<n>` (lowercase base36 `<pid>` and `<n>`) under the resolved temp root.
     /// `prefix` must be a single leaf name (no `/`, `\`, NUL, `.` or `..`), else fails `Invalid`;
     /// `close` removes the tree.
     pub fn with_prefix(prefix: &str) -> Result<TempDir, IoError> {
@@ -120,7 +120,7 @@ impl TempDir {
 // std/test/temp_dir.blood
 #[cfg(test)]
 impl TempDir {
-    /// A fresh temporary directory named `.tmp.heme-tmp-<pid>-<n>` under the resolved temp root,
+    /// A fresh temporary directory named `.tmp.heme-tmp-<pid>-<n>` (lowercase base36 `<pid>` and `<n>`) under the resolved temp root,
     /// canonicalized and checked to be an existing directory. `close` removes it.
     pub fn new() -> Result<TempDir, IoError> {
         rt::TempDir::with_prefix("tmp")

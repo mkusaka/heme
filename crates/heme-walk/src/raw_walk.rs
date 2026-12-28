@@ -588,7 +588,7 @@ pub(crate) fn errno_to_read_res(code: i32, optional: bool, quiet_dir: bool) -> R
 if quiet_dir && code == libc::EISDIR {
 return ReadFileRes::Skip;
 }
-if optional && (code == libc::ENOENT || code == libc::ENOTDIR || code == libc::EACCES) {
+if optional && ignore_io_skippable(rt::sys::io_of(code, "").kind) {
 ReadFileRes::Skip
 } else {
 ReadFileRes::Err

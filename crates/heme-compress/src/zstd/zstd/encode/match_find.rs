@@ -407,38 +407,6 @@ pub(crate) fn ensure_seq_buf(seq_buf: &mut Vec<SeqCode>, need: u64) {
 
 pub(crate) const SEQ_BUF_INIT_CAP: u64 = 4096;
 
-/// Routes `hash_log == 16` callers (spans up to 128 KiB) to the shared dual-table matcher.
-pub(crate) fn find_sequences_nodict_16(
-    input: &[u8],
-    heads: &mut Vec<u32>,
-    heads_phase: &mut HeadsPhase,
-    wide_buf: &mut Vec<u32>,
-    lits: &mut Vec<u8>,
-    seq_buf: &mut Vec<SeqCode>,
-    r0: &mut u64,
-    r1: &mut u64,
-    r2: &mut u64,
-    start: u64,
-    window: u64,
-    origin: u64,
-) -> (u64, u64) {
-    find_sequences_nodict_fast(
-        input,
-        heads,
-        16,
-        heads_phase,
-        wide_buf,
-        lits,
-        seq_buf,
-        r0,
-        r1,
-        r2,
-        start,
-        window,
-        origin,
-    )
-}
-
 /// Two-loop dual-table LZ77 for spans above 128 KiB (128K 8-byte wide + 64K 5-byte short in one
 /// 768 KiB buffer with 8-bit inline fingerprint tags, merged `at + 1` wide lookahead, and
 /// immediate repeat-offset-2/3 chaining). Writes 16-byte `SeqCode` records into a pre-sized slice.

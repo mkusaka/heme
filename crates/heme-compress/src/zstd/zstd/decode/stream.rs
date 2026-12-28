@@ -879,7 +879,7 @@ impl Decoder {
         };
         let mut at: u64 = 0;
         let mut produced: u64 = 0;
-        while true {
+        loop {
             if self.emit_from < self.emit_to {
                 produced = produced + decoder_emit_with(self, budget - produced, &mut sink)?;
                 if produced >= budget {

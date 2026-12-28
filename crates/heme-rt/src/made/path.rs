@@ -1199,6 +1199,38 @@ pub fn file_name_view_in(flavor: PathFlavor, p: &str) -> Option<&str> {
 }
 
 // std/path.blood
+/// Trims trailing separators from directory path `p` under `flavor` while preserving roots
+/// (`"C:\\Temp\\"` -> `"C:\\Temp"`, `"C:\\\\"` -> `"C:\\"`, `"///"` -> `"/"`, `""` -> `""`).
+pub fn trim_dir_in(flavor: PathFlavor, p: &str) -> Str {
+    let pb = p.as_bytes();
+    if pb.is_empty() {
+        return Str::new();
+    }
+    match flavor {
+        PathFlavor::Posix => {
+            let end: u64 =
+                rt::path::trim_seps_floor(pb, 0, pb.len() as u64, PathFlavor::Posix, false);
+            if end == 0 {
+                Str::lit("/")
+            } else if end == pb.len() as u64 {
+                rt::owned(&p)
+            } else {
+                rt::path::path_raw_str(&pb[..end as usize])
+            }
+        }
+        PathFlavor::Windows => {
+            let wp: WinPrefix = rt::path::parse_win_prefix_fast(pb);
+            let end: u64 = rt::path::win_trim_end(pb, wp);
+            if end == pb.len() as u64 {
+                rt::owned(&p)
+            } else {
+                rt::path::path_raw_str(&pb[..end as usize])
+            }
+        }
+    }
+}
+
+// std/path.blood
 /// Records that the candidate just returned by [[std.path.resolve_next]] is a symbolic link to
 /// `target`, rewinding that component and prepending `target`'s components to the walk. Fails
 /// `ELOOP` past [[std.path.MAX_SYMLINKS]] expansions.
@@ -1294,38 +1326,6 @@ pub fn temp_base_of_in(flavor: PathFlavor, from_env: &str) -> Str {
         Str::lit("/tmp")
     } else {
         rt::path::trim_dir_in(flavor, from_env)
-    }
-}
-
-// std/path.blood
-/// Trims trailing separators from directory path `p` under `flavor` while preserving roots
-/// (`"C:\\Temp\\"` -> `"C:\\Temp"`, `"C:\\\\"` -> `"C:\\"`, `"///"` -> `"/"`, `""` -> `""`).
-pub fn trim_dir_in(flavor: PathFlavor, p: &str) -> Str {
-    let pb = p.as_bytes();
-    if pb.is_empty() {
-        return Str::new();
-    }
-    match flavor {
-        PathFlavor::Posix => {
-            let end: u64 =
-                rt::path::trim_seps_floor(pb, 0, pb.len() as u64, PathFlavor::Posix, false);
-            if end == 0 {
-                Str::lit("/")
-            } else if end == pb.len() as u64 {
-                rt::owned(&p)
-            } else {
-                rt::path::path_raw_str(&pb[..end as usize])
-            }
-        }
-        PathFlavor::Windows => {
-            let wp: WinPrefix = rt::path::parse_win_prefix_fast(pb);
-            let end: u64 = rt::path::win_trim_end(pb, wp);
-            if end == pb.len() as u64 {
-                rt::owned(&p)
-            } else {
-                rt::path::path_raw_str(&pb[..end as usize])
-            }
-        }
     }
 }
 
@@ -2321,9 +2321,10 @@ pub fn split_paths_in(flavor: PathFlavor, raw: &str) -> Vec<Str> {
 // std/path.blood
 /// Whether `path` lies strictly inside directory `dir` at any depth under `flavor`.
 /// On Windows, compares volume prefixes via `win_prefixes_match` (refusing either spelling of
-/// the bare current-drive root), compares directory bytes ASCII
-/// case-insensitively, and folds `'/'` and `'\\'` outside `\\?\` verbatim paths. Compares only the
-/// text: it doesn't resolve `..` or symlinks, so it can't confine a path by itself.
+/// the bare current-drive root), allows a bare drive-relative base like `C:` without an
+/// intervening separator, compares directory bytes ASCII case-insensitively, and folds `'/'`
+/// and `'\\'` outside `\\?\` verbatim paths. Compares only the text: it doesn't resolve `..`
+/// or symlinks, so it can't confine a path by itself.
 pub fn is_under_in(flavor: PathFlavor, path: &str, dir: &str) -> bool {
     match flavor {
         PathFlavor::Posix => {
@@ -2392,7 +2393,13 @@ pub fn is_under_in(flavor: PathFlavor, path: &str, dir: &str) -> bool {
             {
                 return false;
             }
-            if rt::path::is_sep_mode(PathFlavor::Windows, verb, db[dlen.wrapping_sub(1) as usize]) {
+            if (matches!(dp.kind, WinPrefixKind::DriveRel) && dlen == 2)
+                || rt::path::is_sep_mode(
+                    PathFlavor::Windows,
+                    verb,
+                    db[dlen.wrapping_sub(1) as usize],
+                )
+            {
                 rt::path::has_non_sep_from(pb, dlen, PathFlavor::Windows, verb)
             } else {
                 rt::path::is_sep_mode(PathFlavor::Windows, verb, pb[dlen as usize])
@@ -2405,6 +2412,25 @@ pub fn is_under_in(flavor: PathFlavor, path: &str, dir: &str) -> bool {
             }
         }
     }
+}
+
+// std/path.blood
+/// Byte offset in `b` after trimming trailing separators down to the parsed prefix's root floor
+/// (never stripping bytes below `wp.root_end`, and treating `'/'` as literal in verbatim paths).
+#[inline]
+pub fn win_trim_end(b: &[u8], wp: WinPrefix) -> u64 {
+    let floor: u64 = if wp.root_end <= b.len() as u64 {
+        wp.root_end
+    } else {
+        b.len() as u64
+    };
+    rt::path::trim_seps_floor(
+        b,
+        floor,
+        b.len() as u64,
+        PathFlavor::Windows,
+        rt::path::win_kind_seps_literal(wp.kind),
+    )
 }
 
 // std/path.blood
@@ -2455,25 +2481,6 @@ pub fn win_prefix_is_complete(b: &[u8], wp: WinPrefix) -> bool {
             true
         }
     }
-}
-
-// std/path.blood
-/// Byte offset in `b` after trimming trailing separators down to the parsed prefix's root floor
-/// (never stripping bytes below `wp.root_end`, and treating `'/'` as literal in verbatim paths).
-#[inline]
-pub fn win_trim_end(b: &[u8], wp: WinPrefix) -> u64 {
-    let floor: u64 = if wp.root_end <= b.len() as u64 {
-        wp.root_end
-    } else {
-        b.len() as u64
-    };
-    rt::path::trim_seps_floor(
-        b,
-        floor,
-        b.len() as u64,
-        PathFlavor::Windows,
-        rt::path::win_kind_seps_literal(wp.kind),
-    )
 }
 
 // std/path.blood
@@ -3235,26 +3242,6 @@ pub(crate) fn has_non_sep_slow(b: &[u8], from: u64, sep: u8, two_win: bool) -> b
 }
 
 // std/path.blood
-/// Returns the byte end of the next directory component in `b[from..end]` (strictly `> from`),
-/// or `0u64` if `b[from..end]` contains only separators or is empty.
-pub fn win_next_dir_end(b: &[u8], from: u64, end: u64, verbatim: bool) -> u64 {
-    let lim: u64 = if end <= b.len() as u64 {
-        end
-    } else {
-        b.len() as u64
-    };
-    let mut i: u64 = if from <= lim { from } else { lim };
-    while i < lim && rt::path::is_sep_mode(PathFlavor::Windows, verbatim, b[i as usize]) {
-        i = i + 1;
-    }
-    let start: u64 = i;
-    while i < lim && !rt::path::is_sep_mode(PathFlavor::Windows, verbatim, b[i as usize]) {
-        i = i + 1;
-    }
-    if i > start { i } else { 0 }
-}
-
-// std/path.blood
 #[inline]
 pub(crate) fn folded_pop(f: &mut Folded) {
     let last: u64 = f.count.wrapping_sub(1);
@@ -3277,6 +3264,26 @@ pub(crate) fn folded_push(f: &mut Folded, lo: u64, hi: u64) {
     }
     f.count = f.count.wrapping_add(1);
     f.bytes = f.bytes.wrapping_add(hi.wrapping_sub(lo));
+}
+
+// std/path.blood
+/// Returns the byte end of the next directory component in `b[from..end]` (strictly `> from`),
+/// or `0u64` if `b[from..end]` contains only separators or is empty.
+pub fn win_next_dir_end(b: &[u8], from: u64, end: u64, verbatim: bool) -> u64 {
+    let lim: u64 = if end <= b.len() as u64 {
+        end
+    } else {
+        b.len() as u64
+    };
+    let mut i: u64 = if from <= lim { from } else { lim };
+    while i < lim && rt::path::is_sep_mode(PathFlavor::Windows, verbatim, b[i as usize]) {
+        i = i + 1;
+    }
+    let start: u64 = i;
+    while i < lim && !rt::path::is_sep_mode(PathFlavor::Windows, verbatim, b[i as usize]) {
+        i = i + 1;
+    }
+    if i > start { i } else { 0 }
 }
 
 // std/path.blood
@@ -3469,6 +3476,17 @@ pub(crate) fn os_normalize_win(b: &[u8]) -> OsPath {
         return rt::OsPath::from_bytes(b);
     }
     rt::path::os_normalize_win_dirty(b, wp)
+}
+
+// std/path/posix.blood
+/// Whether POSIX path `p` is already lexically normalized (`std.path.normalize(p) == p`):
+/// non-empty, with no repeated `'/'`, no `.` component except `"."`, no trailing `'/'` except
+/// `"/"`, and no `..` except leading relative `..`. Purely lexical and host-independent, like
+/// [[std.path.normalize]]; does not inspect NUL bytes or the filesystem.
+#[inline]
+#[cfg(test)]
+pub fn is_normalized(p: &str) -> bool {
+    rt::path::is_clean_mode(p.as_bytes(), true)
 }
 
 // std/path.blood

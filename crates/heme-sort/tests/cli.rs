@@ -328,7 +328,7 @@ fn large_checks_report_the_first_disorder() {
 }
 
 #[test]
-fn closed_standard_streams_are_errors() {
+fn unusable_standard_streams_are_errors() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("f"), "b\na\n").unwrap();
     let run = |script: &str| {
@@ -338,9 +338,9 @@ fn closed_standard_streams_are_errors() {
         (out.status.code(), String::from_utf8(out.stderr).unwrap())
     };
     let bad = "hsort: cannot write to standard output (Bad file descriptor)\n";
-    assert_eq!(run("\"$0\" f >&-"), (Some(2), bad.into()));
+    assert_eq!(run("\"$0\" f 1</dev/null"), (Some(2), bad.into()));
     let bad = "hsort: read failed on standard input\n";
-    assert_eq!(run("\"$0\" <&-"), (Some(2), bad.into()));
+    assert_eq!(run("\"$0\" 0>/dev/null"), (Some(2), bad.into()));
     assert_eq!(run("\"$0\" -o out f >&-"), (Some(0), String::new()));
 }
 

@@ -4127,3 +4127,171 @@ impl Command for TupleRunDefault {
         );
     }
 }
+
+// Defined in std/cli/derive_tests.blood:2363 as
+//     @derive(cli.Command, Copy)
+//     priv enum HiddenChild {
+//         /// List entries.
+//         List,
+//         /// Purge entries.
+//         @cli.Command(hidden: true)
+//         Purge,
+//     }
+impl Command for HiddenChild {
+    fn decode(v0: &Matches, v1: CmdId) -> Result<HiddenChild, Usage> {
+        let v2: CmdId = chosen(v0, v1);
+        let v3: Str = cmd_name(v0, v2);
+        if v3 == "list" {
+            Ok(HiddenChild::List)
+        } else {
+            Ok(HiddenChild::Purge)
+        }
+    }
+    fn header() -> Header {
+        Header {
+            name: Str::lit("hidden-child"),
+            about: Str::new(),
+            version: Str::new(),
+            after_help: Str::new(),
+        }
+    }
+    fn spec(v0: &mut Spec, v1: CmdId) {
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("list"), Str::lit("List entries."));
+        }
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("purge"), Str::lit("Purge entries."));
+            hide(v0, v2);
+        }
+    }
+}
+
+// Defined in std/cli/derive_tests.blood:2372 as
+//     @derive(cli.Command)
+//     priv enum HiddenVerb {
+//         /// Run normally.
+//         Run,
+//         /// Explicitly visible.
+//         @cli.Command(hidden: false)
+//         Shown,
+//         /// Hidden unit.
+//         @cli.Command(hidden: true)
+//         Secret,
+//         /// Hidden struct.
+//         @cli.Command(hidden: true)
+//         Inspect { verbose: bool },
+//         /// Hidden tuple.
+//         @cli.Command(hidden: true)
+//         Wrap(TupleOwner),
+//         /// Hidden aliased.
+//         @cli.Command(hidden: true, alias: "dbg")
+//         Debug,
+//         /// Nested group.
+//         Group(HiddenChild),
+//     }
+impl Command for HiddenVerb {
+    fn decode(v0: &Matches, v1: CmdId) -> Result<HiddenVerb, Usage> {
+        let v2: CmdId = chosen(v0, v1);
+        let v3: Str = cmd_name(v0, v2);
+        if v3 == "run" {
+            Ok(HiddenVerb::Run)
+        } else if v3 == "shown" {
+            Ok(HiddenVerb::Shown)
+        } else if v3 == "secret" {
+            Ok(HiddenVerb::Secret)
+        } else if v3 == "inspect" {
+            let v4: bool = <bool as Value>::read(texts(v0, v2, "verbose"))
+                .map_err(|v4| invalid(v0, v2, "verbose", &v4.text, &v4.expected, &v4.detail))?;
+            Ok(HiddenVerb::Inspect(v4))
+        } else if v3 == "wrap" {
+            let v4: TupleOwner = <TupleOwner as Command>::decode(v0, v2)?;
+            Ok(HiddenVerb::Wrap(v4))
+        } else if v3 == "debug" {
+            Ok(HiddenVerb::Debug)
+        } else {
+            let v4: HiddenChild = <HiddenChild as Command>::decode(v0, v2)?;
+            Ok(HiddenVerb::Group(v4))
+        }
+    }
+    fn header() -> Header {
+        Header {
+            name: Str::lit("hidden-verb"),
+            about: Str::new(),
+            version: Str::new(),
+            after_help: Str::new(),
+        }
+    }
+    fn spec(v0: &mut Spec, v1: CmdId) {
+        buf_reserve(&mut v0.args, 2);
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("run"), Str::lit("Run normally."));
+        }
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("shown"), Str::lit("Explicitly visible."));
+        }
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("secret"), Str::lit("Hidden unit."));
+            hide(v0, v2);
+        }
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("inspect"), Str::lit("Hidden struct."));
+            hide(v0, v2);
+            arg(
+                v0,
+                v2,
+                Str::lit("verbose"),
+                <bool as Value>::kind(),
+                Attrs {
+                    role: ArgRole::Flag {
+                        short: Str::new(),
+                        long: Str::lit("verbose"),
+                        aliases: Vec::new(),
+                        negatable: false,
+                        default: None,
+                    },
+                    help: Str::new(),
+                    opts: ArgOptions {
+                        default_missing: Str::new(),
+                        delimiter: Str::new(),
+                        negate: Vec::new(),
+                        expand: Vec::new(),
+                        allow_hyphen_values: false,
+                        allow_non_letter_hyphens: false,
+                        trailing_var_arg: false,
+                        prescan: false,
+                        early_exit: false,
+                        require: Vec::new(),
+                        conflicts: Vec::new(),
+                        env: Str::new(),
+                        raw_bytes: false,
+                        raw_pair_value: false,
+                    },
+                    section: Str::new(),
+                    hidden: false,
+                    short_help: true,
+                    complete: Str::new(),
+                    choices: <bool as Value>::choices(),
+                },
+            );
+        }
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("wrap"), Str::lit("Hidden tuple."));
+            hide(v0, v2);
+            <TupleOwner as Command>::spec(v0, v2);
+        }
+        {
+            let v2: CmdId = sub_aliased(
+                v0,
+                v1,
+                Str::lit("debug"),
+                vec![Str::lit("dbg")],
+                Str::lit("Hidden aliased."),
+            );
+            hide(v0, v2);
+        }
+        {
+            let v2: CmdId = sub(v0, v1, Str::lit("group"), Str::lit("Nested group."));
+            <HiddenChild as Command>::spec(v0, v2);
+        }
+    }
+}

@@ -4,54 +4,6 @@ pub use crate::made::types::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
-// std/json/value.blood
-impl Value {
-    /// Parses `v` as a finite IEEE-754 `f64` when `v` is `Value.Number`, else `.None`.
-    #[inline]
-    pub fn as_f64(&self) -> Option<f64> {
-        match self {
-            Value::Number(value) => rt::json::decode::<f64>(&value.text).ok(),
-            Value::Null
-            | Value::Bool(..)
-            | Value::Str(..)
-            | Value::List(..)
-            | Value::Object { .. } => None,
-        }
-    }
-}
-
-// std/json/value.blood
-impl Value {
-    /// Returns an owned copy of the string when `v` is `Value.Str`, else `.None`.
-    #[inline]
-    pub fn as_str(&self) -> Option<Str> {
-        match self {
-            Value::Str(value) => Some(rt::owned(&value)),
-            Value::Null
-            | Value::Bool(..)
-            | Value::Number(..)
-            | Value::List(..)
-            | Value::Object { .. } => None,
-        }
-    }
-}
-
-// std/json/value.blood
-impl Value {
-    /// Borrows the string without cloning when `v` is `Value.Str`, else `.None` (matching
-    /// [[std.json.Value.as_str]]).
-    pub fn as_str_view(&self) -> Option<&str> {
-        match self {
-            Value::Str(value) => Some(value),
-            Value::Null
-            | Value::Bool(..)
-            | Value::Number(..)
-            | Value::List(..)
-            | Value::Object { .. } => None,
-        }
-    }
-}
-
 // std/json/dom.blood
 impl Value {
     pub fn at(&self, i: u64) -> Result<Value, NotFound> {
@@ -97,23 +49,5 @@ impl Value {
             | Value::Str(..)
             | Value::List(..) => Err(NotFound {}),
         }
-    }
-}
-
-// std/json/value.blood
-impl Value {
-    /// True iff `v` is `Value.Object`.
-    #[inline]
-    pub fn is_object(&self) -> bool {
-        matches!(self, Value::Object { .. })
-    }
-}
-
-// std/json/value.blood
-impl Value {
-    /// True iff `v` is `Value.Str`.
-    #[inline]
-    pub fn is_str(&self) -> bool {
-        matches!(self, Value::Str(..))
     }
 }

@@ -87,6 +87,32 @@ pub(crate) fn fish_alias_entry(
     line
 }
 
+/// Builds the leading `complete -c ... -n ...` prefix with whichever of `short`/`long` `ai` owns
+/// positively on `path`, returning `.None` when both are shadowed.
+pub(crate) fn fish_primary_head(
+    s: &Spec,
+    path: &Vec<u64>,
+    ai: u64,
+    cp: &str,
+    cond: &str,
+    short: &Option<Str>,
+    long: &str,
+) -> Option<Str> {
+    let has_short = matches!(short, Some(v) if !v.is_empty() && arg_owns_positive(s, path, ai, &rt::text(&[&"-", &v])));
+    let has_long = !long.is_empty() && arg_owns_positive(s, path, ai, &rt::text(&[&"--", &long]));
+    if !has_short && !has_long {
+        return None;
+    }
+    let mut line = rt::text(&[&cp, &" -n '", &cond, &"'"]);
+    if has_short && let Some(v) = short {
+        line.push_str(&rt::text(&[&" -s '", &cmpl_fish(v), &"'"]));
+    }
+    if has_long {
+        line.push_str(&rt::text(&[&" -l '", &cmpl_fish(long), &"'"]));
+    }
+    Some(line)
+}
+
 /// The fish `complete` entries for command `cmd`: its flags, flag aliases, value hints, children,
 /// command aliases, and, for a positional, an entry that hands the word back to fish's file
 /// completion. The program, every flag name and every description go inside single quotes through
@@ -96,9 +122,11 @@ pub(crate) fn fish_entries(s: &Spec, cmd: u64) -> Str {
     let prog = &s.cmds[0].name;
     let cp: Str = rt::text(&[&"complete -c '", &cmpl_fish(prog), &"'"]);
     let cond: Str = fish_condition(s, cmd);
+    let path = cmd_path_ids(s, cmd);
     let chain: Vec<u64> = cmd_default_chain(s, cmd);
     for &scope in chain.iter() {
-        for a in s.args.iter() {
+        for idx in 0..s.args.len() as u64 {
+            let a = &s.args[idx as usize];
             if a.cmd == scope {
                 match &a.form {
                     ArgForm::Positional => {
@@ -122,24 +150,33 @@ pub(crate) fn fish_entries(s: &Spec, cmd: u64) -> Str {
                         aliases,
                         ..
                     } => {
-                        let desc: Str = cmpl_fish(&first_line(&a.help));
-                        let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
-                        if let Some(value) = short {
-                            line.push_str(&rt::text(&[&" -s '", &cmpl_fish(value), &"'"]));
+                        let desc = cmpl_fish(&first_line(&a.help));
+                        if let Some(line) =
+                            fish_primary_head(s, &path, idx, &cp, &cond, short, long)
+                        {
+                            out.push_str(&line);
+                            out.push_str(&rt::text(&[&" -f -d '", &desc, &"'\n"]));
                         }
-                        line.push_str(&rt::text(&[
-                            &" -l '",
-                            &cmpl_fish(long),
-                            &"' -f -d '",
-                            &desc,
-                            &"'\n",
-                        ]));
-                        out.push_str(&line);
                         for alias in aliases.iter() {
+                            if arg_owns_positive(s, &path, idx, &cmpl_alias_token(alias)) {
+                                out.push_str(&fish_alias_entry(
+                                    &cp,
+                                    &cond,
+                                    alias,
+                                    &desc,
+                                    false,
+                                    &ArgHint {
+                                        kind: CompleteKind::Auto,
+                                        words: Vec::new(),
+                                    },
+                                ));
+                            }
+                        }
+                        for neg in cmpl_negated_names(s, &path, idx).iter() {
                             out.push_str(&fish_alias_entry(
                                 &cp,
                                 &cond,
-                                alias,
+                                neg,
                                 &desc,
                                 false,
                                 &ArgHint {
@@ -155,29 +192,27 @@ pub(crate) fn fish_entries(s: &Spec, cmd: u64) -> Str {
                         aliases,
                         ..
                     } => {
-                        let desc: Str = cmpl_fish(&first_line(&a.help));
-                        let hint: ArgHint = cmpl_hint(a);
-                        let mut line: Str = rt::text(&[&cp, &" -n '", &cond, &"'"]);
-                        if let Some(value) = short {
-                            line.push_str(&rt::text(&[&" -s '", &cmpl_fish(value), &"'"]));
-                        }
-                        line.push_str(&rt::text(&[
-                            &" -l '",
-                            &cmpl_fish(long),
-                            &"' -r -d '",
-                            &desc,
-                            &"'",
-                        ]));
-                        out.push_str(&line);
-                        if !(matches!(hint.kind, CompleteKind::Auto)
-                            || matches!(hint.kind, CompleteKind::Files))
+                        let desc = cmpl_fish(&first_line(&a.help));
+                        let hint = cmpl_hint(a);
+                        if let Some(line) =
+                            fish_primary_head(s, &path, idx, &cp, &cond, short, long)
                         {
-                            out.push_str(" -f");
+                            out.push_str(&line);
+                            out.push_str(&rt::text(&[&" -r -d '", &desc, &"'"]));
+                            if !(matches!(hint.kind, CompleteKind::Auto)
+                                || matches!(hint.kind, CompleteKind::Files))
+                            {
+                                out.push_str(" -f");
+                            }
+                            out.push_str(&fish_action(&hint));
+                            out.push_str("\n");
                         }
-                        out.push_str(&fish_action(&hint));
-                        out.push_str("\n");
                         for alias in aliases.iter() {
-                            out.push_str(&fish_alias_entry(&cp, &cond, alias, &desc, true, &hint));
+                            if arg_owns_positive(s, &path, idx, &cmpl_alias_token(alias)) {
+                                out.push_str(&fish_alias_entry(
+                                    &cp, &cond, alias, &desc, true, &hint,
+                                ));
+                            }
                         }
                     }
                 }

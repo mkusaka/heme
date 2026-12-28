@@ -749,7 +749,7 @@ pub(crate) fn check_owned_depth_measured(v: Value, limit: u64) -> Result<(Value,
             }
         }
         if !stepped {
-            return Ok((cur, max_seen));
+            return Ok((cur, if max_seen > limit { limit } else { max_seen }));
         }
     }
 }
@@ -766,34 +766,54 @@ pub(crate) fn observe_value_depth(ast: &mut Ast, v: &Value) {
     }
 }
 
+/// Returns the depth contribution of a scalar (`0`) or empty container (`1`), or `.None` for a
+/// non-empty container that may hold deeper children.
 #[inline]
-pub(crate) fn observe_setpath_depth(ast: &mut Ast, base: &Value, path: &Value, leaf: &Value) {
-    if has_depth_at_least(base, FAST_WALK_DEPTH) || has_depth_at_least(leaf, FAST_WALK_DEPTH) {
-        ast.max_depth_ub = MAX_TREE_DEPTH;
-        return;
-    }
-    let plen: u64 = match path {
-        Value::List(items) => items.len() as u64,
-        _ => 0,
-    };
-    let l_ub: u64 = match leaf {
+pub(crate) fn leaf_or_empty_depth(v: &Value) -> Option<u64> {
+    match v {
         Value::List(items) => {
             if items.is_empty() {
-                1
+                Some(1)
             } else {
-                FAST_WALK_DEPTH
+                None
             }
         }
         Value::Object(JsonObj { keys, .. }) => {
             if keys.is_empty() {
-                1
+                Some(1)
             } else {
-                FAST_WALK_DEPTH
+                None
             }
         }
-        _ => 0,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Str(_) => Some(0),
+    }
+}
+
+/// Raises `ast.max_depth_ub` for a `setpath(path; leaf)` write whose base and leaf values are
+/// already bounded by `ast.max_depth_ub`.
+#[inline]
+pub(crate) fn observe_setpath_depth(ast: &mut Ast, path: &Value, leaf: &Value) {
+    if ast.max_depth_ub >= MAX_TREE_DEPTH {
+        return;
+    }
+    let plen: u64 = match path {
+        Value::List(items) => items.len() as u64,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Str(_) | Value::Object(_) => 0,
     };
-    let ub = plen + l_ub;
+    if plen == 0 {
+        return;
+    }
+    let leaf_ub = match leaf_or_empty_depth(leaf) {
+        Some(d) => d,
+        None => {
+            if has_depth_at_least(leaf, FAST_WALK_DEPTH) {
+                ast.max_depth_ub = MAX_TREE_DEPTH;
+                return;
+            }
+            FAST_WALK_DEPTH - 1
+        }
+    };
+    let ub = plen + leaf_ub;
     if ub > ast.max_depth_ub {
         ast.max_depth_ub = if ub > MAX_TREE_DEPTH {
             MAX_TREE_DEPTH
@@ -852,9 +872,23 @@ pub(crate) fn guard_container_depth(ast: &mut Ast, v: Value, delta: u64) -> Resu
 /// Enforces `MAX_TREE_DEPTH` at construction time before grafting `rep` inside `steps_len`
 /// enclosing containers, updating `ast.max_depth_ub` conservatively with `steps_len + depth(rep)`.
 pub(crate) fn graft_depth_guard(ast: &mut Ast, rep: Value, steps_len: u64) -> Result<Value, Fault> {
+    if steps_len == 0 && ast.max_depth_ub <= MAX_TREE_DEPTH {
+        return Ok(rep);
+    }
     if steps_len > MAX_TREE_DEPTH {
         drop_value_iter(rep);
         return Err(runtime("Path too deep"));
+    }
+    if let Some(add) = leaf_or_empty_depth(&rep) {
+        let ub = if steps_len + add > MAX_TREE_DEPTH {
+            MAX_TREE_DEPTH
+        } else {
+            steps_len + add
+        };
+        if ub > ast.max_depth_ub {
+            ast.max_depth_ub = ub;
+        }
+        return Ok(rep);
     }
     let rem = MAX_TREE_DEPTH - steps_len;
     if rem < FAST_WALK_DEPTH {

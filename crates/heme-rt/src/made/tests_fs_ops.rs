@@ -1290,14 +1290,11 @@ fn write_atomic_cleans_up_temp_files_on_failure_and_replaces_symlinks_without_to
                     Ok(v) => v,
                     Err(Errno { code }) => code,
                 };
-                // Windows MoveFileExW over an existing directory fails ERROR_ACCESS_DENIED -> EACCES.
-                {
-                    assert!(
-                        (dir_err == libc::EISDIR
-                            || dir_err == libc::ENOTEMPTY
-                            || dir_err == libc::EEXIST)
-                    );
-                }
+                assert!(
+                    (dir_err == libc::EISDIR
+                        || dir_err == libc::ENOTEMPTY
+                        || dir_err == libc::EEXIST)
+                );
                 // No leftover `.as_dir.heme-tmp-*` sibling file in `root`.
                 // No leftover `.as_dir.heme-tmp-*` sibling file in `root`.
                 assert_eq!(
@@ -1441,6 +1438,28 @@ fn walk_dir_lists_cyclic_and_dangling_symlinks_without_following_them_and_handle
             Err(Errno { .. }) => 0,
         };
         end_1__
+    });
+}
+
+// std/fs_ops_tests.blood
+#[test]
+#[cfg(test)]
+fn walk_dir_skips_eperm_on_a_child_but_propagates_it_on_the_root() {
+    rt::testing::check(|| {
+        let _layer_2 = rt::sys::fs::Empty::provide();
+
+        {
+            let _layer_1 = rt::WalkPermFs::provide();
+
+            let report = rt::fs_ops::walk_dir_report("root")?;
+            let want = rt::path::join_in(rt::path::host_flavor(), "root", "locked");
+            assert_eq!(report.skipped.len() as u64, 1);
+            assert_eq!(&*report.skipped[0], &*want);
+            assert!(
+                matches!(rt::fs_ops::walk_dir("locked"), Err(e) if e.kind == IoKind::NotPermitted)
+            );
+            Ok(())
+        }
     });
 }
 

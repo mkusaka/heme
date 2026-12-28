@@ -16,7 +16,7 @@ pub(crate) fn try_range_int_fast(
         && !sink.fmt.seq
         && !sink.fmt.color
         && !sink.unbuffered;
-    if !is_out && !(matches!(sink.mode, SinkMode::Count) && !sink.track_count_depth) {
+    if !is_out && !matches!(sink.mode, SinkMode::Count) {
         return Ok(false);
     }
     let lim: i64 = 999_999_999_999_999;
@@ -131,7 +131,7 @@ pub(crate) fn try_range_int_fast(
             let cur: i64 = x;
             x += delta;
             if mod_m == 0 || ((cur % mod_m == mod_r) == mod_eq) {
-                sink.count += 1;
+                sink.count = checked_count_add(sink.count, 1)?;
             }
             continue;
         }
@@ -197,7 +197,92 @@ pub(crate) fn emit_range(
             && let Some(d0) = exact_int_key(&snv.text)
             && ((d0 > 0 && x0 < e0) || (d0 < 0 && x0 > e0))
         {
+            let lim: i64 = 999_999_999_999_999;
+            let in_lim =
+                x0 >= -lim && x0 <= lim && e0 >= -lim && e0 <= lim && d0 >= -lim && d0 <= lim;
+            if in_lim && at >= conts.len() as u64 {
+                if sink_reached(sink, stop) {
+                    return Ok(());
+                }
+                let up = d0 > 0;
+                let span: u64 = if up {
+                    ((e0 - 1 - x0) / d0) as u64
+                } else {
+                    ((x0 - 1 - e0) / (0 - d0)) as u64
+                };
+                let total: u64 = span + 1;
+                let seen = sink_len(sink);
+                let take: u64 = match stop {
+                    Some(cap) => {
+                        if total > cap - seen {
+                            cap - seen
+                        } else {
+                            total
+                        }
+                    }
+                    None => total,
+                };
+                if take == 0 {
+                    return Ok(());
+                }
+                if matches!(sink.mode, SinkMode::Count) {
+                    sink_add_count(sink, take)?;
+                    return Ok(());
+                }
+                if matches!(sink.mode, SinkMode::Last) {
+                    let last_v = if take == 1 {
+                        clone_value(from)
+                    } else {
+                        let lv = x0 + (take - 1) as i64 * d0;
+                        Value::Number(Number {
+                            text: computed_i64_text(lv),
+                        })
+                    };
+                    if !sink.items.is_empty() {
+                        drop_value_iter(sink.items.pop().expect("pop of an empty buffer"));
+                    }
+                    sink.items.push_grown(last_v);
+                    sink.count = sink.count.saturating_add(take);
+                    return Ok(());
+                }
+                if matches!(sink.mode, SinkMode::Collect) {
+                    if take <= 16_777_216 {
+                        buf_reserve(&mut sink.items, take);
+                    }
+                    sink.items.push_grown(clone_value(from));
+                    let mut x = x0;
+                    for _ in 1..take {
+                        x += d0;
+                        sink.items.push_grown(Value::Number(Number {
+                            text: computed_i64_text(x),
+                        }));
+                    }
+                    return Ok(());
+                }
+            }
             if try_range_int_fast(ast, x0, e0, d0, conts, at, stop, sink)? {
+                return Ok(());
+            }
+            if in_lim {
+                if sink_reached(sink, stop) {
+                    return Ok(());
+                }
+                eval_pipe_limited(ast, conts, at, from, stop, sink)?;
+                let up = d0 > 0;
+                let mut x = x0 + d0;
+                while (if up { x < e0 } else { x > e0 }) && !sink_reached(sink, stop) {
+                    eval_pipe_owned_limited(
+                        ast,
+                        conts,
+                        at,
+                        Value::Number(Number {
+                            text: computed_i64_text(x),
+                        }),
+                        stop,
+                        sink,
+                    )?;
+                    x += d0;
+                }
                 return Ok(());
             }
         }
@@ -383,7 +468,11 @@ pub(crate) fn check_last_sink_item_depth(
     conts_len: u64,
     start_len: u64,
 ) -> Result<(), Fault> {
-    if at >= conts_len && sink_len(sink) > start_len && !sink.items.is_empty() {
+    if at >= conts_len
+        && (sink_len(sink) > start_len
+            || (matches!(sink.mode, SinkMode::Last) && start_len == u64::MAX))
+        && !sink.items.is_empty()
+    {
         let last: Value = sink.items.pop().expect("pop of an empty buffer");
         sink.items
             .push_grown(check_owned_depth(last, MAX_TREE_DEPTH)?);
@@ -412,7 +501,7 @@ pub(crate) fn step_while_branch(
         return Ok(true);
     }
     let mut nexts: Vec<Value> = Vec::new();
-    let end_10__ = 'defer_10: {
+    let end_12__ = 'defer_12: {
         if rem > 0 {
             let held = eval_held(ast, step, &state, &mut nexts);
             if let Some(fault) = held {
@@ -433,18 +522,18 @@ pub(crate) fn step_while_branch(
         if nexts.is_empty() {
             match check_last_sink_item_depth(sink, at, conts.len() as u64, start_len) {
                 Ok(v) => v,
-                Err(e) => break 'defer_10 Err(e),
+                Err(e) => break 'defer_12 Err(e),
             };
-            break 'defer_10 Ok(false);
+            break 'defer_12 Ok(false);
         }
         match push_next_loop_states(&mut nexts, work, LoopKind::While) {
             Ok(v) => v,
-            Err(e) => break 'defer_10 Err(e),
+            Err(e) => break 'defer_12 Err(e),
         };
         Ok(false)
     };
     drain_buf_iter(&mut nexts);
-    end_10__
+    end_12__
 }
 
 pub(crate) fn step_until_branch(
@@ -483,7 +572,7 @@ pub(crate) fn step_until_branch(
         return Ok(false);
     }
     let mut nexts: Vec<Value> = Vec::new();
-    let end_11__ = 'defer_11: {
+    let end_13__ = 'defer_13: {
         if !tail.is_empty() {
             let held = eval_held(ast, step, &state, &mut nexts);
             if let Some(fault) = held {
@@ -503,12 +592,12 @@ pub(crate) fn step_until_branch(
         }
         match push_next_loop_states(&mut nexts, work, LoopKind::Until) {
             Ok(v) => v,
-            Err(e) => break 'defer_11 Err(e),
+            Err(e) => break 'defer_13 Err(e),
         };
         Ok(false)
     };
     drain_buf_iter(&mut nexts);
-    end_11__
+    end_13__
 }
 
 pub(crate) fn loop_limited(
@@ -535,7 +624,7 @@ pub(crate) fn loop_limited(
         pending: 1,
         held: None,
     };
-    let end_12__ = 'defer_12: {
+    let end_14__ = 'defer_14: {
         while !work.stack.is_empty() {
             let frame: LoopFrame = work.stack.pop().expect("pop of an empty buffer");
             let state: Value = frame.state;
@@ -544,23 +633,94 @@ pub(crate) fn loop_limited(
                 if matches!(kind, LoopKind::While) {
                     match finish_loop_state(state, work.steps) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_12 Err(e),
+                        Err(e) => break 'defer_14 Err(e),
                     };
                 } else {
                     drop_value_iter(state);
                 }
-                break 'defer_12 Ok(());
+                break 'defer_14 Ok(());
             }
             if work.steps >= MAX_LOOP_STEPS {
                 drop_value_iter(state);
-                break 'defer_12 Err(loop_too_long(kind));
+                break 'defer_14 Err(loop_too_long(kind));
             }
             work.steps = work.steps + 1;
             work.pending = work.pending - 1;
             match branches {
                 LoopBranches::Eval => {
+                    if !multiple(&ast.flow, cond) {
+                        let c_res: Result<Option<Value>, Fault> = match 'try_16: {
+                            Ok(Ok(match eval_one(ast, cond, &state) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_16 Err(e),
+                            }))
+                        } {
+                            Ok(v) => v,
+                            Err(err) => Err(err.clone()),
+                        };
+                        let cv_opt: Option<Value> = match c_res {
+                            Ok(o) => o,
+                            Err(err) => {
+                                work.hold(hold_fault(ast, err));
+                                None
+                            }
+                        };
+                        let Some(cv) = cv_opt else {
+                            if matches!(kind, LoopKind::While) {
+                                match finish_loop_state(state, work.steps) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_14 Err(e),
+                                };
+                            } else {
+                                drop_value_iter(state);
+                            }
+                            continue;
+                        };
+                        let ok = truthy(&cv);
+                        drop_value_iter(cv);
+                        match kind {
+                            LoopKind::While => {
+                                if !ok {
+                                    match finish_loop_state(state, work.steps) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_14 Err(e),
+                                    };
+                                    continue;
+                                }
+                                if match step_while_branch(
+                                    ast, step, state, 0, conts, at, stop, sink, &mut work,
+                                    start_len,
+                                ) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_14 Err(e),
+                                } {
+                                    break 'defer_14 Ok(());
+                                }
+                            }
+                            LoopKind::Until => {
+                                if match step_until_branch(
+                                    ast,
+                                    step,
+                                    state,
+                                    ok,
+                                    Vec::new(),
+                                    conts,
+                                    at,
+                                    stop,
+                                    sink,
+                                    &mut work,
+                                ) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_14 Err(e),
+                                } {
+                                    break 'defer_14 Ok(());
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let mut conds: Vec<Value> = Vec::new();
-                    let end_14__: rt::Flow<_, _, std::convert::Infallible, rt::Jump> = 'defer_14: {
+                    let end_17__: rt::Flow<_, _, std::convert::Infallible, rt::Jump> = 'defer_17: {
                         rt::Flow::Value({
                             let held = eval_held(ast, cond, &state, &mut conds);
                             if let Some(fault) = held {
@@ -572,52 +732,52 @@ pub(crate) fn loop_limited(
                                     if count == 0 {
                                         match finish_loop_state(state, work.steps) {
                                             Ok(v) => v,
-                                            Err(e) => break 'defer_14 rt::Flow::Return(Err(e)),
+                                            Err(e) => break 'defer_17 rt::Flow::Return(Err(e)),
                                         };
-                                        break 'defer_14 rt::Flow::Loop(rt::Jump::Continue);
+                                        break 'defer_17 rt::Flow::Loop(rt::Jump::Continue);
                                     }
                                     let rem: u64 = count - 1;
                                     if !reserve_loop_pending(&mut work, rem) {
                                         drop_value_iter(state);
-                                        break 'defer_14 rt::Flow::Return(Err(loop_too_long(kind)));
+                                        break 'defer_17 rt::Flow::Return(Err(loop_too_long(kind)));
                                     }
                                     if match step_while_branch(
                                         ast, step, state, rem, conts, at, stop, sink, &mut work,
                                         start_len,
                                     ) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_14 rt::Flow::Return(Err(e)),
+                                        Err(e) => break 'defer_17 rt::Flow::Return(Err(e)),
                                     } {
-                                        break 'defer_14 rt::Flow::Return(Ok(()));
+                                        break 'defer_17 rt::Flow::Return(Ok(()));
                                     }
                                 }
                                 LoopKind::Until => {
                                     if conds.is_empty() {
                                         drop_value_iter(state);
-                                        break 'defer_14 rt::Flow::Loop(rt::Jump::Continue);
+                                        break 'defer_17 rt::Flow::Loop(rt::Jump::Continue);
                                     }
                                     let (emit, tail) = drain_until_flags(&mut conds);
                                     if !reserve_loop_pending(&mut work, tail.len() as u64) {
                                         drop_value_iter(state);
-                                        break 'defer_14 rt::Flow::Return(Err(loop_too_long(kind)));
+                                        break 'defer_17 rt::Flow::Return(Err(loop_too_long(kind)));
                                     }
                                     if match step_until_branch(
                                         ast, step, state, emit, tail, conts, at, stop, sink,
                                         &mut work,
                                     ) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_14 rt::Flow::Return(Err(e)),
+                                        Err(e) => break 'defer_17 rt::Flow::Return(Err(e)),
                                     } {
-                                        break 'defer_14 rt::Flow::Return(Ok(()));
+                                        break 'defer_17 rt::Flow::Return(Ok(()));
                                     }
                                 }
                             }
                         })
                     };
                     drain_buf_iter(&mut conds);
-                    match end_14__ {
+                    match end_17__ {
                         rt::Flow::Value(()) => {}
-                        rt::Flow::Return(v) => break 'defer_12 v,
+                        rt::Flow::Return(v) => break 'defer_14 v,
                         rt::Flow::Loop(rt::Jump::Break) => unreachable!(),
                         rt::Flow::Loop(rt::Jump::Continue) => continue,
                     }
@@ -636,9 +796,9 @@ pub(crate) fn loop_limited(
                         start_len,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_12 Err(e),
+                        Err(e) => break 'defer_14 Err(e),
                     } {
-                        break 'defer_12 Ok(());
+                        break 'defer_14 Ok(());
                     }
                 }
                 LoopBranches::UntilRest(mut tail) => {
@@ -647,9 +807,9 @@ pub(crate) fn loop_limited(
                         ast, step, state, emit, tail, conts, at, stop, sink, &mut work,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_12 Err(e),
+                        Err(e) => break 'defer_14 Err(e),
                     } {
-                        break 'defer_12 Ok(());
+                        break 'defer_14 Ok(());
                     }
                 }
             }
@@ -657,13 +817,13 @@ pub(crate) fn loop_limited(
         if matches!(kind, LoopKind::While) {
             match check_last_sink_item_depth(sink, at, conts.len() as u64, start_len) {
                 Ok(v) => v,
-                Err(e) => break 'defer_12 Err(e),
+                Err(e) => break 'defer_14 Err(e),
             };
         }
         if !sink_reached(sink, stop) {
             match raise_held(ast, &mut work.held) {
                 Ok(v) => v,
-                Err(e) => break 'defer_12 Err(e),
+                Err(e) => break 'defer_14 Err(e),
             };
         };
         Ok(())
@@ -672,7 +832,7 @@ pub(crate) fn loop_limited(
         drain_loop_frames(&mut work.stack);
         drop_held_fault(&mut work.held);
     }
-    end_12__
+    end_14__
 }
 
 /// `while(cond; update)` streamed: every state runs through the rest of the pipe as it is made,
@@ -705,6 +865,37 @@ pub(crate) fn until_limited(
     loop_limited(ast, LoopKind::Until, cond, next, v, conts, at, stop, sink)
 }
 
+pub(crate) fn repeat_const_sink(
+    value: &Value,
+    need: u64,
+    target: u64,
+    sink: &mut EvalSink,
+) -> Result<bool, Fault> {
+    if matches!(sink.mode, SinkMode::Count) {
+        sink_count_borrowed(sink, value)?;
+        sink.count = target;
+        return Ok(true);
+    }
+    if matches!(sink.mode, SinkMode::Collect) {
+        if need <= 16_777_216 {
+            buf_reserve(&mut sink.items, need);
+        }
+        for _ in 0..need {
+            sink.items.push_grown(clone_value(value));
+        }
+        return Ok(true);
+    }
+    if matches!(sink.mode, SinkMode::Add)
+        && let Value::Str(s) = value
+        && matches!(sink.add_folds[0].kind, AddKind::Empty | AddKind::Str)
+    {
+        add_fold_repeat_str(&mut sink.add_folds[0], s, need);
+        sink.count = target;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 /// `repeat(f)` streamed: each pass's values run through the rest of the pipe one at a time, so
 /// `[first(repeat(1,2) | select(. == 2))]` is `[2]` and `[limit(3; repeat(1) | . + 1)]` is
 /// `[2,2,2]`.
@@ -717,16 +908,54 @@ pub(crate) fn repeat_limited(
     stop: Option<u64>,
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
-    let mut count: u64 = 0;
+    if at >= conts.len() as u64
+        && let Some(target) = stop
+    {
+        let seen = sink_len(sink);
+        if seen >= target {
+            return Ok(());
+        }
+        let need = target - seen;
+        match &ast.nodes[expr.raw as usize] {
+            Node::Literal(value) => {
+                if repeat_const_sink(value, need, target, sink)? {
+                    return Ok(());
+                }
+            }
+            Node::Identity => {
+                if repeat_const_sink(v, need, target, sink)? {
+                    return Ok(());
+                }
+            }
+            _ => {}
+        }
+    }
+    let bounded = matches!(stop, Some(_)) || has_take_cont(conts, at);
+    let mut idle: u64 = 0;
+    let mut last_prog: u64 = if bounded {
+        outer_bound_progress(ast, conts, at, sink)
+    } else {
+        0
+    };
     loop {
         if sink_reached(sink, stop) {
             return Ok(());
         }
-        if count >= MAX_LOOP_STEPS {
+        if idle >= MAX_LOOP_STEPS {
             return Err(runtime("repeat ran too long"));
         }
-        count += 1;
         eval_stage_limited(ast, expr, conts, at, v, stop, sink)?;
+        if bounded {
+            let prog = outer_bound_progress(ast, conts, at, sink);
+            if prog != last_prog {
+                idle = 0;
+                last_prog = prog;
+            } else {
+                idle += 1;
+            }
+        } else {
+            idle += 1;
+        }
     }
 }
 
@@ -744,24 +973,24 @@ pub(crate) fn limit_limited(
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
     let mut counts = Vec::new();
-    let end_16__ = 'defer_16: {
+    let end_20__ = 'defer_20: {
         match eval_into(ast, count, v, &mut counts) {
             Ok(v) => v,
-            Err(e) => break 'defer_16 Err(e),
+            Err(e) => break 'defer_20 Err(e),
         };
         for i in 0..counts.len() as u64 {
             if sink_reached(sink, stop) {
-                break 'defer_16 Ok(());
+                break 'defer_20 Ok(());
             }
             match take_count(ast, &counts[i as usize], expr, v, conts, at, stop, sink) {
                 Ok(v) => v,
-                Err(e) => break 'defer_16 Err(e),
+                Err(e) => break 'defer_20 Err(e),
             };
         }
         Ok(())
     };
     drain_buf_iter(&mut counts);
-    end_16__
+    end_20__
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -838,18 +1067,18 @@ pub(crate) fn generator_count(
         return Ok(CountDemand::Bound(want));
     }
     let mut got = Vec::new();
-    let end_18__ = 'defer_18: {
+    let end_22__ = 'defer_22: {
         match eval_limited_buf(ast, expr, v, Some(1), &mut got) {
             Ok(v) => v,
-            Err(e) => break 'defer_18 Err(e),
+            Err(e) => break 'defer_22 Err(e),
         };
         if !got.is_empty() {
-            break 'defer_18 Err(arithmetic_fault(count, &number_of(1.0), "subtracted"));
+            break 'defer_22 Err(arithmetic_fault(count, &number_of(1.0), "subtracted"));
         }
         Ok(CountDemand::Empty)
     };
     drain_buf_iter(&mut got);
-    end_18__
+    end_22__
 }
 
 pub(crate) fn take_count(
@@ -874,20 +1103,123 @@ pub(crate) fn take_count(
     }
     if at >= conts.len() as u64 {
         let seen = sink_len(sink);
-        let target: Option<u64> = match stop {
-            Some(limit) => Some(if seen >= limit || want >= limit - seen {
-                limit
-            } else {
-                seen + want
-            }),
-            None => Some(seen + want),
-        };
-        eval_limited(ast, expr, v, target, sink)?;
-        return Ok(());
+        match stop {
+            Some(limit) => {
+                let target = if seen >= limit || want >= limit - seen {
+                    limit
+                } else {
+                    seen + want
+                };
+                eval_limited(ast, expr, v, Some(target), sink)?;
+                return Ok(());
+            }
+            None => {
+                let rem = u64::MAX - seen;
+                if want <= rem {
+                    eval_limited(ast, expr, v, Some(seen + want), sink)?;
+                    return Ok(());
+                } else if matches!(sink.mode, SinkMode::Count) {
+                    // `want > rem` ensures `rem < std.u64.MAX`, so `rem + 1` stops on the first
+                    // overflowing item instead of running up to `want`; `hold_fault` keeps any
+                    // trailing `error(v)`/`break` payload off `ast.error_values` on overflow.
+                    let mut sub = sink_buf(Vec::new());
+                    sub.mode = SinkMode::Count;
+                    sub.track_count_depth = sink.track_count_depth;
+                    let mut held: Option<HeldFault> = match 'try_23: {
+                        match eval_limited(ast, expr, v, Some(rem + 1), &mut sub) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_23 Err(e),
+                        };
+                        Ok(None)
+                    } {
+                        Ok(v) => v,
+                        Err(err) => Some(hold_fault(ast, err)),
+                    };
+                    let end_24__: rt::Flow<
+                        std::convert::Infallible,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_24: {
+                        if sub.max_count_depth > sink.max_count_depth {
+                            sink.max_count_depth = sub.max_count_depth;
+                        }
+                        match sink_add_count(sink, sub.count) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
+                        };
+                        match raise_held(ast, &mut held) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
+                        };
+                        break 'defer_24 rt::Flow::Return(Ok(()));
+                    };
+                    drop_held_fault(&mut held);
+                    match end_24__ {
+                        rt::Flow::Return(v) => return v,
+                    }
+                } else if matches!(sink.mode, SinkMode::Last) {
+                    let mut sub = sink_buf(Vec::new());
+                    sub.mode = SinkMode::Last;
+                    let end_25__: rt::Flow<
+                        std::convert::Infallible,
+                        _,
+                        std::convert::Infallible,
+                        std::convert::Infallible,
+                    > = 'defer_25: {
+                        let failed: Option<Fault> = match 'try_26: {
+                            match eval_limited(ast, expr, v, Some(want), &mut sub) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_26 Err(e),
+                            };
+                            Ok(None)
+                        } {
+                            Ok(v) => v,
+                            Err(err) => Some(err.clone()),
+                        };
+                        if !sub.items.is_empty() {
+                            if !sink.items.is_empty() {
+                                drop_value_iter(sink.items.pop().expect("pop of an empty buffer"));
+                            }
+                            sink.items
+                                .push_grown(sub.items.pop().expect("pop of an empty buffer"));
+                        }
+                        sink.count = sink.count.saturating_add(sub.count);
+                        if let Some(err) = &failed {
+                            break 'defer_25 rt::Flow::Return(Err(err.clone()));
+                        }
+                        break 'defer_25 rt::Flow::Return(Ok(()));
+                    };
+                    drain_buf_iter(&mut sub.items);
+                    match end_25__ {
+                        rt::Flow::Return(v) => return v,
+                    }
+                } else if matches!(sink.mode, SinkMode::Add) {
+                    // With no outer stop or continuation, rebase the sink counter so a bounded
+                    // stream (such as `repeat("")`) keeps its O(1) fold past `u64::MAX` items.
+                    sink.count = 0;
+                    let failed: Option<Fault> = match 'try_27: {
+                        match eval_limited(ast, expr, v, Some(want), sink) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_27 Err(e),
+                        };
+                        Ok(None)
+                    } {
+                        Ok(v) => v,
+                        Err(err) => Some(err.clone()),
+                    };
+                    sink.count = seen.saturating_add(sink.count);
+                    if let Some(err) = &failed {
+                        return Err(err.clone());
+                    }
+                    return Ok(());
+                }
+            }
+        }
     }
     let slot = ast.counters.len() as u64;
     ast.counters.push_grown(want);
-    let end_19__ = 'defer_19: {
+    let end_28__ = 'defer_28: {
         let next = conts_prefix(
             Cont {
                 id: expr,
@@ -904,15 +1236,15 @@ pub(crate) fn take_count(
                 ..
             }) => {
                 if counter != slot {
-                    break 'defer_19 Err(cut(counter));
+                    break 'defer_28 Err(cut(counter));
                 }
             }
-            Err(err) => break 'defer_19 Err(err),
+            Err(err) => break 'defer_28 Err(err),
         };
         Ok(())
     };
     ast.counters.truncate(slot as usize);
-    end_19__
+    end_28__
 }
 
 /// `first(f)` = `limit(1; f)`: one value is all it keeps, so the limited walker stops the source
@@ -947,17 +1279,17 @@ pub(crate) fn isempty_limited(
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
     let mut got: Vec<Value> = Vec::new();
-    let end_20__ = 'defer_20: {
+    let end_29__ = 'defer_29: {
         match eval_limited_buf(ast, expr, v, Some(1), &mut got) {
             Ok(v) => v,
-            Err(e) => break 'defer_20 Err(e),
+            Err(e) => break 'defer_29 Err(e),
         };
         let empty: bool = got.is_empty();
         drain_buf_iter(&mut got);
         eval_pipe_limited(ast, conts, at, &Value::Bool(empty), stop, sink)
     };
     drain_buf_iter(&mut got);
-    end_20__
+    end_29__
 }
 
 /// `limit(n; f)` outside a pipe: the kept values go straight onto `out`.
@@ -973,12 +1305,12 @@ pub(crate) fn limit_by_into(
     *out = Vec::new();
     let mut sink: EvalSink = sink_buf(taken);
     let failed: Option<Fault> = {
-        let _layer_22 = DiscardStdio::provide();
+        let _layer_31 = DiscardStdio::provide();
 
-        match 'try_21: {
+        match 'try_30: {
             match limit_limited(ast, count, expr, input, &empty, 0, None, &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_21 Err(e),
+                Err(e) => break 'try_30 Err(e),
             };
             Ok(None)
         } {
@@ -1003,7 +1335,7 @@ pub(crate) fn stream_item(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let slot = ast.counters.len() as u64;
-    let end_23__ = 'defer_23: {
+    let end_32__ = 'defer_32: {
         let mut sink = sink_buf(Vec::new());
         let mut conts: Vec<Cont> = Vec::new();
         let stop: Option<u64> = match pick {
@@ -1022,12 +1354,12 @@ pub(crate) fn stream_item(
             }
         };
         let failed: Option<Fault> = {
-            let _layer_25 = DiscardStdio::provide();
+            let _layer_34 = DiscardStdio::provide();
 
-            match 'try_24: {
+            match 'try_33: {
                 match eval_stage_limited(ast, expr, &conts, 0, input, stop, &mut sink) {
                     Ok(v) => v,
-                    Err(e) => break 'try_24 Err(e),
+                    Err(e) => break 'try_33 Err(e),
                 };
                 Ok(None)
             } {
@@ -1037,7 +1369,7 @@ pub(crate) fn stream_item(
         };
         if let Some(err) = &failed {
             drain_buf_iter(&mut sink.items);
-            break 'defer_23 Err(err.clone());
+            break 'defer_32 Err(err.clone());
         }
         if !sink.items.is_empty() {
             let value = sink.items.pop().expect("pop of an empty buffer");
@@ -1047,7 +1379,7 @@ pub(crate) fn stream_item(
         Ok(())
     };
     ast.counters.truncate(slot as usize);
-    end_23__
+    end_32__
 }
 
 /// jq 1.8 defines nth(n; g) as first(skip(n; g)) after its negative-index
@@ -1073,21 +1405,21 @@ pub(crate) fn nth_by_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let mut counts = Vec::new();
-    let end_26__ = 'defer_26: {
+    let end_35__ = 'defer_35: {
         match eval_into(ast, count, input, &mut counts) {
             Ok(v) => v,
-            Err(e) => break 'defer_26 Err(e),
+            Err(e) => break 'defer_35 Err(e),
         };
         for i in 0..counts.len() as u64 {
             match nth_item(ast, &counts[i as usize], expr, input, out) {
                 Ok(v) => v,
-                Err(e) => break 'defer_26 Err(e),
+                Err(e) => break 'defer_35 Err(e),
             };
         }
         Ok(())
     };
     drain_buf_iter(&mut counts);
-    end_26__
+    end_35__
 }
 
 /// `first(f)`: the first output of f, and nothing when f makes none.
@@ -1102,10 +1434,10 @@ pub(crate) fn first_by_into(
         return Ok(());
     }
     let mut got: Vec<Value> = Vec::new();
-    let end_28__ = 'defer_28: {
+    let end_37__ = 'defer_37: {
         match eval_limited_buf(ast, expr, input, Some(1), &mut got) {
             Ok(v) => v,
-            Err(e) => break 'defer_28 Err(e),
+            Err(e) => break 'defer_37 Err(e),
         };
         if !got.is_empty() {
             out.push_grown(take_slot_null(&mut got, 0));
@@ -1113,7 +1445,7 @@ pub(crate) fn first_by_into(
         Ok(())
     };
     drain_buf_iter(&mut got);
-    end_28__
+    end_37__
 }
 
 pub(crate) fn isempty_by_into(
@@ -1123,16 +1455,16 @@ pub(crate) fn isempty_by_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let mut got: Vec<Value> = Vec::new();
-    let end_29__ = 'defer_29: {
+    let end_38__ = 'defer_38: {
         match eval_limited_buf(ast, expr, input, Some(1), &mut got) {
             Ok(v) => v,
-            Err(e) => break 'defer_29 Err(e),
+            Err(e) => break 'defer_38 Err(e),
         };
         out.push_grown(Value::Bool(got.is_empty()));
         Ok(())
     };
     drain_buf_iter(&mut got);
-    end_29__
+    end_38__
 }
 
 pub(crate) fn loop_into(
@@ -1148,12 +1480,12 @@ pub(crate) fn loop_into(
     *out = Vec::new();
     let mut sink: EvalSink = sink_buf(taken);
     let failed: Option<Fault> = {
-        let _layer_31 = DiscardStdio::provide();
+        let _layer_40 = DiscardStdio::provide();
 
-        match 'try_30: {
+        match 'try_39: {
             match loop_limited(ast, kind, cond, step, input, &empty, 0, None, &mut sink) {
                 Ok(v) => v,
-                Err(e) => break 'try_30 Err(e),
+                Err(e) => break 'try_39 Err(e),
             };
             Ok(None)
         } {
@@ -1205,21 +1537,32 @@ pub(crate) fn error_by_into(
     input: &Value,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    let mut msgs: Vec<Value> = Vec::new();
-    let end_32__ = 'defer_32: {
-        match eval_limited_buf(ast, arg, input, Some(1), &mut msgs) {
-            Ok(v) => v,
-            Err(e) => break 'defer_32 Err(e),
+    let thrown: Value = if !multiple(&ast.flow, arg) && can_eval_one_stage(ast, arg) {
+        let Some(v) = eval_one(ast, arg, input)? else {
+            return Ok(());
         };
-        if msgs.is_empty() {
-            break 'defer_32 Ok(());
+        v
+    } else {
+        let mut msgs = Vec::new();
+        let end_41__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_41: {
+            rt::Flow::Value({
+                match eval_limited_buf(ast, arg, input, Some(1), &mut msgs) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_41 rt::Flow::Return(Err(e)),
+                };
+                if msgs.is_empty() {
+                    break 'defer_41 rt::Flow::Return(Ok(()));
+                }
+                take_slot_null(&mut msgs, 0)
+            })
+        };
+        drain_buf_iter(&mut msgs);
+        match end_41__ {
+            rt::Flow::Value(v) => v,
+            rt::Flow::Return(v) => return v,
         }
-        let thrown: Value = clone_value(&msgs[0]);
-        let msg: Str = error_message(&clone_value(&thrown));
-        break 'defer_32 Err(raise_error_value(ast, thrown, msg));
     };
-    drain_buf_iter(&mut msgs);
-    end_32__
+    Err(raise_error_value(ast, thrown))
 }
 
 /// One `range` bound as jq takes it: a number, anything else a typed fault.

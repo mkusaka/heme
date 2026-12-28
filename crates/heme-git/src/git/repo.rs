@@ -125,11 +125,15 @@ impl Repo {
     /// section/key names) and empty, valueless, or non-ASCII-digit `core.repositoryformatversion`
     /// values fail `Error.BadGitFile`; decimal overflow past `std.u64.MAX` fails
     /// `Error.UnsupportedFormat` immediately. Absent or `0` ignores `[extensions]` and returns `Sha1` (in-range
-    /// `u64` versions are last-wins). Version `1` accepts only `extensions.objectformat`
-    /// (`sha1` or `sha256`, ASCII case-insensitive, last-wins) and `extensions.noop`; any other
-    /// `extensions.*` key (including inside `[extensions "sub"]` or `[extensions.sub]`) or
-    /// unsupported format value fails `Error.UnsupportedFormat`. Final version `>= 2` fails
-    /// `Error.UnsupportedFormat`.
+    /// `u64` versions are last-wins). Version `1` accepts `extensions.objectformat` (`sha1` or
+    /// `sha256`, ASCII case-insensitive, last-wins), `extensions.noop`, and
+    /// `extensions.relativeworktrees` (bare implicit `true`, or ASCII case-insensitive
+    /// `true`/`yes`/`on`, `""`/`false`/`no`/`off`, or signed 32-bit integer with optional `k`/`m`/`g`
+    /// suffix, matching `core.filemode`; any invalid assigned value fails `Error.BadGitFile`, even if
+    /// overridden later); any other `extensions.*` key (including inside `[extensions "sub"]` or
+    /// `[extensions.sub]`) or unsupported format value fails `Error.UnsupportedFormat`. Final version
+    /// `>= 2` fails `Error.UnsupportedFormat`, and `Error.UnsupportedFormat` takes precedence over
+    /// `Error.BadGitFile` when paired with an invalid `extensions.relativeworktrees` value.
     pub fn object_format(&self) -> Result<ObjectFormat, rt::OneOf2<Error, IoError>> {
         let Some(raw) = read_repo_config(self)? else {
             return Ok(ObjectFormat::Sha1);
@@ -184,37 +188,37 @@ pub(crate) enum ParsedConfig {
     FileMode(Option<FileMode>),
 }
 
-/// Parses one assigned value for `core.filemode`, matching Git's `git_parse_maybe_bool`:
-/// empty string, `false`, `no`, and `off` (ASCII case-insensitive) select `Ignore`; `true`,
-/// `yes`, and `on` select `Track`; any other token falls back to `parse_config_file_mode_int`.
+/// Parses one assigned Git boolean config value, matching Git's `git_parse_maybe_bool`:
+/// empty string, `false`, `no`, and `off` (ASCII case-insensitive) return `false`; `true`,
+/// `yes`, and `on` return `true`; any other token falls back to `parse_config_bool_int`.
 /// Unquoted `' '`, `'\t'`, and bare `'\r'` are already trimmed by `scan_config_value`; remaining
 /// whitespace is rejected around keyword literals and after integer tokens.
-pub(crate) fn parse_config_file_mode_value(val: &[u8]) -> Result<FileMode, Error> {
+pub(crate) fn parse_config_bool(val: &[u8]) -> Result<bool, Error> {
     let n = val.len() as u64;
     if n == 0
         || rt::bytes::eq_ignore_ascii_case(val, 0, n, "false")
         || rt::bytes::eq_ignore_ascii_case(val, 0, n, "no")
         || rt::bytes::eq_ignore_ascii_case(val, 0, n, "off")
     {
-        return Ok(FileMode::Ignore);
+        return Ok(false);
     }
     if rt::bytes::eq_ignore_ascii_case(val, 0, n, "true")
         || rt::bytes::eq_ignore_ascii_case(val, 0, n, "yes")
         || rt::bytes::eq_ignore_ascii_case(val, 0, n, "on")
     {
-        return Ok(FileMode::Track);
+        return Ok(true);
     }
-    parse_config_file_mode_int(val)
+    parse_config_bool_int(val)
 }
 
-/// Parses Git's signed 32-bit integer fallback (`git_parse_int`) as a `FileMode` (zero ->
-/// `Ignore`, non-zero -> `Track`). Skips leading C-locale ASCII whitespace (matching `strtoimax`
+/// Parses Git's signed 32-bit integer fallback (`git_parse_int`) as a boolean (zero -> `false`,
+/// non-zero -> `true`). Skips leading C-locale ASCII whitespace (matching `strtoimax`
 /// for quoted values such as `" 2"`), accepts an optional `+`/`-`, decimal, octal (`0`), or hex
 /// (`0x`/`0X`) digits (rejecting `0b`/`0B`, a C23/glibc extension), and an optional ASCII
 /// case-insensitive `k`/`m`/`g` suffix (`1024`, `1024^2`, `1024^3`). Accumulates in `u64` against
 /// `[-2_147_483_648, 2_147_483_647]` (Git 2.50+) without overflowing; malformed or out-of-range
 /// values fail `Error.BadGitFile`.
-pub(crate) fn parse_config_file_mode_int(val: &[u8]) -> Result<FileMode, Error> {
+pub(crate) fn parse_config_bool_int(val: &[u8]) -> Result<bool, Error> {
     let s = rt::bytes::trim_ascii_start(val);
     let n = s.len() as u64;
     if n == 0 {
@@ -268,11 +272,7 @@ pub(crate) fn parse_config_file_mode_int(val: &[u8]) -> Result<FileMode, Error> 
     if mag > max_mag / factor {
         return Err(Error::BadGitFile);
     }
-    if mag == 0 {
-        Ok(FileMode::Ignore)
-    } else {
-        Ok(FileMode::Track)
-    }
+    Ok(mag != 0)
 }
 
 /// Parses a decimal `core.repositoryformatversion` value, failing `Error.BadGitFile` when empty
@@ -545,6 +545,7 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
     let mut fmt_ver: u64 = 0;
     let mut obj_fmt = ObjFmtSpec::Sha1;
     let mut has_unknown_ext = false;
+    let mut has_bad_rel_wt = false;
     let mut file_mode: Option<FileMode> = None;
     let mut val_buf: Vec<u8> = Vec::new();
     while i < n {
@@ -607,7 +608,9 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
                     ConfigSection::Extensions => {
                         if rt::bytes::eq_ignore_ascii_case(key, 0, klen, "objectformat") {
                             obj_fmt = ObjFmtSpec::Unsupported;
-                        } else if !rt::bytes::eq_ignore_ascii_case(key, 0, klen, "noop") {
+                        } else if !rt::bytes::eq_ignore_ascii_case(key, 0, klen, "noop")
+                            && !rt::bytes::eq_ignore_ascii_case(key, 0, klen, "relativeworktrees")
+                        {
                             has_unknown_ext = true;
                         }
                     }
@@ -636,7 +639,9 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
                     && rt::bytes::eq_ignore_ascii_case(key, 0, klen, "repositoryformatversion");
                 let is_objfmt = matches!(section, ConfigSection::Extensions)
                     && rt::bytes::eq_ignore_ascii_case(key, 0, klen, "objectformat");
-                scan_config_value(data, &mut i, is_rfv || is_objfmt, &mut val_buf)?;
+                let is_rel_wt = matches!(section, ConfigSection::Extensions)
+                    && rt::bytes::eq_ignore_ascii_case(key, 0, klen, "relativeworktrees");
+                scan_config_value(data, &mut i, is_rfv || is_objfmt || is_rel_wt, &mut val_buf)?;
                 if is_rfv {
                     fmt_ver = parse_format_version(&val_buf)?;
                 } else if is_objfmt {
@@ -649,6 +654,20 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
                     } else {
                         obj_fmt = ObjFmtSpec::Unsupported;
                     }
+                } else if is_rel_wt {
+                    match 'try_14: {
+                        let _ = match parse_config_bool(&val_buf) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_14 Err(e),
+                        };
+                        Ok(())
+                    } {
+                        Ok(()) => {}
+                        Err(Error::BadGitFile) => {
+                            has_bad_rel_wt = true;
+                        }
+                        Err(e) => return Err(e),
+                    };
                 } else if matches!(section, ConfigSection::Extensions) {
                     if !rt::bytes::eq_ignore_ascii_case(key, 0, klen, "noop") {
                         has_unknown_ext = true;
@@ -662,7 +681,12 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
                     && rt::bytes::eq_ignore_ascii_case(key, 0, klen, "filemode");
                 scan_config_value(data, &mut i, is_fm, &mut val_buf)?;
                 if is_fm {
-                    file_mode = Some(parse_config_file_mode_value(&val_buf)?);
+                    let track = parse_config_bool(&val_buf)?;
+                    file_mode = Some(if track {
+                        FileMode::Track
+                    } else {
+                        FileMode::Ignore
+                    });
                 }
             }
         }
@@ -676,6 +700,9 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
             if fmt_ver >= 2 || has_unknown_ext || matches!(obj_fmt, ObjFmtSpec::Unsupported) {
                 return Err(Error::UnsupportedFormat);
             }
+            if has_bad_rel_wt {
+                return Err(Error::BadGitFile);
+            }
             if matches!(obj_fmt, ObjFmtSpec::Sha256) {
                 Ok(ParsedConfig::ObjectFormat(ObjectFormat::Sha256))
             } else {
@@ -688,10 +715,13 @@ pub(crate) fn parse_repo_config(data: &[u8], query: ConfigQuery) -> Result<Parse
 /// Parses `core.repositoryformatversion` and `[extensions]` via `parse_repo_config`. Empty,
 /// valueless, or non-ASCII-digit versions fail `Error.BadGitFile`, and overflow past
 /// `std.u64.MAX` fails `Error.UnsupportedFormat` immediately. In-range `u64` versions are
-/// last-wins; absent or `0` ignores `[extensions]` and returns `Sha1`. Version `1` accepts only
-/// `extensions.objectformat` (`sha1`/`sha256`, ASCII case-insensitive, last-wins) and
-/// `extensions.noop`; unknown extension keys (including inside subsections) and unsupported format
-/// values fail `Error.UnsupportedFormat`. Version `>= 2` fails `Error.UnsupportedFormat`.
+/// last-wins; absent or `0` ignores `[extensions]` and returns `Sha1`. Version `1` accepts
+/// `extensions.objectformat` (`sha1`/`sha256`, ASCII case-insensitive, last-wins),
+/// `extensions.noop`, and `extensions.relativeworktrees` (bare implicit `true` or Git boolean via
+/// `parse_config_bool`, failing `Error.BadGitFile` if any assigned value is invalid, even if
+/// overridden later); unknown extension keys (including inside subsections) and unsupported format
+/// values fail `Error.UnsupportedFormat`. Version `>= 2` fails `Error.UnsupportedFormat`, taking
+/// precedence over `Error.BadGitFile` alongside unknown extensions and unsupported formats.
 pub(crate) fn parse_config_object_format(data: &[u8]) -> Result<ObjectFormat, Error> {
     match parse_repo_config(data, ConfigQuery::ObjectFormat)? {
         ParsedConfig::ObjectFormat(fmt) => Ok(fmt),
@@ -702,7 +732,7 @@ pub(crate) fn parse_config_object_format(data: &[u8]) -> Result<ObjectFormat, Er
 /// Parses `core.filemode` from git config bytes (`.None` when absent) via `parse_repo_config`.
 /// Bare `filemode` yields `.Some(.Track)`; assigned values accept ASCII case-insensitive
 /// `true`/`yes`/`on` vs `""`/`false`/`no`/`off` and Git's signed 32-bit integer fallback (zero ->
-/// `.Ignore`, non-zero -> `.Track`; see `parse_config_file_mode_value`). Malformed syntax or any
+/// `.Ignore`, non-zero -> `.Track`; see `parse_config_bool`). Malformed syntax or any
 /// other value fails `Error.BadGitFile` immediately (even if overridden later); last valid entry
 /// wins and `[core]` subsections are ignored.
 pub(crate) fn parse_config_file_mode(data: &[u8]) -> Result<Option<FileMode>, Error> {
@@ -826,38 +856,38 @@ pub fn open_bare(path: &str) -> Result<Repo, rt::OneOf2<Error, IoError>> {
     if !matches!(head_st.kind, FileKind::File) || !matches!(obj_st.kind, FileKind::Dir) {
         return Err(rt::OneOf2::A(Error::NotARepo));
     }
-    let common_dir: Str = match 'try_14: {
+    let common_dir: Str = match 'try_15: {
         let cd_path: Str = rt::path::join_in(flavor, &abs, "commondir");
         let cd_bytes: Bytes = match rt::sys::fs::read_regular_bounded(&cd_path, MAX_POINTER_BYTES) {
             Ok(v) => v,
             Err(IoError {
                 kind: IoKind::Invalid,
                 ..
-            }) => break 'try_14 Err(rt::OneOf2::A(Error::BadGitFile)),
-            Err(e) => break 'try_14 Err(rt::OneOf2::B(e)),
+            }) => break 'try_15 Err(rt::OneOf2::A(Error::BadGitFile)),
+            Err(e) => break 'try_15 Err(rt::OneOf2::B(e)),
         };
         let raw = &cd_bytes[..];
         if rt::bytes::find_byte(raw, 0, raw.len() as u64, 0) < raw.len() as u64 {
-            break 'try_14 Err(rt::OneOf2::A(Error::BadGitFile));
+            break 'try_15 Err(rt::OneOf2::A(Error::BadGitFile));
         }
         let mut end: u64 = raw.len() as u64;
         while end > 0 && (raw[(end - 1) as usize] == b'\n' || raw[(end - 1) as usize] == b'\r') {
             end -= 1;
         }
         if end == 0 {
-            break 'try_14 Err(rt::OneOf2::A(Error::BadGitFile));
+            break 'try_15 Err(rt::OneOf2::A(Error::BadGitFile));
         }
         if rt::bytes::find_byte2(raw, 0, end, b'\n', b'\r') < end {
-            break 'try_14 Err(rt::OneOf2::A(Error::BadGitFile));
+            break 'try_15 Err(rt::OneOf2::A(Error::BadGitFile));
         }
         let line: Str = match bytes_to_str(&raw[..end as usize]) {
             Ok(v) => v,
-            Err(Malformed { .. }) => break 'try_14 Err(rt::OneOf2::A(Error::BadGitFile)),
+            Err(Malformed { .. }) => break 'try_15 Err(rt::OneOf2::A(Error::BadGitFile)),
         };
         Ok(
             match rt::path::resolve(&rt::path::join_in(flavor, &abs, &line)) {
                 Ok(v) => v,
-                Err(e) => break 'try_14 Err(rt::OneOf2::B(e)),
+                Err(e) => break 'try_15 Err(rt::OneOf2::B(e)),
             },
         )
     } {

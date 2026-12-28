@@ -568,13 +568,13 @@ Ok(())
 fn r10_runtime_new_copies_caps_rep_when_probes_are_disabled() {
 rt::testing::check(|| {
 let caps: heme_terminal::Caps = heme_terminal::caps_for_env("ghostty", "truecolor", &None, &Some(Str::lit("ghostty")), false);
-let mut rt: Runtime<u32> = Runtime::<u32>::new(64, 2, heme_ui_tokens::Theme::Dark, caps, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let mut rt: Runtime<u32> = Runtime::<u32>::new(64, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt.caps.rep && rt.enc.rep);
 let run60: Str = Str::lit("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX");
 let _ = rt.render(0, |v| v.text(&run60, TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 assert!(rt::text::from_utf8_lossy(&rt.out).contains("\u{1b}[59b"));
 let dumb: heme_terminal::Caps = heme_terminal::caps_for_env("dumb", "", &None, &None, true);
-let rt2: Runtime<u32> = Runtime::<u32>::new(64, 2, heme_ui_tokens::Theme::Dark, dumb, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
+let rt2: Runtime<u32> = Runtime::<u32>::new(64, 2, heme_ui_tokens::Theme::Dark, &dumb, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(!rt2.caps.rep && !rt2.enc.rep);
 Ok(())
 });

@@ -3,6 +3,8 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_aho::*;
 #[allow(unused_imports)]
+use crate::tests_aho_word_list::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -11,9 +13,13 @@ use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
 #[allow(unused_imports)]
+use crate::tests_pcre_prefilter::*;
+#[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
 use crate::tests_posix_dialect::*;
+#[allow(unused_imports)]
+use crate::tests_re2_vectors::*;
 #[allow(unused_imports)]
 use crate::tests_regex_literal::*;
 #[allow(unused_imports)]
@@ -44,6 +50,8 @@ use crate::tests_v016_bytes::*;
 use crate::tests_v016_pcre_regex::*;
 #[allow(unused_imports)]
 use crate::tests_v017_issue250::*;
+#[allow(unused_imports)]
+use crate::tests_word_boundary::*;
 
 /// Whether the regular dialect refuses `p`.
 pub(crate) fn fix_refused(p: &str) -> bool {
@@ -314,6 +322,158 @@ p_fold.pcre_mode = true;
 assert!(!pat_general(&mut p_fold, "lu", &wide())?.ranges.is_empty());
 assert!(!pat_general(&mut p_fold, "l&", &wide())?.ranges.is_empty());
 assert_eq!(pat_general(&mut p_fold, "Uppercase_Letter", &wide())?.ranges.len() as u64, 0);
+Ok(())
+});
+}
+
+#[test]
+fn pcre_case_insensitive_properties_widen_only_lu_ll_lt_to_lc() {
+rt::testing::check(|| {
+let iota = rt::text::from_scalar(0x03B9);
+let micro = rt::text::from_scalar(0x00B5);
+let ypog = rt::text::from_scalar(0x0345);
+let acute = rt::text::from_scalar(0x0301);
+let cased = [Str::lit("a"), Str::lit("A"), rt::text::from_scalar(0x0131), rt::text::from_scalar(0xFB00), iota.clone(), micro.clone(), rt::text::from_scalar(0x01C5)];
+let uncased = [ypog.clone(), acute.clone(), rt::text::from_scalar(0x2160), rt::text::from_scalar(0x24B6), Str::lit("1")];
+for &prop in ["Lu", "Ll", "Lt", "lu", "l_u", "L-t"].iter() {
+let m_inline = compile_pcre(&rt::text(&[&"(?i)^\\p{", &prop, &"}$"]))?;
+let m_cls = compile_pcre(&rt::text(&[&"(?i)^[\\p{", &prop, &"}]$"]))?;
+let m_opt = compile_pcre_with(&rt::text(&[&"^\\p{", &prop, &"}$"]), PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m_neg = compile_pcre(&rt::text(&[&"(?i)^\\P{", &prop, &"}$"]))?;
+let m_inner_neg = compile_pcre(&rt::text(&[&"(?i)^\\p{^", &prop, &"}$"]))?;
+for sample in cased.iter() {
+assert!(m_inline.is_match(sample.as_bytes()));
+assert!(m_cls.is_match(sample.as_bytes()));
+assert!(m_opt.is_match(sample.as_bytes()));
+assert!(!m_neg.is_match(sample.as_bytes()));
+assert!(!m_inner_neg.is_match(sample.as_bytes()));
+}
+for sample in uncased.iter() {
+assert!(!m_inline.is_match(sample.as_bytes()));
+assert!(m_neg.is_match(sample.as_bytes()));
+}
+}
+assert!(compile_pcre("(?i)^\\P{^Lu}$")?.is_match(b"a"));
+assert!(!compile_pcre("(?i)^\\P{^Lu}$")?.is_match(ypog.as_bytes()));
+assert!(pcre_only_semantics("(?i)\\p{Lu}"));
+assert!(pcre_only_semantics("(?i)\\p{Mn}"));
+let mn_ci = compile_pcre_with("^\\p{Mn}$", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+assert!(!mn_ci.is_match(iota.as_bytes()));
+assert!(mn_ci.is_match(ypog.as_bytes()));
+assert!(mn_ci.is_match(acute.as_bytes()));
+assert!(compile_pcre("(?i)^\\P{Mn}$")?.is_match(iota.as_bytes()));
+assert!(compile_pcre("(?i)^[^\\p{Mn}]$")?.is_match(iota.as_bytes()));
+assert!(!compile_pcre("(?i)^[^\\p{Mn}]$")?.is_match(ypog.as_bytes()));
+let greek_ci = compile_pcre("(?i)^\\p{Greek}$")?;
+assert!(greek_ci.is_match(iota.as_bytes()));
+assert!(!greek_ci.is_match(micro.as_bytes()));
+assert!(!compile_pcre("(?i)^\\p{Uppercase}$")?.is_match(b"a"));
+assert!(compile_pcre("(?i)^\\p{Uppercase}$")?.is_match(b"A"));
+assert!(compile_pcre("(?i)^\\p{Lowercase}$")?.is_match(b"a"));
+assert!(!compile_pcre("(?i)^\\p{Lowercase}$")?.is_match(b"A"));
+assert!(!compile_pcre("(?i)^\\p{L}$")?.is_match(ypog.as_bytes()));
+assert!(!compile_pcre("(?i)^\\p{LC}$")?.is_match(ypog.as_bytes()));
+assert!(!compile_pcre("(?i)^\\p{L&}$")?.is_match(ypog.as_bytes()));
+let restored = compile_pcre("(?i)(?-i)^\\p{Lu}$")?;
+assert!(restored.is_match(b"A"));
+assert!(!restored.is_match(b"a"));
+assert!(!compile_pcre("^\\p{Lu}$")?.is_match(b"a"));
+// Default dialect keeps Rust-style folding on Unicode properties.
+let rust_mn = Matcher::compile("(?i)\\p{Mn}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(rust_mn.matches(&iota));
+Ok(())
+});
+}
+
+#[test]
+fn pcre_accepts_escape_control_character_and_class_backspace_escapes() {
+rt::testing::check(|| {
+let esc_color = compile_pcre("\\e\\[31m")?;
+assert!(esc_color.is_match(b"\x1b[31mred\x1b[0m"));
+assert!(!esc_color.is_match(b"e[31m"));
+assert!(compile_pcre("^[\\e]$")?.is_match(b"\x1b"));
+assert!(!compile_pcre("(?i)^\\e$")?.is_match(b"E"));
+assert!(compile_pcre("^[\\b]$")?.is_match(b"\x08"));
+assert!(!compile_pcre("^[\\b]$")?.is_match(b"b"));
+assert!(!compile_pcre("(?i)^[\\b]$")?.is_match(b"B"));
+assert!(compile_pcre("^[\\a-\\b]$")?.is_match(b"\x08"));
+assert!(compile_pcre("^[\\b-\\n]$")?.is_match(b"\x09"));
+assert!(!compile_pcre("^\\b$")?.is_match(b"\x08"));
+// Control-character decoding covers the full printable ASCII range (0x20..=0x7E).
+for code in 0x20u64..0x7F {
+let raw = code as u8;
+let up = if raw >= b'a' && raw <= b'z' {
+raw - 32
+} else {
+raw
+};
+let want: [u8; 1] = [up ^ 0x40];
+let ch = rt::text::from_scalar(code as u32);
+assert!(compile_pcre(&rt::text(&[&"^\\c", &ch, &"$"]))?.is_match(&want));
+assert!(compile_pcre(&rt::text(&[&"^[\\c", &ch, &"]$"]))?.is_match(&want));
+}
+assert!(!compile_pcre("^[\\c]]$")?.is_match(b"]"));
+assert!(compile_pcre("^\\c\\Q$")?.is_match(b"\x1cQ"));
+assert!(compile_pcre("^\\c(a\\c)(b)\\1$")?.is_match(b"haibb"));
+assert!(!compile_pcre("^\\c(a\\c)(b)\\1$")?.is_match(b"haibc"));
+assert!(compile_pcre("^\\c[(a)]\\1$")?.is_match(b"\x1ba]a"));
+assert!(compile_pcre("^[\\c\\](a)\\1$")?.is_match(b"\x1caa"));
+assert!(compile_pcre("(?x)^\\c#(a)\\1$")?.is_match(b"caa"));
+assert!(compile_pcre("^\\c\\Q(a)\\1$")?.is_match(b"\x1cQaa"));
+assert!(compile_pcre("(?x)^\\c A$")?.is_match(b"`A"));
+assert!(!compile_pcre("(?x)^\\c A$")?.is_match(b"\x01"));
+assert!(compile_pcre("(?x)^\\c#$")?.is_match(b"c"));
+assert!(compile_pcre("(?i)^\\c!$")?.is_match(b"A"));
+assert!(compile_pcre("(?i)^[\\c!-\\c#]$")?.is_match(b"B"));
+assert!(compile_pcre("(?i)^\\c3$")?.is_match(rt::text::from_scalar(0x017F).as_bytes()));
+assert!(!compile_pcre("(?-u)(?i)^\\c3$")?.is_match(rt::text::from_scalar(0x017F).as_bytes()));
+assert!(compile_pcre("(?-u)^[\\b\\e\\cA]$")?.is_match(b"\x08"));
+assert!(compile_pcre("^\\cA+$")?.is_match(b"\x01\x01"));
+assert!(compile_pcre("^\\Q\\e\\cA\\E$")?.is_match(b"\\e\\cA"));
+assert!(!compile_pcre("^[\\Q\\b\\E]$")?.is_match(b"\x08"));
+// Combined check: class backspace and literal folding stay intact without widening \p{Mn}.
+let combined = compile_pcre("(?i)^[\\b\\p{Mn}x]$")?;
+assert!(combined.is_match(b"\x08"));
+assert!(combined.is_match(rt::text::from_scalar(0x0301).as_bytes()));
+assert!(combined.is_match(b"X"));
+assert!(!combined.is_match(b"b"));
+assert!(!combined.is_match(rt::text::from_scalar(0x03B9).as_bytes()));
+// Non-printable, non-ASCII, and missing \c operands are refused; default dialect refuses all 3.
+assert!(fix_pcre_refused("\\c"));
+for bad in 0u64..0x20 {
+let ch = rt::text::from_scalar(bad as u32);
+assert!(fix_pcre_refused(&rt::text(&[&"\\c", &ch])));
+}
+let del_ch = rt::text::from_scalar(0x7F);
+assert!(fix_pcre_refused(&rt::text(&[&"\\c", &del_ch])));
+assert!(fix_pcre_refused("\\cé"));
+assert!(fix_refused("\\e"));
+assert!(fix_refused("\\cA"));
+assert!(fix_refused("[\\b]"));
+// Routing and line-break scanners recognize \e, \cX (consuming the operand), and [\b].
+assert!(needs_pcre("\\e"));
+assert!(needs_pcre("\\cA"));
+assert!(needs_pcre("[\\e]"));
+assert!(needs_pcre("[\\cA]"));
+assert!(needs_pcre("[\\b]"));
+assert!(!needs_pcre("\\b"));
+assert!(pcre_only_semantics("\\e"));
+assert!(pcre_only_semantics("\\cA"));
+assert!(pcre_only_semantics("[\\b]"));
+assert!(pcre_literal_nl_at("\\cJ") == Some(0));
+assert!(pcre_literal_nl_at("\\cj") == Some(0));
+assert!(pcre_literal_cr_at("\\cM") == Some(0));
+assert!(pcre_literal_cr_at("\\cm") == Some(0));
+assert!(pcre_literal_nl_at("[\\b-\\cN]") == Some(3));
+assert!(pcre_literal_cr_at("[\\b-\\cN]") == Some(3));
+assert!(pcre_literal_nl_at("[\\c]]\\n") == Some(5));
+assert!(pcre_literal_nl_at("[\\c\\]\\n") == Some(5));
+assert!(pcre_literal_nl_at("\\c[\\n") == Some(3));
+assert!(pcre_literal_nl_at("(?x)\\c#\\n") == Some(7));
+assert!(pcre_literal_nl_at("(?x)\\c#\\cJ") == Some(7));
+assert!(matches!(pcre_literal_nl_at("\\c\\n"), None));
+assert!(pcre_literal_nl_at("\\c\\Q\\n\\E") == Some(4));
+assert!(matches!(pcre_literal_nl_at("(?x)\\c \n"), None));
 Ok(())
 });
 }

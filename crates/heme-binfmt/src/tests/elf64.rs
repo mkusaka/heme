@@ -12,6 +12,8 @@ use crate::tests_patch_miss::*;
 use crate::tests_patch::*;
 #[allow(unused_imports)]
 use crate::tests_pe_rva::*;
+#[allow(unused_imports)]
+use crate::tests_x86_isa_scan::*;
 
 /// `dynamic_info` refuses any unresolvable `DT_NEEDED` entry instead of returning a partial list,
 /// while still accepting a dynamic table with no `DT_NEEDED` and no `DT_STRTAB`.
@@ -346,6 +348,178 @@ assert_eq!(info.needed.len() as u64, 1);
 assert_eq!(&*info.needed.get(0).cloned().ok_or(NotFound {}).unwrap_or_default(), "libc.so.6");
 assert!(info.has_relr);
 assert_eq!(info.relr_size, 8);
+Ok(())
+});
+}
+
+/// `interp` rejects out-of-bounds `p_filesz` and unterminated `PT_INTERP` payloads instead of
+/// clamping to EOF or returning an unterminated slice.
+#[test]
+fn elf64_interp_requires_in_bounds_p_filesz_and_trailing_nul() {
+rt::testing::check(|| {
+let ok: Vec<u8> = elf_fixture(false);
+let ok_file: Elf64File = elf_ok(&ok)?;
+assert!(interp(&ok, &ok_file) == Some(Str::lit("/lib64/ld-linux-x86-64.so.2")));
+// Exact length including trailing NUL (27 + 1) succeeds; 27 (unterminated) returns None.
+let mut exact: Vec<u8> = elf_fixture(false);
+set_u64_le(&mut exact, 120 + 32, 28);
+assert!(interp(&exact, &elf_ok(&exact)?) == Some(Str::lit("/lib64/ld-linux-x86-64.so.2")));
+set_u64_le(&mut exact, 120 + 32, 27);
+assert!(matches!(interp(&exact, &elf_ok(&exact)?), None));
+// p_filesz extending past EOF returns None even though a NUL precedes EOF.
+let mut oob: Vec<u8> = elf_fixture(false);
+set_u64_le(&mut oob, 120 + 32, 0x9000);
+assert!(matches!(interp(&oob, &elf_ok(&oob)?), None));
+Ok(())
+});
+}
+
+/// Multiple `GNU_PROPERTY_X86_ISA_1_NEEDED` properties and notes are OR-ed together, and a later
+/// malformed note or property still fails closed instead of being hidden by an earlier match.
+#[test]
+fn elf64_x86_isa_needed_ors_multiple_entries_and_rejects_trailing_malformed_notes() {
+rt::testing::check(|| {
+// Two properties inside one NT_GNU_PROPERTY_TYPE_0 descriptor (V2 then V3).
+let mut desc: Vec<u8> = Vec::new();
+let mut k: u64 = 0;
+while k < 32 {
+desc.push(0);
+k += 1;
+}
+set_u32_le(&mut desc, 0, GNU_PROPERTY_X86_ISA_1_NEEDED);
+set_u32_le(&mut desc, 4, 4);
+set_u32_le(&mut desc, 8, X86_ISA_1_V2);
+set_u32_le(&mut desc, 16, GNU_PROPERTY_X86_ISA_1_NEEDED);
+set_u32_le(&mut desc, 20, 4);
+set_u32_le(&mut desc, 24, X86_ISA_1_V3);
+let both_prop: X86IsaNote = match scan_properties(&desc) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
+assert!(both_prop.present && both_prop.needed == (X86_ISA_1_V2 | X86_ISA_1_V3));
+// Truncated second property after a valid first one fails closed.
+assert!(matches!(scan_properties(&(&desc)[..20]), None));
+// Two notes in one blob (V2 then V4).
+let base: Vec<u8> = elf_fixture(false);
+let mut notes: Vec<u8> = Vec::new();
+for &b in (&(&base)[0x2C0..0x2E0]).iter() {
+notes.push(b);
+}
+for &b in (&(&base)[0x2C0..0x2E0]).iter() {
+notes.push(b);
+}
+set_u32_le(&mut notes, 0x18, X86_ISA_1_V2);
+set_u32_le(&mut notes, 0x38, X86_ISA_1_V4);
+let both_note: X86IsaNote = match scan_property_notes(&notes) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
+assert!(both_note.present && both_note.needed == (X86_ISA_1_V2 | X86_ISA_1_V4));
+assert!(matches!(scan_property_notes(&(&notes)[..0x28]), None));
+// PT_NOTE (V2 at 0x360) plus SHT_NOTE (V3 at 0x2C0) OR together; malformed SHT_NOTE fails closed.
+let mut img: Vec<u8> = elf_fixture(false);
+let mut i: u64 = 0;
+while i < 0x20 {
+img[(0x360 + i) as usize] = img[(0x2C0 + i) as usize];
+i += 1;
+}
+set_u32_le(&mut img, 0x360 + 0x18, X86_ISA_1_V2);
+set_u64_le(&mut img, 232 + 8, 0x360);
+set_u64_le(&mut img, 232 + 32, 0x20);
+let combined: X86IsaNote = match x86_isa_needed(&img, &elf_ok(&img)?) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
+assert!(combined.present && combined.needed == (X86_ISA_1_V2 | X86_ISA_1_V3));
+set_u32_le(&mut img, 0x2C4, 0xFFFF);
+assert!(matches!(x86_isa_needed(&img, &elf_ok(&img)?), None));
+Ok(())
+});
+}
+
+/// `glibc_needs` validates the linked string table against the image and requires every
+/// `vna_name` to be a bounded NUL-terminated UTF-8 string inside it.
+#[test]
+fn elf64_glibc_needs_fails_closed_on_truncated_or_out_of_bounds_string_tables() {
+rt::testing::check(|| {
+let mut ok: Vec<u8> = elf_fixture(false);
+set_u16_le(&mut ok, 0x282, 1);
+set_text(&mut ok, 0x20B, "GLIBC_2.39\0");
+let ok_file: Elf64File = elf_ok(&ok)?;
+let needs: GlibcNeeds = match glibc_needs(&ok, &ok_file) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
+assert_eq!(&*needs.max, "2.39");
+let base: Vec<u8> = elf_fixture(false);
+// `sh_size` cut mid-`GLIBC_2.39` would decode as truncated "GLIBC_2.3".
+let mut cut: Vec<u8> = rt::clone_vec(&base);
+set_u16_le(&mut cut, 0x282, 1);
+set_text(&mut cut, 0x20B, "GLIBC_2.39\0");
+set_u64_le(&mut cut, 0x480 + 32, 20);
+assert!(matches!(glibc_needs(&cut, &elf_ok(&cut)?), None));
+// `GLIBC_ABI_DT_RELR` running to `sh_size` without a trailing NUL.
+let mut abi: Vec<u8> = rt::clone_vec(&base);
+set_text(&mut abi, 0x220, "GLIBC_ABI_DT_RELR\0");
+set_u32_le(&mut abi, 0x2A8, 32);
+set_u64_le(&mut abi, 0x480 + 32, 49);
+assert!(matches!(glibc_needs(&abi, &elf_ok(&abi)?), None));
+// String table past EOF, overflowing offset + size, and `SHT_NOBITS` are refused.
+let mut oob: Vec<u8> = rt::clone_vec(&base);
+set_u64_le(&mut oob, 0x480 + 32, 0x500);
+assert!(matches!(glibc_needs(&oob, &elf_ok(&oob)?), None));
+let mut ovf: Vec<u8> = rt::clone_vec(&base);
+set_u64_le(&mut ovf, 0x480 + 24, 0xFFFF_FFFF_FFFF_FF00);
+set_u64_le(&mut ovf, 0x480 + 32, 0x200);
+assert!(matches!(glibc_needs(&ovf, &elf_ok(&ovf)?), None));
+let mut nobits: Vec<u8> = rt::clone_vec(&base);
+set_u32_le(&mut nobits, 0x480 + 4, 8);
+assert!(matches!(glibc_needs(&nobits, &elf_ok(&nobits)?), None));
+// `vna_name` at `sh_size`, and a string table based exactly at EOF (`name_at == bytes.len()`).
+let mut at_size: Vec<u8> = rt::clone_vec(&base);
+set_u32_le(&mut at_size, 0x298, 0x40);
+assert!(matches!(glibc_needs(&at_size, &elf_ok(&at_size)?), None));
+let mut at_eof: Vec<u8> = rt::clone_vec(&base);
+set_u16_le(&mut at_eof, 0x282, 1);
+set_u32_le(&mut at_eof, 0x298, 0);
+set_u64_le(&mut at_eof, 0x480 + 24, 0x600);
+set_u64_le(&mut at_eof, 0x480 + 32, 0x20);
+assert!(matches!(glibc_needs(&at_eof, &elf_ok(&at_eof)?), None));
+// A non-UTF-8 byte in `vna_name` fails closed in strict UTF-8.
+let mut bad_utf8: Vec<u8> = rt::clone_vec(&base);
+set_u16_le(&mut bad_utf8, 0x282, 1);
+set_u8(&mut bad_utf8, 0x20B + 6, 0xFF);
+assert!(matches!(glibc_needs(&bad_utf8, &elf_ok(&bad_utf8)?), None));
+Ok(())
+});
+}
+
+/// `section_name` and `find_section` share the same in-bounds, NUL-terminated `shstrtab` rules.
+#[test]
+fn elf64_section_names_reject_out_of_bounds_sht_nobits_and_unterminated_tables() {
+rt::testing::check(|| {
+let ok: Vec<u8> = elf_fixture(false);
+let ok_file: Elf64File = elf_ok(&ok)?;
+assert!(section_name(&ok, &ok_file, 1) == Some(Str::lit(".text")));
+assert!(find_section(&ok, &ok_file, ".text") == Some(1));
+assert!(section_name(&ok, &ok_file, 7) == Some(Str::lit(".shstrtab")));
+assert!(find_section(&ok, &ok_file, ".shstrtab") == Some(7));
+let base: Vec<u8> = elf_fixture(false);
+let shstr_sz: u64 = ok_file.shdrs[7].sh_size;
+// Non-UTF-8 bytes decode lossily in both helpers.
+let mut lossy: Vec<u8> = rt::clone_vec(&base);
+set_u8(&mut lossy, 0x380 + ok_file.shdrs[1].sh_name as u64, 0xFF);
+assert!(section_name(&lossy, &elf_ok(&lossy)?, 1) == Some(Str::lit("\u{FFFD}text")));
+assert!(find_section(&lossy, &elf_ok(&lossy)?, "\u{FFFD}text") == Some(1));
+// Cut the final NUL off `.shstrtab` so section 7's name runs to the table end.
+let mut cut: Vec<u8> = rt::clone_vec(&base);
+set_u64_le(&mut cut, 0x5C0 + 32, shstr_sz - 1);
+assert!(matches!(section_name(&cut, &elf_ok(&cut)?, 7), None));
+assert!(matches!(find_section(&cut, &elf_ok(&cut)?, ".shstrtab"), None));
+set_u8(&mut cut, 0x380 + ok_file.shdrs[7].sh_name as u64, 0xFF);
+assert!(matches!(find_section(&cut, &elf_ok(&cut)?, "\u{FFFD}shstrtab"), None));
+// `shstrtab` extending past EOF, and a `SHT_NOBITS` string table.
+let mut oob: Vec<u8> = rt::clone_vec(&base);
+set_u64_le(&mut oob, 0x5C0 + 32, 0x9000);
+assert!(matches!(section_name(&oob, &elf_ok(&oob)?, 1), None));
+assert!(matches!(find_section(&oob, &elf_ok(&oob)?, ".text"), None));
+let mut nobits: Vec<u8> = rt::clone_vec(&base);
+set_u32_le(&mut nobits, 0x5C0 + 4, 8);
+assert!(matches!(section_name(&nobits, &elf_ok(&nobits)?, 1), None));
+assert!(matches!(find_section(&nobits, &elf_ok(&nobits)?, ".text"), None));
+// `sh_name` equal to the string table size.
+let mut at_size: Vec<u8> = rt::clone_vec(&base);
+set_u32_le(&mut at_size, 0x440, shstr_sz as u32);
+assert!(matches!(section_name(&at_size, &elf_ok(&at_size)?, 1), None));
+assert!(matches!(find_section(&at_size, &elf_ok(&at_size)?, ".text"), None));
 Ok(())
 });
 }

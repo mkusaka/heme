@@ -4171,3 +4171,50 @@ fn memfs_simfs_and_systemfs_reject_terminal_dot_dot_dot_mutations_and_trailing_s
         }
     });
 }
+
+// std/test/memfs_tests.blood
+#[test]
+#[cfg(test)]
+fn memfs_simfs_and_systemfs_reject_hard_linking_a_directory_with_notpermitted() {
+    rt::testing::check(|| {
+        {
+            let _layer_1 = rt::sys::MemFs::provide();
+
+            rt::sys::fs::create_dir("/dir")?;
+            let got = rt::sys::fs::link_os(
+                &rt::OsPath::from_str("/dir"),
+                &rt::OsPath::from_str("/dir_link"),
+            );
+            assert!(rt::test::symlink_err_kind(&got) == Some(IoKind::NotPermitted));
+        }
+        {
+            let _layer_2 = rt::sim::SimDisk::provide();
+            let _layer_3 = rt::sys::SimFs::provide();
+
+            rt::sys::fs::create_dir("/dir")?;
+            let got = rt::sys::fs::link_os(
+                &rt::OsPath::from_str("/dir"),
+                &rt::OsPath::from_str("/dir_link"),
+            );
+            assert!(rt::test::symlink_err_kind(&got) == Some(IoKind::NotPermitted));
+        }
+        {
+            {
+                let _layer_4 = rt::sys::SystemEnv::provide();
+                let _layer_5 = rt::sys::SystemFs::provide();
+
+                let root = rt::TempDir::with_prefix("memfs_link_dir_parity")?;
+                let mut root_scope = Scoped::new(root, rt::TempDir::close_quiet);
+                let root = &mut *root_scope;
+                let dir = rt::text(&[&root.path(), &"/dir"]);
+                rt::sys::fs::create_dir(&dir)?;
+                let got = rt::sys::fs::link_os(
+                    &rt::OsPath::from_str(&dir),
+                    &rt::OsPath::from_str(&rt::text(&[&root.path(), &"/dir_link"])),
+                );
+                assert!(rt::test::symlink_err_kind(&got) == Some(IoKind::NotPermitted));
+                Ok(())
+            }
+        }
+    });
+}

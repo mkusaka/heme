@@ -287,7 +287,7 @@ impl rt::Json for Line {
                         let mut v17: bool = v13 == 0;
                         let mut v18: u64 = 0;
                         loop {
-                            let v19: u64 = match match rt::json_derive_next_field(v0, v1, v17, b"\x04\0kind\x03\x01cmd\x04\x02flag\x07\x03display\n\x04suggestion\x05\x05value\x04\x06need\x03\x07got", &mut v18) { Ok(v) => v, Err(e) => break 'try_1 Err(e) } {
+                            let v19: u64 = match match rt::json_derive_next_field(v0, v1, v17, b"\x04\x1b\0\x07\0\0\0\0\0\0\0\0\0\x0c\0.\0\0\0\0\0\0\0\0\0\x12\x004\0\x01\0'\0\x04\0kind\x03\x01cmd\x04\x02flag\x07\x03display\n\x04suggestion\x05\x05value\x04\x06need\x03\x07got", &mut v18) { Ok(v) => v, Err(e) => break 'try_1 Err(e) } {
 None => break,
 Some(v19) => {
 v17 = false;
@@ -371,7 +371,7 @@ continue;
                 v15 = Some(v16.clone());
             }
             match v15 {
-Some(v16) => return Err(rt::json_derive_bad_in_slot(v16, b"\x04\0kind\x03\x01cmd\x04\x02flag\x07\x03display\n\x04suggestion\x05\x05value\x04\x06need\x03\x07got", v14)),
+Some(v16) => return Err(rt::json_derive_bad_in_slot(v16, b"\x04\x1b\0\x07\0\0\0\0\0\0\0\0\0\x0c\0.\0\0\0\0\0\0\0\0\0\x12\x004\0\x01\0'\0\x04\0kind\x03\x01cmd\x04\x02flag\x07\x03display\n\x04suggestion\x05\x05value\x04\x06need\x03\x07got", v14)),
 None => {},
 }
         }

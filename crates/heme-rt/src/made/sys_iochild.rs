@@ -29,11 +29,15 @@ impl IoChild {
             err_bytes: _,
             win,
             sigpipe,
+            mut exit_waiter,
         } = self;
         rt::PipeChildGuard::close(guard);
         let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
         let sigpipe = &mut *sigpipe_scope;
-        rt::io_abort_posix(&mut poller, &mut stdin, &mut child);
+        {
+            rt::proc_exit_waiter_close(&mut exit_waiter);
+            rt::io_abort_posix(&mut poller, &mut stdin, &mut child);
+        }
     }
 }
 
@@ -83,6 +87,7 @@ impl IoChild {
             err_bytes: _,
             win,
             sigpipe,
+            mut exit_waiter,
         } = owned;
         rt::PipeChildGuard::close(guard);
         let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
@@ -98,6 +103,7 @@ impl IoChild {
             _ => 0,
         };
         {
+            rt::proc_exit_waiter_close(&mut exit_waiter);
             rt::pipe_close_poller_quiet(&mut poller);
             rt::close_write(&mut stdin);
             rt::close_read(&mut stdin);
@@ -151,6 +157,7 @@ impl IoChild {
             mut err_bytes,
             win,
             sigpipe,
+            mut exit_waiter,
         } = self;
         rt::PipeChildGuard::close(guard);
         let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
@@ -165,6 +172,7 @@ impl IoChild {
                         &mut out_bytes,
                         &mut err_bytes,
                         &mut scratch,
+                        &mut exit_waiter,
                         &program,
                         budget_dl,
                         true,
@@ -177,6 +185,7 @@ impl IoChild {
                 Ok(v) => v,
                 Err(e) => Err(e),
             };
+            rt::proc_exit_waiter_close(&mut exit_waiter);
             rt::pipe_close_poller_quiet(&mut poller);
             rt::close_write(&mut stdin);
             rt::close_read(&mut stdin);
@@ -223,18 +232,22 @@ impl IoChild {
             mut err_bytes,
             win,
             sigpipe,
+            mut exit_waiter,
         } = self;
         rt::PipeChildGuard::close(guard);
         let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
         let sigpipe = &mut *sigpipe_scope;
-        rt::pipe_close_posix_status(
-            &mut child,
-            &mut stdin,
-            &mut poller,
-            &program,
-            &mut out_bytes,
-            &mut err_bytes,
-        )
+        {
+            rt::proc_exit_waiter_close(&mut exit_waiter);
+            rt::pipe_close_posix_status(
+                &mut child,
+                &mut stdin,
+                &mut poller,
+                &program,
+                &mut out_bytes,
+                &mut err_bytes,
+            )
+        }
     }
 }
 
@@ -299,6 +312,7 @@ impl IoChild {
             &mut self.out_bytes,
             &mut self.err_bytes,
             &mut self.scratch,
+            &mut self.exit_waiter,
             &self.program,
             call_dl,
             false,
@@ -454,11 +468,13 @@ impl IoChild {
             mut err_bytes,
             win,
             sigpipe,
+            mut exit_waiter,
         } = self;
         rt::PipeChildGuard::close(guard);
         let mut sigpipe_scope = Scoped::new(sigpipe, rt::io_restore_sigpipe);
         let sigpipe = &mut *sigpipe_scope;
         {
+            rt::proc_exit_waiter_close(&mut exit_waiter);
             let started: u64 = child.budget.started;
             let status: Exit = rt::pipe_close_posix_status(
                 &mut child,

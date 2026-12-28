@@ -6822,13 +6822,11 @@ impl Command for Presence {
             Str::lit("heading"),
             <Option<bool> as Value>::kind(),
             Attrs {
-                role: ArgRole::Option {
+                role: ArgRole::Flag {
                     short: Str::new(),
                     long: Str::lit("heading"),
                     aliases: Vec::new(),
-                    last_wins: false,
-                    arity: 1,
-                    value_name: Str::new(),
+                    negatable: false,
                     default: None,
                 },
                 help: Str::new(),
@@ -7692,5 +7690,790 @@ impl Command for DocFallbackRoot {
         {
             let v2: CmdId = sub(v0, v1, Str::lit("status"), Str::lit("Check status"));
         }
+    }
+}
+
+// Defined in std/cli/cli_tests.blood:3747 as
+//     @derive(cli.Command, Copy)
+//     priv struct NegDefaults {
+//         priv offset: i64 = -1,
+//         priv shift: i32 = -20,
+//         priv small: i16 = -32768,
+//         priv tiny: i8 = -128,
+//         priv floor: i64 = -9223372036854775808,
+//         @cli.Command(default: "-7")
+//         priv matched: i64 = -7,
+//     }
+impl Command for NegDefaults {
+    fn decode(v0: &Matches, v1: CmdId) -> Result<NegDefaults, Usage> {
+        let v2: i64 = <i64 as Value>::read(texts(v0, v1, "offset"))
+            .map_err(|v2| invalid(v0, v1, "offset", &v2.text, &v2.expected, &v2.detail))?;
+        let v3: i32 = <i32 as Value>::read(texts(v0, v1, "shift"))
+            .map_err(|v3| invalid(v0, v1, "shift", &v3.text, &v3.expected, &v3.detail))?;
+        let v4: i16 = <i16 as Value>::read(texts(v0, v1, "small"))
+            .map_err(|v4| invalid(v0, v1, "small", &v4.text, &v4.expected, &v4.detail))?;
+        let v5: i8 = <i8 as Value>::read(texts(v0, v1, "tiny"))
+            .map_err(|v5| invalid(v0, v1, "tiny", &v5.text, &v5.expected, &v5.detail))?;
+        let v6: i64 = <i64 as Value>::read(texts(v0, v1, "floor"))
+            .map_err(|v6| invalid(v0, v1, "floor", &v6.text, &v6.expected, &v6.detail))?;
+        let v7: i64 = <i64 as Value>::read(texts(v0, v1, "matched"))
+            .map_err(|v7| invalid(v0, v1, "matched", &v7.text, &v7.expected, &v7.detail))?;
+        let v8: NegDefaults = NegDefaults {
+            offset: v2,
+            shift: v3,
+            small: v4,
+            tiny: v5,
+            floor: v6,
+            matched: v7,
+        };
+        Ok(v8)
+    }
+    fn header() -> Header {
+        Header {
+            name: Str::lit("neg-defaults"),
+            about: Str::lit(
+                "Exercises unsuffixed negative integer field initializers as derived option defaults.",
+            ),
+            version: Str::new(),
+            after_help: Str::new(),
+        }
+    }
+    fn spec(v0: &mut Spec, v1: CmdId) {
+        buf_reserve(&mut v0.args, 6);
+        arg(
+            v0,
+            v1,
+            Str::lit("offset"),
+            <i64 as Value>::kind(),
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::new(),
+                    long: Str::lit("offset"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: Some(Str::lit("-1")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <i64 as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("shift"),
+            <i32 as Value>::kind(),
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::new(),
+                    long: Str::lit("shift"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: Some(Str::lit("-20")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <i32 as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("small"),
+            <i16 as Value>::kind(),
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::new(),
+                    long: Str::lit("small"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: Some(Str::lit("-32768")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <i16 as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("tiny"),
+            <i8 as Value>::kind(),
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::new(),
+                    long: Str::lit("tiny"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: Some(Str::lit("-128")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <i8 as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("floor"),
+            <i64 as Value>::kind(),
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::new(),
+                    long: Str::lit("floor"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: Some(Str::lit("-9223372036854775808")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <i64 as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("matched"),
+            <i64 as Value>::kind(),
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::new(),
+                    long: Str::lit("matched"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: Some(Str::lit("-7")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <i64 as Value>::choices(),
+            },
+        );
+    }
+}
+
+// Defined in std/cli/cli_tests.blood:3778 as
+//     @derive(cli.Command, Copy)
+//     priv struct OptBoolFlags {
+//         @cli.Command(negatable: true)
+//         priv heading: Option<bool> = .None,
+//         @cli.Command(negatable: true)
+//         priv flag: Option<bool>,
+//         @cli.Command(negatable: true, default: "false")
+//         priv opt_off: Option<bool>,
+//         @cli.Command(negatable: true, default: "true")
+//         priv opt_on: Option<bool>,
+//         @cli.Command(negatable: true)
+//         priv toggle: Option<cli.Toggle>,
+//         @cli.Command(negatable: true, default: "false")
+//         priv toggle_off: Option<cli.Toggle>,
+//     }
+impl Command for OptBoolFlags {
+    fn decode(v0: &Matches, v1: CmdId) -> Result<OptBoolFlags, Usage> {
+        let v2: Option<bool> = <Option<bool> as Value>::read(texts(v0, v1, "flag"))
+            .map_err(|v2| invalid(v0, v1, "flag", &v2.text, &v2.expected, &v2.detail))?;
+        let v3: Option<bool> = <Option<bool> as Value>::read(texts(v0, v1, "opt_off"))
+            .map_err(|v3| invalid(v0, v1, "opt_off", &v3.text, &v3.expected, &v3.detail))?;
+        let v4: Option<bool> = <Option<bool> as Value>::read(texts(v0, v1, "opt_on"))
+            .map_err(|v4| invalid(v0, v1, "opt_on", &v4.text, &v4.expected, &v4.detail))?;
+        let v5: Option<Toggle> = <Option<Toggle> as Value>::read(texts(v0, v1, "toggle"))
+            .map_err(|v5| invalid(v0, v1, "toggle", &v5.text, &v5.expected, &v5.detail))?;
+        let v6: Option<Toggle> = <Option<Toggle> as Value>::read(texts(v0, v1, "toggle_off"))
+            .map_err(|v6| invalid(v0, v1, "toggle_off", &v6.text, &v6.expected, &v6.detail))?;
+        let mut v7: OptBoolFlags = OptBoolFlags {
+            flag: v2,
+            opt_off: v3,
+            opt_on: v4,
+            toggle: v5,
+            toggle_off: v6,
+            heading: None,
+        };
+        if !texts(v0, v1, "heading").is_empty() {
+            v7.heading = <Option<bool> as Value>::read(texts(v0, v1, "heading"))
+                .map_err(|v8| invalid(v0, v1, "heading", &v8.text, &v8.expected, &v8.detail))?;
+        }
+        Ok(v7)
+    }
+    fn header() -> Header {
+        Header {
+            name: Str::lit("opt-bool-flags"),
+            about: Str::lit(
+                "Exercises negatable and explicit defaults on optional boolean and toggle flags.",
+            ),
+            version: Str::new(),
+            after_help: Str::new(),
+        }
+    }
+    fn spec(v0: &mut Spec, v1: CmdId) {
+        buf_reserve(&mut v0.args, 6);
+        arg(
+            v0,
+            v1,
+            Str::lit("heading"),
+            <Option<bool> as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("heading"),
+                    aliases: Vec::new(),
+                    negatable: true,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Option<bool> as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("flag"),
+            <Option<bool> as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("flag"),
+                    aliases: Vec::new(),
+                    negatable: true,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Option<bool> as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("opt_off"),
+            <Option<bool> as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("opt-off"),
+                    aliases: Vec::new(),
+                    negatable: true,
+                    default: Some(Str::lit("false")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Option<bool> as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("opt_on"),
+            <Option<bool> as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("opt-on"),
+                    aliases: Vec::new(),
+                    negatable: true,
+                    default: Some(Str::lit("true")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Option<bool> as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("toggle"),
+            <Option<Toggle> as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("toggle"),
+                    aliases: Vec::new(),
+                    negatable: true,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Option<Toggle> as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("toggle_off"),
+            <Option<Toggle> as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("toggle-off"),
+                    aliases: Vec::new(),
+                    negatable: true,
+                    default: Some(Str::lit("false")),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Option<Toggle> as Value>::choices(),
+            },
+        );
+    }
+}
+
+// Defined in std/cli/cli_tests.blood:3819 as
+//     @derive(cli.Command, Copy)
+//     priv struct CountNegArgs {
+//         @cli.Command(short: "v", count: true, negate: "--quiet, -Q", conflicts: "silent")
+//         priv verbose: u8,
+//         @cli.Command(short: "w", count: true, negate: "-W")
+//         priv wide: u16,
+//         @cli.Command(short: "d", count: true, negate: "-D")
+//         priv detail: u32,
+//         @cli.Command(short: "l", count: true, negate: "--no-log")
+//         priv level: u64,
+//         priv silent: bool,
+//     }
+impl Command for CountNegArgs {
+    fn decode(v0: &Matches, v1: CmdId) -> Result<CountNegArgs, Usage> {
+        let v2: u8 = count_u8(v0, v1, "verbose");
+        let v3: u16 = count_u16(v0, v1, "wide");
+        let v4: u32 = count_u32(v0, v1, "detail");
+        let v5: u64 = count_hits(v0, v1, "level");
+        let v6: bool = <bool as Value>::read(texts(v0, v1, "silent"))
+            .map_err(|v6| invalid(v0, v1, "silent", &v6.text, &v6.expected, &v6.detail))?;
+        let v7: CountNegArgs = CountNegArgs {
+            verbose: v2,
+            wide: v3,
+            detail: v4,
+            level: v5,
+            silent: v6,
+        };
+        Ok(v7)
+    }
+    fn header() -> Header {
+        Header {
+            name: Str::lit("count-neg-args"),
+            about: Str::lit(
+                "Exercises count flags paired with explicit negate spellings across all unsigned widths.",
+            ),
+            version: Str::new(),
+            after_help: Str::new(),
+        }
+    }
+    fn spec(v0: &mut Spec, v1: CmdId) {
+        buf_reserve(&mut v0.args, 5);
+        arg(
+            v0,
+            v1,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("v"),
+                    long: Str::lit("verbose"),
+                    aliases: Vec::new(),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: vec![Str::lit("--quiet"), Str::lit("-Q")],
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: vec![Str::lit("silent")],
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("wide"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("w"),
+                    long: Str::lit("wide"),
+                    aliases: Vec::new(),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: vec![Str::lit("-W")],
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("detail"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("d"),
+                    long: Str::lit("detail"),
+                    aliases: Vec::new(),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: vec![Str::lit("-D")],
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("level"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("l"),
+                    long: Str::lit("level"),
+                    aliases: Vec::new(),
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: vec![Str::lit("--no-log")],
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("silent"),
+            <bool as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("silent"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <bool as Value>::choices(),
+            },
+        );
     }
 }

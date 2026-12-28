@@ -932,6 +932,18 @@ pub(crate) fn forward_whole(
         eval_into(ast, id, v, &mut sink.items)?;
         return Ok(());
     }
+    if !multiple(&ast.flow, id) && !sink_reached(sink, stop) {
+        if let Some(one) = eval_one(ast, id, v)? {
+            if sink_reached(sink, stop) {
+                drop_value_iter(one);
+            } else if at >= conts.len() as u64 {
+                sink_push(sink, one)?;
+            } else {
+                eval_pipe_owned_limited(ast, conts, at, one, stop, sink)?;
+            }
+        }
+        return Ok(());
+    }
     let mut tmp: Vec<Value> = Vec::new();
     let end_32__ = {
         // Not [[eval_held]]: that streams a generator, which is how the walk got here.
@@ -985,6 +997,45 @@ pub(crate) fn eval_pipe_node_limited(
     stop: Option<u64>,
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
+    if !ast.effects
+        && let Node::Pipe { left, right } = ast.nodes[id.raw as usize]
+        && !matches!(ast.nodes[left.raw as usize], Node::Pipe { .. })
+        && !matches!(ast.nodes[right.raw as usize], Node::Pipe { .. })
+        && !multiple(&ast.flow, left)
+        && !matches!(
+            ast.nodes[left.raw as usize],
+            Node::Field { .. }
+                | Node::Index { .. }
+                | Node::Var(_)
+                | Node::EnvVar { .. }
+                | Node::Call {
+                    op: Builtin::Select | Builtin::Values,
+                    ..
+                }
+        )
+        && can_eval_one_stage(ast, left)
+        && !is_fused_count_step(ast, left)
+    {
+        if matches!(ast.nodes[left.raw as usize], Node::Identity) {
+            eval_stage_limited(ast, right, conts, at, v, stop, sink)?;
+            return Ok(());
+        }
+        if let Some(mid) = eval_one(ast, left, v)? {
+            if at >= conts.len() as u64
+                && matches!(stop, None)
+                && matches!(sink.mode, SinkMode::Collect)
+                && !multiple(&ast.flow, right)
+                && can_eval_one_stage(ast, right)
+            {
+                eval_owned_into(ast, right, mid, &mut sink.items)?;
+            } else {
+                let mut mid_scope = Scoped::new(mid, drop_value_iter);
+                let mid = &mut *mid_scope;
+                eval_stage_limited(ast, right, conts, at, mid, stop, sink)?;
+            }
+        }
+        return Ok(());
+    }
     let steps: Vec<NodeId> = flatten_forward(ast, id);
     let inner: Vec<Cont> = conts_of(ast, &steps);
     if inner.is_empty() {

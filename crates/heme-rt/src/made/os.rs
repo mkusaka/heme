@@ -321,7 +321,9 @@ pub fn current_pid() -> u32 {
 // std/os/poll.blood
 /// `Poll.wait` on epoll instance `ep`: applies `changes` (a failed one becomes an `EV_ERROR`
 /// event when there is room, else fails), then waits and turns each epoll event into a read
-/// and/or write event.
+/// and/or write event. `EPOLLHUP` and `EPOLLERR` emit `EV_EOF` on each filter recorded in bits
+/// 62..=63 by [[std.os.ep_arm_for]] (or on both when both bits are zero); `EPOLLRDHUP` stays
+/// read-only.
 ///
 /// One epoll entry can report a read and a write, so the wait asks for half the slots, rounded
 /// down: asking for more would take a readiness off the queue that the call has no room to
@@ -382,7 +384,18 @@ pub fn epoll_wait_kevents(
             let udata: u64 = rt::os::ep_tag_udata(data);
             let ident: u64 = rt::os::ep_tag_fd(data) as u64;
             let hup: u32 = rt::os::EPOLLHUP | rt::os::EPOLLERR;
-            let readable: u32 = rt::os::EPOLLIN | rt::os::EPOLLRDHUP | hup;
+            let interest = data & (rt::EP_INTEREST_READ | rt::EP_INTEREST_WRITE);
+            let read_hup: u32 = if interest == 0 || (interest & rt::EP_INTEREST_READ) != 0 {
+                hup
+            } else {
+                0
+            };
+            let write_hup: u32 = if interest == 0 || (interest & rt::EP_INTEREST_WRITE) != 0 {
+                hup
+            } else {
+                0
+            };
+            let readable = rt::os::EPOLLIN | rt::os::EPOLLRDHUP | read_hup;
             if (flags & readable) != 0 && wrote < events.len() as u64 {
                 let eof: u16 = if (flags & (rt::os::EPOLLRDHUP | hup)) != 0 {
                     rt::os::EV_EOF
@@ -393,7 +406,8 @@ pub fn epoll_wait_kevents(
                     rt::os::ep_kevent(ident, rt::os::EVFILT_READ, eof, 0, udata);
                 wrote = wrote + 1;
             }
-            if (flags & rt::os::EPOLLOUT) != 0 && wrote < events.len() as u64 {
+            let writable = rt::os::EPOLLOUT | write_hup;
+            if (flags & writable) != 0 && wrote < events.len() as u64 {
                 let eof: u16 = if (flags & hup) != 0 {
                     rt::os::EV_EOF
                 } else {
@@ -555,12 +569,8 @@ pub fn futimens(raw_fd: i32, times: FileTimes) -> Result<(), Errno> {
 /// one call a file without it. A failed or unrecognized probe (`None`) is not cached, so a
 /// transient failure never pins `X86_64` into TLS.
 pub fn host_cpu() -> CpuArch {
-    let cell: u64 = rt::rt::host_cpu_word();
-    if cell == 2 {
-        return CpuArch::Aarch64;
-    }
-    if cell == 1 {
-        return CpuArch::X86_64;
+    if let Some(arch) = rt::cpu_arch_of_word(rt::rt::host_cpu_word()) {
+        return arch;
     }
     match rt::os::uname_arch_raw() {
         Some(arch) => {
@@ -998,92 +1008,8 @@ pub fn regular_file_size(fd: Fd) -> u64 {
 /// a strict "\\?\" path to target a literal entry). A trailing separator requires a
 /// directory, except that a final symlink is still unlinked without touching its target.
 pub fn remove_all(path: &str) -> Result<(), Errno> {
-    let target = rt::remove_tree_target(path)?;
-    // POSIX permits removing an empty directory without permission to read its entries.
-    // POSIX permits removing an empty directory without permission to read its entries.
-    {
-        let fast = match 'try_1: {
-            match rt::os::rmdir_bytes(target.as_bytes()) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-            Ok(0i32)
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
-        if fast == 0 || fast == libc::ENOENT {
-            return Ok(());
-        }
-    }
-    let mut opened = false;
-    let err = match 'try_2: {
-        let dir = match rt::DirFd::open_dir_nofollow(&target) {
-            Ok(v) => v,
-            Err(e) => break 'try_2 Err(e),
-        };
-        let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
-        let dir = &mut *dir_scope;
-        opened = true;
-        match rt::clear_tree_root(dir) {
-            Ok(v) => v,
-            Err(e) => break 'try_2 Err(e),
-        };
-        Ok(0i32)
-    } {
-        Ok(v) => v,
-        Err(Errno { code }) => code,
-    };
-    if err == 0 {
-        let rerr = match 'try_3: {
-            match rt::os::rmdir(&target) {
-                Ok(v) => v,
-                Err(e) => break 'try_3 Err(e),
-            };
-            Ok(0i32)
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
-        if rerr != 0 && rerr != libc::ENOENT {
-            return Err(Errno { code: rerr });
-        };
-        Ok(())
-    } else if !opened && err == libc::ENOENT {
-        Ok(())
-    } else if !opened && (err == libc::ENOTDIR || err == libc::ELOOP) {
-        if target.len() < path.len() {
-            let mut st = rt::sys::zero_stat();
-            let code = rt::os::lstat_code(&target, &mut st);
-            if code == libc::ENOENT {
-                return Ok(());
-            }
-            if code != 0 {
-                return Err(Errno { code });
-            }
-            if !matches!(rt::mode_kind(rt::sys::stat_mode(st)), FileKind::Symlink) {
-                return Err(Errno {
-                    code: libc::ENOTDIR,
-                });
-            }
-        }
-        let uerr: i32 = match 'try_4: {
-            match rt::os::unlink(&target) {
-                Ok(v) => v,
-                Err(e) => break 'try_4 Err(e),
-            };
-            Ok(0)
-        } {
-            Ok(v) => v,
-            Err(Errno { code }) => code,
-        };
-        if uerr != 0 && uerr != libc::ENOENT {
-            return Err(Errno { code: uerr });
-        };
-        Ok(())
-    } else {
-        Err(Errno { code: err })
-    }
+    let mut failed_rel: Vec<Vec<u8>> = Vec::new();
+    rt::remove_all_tracking(path, &mut failed_rel)
 }
 
 // std/sys/fs/tree.blood
@@ -1163,7 +1089,7 @@ pub fn temp_dir(dir: &str, what: &str) -> Result<Str, Errno> {
     }
     let base_dir: Str = { rt::owned(&dir) };
     let pid: i32 = rt::os::current_pid() as i32;
-    let seed: u64 = rt::rt::temp_nonce(pid, what);
+    let seed: u64 = rt::temp_nonce(pid, what);
     Ok('find_2: {
         for attempt in 0u64..64 {
             let name: Str = rt::os::temp_name(&base_dir, what, pid, seed.wrapping_add(attempt));
@@ -1229,19 +1155,7 @@ pub fn temp_name_in(flavor: PathFlavor, dir: &str, leaf: &str, pid: i32, n: u64)
     rt::text::push_i64(&mut suffix, pid as i64);
     suffix.push_str("-");
     rt::text::push_u64(&mut suffix, n);
-    let max_leaf: u64 = if suffix.len() as u64 + 1 < rt::TEMP_NAME_MAX {
-        rt::TEMP_NAME_MAX - 1 - suffix.len() as u64
-    } else {
-        0
-    };
-    let cut: u64 = rt::utf8_prefix_len(leaf, max_leaf);
-    let mut name: Str = if cut == leaf.len() as u64 {
-        rt::str_concat(".", leaf)
-    } else {
-        rt::str_concat(".", &leaf[..cut as usize])
-    };
-    name.push_str(&suffix);
-    rt::path::join_in(flavor, dir, &name)
+    rt::path::join_in(flavor, dir, &rt::temp_leaf(leaf, &suffix))
 }
 
 // std/rt/term_exit/win_exit.blood
@@ -1258,7 +1172,7 @@ pub fn term_win_exit_arm(
     in_cp: u32,
     out_cp: u32,
 ) -> i32 {
-    { 1 }
+    rt::rt::term_win_exit_arm(in_handle, out_handle, in_mode, out_mode, in_cp, out_cp)
 }
 
 // std/rt/term_exit/win_exit.blood
@@ -1272,7 +1186,7 @@ pub fn term_win_exit_begin_op() -> i32 {
 /// Coordinates normal teardown with any concurrent Windows control handler or trap hook.
 /// Returns `1` iff the caller claimed teardown, or `0` if abnormal exit already completed it.
 pub fn term_win_exit_disarm() -> i32 {
-    { 0 }
+    rt::rt::term_win_exit_disarm()
 }
 
 // std/rt/term_exit/win_exit.blood
@@ -1287,7 +1201,7 @@ pub fn term_win_exit_end_op() -> i32 {
 /// `UPDATING` until `term_win_exit_end_op`. Returns `0` on success, `1` on null non-empty slice,
 /// `2` if `buf.len() > 32768`, or `3` if already disarmed or restoring.
 pub fn term_win_exit_set_undo(buf: &[u8]) -> i32 {
-    { 3 }
+    rt::rt::term_win_exit_set_undo(buf)
 }
 
 // std/rt/term_exit/win_exit.blood
@@ -1336,14 +1250,7 @@ pub fn unlink_quiet(path: &str) {
 /// of six 65-byte fields) and byte 1024 on Darwin (its fifth of five 256-byte ones), compared
 /// where the kernel left it, so the answer builds no `str` and allocates nothing.
 pub fn uts_arch(name: UtsName) -> Option<CpuArch> {
-    let at: u64 = if cfg!(target_os = "linux") { 260 } else { 1024 };
-    if rt::uts_named(name, at, &rt::os::MACHINE_X86_64) {
-        Some(CpuArch::X86_64)
-    } else if rt::uts_named(name, at, &rt::os::MACHINE_AARCH64) {
-        Some(CpuArch::Aarch64)
-    } else {
-        None
-    }
+    rt::cpu_arch_of_word(rt::uts_arch_word(name))
 }
 
 // std/sys/fs/os.blood
@@ -2089,14 +1996,7 @@ pub fn lstat_code(path: &str, st: &mut CStat) -> i32 {
 /// POSIX) into a stack buffer without consulting `getenv("OS")`, so scoped worker threads can
 /// query CPU record layouts without touching the unsynchronized process environment.
 pub(crate) fn uname_arch_raw() -> Option<CpuArch> {
-    {
-        let mut name: UtsName = UtsName { bytes: [0u8; 1536] };
-        let rc: i32 = rt::raw::os::uname_sys::uname(&mut name);
-        if rc < 0 {
-            return None;
-        }
-        rt::os::uts_arch(name)
-    }
+    rt::cpu_arch_of_word(rt::uname_arch_word())
 }
 
 // std/os/fd/limits.blood
@@ -2119,24 +2019,6 @@ pub fn o_nofollow_for(is_linux: bool, arch: CpuArch) -> i32 {
             CpuArch::X86_64 => 131072,
         }
     }
-}
-
-// std/sys/fs/os.blood
-/// Removes an empty directory at `path`.
-pub fn rmdir(path: &str) -> Result<(), Errno> {
-    {
-        let _ = rt::raw::sys::fs_sys::rmdir(path)?;
-        Ok(())
-    }
-}
-
-// std/os/fd/paths.blood
-/// Removes empty directory at raw OS-byte `path`.
-pub fn rmdir_bytes(path: &[u8]) -> Result<(), Errno> {
-    if path.is_empty() {
-        return Err(Errno { code: libc::ENOENT });
-    }
-    rt::unlinkat_slice_raw(rt::os::AT_FDCWD, path, rt::os::AT_REMOVEDIR)
 }
 
 // std/sys/fs/tree.blood
@@ -2173,14 +2055,6 @@ pub fn mkdir(path: &str, mode: u32) -> Result<(), Errno> {
         Ok(())
     }
 }
-
-// std/os/poll.blood
-pub const MACHINE_AARCH64: [&str; 2] = ["aarch64", "arm64"];
-
-// std/os/poll.blood
-/// The names a CPU answers to: `uname(2)`'s `machine` field spells each architecture both
-/// ways, so its reader takes this one table.
-pub const MACHINE_X86_64: [&str; 2] = ["x86_64", "amd64"];
 
 // std/os/poll.blood
 /// A terminal's quit key, the sibling of `SIGINT` a shell keeps for a core dump.
@@ -2393,6 +2267,24 @@ pub fn read_file(path: &str, into: &mut Bytes) -> Result<(), Errno> {
     }
 }
 
+// std/sys/fs/os.blood
+/// Removes an empty directory at `path`.
+pub fn rmdir(path: &str) -> Result<(), Errno> {
+    {
+        let _ = rt::raw::sys::fs_sys::rmdir(path)?;
+        Ok(())
+    }
+}
+
+// std/os/fd/paths.blood
+/// Removes empty directory at raw OS-byte `path`.
+pub fn rmdir_bytes(path: &[u8]) -> Result<(), Errno> {
+    if path.is_empty() {
+        return Err(Errno { code: libc::ENOENT });
+    }
+    rt::unlinkat_slice_raw(rt::os::AT_FDCWD, path, rt::os::AT_REMOVEDIR)
+}
+
 // std/os/fd/paths.blood
 /// Unlinks raw OS-byte `path` without following symlinks.
 pub fn unlink_bytes(path: &[u8]) -> Result<(), Errno> {
@@ -2585,11 +2477,26 @@ pub const EV_ENABLE: u16 = 4;
 pub const EV_ONESHOT: u16 = 16;
 
 // std/os/poll.blood
-/// `ep_ctl` on `fd`'s entry for `arch`, naming `fd` and `udata` (`EINVAL` if tag overflows).
+/// `ep_ctl` on `fd`'s entry for `arch`, naming `fd`, `udata`, and armed read/write interest in
+/// bits 62..=63 (`EINVAL` if tag overflows).
 pub fn ep_arm_for(arch: CpuArch, ep: i32, op: i32, fd: i32, events: u32, udata: u64) -> i32 {
     match rt::os::ep_tag(fd, udata) {
         None => libc::EINVAL,
-        Some(data) => rt::os::ep_ctl(ep, op, fd, rt::os::ep_entry_for(arch, events, data)),
+        Some(data) => {
+            let read_mask = rt::os::EPOLLIN | rt::os::EPOLLRDHUP;
+            let read_bit: u64 = if (events & read_mask) != 0 {
+                rt::EP_INTEREST_READ
+            } else {
+                0
+            };
+            let write_bit: u64 = if (events & rt::os::EPOLLOUT) != 0 {
+                rt::EP_INTEREST_WRITE
+            } else {
+                0
+            };
+            let tagged = data | read_bit | write_bit;
+            rt::os::ep_ctl(ep, op, fd, rt::os::ep_entry_for(arch, events, tagged))
+        }
     }
 }
 
@@ -2645,9 +2552,12 @@ pub const EP_FD_MASK: u64 = 1073741823;
 pub const EP_FD_SHIFT: u64 = 32;
 
 // std/os/poll.blood
-/// An `EpollEvent.data` word is `udata` in bits 0..=31 and the descriptor in bits 32..=61 (bits
-/// 62..=63 stay zero). A tag of `2^32` or more, or a descriptor of `2^30` or more, does not fit
-/// those fields, so [[std.os.ep_tag]] answers `None` and the registration is refused with
+/// An `EpollEvent.data` word is `udata` in bits 0..=31 and the descriptor in bits 32..=61.
+/// [[std.os.ep_tag]] leaves bits 62..=63 zero; [[std.os.ep_arm_for]] records armed read and
+/// write interest there so [[std.os.epoll_wait_kevents]] routes `EPOLLHUP` and `EPOLLERR` only
+/// to armed filters (zero in both bits, as from a direct `ep_tag` + `ep_ctl` registration,
+/// delivers them on both). A tag of `2^32` or more, or a descriptor of `2^30` or more, does not
+/// fit those fields, so [[std.os.ep_tag]] answers `None` and the registration is refused with
 /// `EINVAL` rather than losing the descriptor (which used to overwrite the fd and name
 /// descriptor 0).
 pub const EP_UDATA: u64 = 4294967295;
@@ -2672,6 +2582,14 @@ pub fn replace_file_bytes_with_mode(
         rt::replace_file_bytes_with_probe(path, bytes, durability, create_mode)
     }
 }
+
+// std/os/poll.blood
+pub const MACHINE_AARCH64: [&str; 2] = ["aarch64", "arm64"];
+
+// std/os/poll.blood
+/// The names a CPU answers to: `uname(2)`'s `machine` field spells each architecture both
+/// ways, so its reader takes this one table.
+pub const MACHINE_X86_64: [&str; 2] = ["x86_64", "amd64"];
 
 // std/os/fd/dirent.blood
 /// Whether `leaf` is exactly one path component under `is_windows`'s rules, failing `EINVAL`
@@ -2973,10 +2891,10 @@ pub(crate) fn utimensat_cpath_raw(
 pub const EVFILT_USER: i16 = -10;
 
 // std/sys/fs/os.blood
-/// Copies all of `src_fd`'s remaining bytes into `dst_fd` in the kernel (`copy_file_range`),
-/// answering the byte count, or `None` when the first call says this pair cannot be copied that
-/// way ([[std.os.copy_range_unsupported]]) and the caller must stream the bytes instead. Neither
-/// descriptor's own offset moves; macOS has no such call and answers `None` at once.
+/// Copies bytes from offset 0 in `src_fd` to offset 0 in `dst_fd` in the kernel
+/// (`copy_file_range`), answering the byte count, or `None` when the first call cannot copy this
+/// pair ([[std.os.copy_range_unsupported]]) or moves `0` bytes, so the caller streams the bytes
+/// instead. Neither descriptor's own offset moves; non-Linux targets answer `None` at once.
 pub fn copy_file_range_all(src_fd: Fd, dst_fd: Fd) -> Result<Option<u64>, Errno> {
     if cfg!(target_os = "linux") {
         let raw_in: i32 = src_fd.raw;
@@ -3015,7 +2933,13 @@ pub fn copy_file_range_all(src_fd: Fd, dst_fd: Fd) -> Result<Option<u64>, Errno>
                     None => break None,
                     Some(n) => {
                         if n == 0 {
-                            break Some(total);
+                            // A 0-byte first call cannot distinguish EOF from a virtual file
+                            // reporting st_size == 0 (such as /proc or /sys); fall back to
+                            // streaming via read/write.
+                            // A 0-byte first call cannot distinguish EOF from a virtual file
+                            // reporting st_size == 0 (such as /proc or /sys); fall back to
+                            // streaming via read/write.
+                            break if total == 0 { None } else { Some(total) };
                         }
                         total = total + n as u64;
                     }
@@ -3458,6 +3382,7 @@ pub(crate) const fn net_consts_for_os(os: Os) -> NetConsts {
         },
         sol_socket: if linux { 1 } else { 65535 },
         so_reuseaddr: if linux { 2 } else { 4 },
+        so_broadcast: if linux { 6 } else { 32 },
         so_error: if linux { 4 } else { 4103 },
         so_sndbuf: if linux { 7 } else { 4097 },
         so_rcvbuf: if linux { 8 } else { 4098 },
@@ -3593,6 +3518,11 @@ pub const SOCK_STREAM: i32 = 1;
 pub const SOL_SOCKET: i32 = rt::os::net_consts_for_os(target_os()).sol_socket;
 
 // std/os/net.blood
+/// `SOL_SOCKET` option permitting datagrams to broadcast addresses (`6` Linux, `0x0020` Darwin and Windows).
+#[cfg(test)]
+pub const SO_BROADCAST: i32 = rt::os::net_consts_for_os(target_os()).so_broadcast;
+
+// std/os/net.blood
 /// The `errno` (or Winsock error on Windows) a failed non-blocking `connect` left for `SO_ERROR`.
 #[cfg(test)]
 pub const SO_ERROR: i32 = rt::os::net_consts_for_os(target_os()).so_error;
@@ -3710,6 +3640,33 @@ pub const FIONBIO: u64 = 0x8004667e;
 /// Windows only (`((int)(~SO_REUSEADDR))` = `-5`): prevents active port hijacking on listeners.
 #[cfg(test)]
 pub const SO_EXCLUSIVEADDRUSE: i32 = -5;
+
+// std/sys/process/spawn_tests.blood
+#[cfg(test)]
+/// Sets the current process soft `RLIMIT_NOFILE` to `cur` while preserving `rlim_max`.
+/// Lives in `std.os` so it shares the declaring home of `std.os.FdAtSys`'s private rlimit ops.
+#[cfg(test)]
+pub(crate) fn set_nofile_soft_limit(cur: u64) -> bool {
+    let res_id: i32 = if cfg!(target_os = "linux") { 7 } else { 8 };
+    let mut rl = RlimitBuf { cur: 0, max: 0 };
+    match 'try_1: {
+        {
+            let _ = match rt::raw::os::fd_at_sys::getrlimit(res_id, &mut rl) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+            let next = RlimitBuf { cur, max: rl.max };
+            let _ = match rt::raw::os::fd_at_sys::setrlimit(res_id, next) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+        }
+        Ok(true)
+    } {
+        Ok(v) => v,
+        Err(Errno { .. }) => false,
+    }
+}
 
 // std/os/unix.blood
 /// `AF_UNIX` on macOS and Linux (`1`), matching `std.os.AF_INET`.

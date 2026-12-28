@@ -46,6 +46,9 @@ mod hooks_tests;
 #[path = "tests/host.rs"]
 mod host_tests;
 #[cfg(test)]
+#[path = "tests/signal.rs"]
+mod signal_tests;
+#[cfg(test)]
 #[path = "tests/state.rs"]
 mod state_tests;
 #[cfg(test)]

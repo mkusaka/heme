@@ -109,7 +109,6 @@ Items that compare as equal cannot be told apart in a result where the sort is n
 
 ## Differences from Blood
 
-- When standard output is closed at startup and standard input is not (`bsqlite DB 'SELECT ...' >&-`), Blood writes its answer over the start of the database file and reports success. `hsqlite` leaves the database intact and reports `i/o error`. See "Closed standard streams" in [heme-rt](heme-rt.md). In 70 runs with every combination of closed streams, Blood damaged 16 throwaway databases and `hsqlite` none. A closed standard error alone does no harm in either.
 - Messages and `--version` name `hsqlite`.
 
 ## Differences from SQLite inherited from Blood

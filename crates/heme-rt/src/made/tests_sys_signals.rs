@@ -2874,16 +2874,115 @@ fn sigpipeguard_nests_restores_on_final_drop_preserves_inherited_sig_ign_and_res
                 restorer: 0,
             };
             let _ = rt::sys::linux_sigaction_retry(rt::sys::SIGPIPE, None, &mut orig);
-            let end_1__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_1: {
-                rt::Flow::Value({
-                    let dfl: LinuxSigaction = LinuxSigaction {
-                        handler: rt::os::SIG_DFL,
+            let end_1__ = 'defer_1: {
+                let dfl: LinuxSigaction = LinuxSigaction {
+                    handler: rt::os::SIG_DFL,
+                    mask: [0u64; 16],
+                    flags: 0,
+                    pad: 0,
+                    restorer: 0,
+                };
+                let mut dummy0: LinuxSigaction = LinuxSigaction {
+                    handler: 0,
+                    mask: [0u64; 16],
+                    flags: 0,
+                    pad: 0,
+                    restorer: 0,
+                };
+                assert_eq!(
+                    rt::sys::linux_sigaction_retry(rt::sys::SIGPIPE, Some(dfl), &mut dummy0),
+                    0
+                );
+                {
+                    let _layer_2 = rt::sys::SystemProcess::provide();
+
+                    // LIFO nested restore + reset_sigpipe check
+                    // LIFO nested restore + reset_sigpipe check
+                    let _ = {
+                        let g1: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        };
+                        let mut g1_scope = Scoped::new(g1, rt::SigpipeGuard::restore);
+                        let g1 = &mut *g1_scope;
+                        assert!(rt::SigpipeGuard::owned(g1));
+                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
+                        let _ = {
+                            let g2: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_1 Err(e.into()),
+                            };
+                            let mut g2_scope = Scoped::new(g2, rt::SigpipeGuard::restore);
+                            let g2 = &mut *g2_scope;
+                            assert!(rt::SigpipeGuard::owned(g2));
+                        };
+                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
+                        // While an owning guard is live, WatchedSpawn resets SIGPIPE to default so neither
+                        // reset_sigpipe: true nor false leaks our temporary SIG_IGN into children.
+                        // While an owning guard is live, WatchedSpawn resets SIGPIPE to default so neither
+                        // reset_sigpipe: true nor false leaks our temporary SIG_IGN into children.
+                        let opts_reset: SpawnOptions = SpawnOptions {
+                            stdin: StdinMode::Null,
+                            stdout: Stream::Null,
+                            stderr: Stream::Null,
+                            own_group: false,
+                            reset_sigpipe: true,
+                            detached: false,
+                        };
+                        let opts_keep: SpawnOptions = SpawnOptions {
+                            stdin: StdinMode::Null,
+                            stdout: Stream::Null,
+                            stderr: Stream::Null,
+                            own_group: false,
+                            reset_sigpipe: false,
+                            detached: false,
+                        };
+                        let ex_reset: Exit = match rt::sys::run_raw_inherit(
+                            &rt::sys::raw_sh("kill -PIPE $$"),
+                            &opts_reset,
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        };
+                        assert!(ex_reset == Exit::Signal(13));
+                        let ex_keep: Exit = match rt::sys::run_raw_inherit(
+                            &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
+                            &opts_keep,
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        };
+                        assert!(ex_keep == Exit::Signal(13));
+                    };
+                    assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_DFL);
+                    // Out-of-order (FIFO) restore also keeps SIG_IGN until the last guard drops.
+                    // Out-of-order (FIFO) restore also keeps SIG_IGN until the last guard drops.
+                    let a: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_1 Err(e.into()),
+                    };
+                    let b: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                        Ok(v) => v,
+                        Err(error) => {
+                            rt::SigpipeGuard::restore(a);
+                            break 'defer_1 Err(error.into());
+                        }
+                    };
+                    assert!(rt::SigpipeGuard::owned(&a) && rt::SigpipeGuard::owned(&b));
+                    rt::SigpipeGuard::restore(a);
+                    assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
+                    rt::SigpipeGuard::restore(b);
+                    assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_DFL);
+                    // Pre-installed SIG_IGN (inherited trap '' PIPE): owned == false and stays SIG_IGN after restore.
+                    // Pre-installed SIG_IGN (inherited trap '' PIPE): owned == false and stays SIG_IGN after restore.
+                    let ign: LinuxSigaction = LinuxSigaction {
+                        handler: rt::os::SIG_IGN,
                         mask: [0u64; 16],
                         flags: 0,
                         pad: 0,
                         restorer: 0,
                     };
-                    let mut dummy0: LinuxSigaction = LinuxSigaction {
+                    let mut dummy1: LinuxSigaction = LinuxSigaction {
                         handler: 0,
                         mask: [0u64; 16],
                         flags: 0,
@@ -2891,165 +2990,61 @@ fn sigpipeguard_nests_restores_on_final_drop_preserves_inherited_sig_ign_and_res
                         restorer: 0,
                     };
                     assert_eq!(
-                        rt::sys::linux_sigaction_retry(rt::sys::SIGPIPE, Some(dfl), &mut dummy0),
+                        rt::sys::linux_sigaction_retry(rt::sys::SIGPIPE, Some(ign), &mut dummy1),
                         0
                     );
-                    {
-                        let _layer_2 = rt::sys::SystemProcess::provide();
-
-                        // LIFO nested restore + reset_sigpipe check
-                        // LIFO nested restore + reset_sigpipe check
-                        let _ = {
-                            let g1: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                            };
-                            let mut g1_scope = Scoped::new(g1, rt::SigpipeGuard::restore);
-                            let g1 = &mut *g1_scope;
-                            assert!(rt::SigpipeGuard::owned(g1));
-                            assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                            let _ = {
-                                let g2: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                                };
-                                let mut g2_scope = Scoped::new(g2, rt::SigpipeGuard::restore);
-                                let g2 = &mut *g2_scope;
-                                assert!(rt::SigpipeGuard::owned(g2));
-                            };
-                            assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                            // While an owning guard is live, WatchedSpawn resets SIGPIPE to default so neither
-                            // reset_sigpipe: true nor false leaks our temporary SIG_IGN into children.
-                            // While an owning guard is live, WatchedSpawn resets SIGPIPE to default so neither
-                            // reset_sigpipe: true nor false leaks our temporary SIG_IGN into children.
-                            let opts_reset: SpawnOptions = SpawnOptions {
-                                stdin: StdinMode::Null,
-                                stdout: Stream::Null,
-                                stderr: Stream::Null,
-                                own_group: false,
-                                reset_sigpipe: true,
-                                detached: false,
-                            };
-                            let opts_keep: SpawnOptions = SpawnOptions {
-                                stdin: StdinMode::Null,
-                                stdout: Stream::Null,
-                                stderr: Stream::Null,
-                                own_group: false,
-                                reset_sigpipe: false,
-                                detached: false,
-                            };
-                            let ex_reset: Exit = match rt::sys::run_raw_inherit(
+                    let _ = {
+                        let h1: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        };
+                        let mut h1_scope = Scoped::new(h1, rt::SigpipeGuard::restore);
+                        let h1 = &mut *h1_scope;
+                        let h2: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_1 Err(e.into()),
+                        };
+                        let mut h2_scope = Scoped::new(h2, rt::SigpipeGuard::restore);
+                        let h2 = &mut *h2_scope;
+                        assert!(!rt::SigpipeGuard::owned(h1) && !rt::SigpipeGuard::owned(h2));
+                        let opts_reset: SpawnOptions = SpawnOptions {
+                            stdin: StdinMode::Null,
+                            stdout: Stream::Null,
+                            stderr: Stream::Null,
+                            own_group: false,
+                            reset_sigpipe: true,
+                            detached: false,
+                        };
+                        let opts_keep: SpawnOptions = SpawnOptions {
+                            stdin: StdinMode::Null,
+                            stdout: Stream::Null,
+                            stderr: Stream::Null,
+                            own_group: false,
+                            reset_sigpipe: false,
+                            detached: false,
+                        };
+                        assert!(
+                            (match rt::sys::run_raw_inherit(
                                 &rt::sys::raw_sh("kill -PIPE $$"),
-                                &opts_reset,
+                                &opts_reset
                             ) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                            };
-                            assert!(ex_reset == Exit::Signal(13));
-                            let ex_keep: Exit = match rt::sys::run_raw_inherit(
-                                &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
-                                &opts_keep,
-                            ) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                            };
-                            assert!(ex_keep == Exit::Signal(13));
-                        };
-                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_DFL);
-                        // Out-of-order (FIFO) restore also keeps SIG_IGN until the last guard drops.
-                        // Out-of-order (FIFO) restore also keeps SIG_IGN until the last guard drops.
-                        let a: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                        };
-                        let b: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                            Ok(v) => v,
-                            Err(error) => {
-                                rt::SigpipeGuard::restore(a);
-                                break 'defer_1 rt::Flow::Return(Err(error.into()));
-                            }
-                        };
-                        assert!(rt::SigpipeGuard::owned(&a) && rt::SigpipeGuard::owned(&b));
-                        rt::SigpipeGuard::restore(a);
-                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                        rt::SigpipeGuard::restore(b);
-                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_DFL);
-                        // Pre-installed SIG_IGN (inherited trap '' PIPE): owned == false and stays SIG_IGN after restore.
-                        // Pre-installed SIG_IGN (inherited trap '' PIPE): owned == false and stays SIG_IGN after restore.
-                        let ign: LinuxSigaction = LinuxSigaction {
-                            handler: rt::os::SIG_IGN,
-                            mask: [0u64; 16],
-                            flags: 0,
-                            pad: 0,
-                            restorer: 0,
-                        };
-                        let mut dummy1: LinuxSigaction = LinuxSigaction {
-                            handler: 0,
-                            mask: [0u64; 16],
-                            flags: 0,
-                            pad: 0,
-                            restorer: 0,
-                        };
-                        assert_eq!(
-                            rt::sys::linux_sigaction_retry(
-                                rt::sys::SIGPIPE,
-                                Some(ign),
-                                &mut dummy1
-                            ),
-                            0
+                                Err(e) => break 'defer_1 Err(e.into()),
+                            }) == Exit::Signal(13)
                         );
-                        let _ = {
-                            let h1: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                        assert!(
+                            (match rt::sys::run_raw_inherit(
+                                &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
+                                &opts_keep
+                            ) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                            };
-                            let mut h1_scope = Scoped::new(h1, rt::SigpipeGuard::restore);
-                            let h1 = &mut *h1_scope;
-                            let h2: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                            };
-                            let mut h2_scope = Scoped::new(h2, rt::SigpipeGuard::restore);
-                            let h2 = &mut *h2_scope;
-                            assert!(!rt::SigpipeGuard::owned(h1) && !rt::SigpipeGuard::owned(h2));
-                            let opts_reset: SpawnOptions = SpawnOptions {
-                                stdin: StdinMode::Null,
-                                stdout: Stream::Null,
-                                stderr: Stream::Null,
-                                own_group: false,
-                                reset_sigpipe: true,
-                                detached: false,
-                            };
-                            let opts_keep: SpawnOptions = SpawnOptions {
-                                stdin: StdinMode::Null,
-                                stdout: Stream::Null,
-                                stderr: Stream::Null,
-                                own_group: false,
-                                reset_sigpipe: false,
-                                detached: false,
-                            };
-                            assert!(
-                                (match rt::sys::run_raw_inherit(
-                                    &rt::sys::raw_sh("kill -PIPE $$"),
-                                    &opts_reset
-                                ) {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                                }) == Exit::Signal(13)
-                            );
-                            assert!(
-                                (match rt::sys::run_raw_inherit(
-                                    &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
-                                    &opts_keep
-                                ) {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_1 rt::Flow::Return(Err(e.into())),
-                                }) == Exit::Code(0)
-                            );
-                        };
-                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                    }
-                })
+                                Err(e) => break 'defer_1 Err(e.into()),
+                            }) == Exit::Code(0)
+                        );
+                    };
+                    assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
+                    Ok(())
+                }
             };
             {
                 let mut dummy: LinuxSigaction = LinuxSigaction {
@@ -3061,10 +3056,7 @@ fn sigpipeguard_nests_restores_on_final_drop_preserves_inherited_sig_ign_and_res
                 };
                 let _ = rt::sys::linux_sigaction_retry(rt::sys::SIGPIPE, Some(orig), &mut dummy);
             }
-            match end_1__ {
-                rt::Flow::Value(()) => {}
-                rt::Flow::Return(v) => return v,
-            }
+            end_1__
         } else if cfg!(target_os = "macos") {
             let mut orig: DarwinSigaction = DarwinSigaction {
                 handler: 0,
@@ -3072,96 +3064,40 @@ fn sigpipeguard_nests_restores_on_final_drop_preserves_inherited_sig_ign_and_res
                 flags: 0,
             };
             let _ = rt::sys::darwin_sigaction_retry(rt::sys::SIGPIPE, None, &mut orig);
-            let end_3__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_3: {
-                rt::Flow::Value({
-                    let dfl: DarwinSigaction = DarwinSigaction {
-                        handler: rt::os::SIG_DFL,
-                        mask: 0,
-                        flags: 0,
-                    };
-                    let mut dummy0: DarwinSigaction = DarwinSigaction {
-                        handler: 0,
-                        mask: 0,
-                        flags: 0,
-                    };
-                    assert_eq!(
-                        rt::sys::darwin_sigaction_retry(rt::sys::SIGPIPE, Some(dfl), &mut dummy0),
-                        0
-                    );
-                    {
-                        let _layer_4 = rt::sys::SystemProcess::provide();
+            let end_3__ = 'defer_3: {
+                let dfl: DarwinSigaction = DarwinSigaction {
+                    handler: rt::os::SIG_DFL,
+                    mask: 0,
+                    flags: 0,
+                };
+                let mut dummy0: DarwinSigaction = DarwinSigaction {
+                    handler: 0,
+                    mask: 0,
+                    flags: 0,
+                };
+                assert_eq!(
+                    rt::sys::darwin_sigaction_retry(rt::sys::SIGPIPE, Some(dfl), &mut dummy0),
+                    0
+                );
+                {
+                    let _layer_4 = rt::sys::SystemProcess::provide();
 
+                    let _ = {
+                        let g1: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_3 Err(e.into()),
+                        };
+                        let mut g1_scope = Scoped::new(g1, rt::SigpipeGuard::restore);
+                        let g1 = &mut *g1_scope;
                         let _ = {
-                            let g1: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                            let g2: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_3 rt::Flow::Return(Err(e.into())),
+                                Err(e) => break 'defer_3 Err(e.into()),
                             };
-                            let mut g1_scope = Scoped::new(g1, rt::SigpipeGuard::restore);
-                            let g1 = &mut *g1_scope;
-                            let _ = {
-                                let g2: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_3 rt::Flow::Return(Err(e.into())),
-                                };
-                                let mut g2_scope = Scoped::new(g2, rt::SigpipeGuard::restore);
-                                let g2 = &mut *g2_scope;
-                                assert!(rt::SigpipeGuard::owned(g1) && rt::SigpipeGuard::owned(g2));
-                                assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                                let opts_keep: SpawnOptions = SpawnOptions {
-                                    stdin: StdinMode::Null,
-                                    stdout: Stream::Null,
-                                    stderr: Stream::Null,
-                                    own_group: false,
-                                    reset_sigpipe: false,
-                                    detached: false,
-                                };
-                                assert!(
-                                    (match rt::sys::run_raw_inherit(
-                                        &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
-                                        &opts_keep
-                                    ) {
-                                        Ok(v) => v,
-                                        Err(e) => break 'defer_3 rt::Flow::Return(Err(e.into())),
-                                    }) == Exit::Signal(13)
-                                );
-                            };
+                            let mut g2_scope = Scoped::new(g2, rt::SigpipeGuard::restore);
+                            let g2 = &mut *g2_scope;
+                            assert!(rt::SigpipeGuard::owned(g1) && rt::SigpipeGuard::owned(g2));
                             assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                        };
-                        assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_DFL);
-                        let ign: DarwinSigaction = DarwinSigaction {
-                            handler: rt::os::SIG_IGN,
-                            mask: 0,
-                            flags: 0,
-                        };
-                        let mut dummy1: DarwinSigaction = DarwinSigaction {
-                            handler: 0,
-                            mask: 0,
-                            flags: 0,
-                        };
-                        assert_eq!(
-                            rt::sys::darwin_sigaction_retry(
-                                rt::sys::SIGPIPE,
-                                Some(ign),
-                                &mut dummy1
-                            ),
-                            0
-                        );
-                        let _ = {
-                            let h: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_3 rt::Flow::Return(Err(e.into())),
-                            };
-                            let mut h_scope = Scoped::new(h, rt::SigpipeGuard::restore);
-                            let h = &mut *h_scope;
-                            assert!(!rt::SigpipeGuard::owned(h));
-                            let opts_reset: SpawnOptions = SpawnOptions {
-                                stdin: StdinMode::Null,
-                                stdout: Stream::Null,
-                                stderr: Stream::Null,
-                                own_group: false,
-                                reset_sigpipe: true,
-                                detached: false,
-                            };
                             let opts_keep: SpawnOptions = SpawnOptions {
                                 stdin: StdinMode::Null,
                                 stdout: Stream::Null,
@@ -3172,26 +3108,77 @@ fn sigpipeguard_nests_restores_on_final_drop_preserves_inherited_sig_ign_and_res
                             };
                             assert!(
                                 (match rt::sys::run_raw_inherit(
-                                    &rt::sys::raw_sh("kill -PIPE $$"),
-                                    &opts_reset
-                                ) {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_3 rt::Flow::Return(Err(e.into())),
-                                }) == Exit::Signal(13)
-                            );
-                            assert!(
-                                (match rt::sys::run_raw_inherit(
                                     &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
                                     &opts_keep
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_3 rt::Flow::Return(Err(e.into())),
-                                }) == Exit::Code(0)
+                                    Err(e) => break 'defer_3 Err(e.into()),
+                                }) == Exit::Signal(13)
                             );
                         };
                         assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
-                    }
-                })
+                    };
+                    assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_DFL);
+                    let ign: DarwinSigaction = DarwinSigaction {
+                        handler: rt::os::SIG_IGN,
+                        mask: 0,
+                        flags: 0,
+                    };
+                    let mut dummy1: DarwinSigaction = DarwinSigaction {
+                        handler: 0,
+                        mask: 0,
+                        flags: 0,
+                    };
+                    assert_eq!(
+                        rt::sys::darwin_sigaction_retry(rt::sys::SIGPIPE, Some(ign), &mut dummy1),
+                        0
+                    );
+                    let _ = {
+                        let h: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() {
+                            Ok(v) => v,
+                            Err(e) => break 'defer_3 Err(e.into()),
+                        };
+                        let mut h_scope = Scoped::new(h, rt::SigpipeGuard::restore);
+                        let h = &mut *h_scope;
+                        assert!(!rt::SigpipeGuard::owned(h));
+                        let opts_reset: SpawnOptions = SpawnOptions {
+                            stdin: StdinMode::Null,
+                            stdout: Stream::Null,
+                            stderr: Stream::Null,
+                            own_group: false,
+                            reset_sigpipe: true,
+                            detached: false,
+                        };
+                        let opts_keep: SpawnOptions = SpawnOptions {
+                            stdin: StdinMode::Null,
+                            stdout: Stream::Null,
+                            stderr: Stream::Null,
+                            own_group: false,
+                            reset_sigpipe: false,
+                            detached: false,
+                        };
+                        assert!(
+                            (match rt::sys::run_raw_inherit(
+                                &rt::sys::raw_sh("kill -PIPE $$"),
+                                &opts_reset
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_3 Err(e.into()),
+                            }) == Exit::Signal(13)
+                        );
+                        assert!(
+                            (match rt::sys::run_raw_inherit(
+                                &rt::sys::raw_sh("kill -PIPE $$; exit 0"),
+                                &opts_keep
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'defer_3 Err(e.into()),
+                            }) == Exit::Code(0)
+                        );
+                    };
+                    assert_eq!(rt::sys::query_sigpipe_handler(), rt::os::SIG_IGN);
+                    Ok(())
+                }
             };
             {
                 let mut dummy: DarwinSigaction = DarwinSigaction {
@@ -3201,12 +3188,11 @@ fn sigpipeguard_nests_restores_on_final_drop_preserves_inherited_sig_ign_and_res
                 };
                 let _ = rt::sys::darwin_sigaction_retry(rt::sys::SIGPIPE, Some(orig), &mut dummy);
             }
-            match end_3__ {
-                rt::Flow::Value(()) => {}
-                rt::Flow::Return(v) => return v,
-            }
-        };
-        Ok(())
+            end_3__
+        } else {
+            assert!(false);
+            Ok(())
+        }
     });
 }
 

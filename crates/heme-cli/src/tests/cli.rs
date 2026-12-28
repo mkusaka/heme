@@ -8686,3 +8686,289 @@ fn last_of_skips_reset_hits_and_earlier_hits_cleared_by_no_option() {
         Ok(())
     });
 }
+
+/// Exercises unsuffixed negative integer field initializers as derived option defaults.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NegDefaults {
+    pub(crate) offset: i64,
+    pub(crate) shift: i32,
+    pub(crate) small: i16,
+    pub(crate) tiny: i8,
+    pub(crate) floor: i64,
+    pub(crate) matched: i64,
+}
+
+#[test]
+fn unsuffixed_negative_integer_defaults_parse_and_render_in_help() {
+    rt::testing::check(|| {
+        let d = parse::<NegDefaults>(&Vec::new())?;
+        assert_eq!(d.offset, -1);
+        assert_eq!(d.shift, -20);
+        assert_eq!(d.small, -32768);
+        assert_eq!(d.tiny, -128);
+        assert_eq!(d.floor, i64::MIN);
+        assert_eq!(d.matched, -7);
+        let over = parse::<NegDefaults>(&vec![
+            Str::lit("--offset"),
+            Str::lit("5"),
+            Str::lit("--floor"),
+            Str::lit("-9"),
+        ])?;
+        assert_eq!(over.offset, 5);
+        assert_eq!(over.floor, -9);
+        let h = help(&describe::<NegDefaults>("neg"), ROOT_CMD, HelpLevel::Long);
+        assert!(h.contains("[default: -1]"));
+        assert!(h.contains("[default: -20]"));
+        assert!(h.contains("[default: -9223372036854775808]"));
+        Ok(())
+    });
+}
+
+/// Exercises negatable and explicit defaults on optional boolean and toggle flags.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OptBoolFlags {
+    pub(crate) heading: Option<bool>,
+    pub(crate) flag: Option<bool>,
+    pub(crate) opt_off: Option<bool>,
+    pub(crate) opt_on: Option<bool>,
+    pub(crate) toggle: Option<Toggle>,
+    pub(crate) toggle_off: Option<Toggle>,
+}
+
+#[test]
+fn derived_option_bool_and_option_cli_toggle_handle_negatable_and_explicit_false_default() {
+    rt::testing::check(|| {
+        let empty = parse::<OptBoolFlags>(&Vec::new())?;
+        assert!(matches!(empty.heading, None));
+        assert!(matches!(empty.flag, None));
+        assert!(empty.opt_off == Some(false));
+        assert!(empty.opt_on == Some(true));
+        assert!(matches!(empty.toggle, None));
+        assert!(empty.toggle_off == (Some(Toggle { on: false })));
+        let set = parse::<OptBoolFlags>(&vec![
+            Str::lit("--heading"),
+            Str::lit("--no-flag"),
+            Str::lit("--opt-off"),
+            Str::lit("--no-opt-on"),
+            Str::lit("--toggle=false"),
+            Str::lit("--toggle-off"),
+        ])?;
+        assert!(set.heading == Some(true));
+        assert!(set.flag == Some(false));
+        assert!(set.opt_off == Some(true));
+        assert!(set.opt_on == Some(false));
+        assert!(set.toggle == (Some(Toggle { on: false })));
+        assert!(set.toggle_off == (Some(Toggle { on: true })));
+        let neg = parse::<OptBoolFlags>(&vec![Str::lit("--no-heading"), Str::lit("--no-toggle")])?;
+        assert!(neg.heading == Some(false));
+        assert!(neg.toggle == (Some(Toggle { on: false })));
+        Ok(())
+    });
+}
+
+/// Exercises count flags paired with explicit negate spellings across all unsigned widths.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CountNegArgs {
+    pub(crate) verbose: u8,
+    pub(crate) wide: u16,
+    pub(crate) detail: u32,
+    pub(crate) level: u64,
+    pub(crate) silent: bool,
+}
+
+#[test]
+fn negate_spelling_clears_a_count_flag_instead_of_incrementing_it() {
+    rt::testing::check(|| {
+        assert_eq!(parse::<CountNegArgs>(&Vec::new())?.verbose, 0);
+        assert_eq!(
+            parse::<CountNegArgs>(&vec![Str::lit("--quiet")])?.verbose,
+            0
+        );
+        assert_eq!(parse::<CountNegArgs>(&vec![Str::lit("-Q")])?.verbose, 0);
+        assert_eq!(
+            parse::<CountNegArgs>(&vec![Str::lit("-v"), Str::lit("--quiet")])?.verbose,
+            0
+        );
+        assert_eq!(
+            parse::<CountNegArgs>(&vec![Str::lit("-v"), Str::lit("--quiet"), Str::lit("-v")])?
+                .verbose,
+            1
+        );
+        assert_eq!(parse::<CountNegArgs>(&vec![Str::lit("-vQv")])?.verbose, 1);
+        assert_eq!(
+            parse::<CountNegArgs>(&vec![Str::lit("-vvv"), Str::lit("-Q"), Str::lit("-vv")])?
+                .verbose,
+            2
+        );
+        let widths = parse::<CountNegArgs>(&vec![
+            Str::lit("-ww"),
+            Str::lit("-W"),
+            Str::lit("-w"),
+            Str::lit("-ddd"),
+            Str::lit("-D"),
+            Str::lit("-ll"),
+            Str::lit("--no-log"),
+            Str::lit("-l"),
+        ])?;
+        assert_eq!(widths.wide, 1);
+        assert_eq!(widths.detail, 0);
+        assert_eq!(widths.level, 1);
+        let cleared = parse::<CountNegArgs>(&vec![
+            Str::lit("-v"),
+            Str::lit("--quiet"),
+            Str::lit("--silent"),
+        ])?;
+        assert_eq!(cleared.verbose, 0);
+        assert!(cleared.silent);
+        let spec = describe::<CountNegArgs>("cnt");
+        let m0 = matches(spec.clone(), &vec![Str::lit("-v"), Str::lit("--quiet")])?;
+        assert_eq!(count_hits(&m0, ROOT_CMD, "verbose"), 0);
+        assert_eq!(count_u8(&m0, ROOT_CMD, "verbose"), 0);
+        assert_eq!(texts(&m0, ROOT_CMD, "verbose").len() as u64, 0);
+        assert_eq!(hit_arg_nos(&m0, ROOT_CMD, "verbose").len() as u64, 0);
+        assert!(matches!(
+            last_of(&m0, ROOT_CMD, &vec![Str::lit("verbose")]),
+            None
+        ));
+        let m1 = matches(
+            spec,
+            &vec![Str::lit("-v"), Str::lit("--quiet"), Str::lit("-v")],
+        )?;
+        assert_eq!(count_hits(&m1, ROOT_CMD, "verbose"), 1);
+        assert_eq!(count_u16(&m1, ROOT_CMD, "verbose"), 1);
+        assert_eq!(count_u32(&m1, ROOT_CMD, "verbose"), 1);
+        assert!(texts(&m1, ROOT_CMD, "verbose") == vec![Str::lit("true")]);
+        assert!(hit_arg_nos(&m1, ROOT_CMD, "verbose") == vec![3]);
+        assert!(last_of(&m1, ROOT_CMD, &vec![Str::lit("verbose")]) == Some(Str::lit("verbose")));
+        Ok(())
+    });
+}
+
+#[test]
+fn prescan_distinguishes_negated_count_flags_from_positive_hits_via_public_hit_fields() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("tool"), Str::new());
+        let verbose = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("v"),
+                    long: Str::new(),
+                    aliases: Vec::new(),
+                },
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--quiet"), Str::lit("-Q")],
+                    prescan: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let exclude = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("exclude"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("exclude"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--no-exclude")],
+                    prescan: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let pos = prescan(&s, &[Str::lit("-v")]);
+        assert_eq!(pos.len() as u64, 1);
+        assert!(pos[0].arg == verbose);
+        assert!(matches!(pos[0].text, None));
+        let neg = prescan(&s, &[Str::lit("--quiet")]);
+        assert_eq!(neg.len() as u64, 1);
+        assert!(neg[0].arg == verbose);
+        assert!(neg[0].text == Some(Str::lit("false")));
+        assert!(neg[0].text != pos[0].text);
+        let short_neg = prescan(&s, &[Str::lit("-Q")]);
+        assert_eq!(short_neg.len() as u64, 1);
+        assert!(short_neg[0].arg == verbose);
+        assert!(short_neg[0].text == Some(Str::lit("false")));
+        let seq = prescan(&s, &[Str::lit("-v"), Str::lit("--quiet"), Str::lit("-v")]);
+        assert_eq!(seq.len() as u64, 3);
+        assert!(matches!(seq[0].text, None));
+        assert!(seq[1].text == Some(Str::lit("false")));
+        assert!(matches!(seq[2].text, None));
+        let opt_neg = prescan(&s, &[Str::lit("--no-exclude")]);
+        assert_eq!(opt_neg.len() as u64, 1);
+        assert!(opt_neg[0].arg == exclude);
+        assert!(matches!(opt_neg[0].text, None));
+        let m = matches(
+            s.clone(),
+            &vec![Str::lit("-v"), Str::lit("--quiet"), Str::lit("-v")],
+        )?;
+        assert_eq!(m.hits.len() as u64, 3);
+        assert!(matches!(m.hits[0].text, None));
+        assert!(m.hits[1].text == Some(Str::lit("false")));
+        assert!(matches!(m.hits[2].text, None));
+        assert_eq!(count_hits(&m, ROOT_CMD, "verbose"), 1);
+        assert!(texts(&m, ROOT_CMD, "verbose") == vec![Str::lit("true")]);
+        let m_clr = matches(s.clone(), &vec![Str::lit("-v"), Str::lit("--quiet")])?;
+        assert_eq!(m_clr.hits.len() as u64, 2);
+        assert!(m_clr.hits[1].text == Some(Str::lit("false")));
+        assert_eq!(count_hits(&m_clr, ROOT_CMD, "verbose"), 0);
+        assert!(texts(&m_clr, ROOT_CMD, "verbose").is_empty());
+        let m_opt = matches(
+            s,
+            &vec![
+                Str::lit("--exclude"),
+                Str::lit("a"),
+                Str::lit("--no-exclude"),
+            ],
+        )?;
+        assert!(texts(&m_opt, ROOT_CMD, "exclude").is_empty());
+        assert_eq!(count_hits(&m_opt, ROOT_CMD, "exclude"), 2);
+        Ok(())
+    });
+}

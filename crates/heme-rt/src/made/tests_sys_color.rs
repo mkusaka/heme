@@ -56,21 +56,38 @@ fn colormode_is_enabled_resolves_auto_against_no_color_force_color_and_stdout_tt
         }
         {
             let _layer_4 = rt::EnvNone::provide();
-            let _layer_5 = rt::StdioPipe::provide();
+            let _layer_5 = rt::sys::stdio::Null::provide();
 
-            assert!(!ColorMode::Auto.is_enabled(1) && ColorMode::Always.is_enabled(1));
+            assert!(!ColorMode::Auto.is_enabled(1));
+            assert!(ColorMode::Always.is_enabled(1));
         }
+        let no_color_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[
+                (Str::lit("NO_COLOR"), Str::lit("1")),
+                (Str::lit("FORCE_COLOR"), Str::lit("1")),
+            ],
+        )?;
         {
-            let _layer_6 = rt::EnvNoColor::provide();
+            let _layer_6 = rt::sys::env::Fixed::provide(no_color_env.clone());
             let _layer_7 = rt::StdioTty::provide();
 
-            assert!(!ColorMode::Auto.is_enabled(1) && ColorMode::Always.is_enabled(1));
+            assert!(!ColorMode::Auto.is_enabled(1));
+            assert!(ColorMode::Always.is_enabled(1));
         }
+        let force_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[
+                (Str::lit("FORCE_COLOR"), Str::lit("1")),
+                (Str::lit("NO_COLOR"), Str::new()),
+            ],
+        )?;
         {
-            let _layer_8 = rt::EnvForceColor::provide();
-            let _layer_9 = rt::StdioPipe::provide();
+            let _layer_8 = rt::sys::env::Fixed::provide(force_env.clone());
+            let _layer_9 = rt::sys::stdio::Null::provide();
 
-            assert!(ColorMode::Auto.is_enabled(1) && !ColorMode::Never.is_enabled(1));
+            assert!(ColorMode::Auto.is_enabled(1));
+            assert!(!ColorMode::Never.is_enabled(1));
             Ok(())
         }
     });
@@ -120,15 +137,24 @@ fn colormode_is_enabled_forces_on_non_empty_non_0_force_color_and_clicolor_force
 #[cfg(test)]
 fn colormode_is_enabled_treats_no_color_0_as_present_and_force_color_0_as_off() {
     rt::testing::check(|| {
+        let no_color_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[
+                (Str::lit("NO_COLOR"), Str::lit("0")),
+                (Str::lit("FORCE_COLOR"), Str::lit("2")),
+            ],
+        )?;
         {
-            let _layer_1 = rt::EnvNoColorZero::provide();
+            let _layer_1 = rt::sys::env::Fixed::provide(no_color_env.clone());
             let _layer_2 = rt::StdioTty::provide();
 
             assert!(!ColorMode::Auto.is_enabled(1) && ColorMode::Always.is_enabled(1));
         }
+        let force_zero_env =
+            rt::EnvMap::from_in(EnvCase::Exact, &[(Str::lit("FORCE_COLOR"), Str::lit("0"))])?;
         {
-            let _layer_3 = rt::EnvForceColorZero::provide();
-            let _layer_4 = rt::StdioPipe::provide();
+            let _layer_3 = rt::sys::env::Fixed::provide(force_zero_env.clone());
+            let _layer_4 = rt::sys::stdio::Null::provide();
 
             assert!(!ColorMode::Auto.is_enabled(1));
             Ok(())
@@ -141,22 +167,37 @@ fn colormode_is_enabled_treats_no_color_0_as_present_and_force_color_0_as_off() 
 #[cfg(test)]
 fn clicolor_force_enables_auto_on_pipes_while_yielding_to_no_color_and_colormode_never() {
     rt::testing::check(|| {
+        let clicolor_force_on_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[(Str::lit("CLICOLOR_FORCE"), Str::lit("1"))],
+        )?;
         {
-            let _layer_1 = rt::EnvCliColorForceOn::provide();
-            let _layer_2 = rt::StdioPipe::provide();
+            let _layer_1 = rt::sys::env::Fixed::provide(clicolor_force_on_env.clone());
+            let _layer_2 = rt::sys::stdio::Null::provide();
 
             assert!(ColorMode::Auto.is_enabled(1));
             assert!(!ColorMode::Never.is_enabled(1));
         }
+        let clicolor_force_zero_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[(Str::lit("CLICOLOR_FORCE"), Str::lit("0"))],
+        )?;
         {
-            let _layer_3 = rt::EnvCliColorForceZero::provide();
-            let _layer_4 = rt::StdioPipe::provide();
+            let _layer_3 = rt::sys::env::Fixed::provide(clicolor_force_zero_env.clone());
+            let _layer_4 = rt::sys::stdio::Null::provide();
 
             assert!(!ColorMode::Auto.is_enabled(1));
         }
+        let no_color_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[
+                (Str::lit("CLICOLOR_FORCE"), Str::lit("1")),
+                (Str::lit("NO_COLOR"), Str::lit("1")),
+            ],
+        )?;
         {
-            let _layer_5 = rt::EnvCliColorForceAndNoColor::provide();
-            let _layer_6 = rt::StdioPipe::provide();
+            let _layer_5 = rt::sys::env::Fixed::provide(no_color_env.clone());
+            let _layer_6 = rt::sys::stdio::Null::provide();
 
             assert!(!ColorMode::Auto.is_enabled(1));
             assert!(ColorMode::Always.is_enabled(1));
@@ -177,7 +218,7 @@ fn colormode_is_enabled_does_not_trap_when_no_color_force_color_or_clicolor_forc
             .set_bytes(b"CLICOLOR_FORCE", &[0xFF])?;
         {
             let _layer_1 = rt::sys::env::Fixed::provide(bad_env.clone());
-            let _layer_2 = rt::StdioPipe::provide();
+            let _layer_2 = rt::sys::stdio::Null::provide();
 
             assert!(!ColorMode::Auto.is_enabled(1));
             assert!(ColorMode::Always.is_enabled(1));
@@ -334,9 +375,16 @@ fn colormode_is_enabled_resolves_stdout_fd_1_and_stderr_fd_2_independently_and_c
         // (enable_vt_if_console returns true on pipes and non-Windows targets).
         // Forced color (Always / FORCE_COLOR / CLICOLOR_FORCE) still succeeds on piped fds
         // (enable_vt_if_console returns true on pipes and non-Windows targets).
+        let force_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[
+                (Str::lit("FORCE_COLOR"), Str::lit("1")),
+                (Str::lit("NO_COLOR"), Str::new()),
+            ],
+        )?;
         {
-            let _layer_5 = rt::EnvForceColor::provide();
-            let _layer_6 = rt::StdioPipe::provide();
+            let _layer_5 = rt::sys::env::Fixed::provide(force_env.clone());
+            let _layer_6 = rt::sys::stdio::Null::provide();
 
             assert!(ColorMode::Auto.is_enabled(1));
             assert!(ColorMode::Auto.is_enabled(2));
@@ -345,9 +393,13 @@ fn colormode_is_enabled_resolves_stdout_fd_1_and_stderr_fd_2_independently_and_c
             assert!(!ColorMode::Never.is_enabled(1));
             assert!(!ColorMode::Never.is_enabled(2));
         }
+        let clicolor_force_on_env = rt::EnvMap::from_in(
+            EnvCase::Exact,
+            &[(Str::lit("CLICOLOR_FORCE"), Str::lit("1"))],
+        )?;
         {
-            let _layer_7 = rt::EnvCliColorForceOn::provide();
-            let _layer_8 = rt::StdioPipe::provide();
+            let _layer_7 = rt::sys::env::Fixed::provide(clicolor_force_on_env.clone());
+            let _layer_8 = rt::sys::stdio::Null::provide();
 
             assert!(ColorMode::Auto.is_enabled(1));
             assert!(ColorMode::Auto.is_enabled(2));

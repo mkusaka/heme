@@ -9,71 +9,6 @@ use crate::tests_detect_git::*;
 #[allow(unused_imports)]
 use crate::tests_io_pager::*;
 
-/// An environment with nothing set: the base every CLI test starts from.
-pub struct BtEmptyEnv;
-impl BtEmptyEnv {
-pub fn provide() -> rt::service::Provided {
-rt::sys::ENV.provide_fixed(&(&Self as &dyn rt::sys::Env))
-}
-}
-impl rt::sys::Env for BtEmptyEnv {
-fn var(&self, _name: &str) -> Option<Str> {
-None
-}
-fn var_bytes(&self, _name: &str) -> Option<Bytes> {
-None
-}
-fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
-Vec::new()
-}
-fn arg(&self, _i: u64) -> Option<Str> {
-None
-}
-fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
-None
-}
-fn hostname(&self) -> Result<Str, IoError> {
-Ok(Str::lit("test"))
-}
-}
-
-pub(crate) fn bt_env_map(pairs: &[(Str, Str)]) -> EnvMap {
-rt::EnvMap::from_in(EnvCase::Exact, pairs).ok().unwrap_or_else(|| rt::EnvMap::empty_in(EnvCase::Exact))
-}
-
-pub(crate) fn bt_env_map_bttestenv() -> EnvMap {
-bt_env_map(&[(Str::lit("BAT_THEME"), Str::lit("Nord")), (Str::lit("BAT_STYLE"), Str::lit("full")), (Str::lit("BAT_TABS"), Str::lit("8")), (Str::lit("BAT_LANGUAGE"), Str::lit("rust")), (Str::lit("BAT_PAGER"), Str::lit("less -R"))])
-}
-
-/// Every environment default `bbat` honours, set at once, to prove the whole `apply_env` table
-/// in one parse.
-pub struct BtTestEnv;
-impl BtTestEnv {
-pub fn provide() -> rt::service::Provided {
-rt::sys::ENV.provide_fixed(&(&Self as &dyn rt::sys::Env))
-}
-}
-impl rt::sys::Env for BtTestEnv {
-fn var(&self, name: &str) -> Option<Str> {
-bt_env_map_bttestenv().get(name)
-}
-fn var_bytes(&self, name: &str) -> Option<Bytes> {
-bt_env_map_bttestenv().get_bytes(name)
-}
-fn vars_bytes(&self) -> Vec<EnvEntryBytes> {
-bt_env_map_bttestenv().entries_bytes()
-}
-fn arg(&self, _i: u64) -> Option<Str> {
-None
-}
-fn arg_bytes(&self, _i: u64) -> Option<Bytes> {
-None
-}
-fn hostname(&self) -> Result<Str, IoError> {
-Ok(Str::lit("test"))
-}
-}
-
 // ---------------------------------------------------------------------------------------------
 // CLI parsing helpers
 // ---------------------------------------------------------------------------------------------
@@ -323,7 +258,7 @@ true
 fn action_flags_v_version_h_help_l_list_languages_and_list_themes() {
 rt::testing::check(|| {
 {
-let _layer_9 = BtEmptyEnv::provide();
+let _layer_9 = rt::sys::env::Empty::provide();
 
 assert!(matches!(bt_action(&vec![Str::lit("-V")])?, CliAction::Version));
 assert!(matches!(bt_action(&vec![Str::lit("--version")])?, CliAction::Version));
@@ -382,7 +317,7 @@ Ok(())
 fn defaults_stdin_input_auto_modes_tab_pass_through_and_monokai() {
 rt::testing::check(|| {
 {
-let _layer_13 = BtEmptyEnv::provide();
+let _layer_13 = rt::sys::env::Empty::provide();
 
 let none: Vec<Str> = Vec::new();
 let c: Config = bt_parse_cfg(&none)?;
@@ -412,7 +347,7 @@ Ok(())
 fn p_counts_once_and_pp_counts_twice_the_second_time_disabling_paging() {
 rt::testing::check(|| {
 {
-let _layer_14 = BtEmptyEnv::provide();
+let _layer_14 = rt::sys::env::Empty::provide();
 
 let one: Config = bt_parse_cfg(&vec![Str::lit("-p")])?;
 assert_eq!(one.plain_count, 1);
@@ -434,7 +369,7 @@ Ok(())
 fn n_cancels_an_earlier_p_count_and_restores_pp_s_paging() {
 rt::testing::check(|| {
 {
-let _layer_15 = BtEmptyEnv::provide();
+let _layer_15 = rt::sys::env::Empty::provide();
 
 // `-n` starts the plain count over: a trailing `-p` counts once, not three times.
 let pnp: Config = bt_parse_cfg(&vec![Str::lit("-p"), Str::lit("-n"), Str::lit("-p")])?;
@@ -465,7 +400,7 @@ Ok(())
 fn style_is_validated_after_n_or_p_but_cannot_replace_their_style() {
 rt::testing::check(|| {
 {
-let _layer_16 = BtEmptyEnv::provide();
+let _layer_16 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("-n"), Str::lit("--style=bogus")]));
 assert!(bt_rejects(&vec![Str::lit("-n"), Str::lit("--style=")]));
@@ -491,7 +426,7 @@ Ok(())
 fn style_full_and_style_plain_replace_the_whole_component_set() {
 rt::testing::check(|| {
 {
-let _layer_17 = BtEmptyEnv::provide();
+let _layer_17 = rt::sys::env::Empty::provide();
 
 let full: Config = bt_parse_cfg(&vec![Str::lit("--style=full")])?;
 assert!(full.style == style_full());
@@ -511,7 +446,7 @@ Ok(())
 fn style_numbers_grid_starts_from_plain_and_adds_both_components() {
 rt::testing::check(|| {
 {
-let _layer_18 = BtEmptyEnv::provide();
+let _layer_18 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--style=numbers,grid")])?;
 assert!(c.style.numbers);
@@ -530,7 +465,7 @@ Ok(())
 fn style_header_is_an_alias_for_header_filename_only() {
 rt::testing::check(|| {
 {
-let _layer_19 = BtEmptyEnv::provide();
+let _layer_19 = rt::sys::env::Empty::provide();
 
 let header: Config = bt_parse_cfg(&vec![Str::lit("--style=header")])?;
 assert!(header.style.header_filename);
@@ -551,7 +486,7 @@ Ok(())
 fn style_default_grid_header_filesize_resets_removes_and_adds_in_order() {
 rt::testing::check(|| {
 {
-let _layer_20 = BtEmptyEnv::provide();
+let _layer_20 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--style=default,-grid,+header-filesize")])?;
 assert!(c.style.numbers && c.style.changes && c.style.snip);
@@ -567,7 +502,7 @@ Ok(())
 fn color_decorations_and_paging_take_auto_always_and_never() {
 rt::testing::check(|| {
 {
-let _layer_21 = BtEmptyEnv::provide();
+let _layer_21 = rt::sys::env::Empty::provide();
 
 assert!(bt_parse_cfg(&vec![Str::lit("--color=always")])?.color == ColorMode::Always);
 assert!(bt_parse_cfg(&vec![Str::lit("--color=never")])?.color == ColorMode::Never);
@@ -587,7 +522,7 @@ Ok(())
 fn resolve_deco_enabled_a_pipe_honours_n_like_cat_n_a_terminal_keeps_every_style() {
 rt::testing::check(|| {
 {
-let _layer_22 = BtEmptyEnv::provide();
+let _layer_22 = rt::sys::env::Empty::provide();
 
 let pipe: TermEnv = TermEnv { stdout_tty: false, width: 80, color_depth: ColorDepth::Ansi256 };
 let tty: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::Ansi256 };
@@ -624,7 +559,7 @@ Ok(())
 fn pager_l_language_and_theme_store_their_values() {
 rt::testing::check(|| {
 {
-let _layer_23 = BtEmptyEnv::provide();
+let _layer_23 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--pager=less"), Str::lit("-l"), Str::lit("rs"), Str::lit("--theme=Nord")])?;
 assert!(bt_opt_eq(&c.pager, "less"));
@@ -641,7 +576,7 @@ Ok(())
 fn r_m_n_n_k_and_repeated_ranges_fill_the_line_list() {
 rt::testing::check(|| {
 {
-let _layer_24 = BtEmptyEnv::provide();
+let _layer_24 = rt::sys::env::Empty::provide();
 
 let a: Config = bt_parse_cfg(&vec![Str::lit("-r"), Str::lit("2:5")])?;
 assert_eq!(a.ranges.len() as u64, 1);
@@ -670,7 +605,7 @@ Ok(())
 fn invalid_line_ranges_fail_with_fault_usage() {
 rt::testing::check(|| {
 {
-let _layer_25 = BtEmptyEnv::provide();
+let _layer_25 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("-r"), Str::lit("0:5")]));
 assert!(bt_rejects(&vec![Str::lit("-r"), Str::lit("5:2")]));
@@ -688,7 +623,7 @@ Ok(())
 fn h_accepts_n_n_m_and_n_k_highlight_specs() {
 rt::testing::check(|| {
 {
-let _layer_26 = BtEmptyEnv::provide();
+let _layer_26 = rt::sys::env::Empty::provide();
 
 let a: Config = bt_parse_cfg(&vec![Str::lit("-H"), Str::lit("3")])?;
 assert_eq!(a.highlight_lines.len() as u64, 1);
@@ -707,7 +642,7 @@ Ok(())
 fn display_flags_a_notation_tabs_wrap_s_and_terminal_width() {
 rt::testing::check(|| {
 {
-let _layer_27 = BtEmptyEnv::provide();
+let _layer_27 = rt::sys::env::Empty::provide();
 
 let a: Config = bt_parse_cfg(&vec![Str::lit("-A"), Str::lit("--nonprintable-notation=caret"), Str::lit("--tabs=4"), Str::lit("--wrap=character")])?;
 assert!(a.show_all);
@@ -732,7 +667,7 @@ Ok(())
 fn file_name_d_diff_context_s_squeeze_limit_and_strip_ansi() {
 rt::testing::check(|| {
 {
-let _layer_28 = BtEmptyEnv::provide();
+let _layer_28 = rt::sys::env::Empty::provide();
 
 let f: Config = bt_parse_cfg(&vec![Str::lit("--file-name=foo.rs")])?;
 assert!(f.file_names.len() == 1 && f.file_names[0] == "foo.rs");
@@ -756,7 +691,7 @@ Ok(())
 fn bundled_short_flags_parse_left_to_right_np_na_sa_and_lrs() {
 rt::testing::check(|| {
 {
-let _layer_29 = BtEmptyEnv::provide();
+let _layer_29 = rt::sys::env::Empty::provide();
 
 let np: Config = bt_parse_cfg(&vec![Str::lit("-np")])?;
 assert_eq!(np.plain_count, 1);
@@ -776,7 +711,7 @@ Ok(())
 fn ordered_flags_and_repeated_values_retain_their_argv_order_across_files() {
 rt::testing::check(|| {
 {
-let _layer_30 = BtEmptyEnv::provide();
+let _layer_30 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--paging=always"), Str::lit("-ppnpS"), Str::lit("--wrap"), Str::lit("character"), Str::lit("-lrs"), Str::lit("--file-name=first"), Str::lit("-r1"), Str::lit("-H2"), Str::lit("-"), Str::lit("--language=go"), Str::lit("--file-name"), Str::lit("second"), Str::lit("-r"), Str::lit("3:5"), Str::lit("--highlight-line=4"), Str::lit("--"), Str::lit("-"), Str::lit("-n")])?;
 assert!(c.plain_count == 1 && !c.number_from_cli && c.paging == PagingWhen::Always);
@@ -806,7 +741,7 @@ Ok(())
 fn a_bare_is_stdin_makes_it_a_file_and_no_file_means_stdin() {
 rt::testing::check(|| {
 {
-let _layer_31 = BtEmptyEnv::provide();
+let _layer_31 = rt::sys::env::Empty::provide();
 
 let literal: Config = bt_parse_cfg(&vec![Str::lit("--"), Str::lit("-")])?;
 assert_eq!(literal.inputs.len() as u64, 1);
@@ -831,8 +766,9 @@ Ok(())
 #[test]
 fn every_environment_default_reads_at_once_bat_language_included() {
 rt::testing::check(|| {
+let env = rt::EnvMap::from_in(EnvCase::Exact, &[(Str::lit("BAT_THEME"), Str::lit("Nord")), (Str::lit("BAT_STYLE"), Str::lit("full")), (Str::lit("BAT_TABS"), Str::lit("8")), (Str::lit("BAT_LANGUAGE"), Str::lit("rust")), (Str::lit("BAT_PAGER"), Str::lit("less -R"))])?;
 {
-let _layer_32 = BtTestEnv::provide();
+let _layer_32 = rt::sys::env::Fixed::provide(env.clone());
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("-")])?;
 assert!(bt_opt_eq(&c.theme, "Nord"));
@@ -907,7 +843,7 @@ fn an_empty_pager_disables_paging_and_never_falls_through_to_pager() {
 rt::testing::check(|| {
 let tty: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::Ansi256 };
 {
-let _layer_35 = BtEmptyEnv::provide();
+let _layer_35 = rt::sys::env::Empty::provide();
 
 let blank: Config = bt_parse_cfg(&vec![Str::lit("--pager=")])?;
 assert!(bt_opt_eq(&blank.pager, ""));
@@ -1989,7 +1925,7 @@ Ok(())
 fn r_inside_a_continued_makefile_rule_treats_include_as_a_prerequisite() {
 rt::testing::check(|| {
 {
-let _layer_56 = BtEmptyEnv::provide();
+let _layer_56 = rt::sys::env::Empty::provide();
 
 let cfg = bt_parse_cfg(&vec![Str::lit("-r"), Str::lit("2")])?;
 let mut opts = bt_opts(style_plain(), true, false, 80);
@@ -2495,7 +2431,7 @@ fn auto_stripping_keeps_an_otherwise_raw_pipe_byte_for_byte_before_detection() {
 rt::testing::check(|| {
 {
 let _layer_88 = rt::sys::SystemFs::provide();
-let _layer_89 = BtEmptyEnv::provide();
+let _layer_89 = rt::sys::env::Empty::provide();
 let _layer_90 = rt::sys::SystemProcess::provide();
 let _layer_91 = rt::sys::signals::Live::provide();
 let _layer_92 = rt::sys::tty::Live::provide();
@@ -2547,7 +2483,7 @@ fn piped_stdout_matches_bat_bare_style_and_p_stay_raw_n_and_number_number() {
 rt::testing::check(|| {
 {
 let _layer_100 = rt::sys::SystemFs::provide();
-let _layer_101 = BtEmptyEnv::provide();
+let _layer_101 = rt::sys::env::Empty::provide();
 let _layer_102 = rt::sys::SystemProcess::provide();
 let _layer_103 = rt::sys::signals::Live::provide();
 let _layer_104 = rt::sys::tty::Live::provide();
@@ -2602,7 +2538,7 @@ fn piped_decorations_overrides_the_style_never_wins_over_n_always_decorates() {
 rt::testing::check(|| {
 {
 let _layer_106 = rt::sys::SystemFs::provide();
-let _layer_107 = BtEmptyEnv::provide();
+let _layer_107 = rt::sys::env::Empty::provide();
 let _layer_108 = rt::sys::SystemProcess::provide();
 let _layer_109 = rt::sys::signals::Live::provide();
 let _layer_110 = rt::sys::tty::Live::provide();
@@ -2638,7 +2574,7 @@ fn a_terminal_still_decorates_by_default_and_keeps_style_and_p_unchanged() {
 rt::testing::check(|| {
 {
 let _layer_112 = rt::sys::SystemFs::provide();
-let _layer_113 = BtEmptyEnv::provide();
+let _layer_113 = rt::sys::env::Empty::provide();
 let _layer_114 = rt::sys::SystemProcess::provide();
 let _layer_115 = rt::sys::signals::Live::provide();
 let _layer_116 = rt::sys::tty::Live::provide();
@@ -2671,7 +2607,7 @@ fn tty_p_and_pp_copy_a_long_line_without_auto_wrapping() {
 rt::testing::check(|| {
 {
 let _layer_119 = rt::sys::SystemFs::provide();
-let _layer_120 = BtEmptyEnv::provide();
+let _layer_120 = rt::sys::env::Empty::provide();
 let _layer_121 = rt::sys::SystemProcess::provide();
 let _layer_122 = rt::sys::signals::Live::provide();
 let _layer_123 = rt::sys::tty::Live::provide();
@@ -2713,7 +2649,7 @@ fn a_piped_p_wrap_character_passes_through_and_color_always_wraps_it() {
 rt::testing::check(|| {
 {
 let _layer_125 = rt::sys::SystemFs::provide();
-let _layer_126 = BtEmptyEnv::provide();
+let _layer_126 = rt::sys::env::Empty::provide();
 let _layer_127 = rt::sys::SystemProcess::provide();
 let _layer_128 = rt::sys::signals::Live::provide();
 let _layer_129 = rt::sys::tty::Live::provide();
@@ -2776,7 +2712,7 @@ Ok(())
 fn terminal_width_rejects_i64_min_overflow_zero_and_oversized_values_cleanly() {
 rt::testing::check(|| {
 {
-let _layer_137 = BtEmptyEnv::provide();
+let _layer_137 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("--terminal-width=-9223372036854775808")]));
 assert!(bt_rejects(&vec![Str::lit("--terminal-width=+9223372036854775808")]));
@@ -2803,7 +2739,7 @@ Ok(())
 fn tabs_and_bat_tabs_reject_huge_or_invalid_values_without_oom() {
 rt::testing::check(|| {
 {
-let _layer_138 = BtEmptyEnv::provide();
+let _layer_138 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("--tabs=999999999")]));
 assert!(bt_rejects(&vec![Str::lit("--tabs=999999999999999")]));

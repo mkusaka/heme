@@ -490,7 +490,7 @@ pub(crate) fn memfs_locked_link(
                 Err(e) => break 'try_1 Err(e),
             };
             if m.tree.dirs.contains(&f) {
-                break 'try_1 Err(rt::sys::io(IoKind::Denied, from));
+                break 'try_1 Err(rt::sys::io(IoKind::NotPermitted, from));
             }
             let was_file: bool = m.tree.files.contains(&f);
             let was_link: bool = m.tree.links.contains(&f);
@@ -1567,7 +1567,7 @@ pub(crate) fn tempdir_has_nul(s: &str) -> bool {
 
 // std/test/temp_dir.blood
 /// Whether `p`'s final component is one this module created: a dot name holding `.heme-tmp-`,
-/// the shape `std.os.temp_name` writes.
+/// the shape `tempdir_leaf` writes.
 pub(crate) fn tempdir_own_leaf(p: &str) -> bool {
     match rt::path::file_name_view_in(rt::path::host_flavor(), p) {
         Some(leaf) => !leaf.is_empty() && leaf.as_bytes()[0] == 46 && leaf.contains(".heme-tmp-"),
@@ -1652,7 +1652,7 @@ pub(crate) fn tempdir_make(root: &str, prefix: &str) -> Result<Str, IoError> {
     let (pid, seed): (i32, u64) = rt::sys::fs::temp_seed(prefix);
     Ok('find_1: {
         for attempt in 0u64..64 {
-            let leaf: Str = rt::os::temp_name("", prefix, pid, seed.wrapping_add(attempt));
+            let leaf = rt::test::tempdir_leaf(prefix, pid, seed.wrapping_add(attempt));
             let candidate: Str = rt::path::join_in(flavor, root, &leaf);
             let made: bool = match 'try_3: {
                 match rt::sys::fs::create_dir_mode(&candidate, 448) {
@@ -2137,6 +2137,23 @@ pub(crate) fn memfs_patch_bytes(cur: &mut Bytes, at: u64, bytes: &[u8]) {
         cur.resize(at as usize, 0);
         rt::push_bytes(cur, bytes);
     }
+}
+
+// std/test/temp_dir.blood
+/// Formats `.<prefix>.heme-tmp-<pid>-<n>` with lowercase base36 `<pid>` and `<n>`, trimming
+/// `prefix` at a UTF-8 boundary so the leaf stays within `NAME_MAX` (255 bytes).
+pub(crate) fn tempdir_leaf(prefix: &str, pid: i32, n: u64) -> Str {
+    let mut suffix = Str::lit(".heme-tmp-");
+    let pid_wide = pid as i64;
+    if pid_wide < 0 {
+        suffix.push_str("-");
+        rt::push_base36_u64(&mut suffix, (0 - pid_wide) as u64);
+    } else {
+        rt::push_base36_u64(&mut suffix, pid_wide as u64);
+    }
+    suffix.push_str("-");
+    rt::push_base36_u64(&mut suffix, n);
+    rt::temp_leaf(prefix, &suffix)
 }
 
 // std/test/host_helpers.blood

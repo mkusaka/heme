@@ -623,6 +623,7 @@ pub(crate) fn emit_pipeline(
         out: out_buf,
         track_count_depth: false,
         max_count_depth: 0,
+        add_folds: Vec::new(),
     };
     let failed: Option<Fault> = match 'try_4: {
         match eval_stage_limited(&mut ctx.ast, root, conts, 0, input, None, &mut sink) {
@@ -896,7 +897,10 @@ pub(crate) fn slurp_feed_checked(ctx: &mut Ctx, value: Value, shallow: bool) {
                     Ok(v) => v,
                     Err(e) => break 'try_7 Err(e),
                 };
-                ctx.slurp_count += c;
+                ctx.slurp_count = match checked_count_add(ctx.slurp_count, c) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_7 Err(e),
+                };
                 if c > 0 && d > ctx.slurp_max_depth {
                     ctx.slurp_max_depth = d;
                 }
@@ -956,7 +960,13 @@ pub(crate) fn finish_slurp(ctx: &mut Ctx) -> Result<Value, Fault> {
                 let max_elem_d = ctx.slurp_max_depth;
                 finish_virtual_array_depth(&mut ctx.ast, count, max_elem_d)
             }?;
-            Ok(number_of(ctx.slurp_count as f64))
+            if ctx.slurp_count <= EXACT_INT_MAX as u64 {
+                Ok(number_of(ctx.slurp_count as f64))
+            } else {
+                Ok(Value::Number(Number {
+                    text: u64_text(ctx.slurp_count),
+                }))
+            }
         }
     }
 }

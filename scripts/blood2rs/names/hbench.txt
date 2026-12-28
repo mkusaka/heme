@@ -1,6 +1,4 @@
-impl std.Json HwSample
 impl std.Json Option
-impl std.Json PerfVerdict
 impl std.Json Vec
 impl std.Json bool
 impl std.Json f64

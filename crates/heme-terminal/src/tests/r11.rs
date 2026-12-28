@@ -7,9 +7,13 @@ use crate::tests_caps_encoder::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -28,6 +32,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_input::*;
 #[allow(unused_imports)]
@@ -48,6 +54,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]
@@ -433,8 +441,8 @@ Ok(())
 #[test]
 fn r11_sc_sync_caps_in_clears_toggled_overrides_look_key_tracks_glyphs_ecp_host_options_reads_opts() {
 rt::testing::check(|| {
-let base_caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, in_screen: true, force_truecolor: false, force_hyperlink: None, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, from_xtversion: false, remote: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None };
-let mut u: Screen = Screen::from_caps(base_caps, heme_ui_tokens::Theme::Dark, 80, 24);
+let base_caps = Caps { color: ColorDepth::Truecolor, glyphs: Glyphs::Block, glyph_override: false, in_screen: true, force_truecolor: false, force_hyperlink: None, osc8: false, osc52: false, rep: false, bce: true, grapheme_clusters: false, mux: Mux::None, kind: Kind::Unknown, ver_major: 0, ver_minor: 0, ver_patch: 0, from_xtversion: false, remote: false, env_tmux_inner: false, env_wcwidth_hint: false, env_grapheme_hint: false, kitty_keyboard: true, explicit_cursor_pos: false, mode_2027: MODE_2027_UNKNOWN, force_width: None, width_method: heme_ui_tokens::WidthMethod::Unicode, notify: NotifyProto::None, explicit_width: false, scaled_text: false, sgr_pixels: false, kitty_graphics: false, sixel: false, sync: false, bracketed_paste: false, focus_tracking: false, color_scheme_updates: false, program_status: false, osc52_support: Support::Unknown, image_protocol: ImageProtocol::Auto, graphics_disabled: false, kitty_graphics_queried: false, sixel_queried: false, reply_settled: false, term_name: Str::new(), term_version: Str::new(), sync_mode: SyncOutputMode::Auto, notify_override: None, force_explicit_width: None, explicit_width_probed: false, bracketed_paste_queried: false, notify_queried: false, kitty_keyboard_queried: false, cpr_startup_seen: false, explicit_width_probe_first_col: 0, xt_hyperlink: false, xt_sixel: false, probed_explicit_width: false, probed_scaled_text: false, probed_notify: NotifyProto::None };
+let mut u: Screen = Screen::from_caps(&base_caps, heme_ui_tokens::Theme::Dark, 80, 24);
 assert!(u.look.block_truecolor && u.caps.in_screen);
 u.look.block_truecolor = false;
 sc_sync_caps_in(&mut u);

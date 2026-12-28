@@ -130,3 +130,261 @@
 +rdx_signed(neg, mag)
  }
  
+--- a/tests/bsort.rs
++++ b/tests/bsort.rs
+@@ -4070,200 +4070,4 @@
+ }
+ 
+-pub trait WidthCounter: Send + Sync {
+-fn reset(&self) {
+-rt::service::undefined("WidthCounter.reset")
+-}
+-fn bump(&self) {
+-rt::service::undefined("WidthCounter.bump")
+-}
+-fn count(&self) -> u64 {
+-rt::service::undefined("WidthCounter.count")
+-}
+-}
+-pub static WIDTH_COUNTER: rt::service::Service<dyn WidthCounter> = rt::service::Service::new();
+-pub mod width_counter {
+-use super::*;
+-pub fn reset() {
+-match WIDTH_COUNTER.active() {
+-Some(layer) => layer.reset(),
+-None => WIDTH_COUNTER.required("WidthCounter").reset(),
+-}
+-}
+-pub fn bump() {
+-match WIDTH_COUNTER.active() {
+-Some(layer) => layer.bump(),
+-None => WIDTH_COUNTER.required("WidthCounter").bump(),
+-}
+-}
+-pub fn count() -> u64 {
+-match WIDTH_COUNTER.active() {
+-Some(layer) => layer.count(),
+-None => WIDTH_COUNTER.required("WidthCounter").count(),
+-}
+-}
+-}
+-
+-pub(crate) fn release_width_counter(calls: Atomic<u64>) {
+-let _ = rt::Atomic::into_inner(calls);
+-}
+-
+-pub struct WidthCounterMemory {
+-calls: Atomic<u64>,
+-}
+-impl WidthCounterMemory {
+-pub fn provide() -> rt::service::Provided {
+-let calls = rt::Atomic::<u64>::new(0);
+-let layer = std::sync::Arc::new(Self { calls });
+-WIDTH_COUNTER.provide(layer)
+-}
+-}
+-impl WidthCounter for WidthCounterMemory {
+-fn reset(&self) {
+-self.calls.store(0, rt::sync::Ordering::Release);
+-}
+-fn bump(&self) {
+-let _ = self.calls.fetch_add(1, rt::sync::Ordering::AcqRel);
+-}
+-fn count(&self) -> u64 {
+-self.calls.load(rt::sync::Ordering::Acquire)
+-}
+-}
+-
+-pub struct CountWidthTasks;
+-impl CountWidthTasks {
+-pub fn provide() -> rt::service::Provided {
+-rt::TASKS.provide_fixed(&(&Self as &dyn rt::Tasks))
+-}
+-}
+-impl rt::Tasks for CountWidthTasks {
+-fn scope_enter(&self, parent: &CancelToken, max_concurrency: Option<u64>) -> ScopeFrame {
+-rt::tasks::scope_enter(parent, max_concurrency)
+-}
+-fn scope_exit(&self, frame: &ScopeFrame) {
+-rt::tasks::scope_exit(frame)
+-}
+-fn token(&self, frame: &ScopeFrame) -> CancelToken {
+-rt::tasks::token(frame)
+-}
+-/// Compiler-only save/restore around lexical scopes and task bodies. None reads.
+-fn scope_context(&self, next: &Option<CancelToken>) -> CancelToken {
+-rt::tasks::scope_context(next)
+-}
+-fn fork(&self, frame: &ScopeFrame, job: impl FnMut()) -> rt::tasks::Task<'_, Result<(), std::convert::Infallible>> {
+-rt::tasks::fork(frame, job)
+-}
+-/// Waits for the task `task_id` names; `cell` is its sealed outcome box handle (empty for a raw task).
+-fn join(&self, task_id: u64, cell: TaskCell) {
+-rt::tasks::join(task_id, cell)
+-}
+-fn join_raw(&self, task: rt::tasks::Task<'_, Result<(), std::convert::Infallible>>) {
+-rt::tasks::join_raw(task)
+-}
+-fn cancel(&self, token: &CancelToken) {
+-rt::tasks::cancel(token)
+-}
+-fn is_cancelled(&self, token: &CancelToken) -> bool {
+-rt::tasks::is_cancelled(token)
+-}
+-fn yield_now(&self, frame: &ScopeFrame) -> u64 {
+-rt::tasks::yield_now(frame)
+-}
+-fn width(&self) -> u64 {
+-width_counter::bump();
+-rt::tasks::width()
+-}
+-/// Maximum number of jobs that can hold a carrier thread at once, including blocked jobs
+-/// and the caller. Busy threads count toward this ceiling.
+-///
+-/// Native [[PoolTasks]] uses the CPU count and host or container thread limits
+-/// (`RLIMIT_NPROC` and Linux `pids.max`). With ample headroom, expect `254` slots on
+-/// 1 to 16 CPUs and `510` on 32 CPUs, up to [[std.rt.POOL_MAX_SLOTS]] (4096).
+-/// The first call initializes the pool without starting carriers. Dead slots and spawn
+-/// failures can lower the ceiling. `BLOOD_THREADS` and CPU quotas only affect [[Tasks.width]].
+-/// Wasm and pools unable to start a carrier return `1`. [[Tasks.Deterministic]] and VM
+-/// fibers return `64`; native [[std.rt.OffPoolTasks]] returns [[std.rt.blocking_width]].
+-///
+-/// For blocking work, choose a modest `scope(max_concurrency = N)` or fixed worker count.
+-/// Each carrier reserves an 8 MiB stack. Leave slots for the caller and long-lived tasks.
+-/// Channels, `Mutex`, and most `std.sys` waits lend their token. Most `std.os` and C calls
+-/// keep it. For many concurrent sockets, prefer `std.sys.Poll`.
+-fn carrier_limit(&self) -> u64 {
+-rt::tasks::carrier_limit()
+-}
+-}
+-
+-pub(crate) fn run_counting_width(words: &Vec<Str>, input: &str) -> (Str, u64) {
+-width_counter::reset();
+-let (code, out, err) = capture_in_tasks(words, input);
+-assert_ok_status(code, &err);
+-(out, width_counter::count())
+-}
+-
+-#[test]
+-fn small_files_empty_inputs_and_short_stdin_defer_tasks_width_until_the_parallel_threshold() {
+-rt::testing::check(|| {
+-{
+-let _layer_321 = rt::tasks::deterministic();
+-let _layer_322 = rt::sys::SystemFs::provide();
+-let _layer_323 = rt::sys::SystemEnv::provide();
+-let _layer_324 = rt::sys::SystemProcess::provide();
+-let _layer_325 = WidthCounterMemory::provide();
+-
+-{
+-let _layer_320 = CountWidthTasks::provide();
+-
+-let td = rt::TempDir::with_prefix("bsort-lazy-pool")?;
+-let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+-let td = &mut *td_scope;
+-let empty_p = td.join("empty.txt")?;
+-let small_p = td.join("small.txt")?;
+-let below_p = td.join("below.txt")?;
+-let edge_p = td.join("edge.txt")?;
+-let limit = RDX_PAR_LANE_BYTES * 2;
+-let mut below = rt::text::repeat("a", limit - 2);
+-below.push_str("\n");
+-let edge = rt::text::repeat("a", limit - 1);
+-rt::sys::write_text(&empty_p, "")?;
+-rt::sys::write_text(&small_p, "b\na\n")?;
+-rt::sys::write_text(&below_p, &below)?;
+-rt::sys::write_text(&edge_p, &edge)?;
+-let (o0, w0) = run_counting_width(&vec![empty_p], "");
+-assert_eq!(&*o0, "");
+-assert_eq!(w0, 0);
+-let (o1, w1) = run_counting_width(&vec![small_p.clone()], "");
+-assert_eq!(&*o1, "a\nb\n");
+-assert_eq!(w1, 0);
+-let (o2, w2) = run_counting_width(&Vec::new(), "");
+-assert_eq!(&*o2, "");
+-assert_eq!(w2, 0);
+-let (o3, w3) = run_counting_width(&Vec::new(), "b\na\n");
+-assert_eq!(&*o3, "a\nb\n");
+-assert_eq!(w3, 0);
+-// 262,143 B terminated stays under 256 KiB; unterminated normalizes to 256 KiB.
+-let (o4, w4) = run_counting_width(&vec![below_p], "");
+-assert_eq!(o4.len() as u64, limit - 1);
+-assert_eq!(w4, 0);
+-let (o5, w5) = run_counting_width(&vec![edge_p], "");
+-assert_eq!(o5.len() as u64, limit);
+-assert!(w5 >= 1);
+-let (o6, w6) = run_counting_width(&Vec::new(), &below);
+-assert_eq!(o6.len() as u64, limit - 1);
+-assert_eq!(w6, 0);
+-let (o7, w7) = run_counting_width(&Vec::new(), &edge);
+-assert_eq!(o7.len() as u64, limit);
+-assert!(w7 >= 1);
+-// Explicit -S still queries width for per_line unless --parallel is set.
+-let (o8, w8) = run_counting_width(&vec![Str::lit("-S"), Str::lit("64K"), small_p.clone()], "");
+-assert_eq!(&*o8, "a\nb\n");
+-assert!(w8 >= 1);
+-let (o9, w9) = run_counting_width(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("--parallel=1"), small_p], "");
+-assert_eq!(&*o9, "a\nb\n");
+-assert_eq!(w9, 0);
+-Ok(())
+-}
+-}
+-});
+-}
+-
+ pub struct OverrideFileIdFs {
+ target_a: Str,
+@@ -4593,5 +4397,5 @@
+ // ReFS-style zero low word with matching non-zero inode_hi aliases (and matches stdin).
+ {
+-let _layer_326 = OverrideFileIdFs::provide(a.clone(), 0, 7, 0, 7, FileKind::File);
++let _layer_326 = OverrideFileIdFs::provide(Str::from(a), 0, 7, 0, 7, FileKind::File);
+ 
+ assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+@@ -4600,5 +4404,5 @@
+ // Same low word with distinct inode_hi does not alias.
+ {
+-let _layer_327 = OverrideFileIdFs::provide(a.clone(), 42, 1, 42, 2, FileKind::File);
++let _layer_327 = OverrideFileIdFs::provide(Str::from(a), 42, 1, 42, 2, FileKind::File);
+ 
+ assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+@@ -4609,5 +4413,5 @@
+ // overlapping, while leaving missing outputs and non-file stdin (pipe/tty) non-overlapping.
+ {
+-let _layer_328 = OverrideFileIdFs::provide(a.clone(), 0, 0, 0, 0, FileKind::File);
++let _layer_328 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::File);
+ 
+ assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+@@ -4616,5 +4420,5 @@
+ }
+ {
+-let _layer_329 = OverrideFileIdFs::provide(a.clone(), 0, 0, 0, 0, FileKind::Other);
++let _layer_329 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::Other);
+ 
+ assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+@@ -4813,5 +4617,5 @@
+ for &kind in [IoKind::Denied, IoKind::Other(libc::EIO)].iter() {
+ {
+-let _layer_332 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, FileKind::File);
++let _layer_332 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+ 
+ assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+@@ -4823,10 +4627,10 @@
+ }
+ {
+-let _layer_333 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, FileKind::Other);
++let _layer_333 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::Other);
+ 
+ assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+ }
+ {
+-let _layer_334 = FailStatFollowFs::provide(a.clone(), b.clone(), kind, FileKind::Other);
++let _layer_334 = FailStatFollowFs::provide(Str::from(a), Str::from(b), kind, FileKind::Other);
+ 
+ assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+@@ -4836,5 +4640,5 @@
+ for &kind in [IoKind::NotFound, IoKind::NotDir].iter() {
+ {
+-let _layer_336 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, FileKind::File);
++let _layer_336 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+ 
+ assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));

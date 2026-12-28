@@ -104,8 +104,11 @@ fn sigint_ends_a_waiting_process() {
 }
 
 #[test]
-fn a_closed_stdout_is_an_error() {
-    let script = format!("printf 'closed stdout\\n' | '{}' '{{ print }}' >&-", bin());
+fn an_unwritable_stdout_is_an_error() {
+    let script = format!(
+        "printf 'unwritable stdout\\n' | '{}' '{{ print }}' 1</dev/null",
+        bin()
+    );
     let r = output(Command::new("/bin/sh").args(["-c", &script]));
     assert_eq!(r.status.code(), Some(2));
     assert!(text(&r.stderr).ends_with(": error writing standard output\n"));

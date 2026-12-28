@@ -10464,3 +10464,252 @@ fn mem_tree_norm_and_simfs_clamp_parent_steps_at_and() {
         }
     });
 }
+
+// std/sim/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn simfs_incremental_sync_avoids_whole_file_copies_and_matches_across_edits_and_faults() {
+    rt::testing::check(|| {
+        let mut fs = rt::sim::sim_fs(SimFsFaults {
+            eio_at: 0,
+            space: 0,
+            eintr_mask: 0,
+            read_eio_at: 0,
+            meta_eio_at: 0,
+            short_write_at: 0,
+            drop_dirty_on_sync_eio: false,
+            ordered_volatile: false,
+            subsector_tear: false,
+        });
+        let open_rw = SimOp::Open {
+            path: Str::lit("/f"),
+            how: OpenHow::ReadWriteCreate,
+        };
+        let fd = rt::simfs_test_raw(&rt::sim::sim_fs_run(&mut fs, &open_rw)?);
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd,
+                at: 0,
+                bytes: vec![1; 4096],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(fd))?;
+        rt::simfs_test_sync_dir(&mut fs, "/")?;
+        // Clean, mid-file overwrite, shrink-truncate, and warmed append syncs all allocate 0 buffers.
+        // Clean, mid-file overwrite, shrink-truncate, and warmed append syncs all allocate 0 buffers.
+        rt::sync_stable_zero_alloc(&mut fs, fd)?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd,
+                at: 100,
+                bytes: vec![7, 8],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd,
+                at: 200,
+                bytes: vec![9],
+            },
+        )?;
+        rt::sync_stable_zero_alloc(&mut fs, fd)?;
+        let mid: Vec<u8> = fs
+            .disk
+            .files
+            .lookup(&Str::lit("/f"))
+            .unwrap_or_else(|| Vec::new());
+        assert_eq!(mid[100], 7);
+        assert_eq!(mid[101], 8);
+        assert_eq!(mid[200], 9);
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd,
+                at: 4100,
+                bytes: vec![5],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(fd))?;
+        let sparse: Vec<u8> = fs
+            .disk
+            .files
+            .lookup(&Str::lit("/f"))
+            .unwrap_or_else(|| Vec::new());
+        assert_eq!(sparse.len() as u64, 4101);
+        assert_eq!(sparse[4099], 0);
+        assert_eq!(sparse[4100], 5);
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Truncate { fd, len: 102 })?;
+        rt::sync_stable_zero_alloc(&mut fs, fd)?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd,
+                at: 102,
+                bytes: vec![11, 12],
+            },
+        )?;
+        rt::sync_stable_zero_alloc(&mut fs, fd)?;
+        let app: Vec<u8> = fs
+            .disk
+            .files
+            .lookup(&Str::lit("/f"))
+            .unwrap_or_else(|| Vec::new());
+        assert_eq!(app.len() as u64, 104);
+        assert_eq!(app[102], 11);
+        assert_eq!(app[103], 12);
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Truncate { fd, len: 102 })?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Truncate { fd, len: 104 })?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::Link {
+                from: Str::lit("/f"),
+                to: Str::lit("/h"),
+            },
+        )?;
+        rt::simfs_test_sync_dir(&mut fs, "/")?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(fd))?;
+        let want: Vec<u8> = fs
+            .disk
+            .files
+            .lookup(&Str::lit("/f"))
+            .unwrap_or_else(|| Vec::new());
+        assert_eq!(want[102], 0);
+        assert!(
+            fs.disk
+                .files
+                .lookup(&Str::lit("/h"))
+                .unwrap_or_else(|| Vec::new())
+                == want
+        );
+        // Short 1-byte write past EOF (take == 0) zero-extends and syncs.
+        // Short 1-byte write past EOF (take == 0) zero-extends and syncs.
+        fs.faults.short_write_at = fs.write_ops + 1;
+        assert_eq!(
+            rt::simfs_test_err(
+                &mut fs,
+                &SimOp::WriteAt {
+                    fd,
+                    at: 108,
+                    bytes: vec![3]
+                }
+            ),
+            libc::EIO
+        );
+        fs.faults.short_write_at = 0;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(fd))?;
+        assert_eq!(
+            fs.disk
+                .files
+                .lookup(&Str::lit("/h"))
+                .unwrap_or_else(|| Vec::new())
+                .len() as u64,
+            108
+        );
+        // Open-truncate, ordered barrier drain, drop_dirty_on_sync_eio, crash, and unlinked prune.
+        // Open-truncate, ordered barrier drain, drop_dirty_on_sync_eio, crash, and unlinked prune.
+        let open_tr = SimOp::Open {
+            path: Str::lit("/f"),
+            how: OpenHow::ReadWriteCreateTrunc,
+        };
+        let tf = rt::simfs_test_raw(&rt::sim::sim_fs_run(&mut fs, &open_tr)?);
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd: tf,
+                at: 0,
+                bytes: vec![4, 5, 6],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(tf))?;
+        fs.faults.ordered_volatile = true;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd: tf,
+                at: 1,
+                bytes: vec![2],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::SyncAs {
+                fd: tf,
+                mode: SyncMode::Ordered,
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd: tf,
+                at: 2,
+                bytes: vec![9],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(tf))?;
+        assert!(
+            fs.disk
+                .files
+                .lookup(&Str::lit("/h"))
+                .unwrap_or_else(|| Vec::new())
+                == vec![4, 2, 9]
+        );
+        fs.faults.drop_dirty_on_sync_eio = true;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd: tf,
+                at: 0,
+                bytes: vec![8],
+            },
+        )?;
+        fs.faults.eio_at = fs.ops + 1;
+        assert_eq!(rt::simfs_test_err(&mut fs, &SimOp::Sync(tf)), libc::EIO);
+        fs.faults.eio_at = 0;
+        assert!(
+            rt::simfs_test_got(rt::sim::sim_fs_run(&mut fs, &SimOp::Read(Str::lit("/f")))?)
+                == vec![4, 2, 9]
+        );
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd: tf,
+                at: 0,
+                bytes: vec![6],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(tf))?;
+        rt::sim::sim_fs_crash(&mut fs, 0);
+        let uf = rt::simfs_test_raw(&rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::Open {
+                path: Str::lit("/h"),
+                how: OpenHow::ReadWrite,
+            },
+        )?);
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(uf))?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Remove(Str::lit("/f")))?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Remove(Str::lit("/h")))?;
+        let _ = rt::sim::sim_fs_run(
+            &mut fs,
+            &SimOp::WriteAt {
+                fd: uf,
+                at: 1,
+                bytes: vec![7],
+            },
+        )?;
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Sync(uf))?;
+        assert!(
+            fs.disk
+                .files
+                .lookup(&Str::lit("/h"))
+                .unwrap_or_else(|| Vec::new())
+                == vec![6, 7, 9]
+        );
+        let _ = rt::sim::sim_fs_run(&mut fs, &SimOp::Close(uf))?;
+        assert!(fs.synced.is_empty());
+        Ok(())
+    });
+}

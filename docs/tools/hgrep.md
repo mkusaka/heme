@@ -74,7 +74,7 @@ All of Blood's 451 tests are translated and run, each with the inputs and expect
 | Blood | Rust (`src`) | Tests |
 | --- | --- | ---: |
 | `alt_perf_tests.blood` | `tests/alt_perf.rs` | 5 |
-| `binary_tests.blood` | `tests/binary.rs` | 65 |
+| `binary_tests.blood` | `tests/binary.rs` | 68 |
 | `cli_path_fidelity_tests.blood` | `tests/cli_path_fidelity.rs` | 5 |
 | `compression_tests.blood` | `tests/compression.rs` | 42 |
 | `count_simd_tests.blood` | `tests/count_simd.rs` | 13 |

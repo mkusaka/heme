@@ -1,5 +1,7 @@
 //! `apps/bjq/path_tests.blood`.
 #[allow(unused_imports)]
+use crate::tests_add_fold::*;
+#[allow(unused_imports)]
 use crate::tests_builtins::*;
 #[allow(unused_imports)]
 use crate::tests_cli::*;
@@ -18,7 +20,11 @@ use crate::tests_path_generator::*;
 #[allow(unused_imports)]
 use crate::tests_perf_mode_b::*;
 #[allow(unused_imports)]
+use crate::tests_projection_owned_modules::*;
+#[allow(unused_imports)]
 use crate::tests_read_origin::*;
+#[allow(unused_imports)]
+use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
@@ -1262,6 +1268,681 @@ fn del_applies_overlapping_slices_indexes_and_inner_paths_in_the_order_jq_does()
                 Str::lit("{\"c\":3}"),
             ),
         ])?;
+        Ok(())
+    });
+}
+
+#[test]
+fn in_place_container_updates_and_setpath_enforce_exact_max_tree_depth_boundaries() {
+    rt::testing::check(|| {
+        let d3 = "null | setpath([range(65533)|0]; 1)";
+        let d4 = "null | setpath([range(65534)|0]; 1)";
+        let d5 = "null | setpath([range(65535)|0]; 1)";
+        let d6 = "null | setpath([range(65536)|0]; 1)";
+        let o5 = "null | setpath([range(65535)|\"k\"]; 1)";
+        let e5 = "null | setpath([range(65535)|0]; [])";
+        let e6 = "null | setpath([range(65536)|0]; [])";
+        let ts_ok = "null | setpath([range(65535)|0] + [{\"start\":0,\"end\":1}]; [1]) | length";
+        let ts_bad = "null | setpath([range(65535)|0] + [{\"start\":0,\"end\":1}]; [[1]]) | length";
+        let ts_over = "null | setpath([range(65536)|0] + [{\"start\":0,\"end\":1}]; [1]) | length";
+        let is_ok = "null | setpath([{\"start\":0,\"end\":1}] + [range(65535)|0]; [1]) | length";
+        let is_bad = "null | setpath([{\"start\":0,\"end\":1}] + [range(65535)|0]; [[1]]) | length";
+        let is_over = "null | setpath([{\"start\":0,\"end\":1}] + [range(65536)|0]; 1) | length";
+        let wrap36 =
+            "null | setpath([range(65500)|0]; 1) | reduce range(36) as $_ (.; [.]) | length";
+        let wrap37 =
+            "null | setpath([range(65500)|0]; 1) | reduce range(37) as $_ (.; [.]) | length";
+        let p64 = "setpath([range(64)|0]; 1) as $x | []";
+        let s64 = "({start: 0, end: 1} | setpath([\"k\"] + [range(63)|0]; 1)) as $s | []";
+        let o64 = "setpath([range(64)|\"k\"]; 1) as $x | null";
+        let ds64 = "setpath([range(64)|0]; 1) as $x | null";
+        let too_deep = "Path too deep";
+        // Exact MAX_TREE_DEPTH passes across `+=`, `*=`, `//=`, `. |=`, `setpath`, and slices.
+        check_eval(&[
+            (
+                rt::text(&[&"(", &d4, &") as $x | {a: []} | .a += [$x] | .a | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &"(",
+                    &d3,
+                    &") as $x | {a: {k: []}} | .a[\"k\"] += [$x] | .a.k | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &"(",
+                    &d4,
+                    &") as $x | {a: {}} | .a += {b: $x} | .a | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &"(",
+                    &d5,
+                    &") as $x | [[1]] | .[0][0:1] += $x | .[0] | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("2"),
+            ),
+            (
+                rt::text(&[&"(", &d5, &") as $x | {a: $x} | .a += null | .a | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                Str::lit("{} | .a += null"),
+                Str::lit("null"),
+                Str::lit("{\"a\":null}"),
+            ),
+            (
+                rt::text(&[&"(", &d6, &") | . += [1] | length"]),
+                Str::lit("null"),
+                Str::lit("2"),
+            ),
+            (
+                rt::text(&[
+                    &"(",
+                    &d4,
+                    &") as $x | {a: {}} | .a *= {b: $x} | .a | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &"(",
+                    &d3,
+                    &") as $x | {a: {b: {}}} | .a *= {b: {c: $x}} | .a.b | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &d6, &") as $x | {a: [1]} | .a //= $x | .a"]),
+                Str::lit("null"),
+                Str::lit("[1]"),
+            ),
+            (
+                rt::text(&[&"(", &d5, &") as $x | {a: false} | .a //= $x | .a | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"[", &d5, &"] | .[0:1][0] += [1] | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"[", &d5, &"] | .[0:1][0] += null | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"[", &d5, &"] | .[0:1][0] //= [1] | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"[", &o5, &"] | .[0:1][0] *= {z: 1} | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"[", &d5, &"] | .[0:1][0:1] += [1] | length"]),
+                Str::lit("null"),
+                Str::lit("2"),
+            ),
+            (
+                rt::text(&[&"[", &d5, &"] | .[0:1][0:1][0] += [1] | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"[[", &d5, &"] | .[0:1][0] += (null, [1]) | length]"]),
+                Str::lit("null"),
+                Str::lit("[1,1]"),
+            ),
+            (
+                rt::text(&[&"(", &d5, &") as $x | null | .[0:1][0] = $x | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &d5, &") as $x | [] | .[0:1][0:1][0] = $x | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &d5, &") as $x | [1] | .[0:0][0] = $x | length"]),
+                Str::lit("null"),
+                Str::lit("2"),
+            ),
+            (
+                rt::text(&[&"(", &d6, &") as $x | null | .[0:1][0:1] = $x | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                Str::lit("null | .[0:1] = []"),
+                Str::lit("null"),
+                Str::lit("[]"),
+            ),
+            (rt::owned(&is_ok), Str::lit("null"), Str::lit("1")),
+            (
+                rt::text(&[&"(", &d6, &") | . |= . | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &e6, &") | . |= . | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &d5, &") as $x | [] | setpath([0]; $x) | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &e5, &") as $x | [] | setpath([0]; $x) | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[&"(", &d6, &") as $x | [] | setpath([]; $x) | length"]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                Str::lit("null | setpath([range(65536)|0]; []) | length"),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                Str::lit("[null | setpath([range(65536)|0]; [], {}) | length]"),
+                Str::lit("null"),
+                Str::lit("[1,1]"),
+            ),
+            (rt::owned(&ts_ok), Str::lit("null"), Str::lit("1")),
+            (rt::owned(&wrap36), Str::lit("null"), Str::lit("1")),
+            (
+                rt::text(&[
+                    &p64,
+                    &" | setpath([range(65471)|0]; first(path(.[$x]))) | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &s64,
+                    &" | setpath([range(65471)|0]; first(path(.[$s]))) | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &ds64,
+                    &" | setpath([range(65470)|0]; first(path(.[$x : 1]))) | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+            (
+                rt::text(&[
+                    &"(",
+                    &d4,
+                    &") as $x | null | first(path(.[$x : 1])) | length",
+                ]),
+                Str::lit("null"),
+                Str::lit("1"),
+            ),
+        ])?;
+        // MAX_TREE_DEPTH + 1 and over-deep paths fail cleanly with the expected fault.
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d5, &") as $x | {a: []} | .a += [$x]"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d4, &") as $x | {a: {k: []}} | .a[\"k\"] += [$x]"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d5, &") as $x | {a: {}} | .a += {b: $x}"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [[1]] | .[0][0:1] += $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d5, &") as $x | {a: {}} | .a *= {b: $x}"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d4, &") as $x | {a: {b: {}}} | .a *= {b: {c: $x}}"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | {a: false} | .a //= $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [", &d5, &"] | .[0:1][0] += $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[
+                    &"(",
+                    &d6,
+                    &") as $x | [",
+                    &d5,
+                    &"] | .[0:1][0] += (null, $x)"
+                ]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d5, &") as $x | [", &o5, &"] | .[0:1][0] *= {b: $x}"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [false] | .[0:1][0] //= $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | null | .[0:1][0] = $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [] | .[0:1][0:1][0] = $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [1] | .[0:0][0] = $x"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(&rt::text(&[&"[", &d5, &"] | .[0:1][0] |= [.]"]), "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(&*r2_msg(is_bad, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(&*r2_msg(is_over, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(
+            &*r2_msg(
+                "null | setpath([range(65537)|{\"start\":0,\"end\":1}]; [1])",
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg("null | .[0:1] = \"no\"", "null"),
+            "A slice of an array can only be assigned another array"
+        );
+        assert_eq!(
+            &*r2_msg("null | getpath([range(65537)|0]) += null", "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        let gp_alt = "null | getpath([range(65537)|0] + [{\"start\":0,\"end\":0}]) //= 1";
+        let gp_alt_edge = "null | getpath([range(65536)|0] + [{\"start\":0,\"end\":0}]) //= 1";
+        assert_eq!(&*r2_msg(gp_alt, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(
+            &*r2_msg(gp_alt_edge, "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                "{} | .a += null | reduce range(65536) as $_ (.; [.])",
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        let viv2 = "{} | .a[\"b\"] += null | reduce range(65535) as $_ (.; [.])";
+        assert_eq!(&*r2_msg(viv2, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(
+            &*r2_msg(&rt::text(&[&"(", &d6, &") | . |= [.]"]), "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(&rt::text(&[&"(", &e6, &") | . |= [.]"]), "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [] | setpath([0]; $x)"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg("null | setpath([range(65536)|0]; [1])", "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg("null | setpath([range(65537)|0]; [])", "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(&*r2_msg(ts_bad, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(&*r2_msg(ts_over, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | 5 | setpath([\"a\"]; $x)"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(&*r2_msg(wrap37, "null"), AsRef::<str>::as_ref(&too_deep));
+        let p64_bad = rt::text(&[
+            &p64,
+            &" | setpath([range(65472)|0]; first(path(.[$x]))) | length",
+        ]);
+        let s64_bad = rt::text(&[
+            &s64,
+            &" | setpath([range(65472)|0]; first(path(.[$s]))) | length",
+        ]);
+        let o64_bad = rt::text(&[
+            &o64,
+            &" | setpath([range(65472)|0]; first(path(.[$x]))) | length",
+        ]);
+        assert_eq!(&*r2_msg(&p64_bad, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(&*r2_msg(&s64_bad, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(&*r2_msg(&o64_bad, "null"), AsRef::<str>::as_ref(&too_deep));
+        let ds64_bad = rt::text(&[
+            &ds64,
+            &" | setpath([range(65471)|0]; first(path(.[$x : 1]))) | length",
+        ]);
+        let ds64_start = rt::text(&[
+            &ds64,
+            &" | setpath([range(65471)|0]; first(path(.[($x, 0) : 1]))) | length",
+        ]);
+        let ds64_end = rt::text(&[
+            &ds64,
+            &" | setpath([range(65471)|0]; first(path(.[1 : ($x, 0)]))) | length",
+        ]);
+        assert_eq!(&*r2_msg(&ds64_bad, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(
+            &*r2_msg(&ds64_start, "null"),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(&*r2_msg(&ds64_end, "null"), AsRef::<str>::as_ref(&too_deep));
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[
+                    &"(",
+                    &d5,
+                    &") as $x | null | first(path(.[$x : 1])) | length"
+                ]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | [] | first(path(.[$x])) | length"]),
+                "null"
+            ),
+            AsRef::<str>::as_ref(&too_deep)
+        );
+        assert_eq!(
+            &*r2_msg("[1, 2] | .[0:1] += {a: 1}", "null"),
+            "array ([1]) and object ({\"a\":1}) cannot be added"
+        );
+        assert!(
+            r2_msg(
+                &rt::text(&[&"(", &d6, &") as $x | {a: {}} | .a += $x"]),
+                "null"
+            )
+            .contains("cannot be added")
+        );
+        assert!(
+            r2_msg(&rt::text(&[&"null | setpath((", &d6, &"); 1)"]), "null")
+                .contains("Cannot index null with array")
+        );
+        Ok(())
+    });
+}
+
+#[test]
+fn large_identity_update_and_setpath_folds_produce_exact_results() {
+    rt::testing::check(|| {
+        let arr_add = "reduce range(10000) as $i ([]; . += [$i]) | [first, last, length]";
+        let fld_add =
+            "reduce range(10000) as $i ({a: []}; .a += [$i]) | .a | [first, last, length]";
+        let nested = "reduce range(10000) as $i ({a: {k: []}}; .a[\"k\"] += [$i]) | .a.k";
+        let obj_add = "reduce range(10000) as $i ({}; . += {(\"k\" + ($i|tostring)): $i})";
+        let obj_mul = "reduce range(10000) as $i ({}; . *= {(\"k\" + ($i|tostring)): $i})";
+        let dot_upd = "reduce range(10000) as $i ([]; . |= . + [$i]) | [first, last, length]";
+        let sp_grow = "reduce range(10000) as $i ([]; setpath([$i]; $i)) | [first, last, length]";
+        let sp_in = "[range(10000)] | reduce range(length) as $i (.; setpath([$i]; 0))";
+        let add_nil = "[range(10000)] | reduce range(1000) as $i (.; . += null)";
+        let alt_ok = "{a: [range(10000)]} | reduce range(1000) as $i (.; .a //= [2]) | .a";
+        check_eval(&[
+            (
+                rt::owned(&arr_add),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::owned(&fld_add),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::text(&[&nested, &" | [first, last, length]"]),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::text(&[&obj_add, &" | [.k0, .k9999, length]"]),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::text(&[&obj_mul, &" | [.k0, .k9999, length]"]),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::owned(&dot_upd),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::owned(&sp_grow),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::text(&[&sp_in, &" | [add, length]"]),
+                Str::lit("null"),
+                Str::lit("[0,10000]"),
+            ),
+            (
+                rt::text(&[&add_nil, &" | [first, last, length]"]),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+            (
+                rt::text(&[&alt_ok, &" | [first, last, length]"]),
+                Str::lit("null"),
+                Str::lit("[0,9999,10000]"),
+            ),
+        ])?;
+        // A trailing empty container at `limit` clamps to `limit` so `max_depth_ub` never exceeds
+        // `MAX_TREE_DEPTH`.
+        let mut deep_empty = list_of(Vec::new());
+        for _ in 0..FAST_WALK_DEPTH {
+            deep_empty = list_of(vec![deep_empty]);
+        }
+        let (checked, ub) = check_owned_depth_measured(deep_empty, FAST_WALK_DEPTH)?;
+        drop_value_iter(checked);
+        assert_eq!(ub, FAST_WALK_DEPTH);
+        let clamp_q =
+            "(null | setpath([range(65535)|0]; [])) as $x | [] | setpath([0]; $x) | length";
+        let mut clamp_ast = parse_query(rt::owned(&clamp_q), Vec::new())?;
+        let clamp_root = clamp_ast.root;
+        let mut clamp_out = {
+            let _layer_11 = TestHost::provide();
+
+            eval(&mut clamp_ast, clamp_root, Value::Null)?
+        };
+        drain_buf_iter(&mut clamp_out);
+        assert_eq!(clamp_ast.max_depth_ub, MAX_TREE_DEPTH);
+        Ok(())
+    });
+}
+
+pub struct DeepModuleMeta;
+impl DeepModuleMeta {
+    pub fn provide() -> rt::service::Provided {
+        QUERY_HOST.provide_fixed(&(&Self as &dyn QueryHost))
+    }
+}
+impl QueryHost for DeepModuleMeta {
+    fn refill(
+        &self,
+        source: &Input,
+        fd: &mut Option<i32>,
+        data: &mut Bytes,
+    ) -> Result<bool, Fault> {
+        query_host::refill(source, fd, data)
+    }
+    fn release(&self, fd: &mut Option<i32>) {
+        query_host::release(fd)
+    }
+    fn diagnostic(&self, tape: &mut Vec<Str>, text: &str) {
+        query_host::diagnostic(tape, text)
+    }
+    fn now_ns(&self) -> i64 {
+        query_host::now_ns()
+    }
+    fn zone_offset(&self, seconds: i64) -> Option<i64> {
+        query_host::zone_offset(seconds)
+    }
+    fn zone_name(&self, offset: i64) -> Str {
+        query_host::zone_name(offset)
+    }
+    fn no_color(&self) -> bool {
+        query_host::no_color()
+    }
+    fn environment(&self) -> Value {
+        query_host::environment()
+    }
+    fn program_name(&self) -> Str {
+        query_host::program_name()
+    }
+    fn origin(&self) -> Str {
+        query_host::origin()
+    }
+    fn directory(&self) -> Str {
+        query_host::directory()
+    }
+    fn home(&self) -> Str {
+        query_host::home()
+    }
+    fn module_file(&self, path: &OsPath) -> Option<ModuleFile> {
+        // 62 nested arrays inside `{a: ...}` stays under MAX_QUERY_DEPTH (64), and `modulemeta`
+        // wraps each import's options inside `{deps: [...]}` for a total depth of 65.
+        let open = rt::text::repeat("[", 62);
+        let close = rt::text::repeat("]", 62);
+        let text = rt::text(&[&"import \"x\" as x {\"a\": ", &open, &"1", &close, &"};"]);
+        Some(ModuleFile {
+            path: path.clone(),
+            text,
+        })
+    }
+}
+
+#[test]
+fn modulemeta_tracks_depth_upper_bound_before_owned_setpath() {
+    rt::testing::check(|| {
+        let ok_q = "[] | setpath([range(65471)|0]; (\"deep\" | modulemeta)) | length";
+        let bad_q = "[] | setpath([range(65472)|0]; (\"deep\" | modulemeta)) | length";
+        let mut ok_ast = parse_query(rt::owned(&ok_q), Vec::new())?;
+        let ok_root = ok_ast.root;
+        let mut ok_out = {
+            let _layer_13 = TestHost::provide();
+
+            {
+                let _layer_12 = DeepModuleMeta::provide();
+
+                eval(&mut ok_ast, ok_root, Value::Null)?
+            }
+        };
+        assert_eq!(ok_out.len() as u64, 1);
+        assert_eq!(&*to_json_text(&ok_out[0]), "1");
+        drain_buf_iter(&mut ok_out);
+        let mut bad_ast = parse_query(rt::owned(&bad_q), Vec::new())?;
+        let bad_root = bad_ast.root;
+        let bad_msg: Str = {
+            let _layer_16 = TestHost::provide();
+
+            {
+                let _layer_15 = DeepModuleMeta::provide();
+
+                match 'try_14: {
+                    let mut got = match eval(&mut bad_ast, bad_root, Value::Null) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_14 Err(e),
+                    };
+                    drain_buf_iter(&mut got);
+                    Ok(Str::new())
+                } {
+                    Ok(v) => v,
+                    Err(Fault { msg, .. }) => msg,
+                }
+            }
+        };
+        assert_eq!(&*bad_msg, "Path too deep");
         Ok(())
     });
 }

@@ -1313,7 +1313,7 @@ fn p1_2_fs_write_atomic_uses_real_systemfs_temp_seed_on_bare_relative_filenames_
                 // 2. Bare relative filename (dir == ""): must not fall back to (0, 0..63).
                 // 2. Bare relative filename (dir == ""): must not fall back to (0, 0..63).
                 let pid: i32 = rt::os::current_pid() as i32;
-                let nonce: u64 = rt::rt::temp_nonce(pid, "bare");
+                let nonce: u64 = rt::temp_nonce(pid, "bare");
                 let mut bare: Str = Str::lit("b2_bare_wa_");
                 rt::text::push_i64(&mut bare, pid as i64);
                 bare.push_str("_");
@@ -1626,6 +1626,33 @@ fn fs_copy_file_names_empty_nul_slash_terminated_and_missing_paths() {
                 break 'defer_1 Ok(());
             };
             assert!(matches!(e_fslash.kind, IoKind::NotDir));
+            let missing_dir = rt::path::join(&dir, "newdir");
+            let missing_slash = rt::text(&[&missing_dir, &"/"]);
+            let missing_out = rt::path::join(&dir, "out.txt");
+            let Some(e_msrc) = rt::sys::fs_tests::copy_err(&missing_slash, &missing_out) else {
+                assert!(false);
+                break 'defer_1 Ok(());
+            };
+            assert!(matches!(e_msrc.kind, IoKind::NotFound));
+            assert_eq!(&*e_msrc.path, &*missing_slash);
+            assert!(
+                !(match rt::sys::fs::exists(&missing_out) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                })
+            );
+            let Some(e_mdst) = rt::sys::fs_tests::copy_err(&src, &missing_slash) else {
+                assert!(false);
+                break 'defer_1 Ok(());
+            };
+            assert!(matches!(e_mdst.kind, IoKind::NotFound));
+            assert_eq!(&*e_mdst.path, &*missing_slash);
+            assert!(
+                !(match rt::sys::fs::exists(&missing_dir) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_1 Err(e.into()),
+                })
+            );
             let missing: Str = rt::path::join(&dir, "nope.txt");
             let Some(e_miss) =
                 rt::sys::fs_tests::copy_err(&missing, &rt::path::join(&dir, "out.txt"))
@@ -3387,6 +3414,29 @@ fn windows_stat_and_fstat_populate_ctime_from_ntfs_changetime_and_advance_across
 
         let ok: bool = { true };
         assert!(ok);
+        Ok(())
+    });
+}
+
+// std/sys/fs_tests.blood
+#[test]
+#[cfg(test)]
+fn io_of_maps_eperm_to_notpermitted_and_eacces_to_denied() {
+    rt::testing::check(|| {
+        let perm = rt::sys::io_of(libc::EPERM, "locked.txt");
+        assert!(perm.kind == IoKind::NotPermitted);
+        assert_eq!(&*perm.kind.message(), "Operation not permitted");
+        assert_eq!(
+            &*rt::shown_text(&IoKind::NotPermitted),
+            "Operation not permitted"
+        );
+        assert_eq!(
+            &*rt::shown_text(&perm),
+            "locked.txt: Operation not permitted"
+        );
+        let access = rt::sys::io_of(libc::EACCES, "locked.txt");
+        assert!(access.kind == IoKind::Denied);
+        assert_eq!(&*access.kind.message(), "Permission denied");
         Ok(())
     });
 }
@@ -6674,14 +6724,14 @@ fn temp_nonce_and_temp_nonce_bytes_produce_non_zero_distinct_values_for_empty_an
         let pid: i32 = rt::os::current_pid() as i32;
         let mut dyn_hint: Str = Str::lit("hint-");
         rt::text::push_i64(&mut dyn_hint, pid as i64);
-        let s1: u64 = rt::rt::temp_nonce(pid, "nonce");
-        let s2: u64 = rt::rt::temp_nonce(pid, &dyn_hint);
-        let s3: u64 = rt::rt::temp_nonce(pid, "");
+        let s1: u64 = rt::temp_nonce(pid, "nonce");
+        let s2: u64 = rt::temp_nonce(pid, &dyn_hint);
+        let s3: u64 = rt::temp_nonce(pid, "");
         assert!((s1 | s2) != 0);
         assert!((s1 != s2 || s2 != s3));
-        let b1: u64 = rt::rt::temp_nonce_bytes(pid, b"nonce");
-        let b2: u64 = rt::rt::temp_nonce_bytes(pid, &[0xff, 0x00, 0xfe]);
-        let b3: u64 = rt::rt::temp_nonce_bytes(pid, b"");
+        let b1: u64 = rt::temp_nonce_bytes(pid, b"nonce");
+        let b2: u64 = rt::temp_nonce_bytes(pid, &[0xff, 0x00, 0xfe]);
+        let b3: u64 = rt::temp_nonce_bytes(pid, b"");
         assert!((b1 | b2) != 0);
         assert!((b1 != b2 || b2 != b3));
         assert!((s1 != b1 || s2 != b2));

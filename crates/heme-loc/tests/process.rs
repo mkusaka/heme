@@ -92,10 +92,10 @@ fn a_fifo_never_blocks() {
 fn stdout_errors() {
     let d = tempfile::tempdir().unwrap();
     let mut c = hloc(d.path(), &[]);
-    // SAFETY: close is async-signal-safe and touches only the child.
+    // SAFETY: the calls are async-signal-safe and touches only the child.
     unsafe {
         c.pre_exec(|| {
-            libc::close(1);
+            libc::dup2(libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY), 1);
             Ok(())
         });
     }

@@ -13,7 +13,7 @@ def hand(d):
             # `threads/handwritten` gives `pool` and `tasks` to the root.
             p={'system':'sys'}.get(f[:-3],f[:-3]) if r==d or r.endswith('/threads/handwritten') else os.path.basename(r)
             for n in re.findall(r'^\s*pub(?:\(crate\))? (?:const )?(?:unsafe )?fn (\w+)',open(os.path.join(r,f)).read(),re.M): o.add(p+'::'+n)
-    o|={'text_into_str'}
+    o|={'text_into_str','swar_mix'}
     # What `term_exit` gives to `std.os`: functions, constants, and the functions of `std.os.ExitCleanup`.
     p=os.path.join(d,'term_exit/std_os.rs')
     if os.path.exists(p):
@@ -210,7 +210,7 @@ def main():
             seen.add(n)
         o=n.rsplit('.',1)[0]
         if o in svcnames and n not in w.fn: q.append('service '+o);continue
-        if not helper and re.match(r'std\.(rt|sync)\.',n) and str(getattr(w.fn.get(n) or w.const.get(n),'file',''))!='std/rt/sys.blood' and n not in('std.rt.add_sat_u64','std.rt.buf_cap') and not str(getattr(w.fn.get(n),'file','std/rt/')).startswith('std/sys/') and n not in w.const and not any(h.endswith('::'+n.split('.')[-1]) for h in have if h.startswith(('ffi::','mmap::'))) and '::'.join(n.split('.')[1:]) not in have and n not in b2r.STDFN: miss.append(n+'  by hand, from '+par.get(n,'the program'));continue
+        if not helper and re.match(r'std\.(rt|sync)\.',n) and str(getattr(w.fn.get(n) or w.const.get(n),'file',''))!='std/rt/sys.blood' and n not in('std.rt.add_sat_u64','std.rt.buf_cap') and not str(getattr(w.fn.get(n),'file','std/rt/')).startswith('std/sys/') and n not in w.const and not any(h.endswith('::'+n.split('.')[-1]) for h in have if h.startswith(('ffi::','mmap::','pool::'))) and '::'.join(n.split('.')[1:]) not in have and n not in b2r.STDFN: miss.append(n+'  by hand, from '+par.get(n,'the program'));continue
         if n.startswith('type '):
             t=n[5:]
             if t in htypes or t in OWNTYPES or t.startswith('std.rt.') and t[7:] in htypes: continue
@@ -230,7 +230,7 @@ def main():
             if Chunks.tests: Chunks.late.add(id(it))
             continue
         p=n.split('.')
-        if len(p)==3 and p[1]=='rt' and any(f+'::'+p[2] in have for f in('ffi','mmap')): continue
+        if len(p)==3 and p[1]=='rt' and any(f+'::'+p[2] in have for f in('ffi','mmap','pool')): continue
         if len(p)>2 and p[-2] in htypes and p[-2] not in('Fd','BorrowedFd'):
             # By hand, so what is not there is missing.
             k=(p[-2],p[-1])

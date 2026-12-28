@@ -168,6 +168,16 @@ impl OsPath {
 
 // std/path/os_path.blood
 impl OsPath {
+    /// Whether `p` is absolute/rooted using the host OS's path flavor (`'/'` on POSIX; drive-absolute,
+    /// UNC, verbatim, device, or rooted on Windows).
+    #[inline]
+    pub fn is_absolute(&self) -> bool {
+        self.is_absolute_in(rt::path::host_flavor())
+    }
+}
+
+// std/path/os_path.blood
+impl OsPath {
     /// Whether `p` is the single ASCII dash `"-"` (stdin/stdout convention when not after `--`).
     #[inline]
     pub fn is_dash(&self) -> bool {
@@ -210,6 +220,15 @@ impl OsPath {
             plan.has_sep,
             &seg[plan.seg_start as usize..seg.len()],
         )
+    }
+}
+
+// std/path/os_path.blood
+impl OsPath {
+    /// Joins `p` and another `OsPath`, following [[OsPath.join]] rules.
+    #[inline]
+    pub fn join_path(&self, other: &OsPath) -> OsPath {
+        self.join(&other.raw)
     }
 }
 
@@ -291,6 +310,37 @@ impl OsPath {
 }
 
 // std/path/os_path.blood
+impl OsPath {
+    /// Whether `p` is absolute/rooted under `flavor`.
+    #[inline]
+    pub fn is_absolute_in(&self, flavor: PathFlavor) -> bool {
+        rt::path::is_abs_bytes(&self.raw, flavor)
+    }
+}
+
+// std/path/os_path.blood
+impl OsPath {
+    /// Appends raw segment `seg` onto `p` in place under `flavor`.
+    pub fn push_in(&mut self, flavor: PathFlavor, seg: &[u8]) {
+        if seg.is_empty() {
+            return;
+        }
+        let plan: OsJoinPlan = rt::path::plan_os_join(&self.raw, flavor, seg);
+        if plan.keep_base < self.raw.len() as u64 {
+            self.raw.truncate(plan.keep_base as usize);
+        }
+        let extra: u64 = (if plan.has_sep { 1 } else { 0 }) + (seg.len() as u64 - plan.seg_start);
+        bytes_reserve(&mut self.raw, extra);
+        if plan.has_sep {
+            rt::push_byte(&mut self.raw, plan.sep);
+        }
+        if plan.seg_start < seg.len() as u64 {
+            rt::push_bytes(&mut self.raw, &seg[plan.seg_start as usize..seg.len()]);
+        }
+    }
+}
+
+// std/path/os_path.blood
 #[cfg(test)]
 impl OsPath {
     /// Lexically normalizes `p` byte-for-byte under `flavor`, matching [[std.path.normalize_in]].
@@ -322,17 +372,6 @@ impl OsPath {
 // std/path/os_path.blood
 #[cfg(test)]
 impl OsPath {
-    /// Whether `p` is absolute/rooted using the host OS's path flavor (`'/'` on POSIX; drive-absolute,
-    /// UNC, verbatim, device, or rooted on Windows).
-    #[inline]
-    pub fn is_absolute(&self) -> bool {
-        self.is_absolute_in(rt::path::host_flavor())
-    }
-}
-
-// std/path/os_path.blood
-#[cfg(test)]
-impl OsPath {
     /// Whether `p`'s bytes are valid UTF-8, without allocating or copying.
     #[inline]
     pub fn is_valid_utf8(&self) -> bool {
@@ -355,16 +394,6 @@ impl OsPath {
 // std/path/os_path.blood
 #[cfg(test)]
 impl OsPath {
-    /// Joins `p` and another `OsPath`, following [[OsPath.join]] rules.
-    #[inline]
-    pub fn join_path(&self, other: &OsPath) -> OsPath {
-        self.join(&other.raw)
-    }
-}
-
-// std/path/os_path.blood
-#[cfg(test)]
-impl OsPath {
     /// Joins `p` and UTF-8 segment `seg` under `flavor`, following [[OsPath.join_in]] rules.
     #[inline]
     pub fn join_str_in(&self, flavor: PathFlavor, seg: &str) -> OsPath {
@@ -379,29 +408,6 @@ impl OsPath {
     #[inline]
     pub fn push(&mut self, seg: &[u8]) {
         self.push_in(rt::path::host_flavor(), seg);
-    }
-}
-
-// std/path/os_path.blood
-#[cfg(test)]
-impl OsPath {
-    /// Appends raw segment `seg` onto `p` in place under `flavor`.
-    pub fn push_in(&mut self, flavor: PathFlavor, seg: &[u8]) {
-        if seg.is_empty() {
-            return;
-        }
-        let plan: OsJoinPlan = rt::path::plan_os_join(&self.raw, flavor, seg);
-        if plan.keep_base < self.raw.len() as u64 {
-            self.raw.truncate(plan.keep_base as usize);
-        }
-        let extra: u64 = (if plan.has_sep { 1 } else { 0 }) + (seg.len() as u64 - plan.seg_start);
-        bytes_reserve(&mut self.raw, extra);
-        if plan.has_sep {
-            rt::push_byte(&mut self.raw, plan.sep);
-        }
-        if plan.seg_start < seg.len() as u64 {
-            rt::push_bytes(&mut self.raw, &seg[plan.seg_start as usize..seg.len()]);
-        }
     }
 }
 
@@ -518,16 +524,6 @@ impl OsPath {
             Some(dot) => Some(&b[start as usize..dot as usize]),
             None => Some(&b[start as usize..end as usize]),
         }
-    }
-}
-
-// std/path/os_path.blood
-#[cfg(test)]
-impl OsPath {
-    /// Whether `p` is absolute/rooted under `flavor`.
-    #[inline]
-    pub fn is_absolute_in(&self, flavor: PathFlavor) -> bool {
-        rt::path::is_abs_bytes(&self.raw, flavor)
     }
 }
 

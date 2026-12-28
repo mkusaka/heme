@@ -27,8 +27,6 @@ written by hand. The walk is [heme-walk](heme-walk.md), `--tracked` reads the in
 
 ## Differences
 
-- A closed standard stream: see "Closed standard streams (all tools)" in `heme-rt.md`. The exit codes are those of `bfd`. The text of an
-  error differs for `/dev/fd/1`, and `hfd . /dev/fd 2>&-` lists one number more.
 - The help says that the program is written in Rust.
 - There is no Windows build. `--self-update`, mentioned in upstream's changelog, does not exist in the pinned binary either.
 
@@ -65,7 +63,7 @@ a `return`, `?`, `break` or `continue` leaves the part before the buffer is back
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `exec_tests.blood` | `tests/exec.rs` | 4 |
+| `exec_tests.blood` | `tests/exec.rs` | 5 |
 | `output_tests.blood` | `tests/output.rs` | 32 |
 | `owner_tests.blood` | `tests/owner.rs` | 5 |
 | `pattern_tests.blood` | `tests/pattern.rs` | 62 |

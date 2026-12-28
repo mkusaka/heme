@@ -655,6 +655,27 @@ d.len() as u64
 InnerSkip::Pair { b1, fold1, b2, fold2, gap, pick2, min_before, min_after2, prev, next, prev2, next2, .. } => {
 inner_pair_find(d, from, b1, fold1, b2, fold2, gap, pick2, min_before, min_after2, prev, next, prev2, next2)
 },
+InnerSkip::Lit { bytes, len, fmask, o1, c1, m1, o2, c2, m2, min_before, min_after, .. } => {
+let llen: u64 = len as u64;
+let avail: u64 = (d.len() as u64).wrapping_sub(from);
+if llen == 0 || llen > INNER_LIT_MAX || min_before >= avail || avail.wrapping_sub(min_before) < llen || avail.wrapping_sub(min_before).wrapping_sub(llen) < min_after {
+return d.len() as u64;
+}
+let search_end: u64 = (d.len() as u64).wrapping_sub(min_after);
+let sub = &d[..search_end as usize];
+let start: u64 = from.wrapping_add(min_before);
+let lit = &bytes[..llen as usize];
+let hit: u64 = if fmask == 0 {
+lead_next(LeadSkip::Exact { full: false, o1: o1 as u64, c1, o2: o2 as u64, c2 }, lit, sub, start)
+} else {
+lead_fold_next(sub, start, lit, o1 as u64, c1, m1, o2 as u64, c2, m2, fmask as u64)
+};
+if hit >= search_end {
+d.len() as u64
+} else {
+hit
+}
+},
 }
 }
 
@@ -688,7 +709,7 @@ pub(crate) fn inner_min_before(inner: InnerSkip) -> u64 {
 match inner {
 InnerSkip::None => 0,
 InnerSkip::Byte { min_before, .. } => min_before,
-InnerSkip::Pair { min_before, .. } => min_before,
+InnerSkip::Pair { min_before, .. } | InnerSkip::Lit { min_before, .. } => min_before,
 }
 }
 
@@ -712,7 +733,7 @@ pub(crate) fn inner_start_floor(inner: InnerSkip, d: &[u8], from: u64, hit: u64)
 assert!(from <= hit && hit <= d.len() as u64);
 match inner {
 InnerSkip::None => from,
-InnerSkip::Byte { max_before, line_bound, before, use_before, .. } | InnerSkip::Pair { max_before, line_bound, before, use_before, .. } => {
+InnerSkip::Byte { max_before, line_bound, before, use_before, .. } | InnerSkip::Pair { max_before, line_bound, before, use_before, .. } | InnerSkip::Lit { max_before, line_bound, before, use_before, .. } => {
 let cap: u64 = if !line_bound && hit > max_before && hit.wrapping_sub(max_before) > from {
 hit.wrapping_sub(max_before)
 } else {
@@ -742,15 +763,104 @@ rfind_nl_after(d, from, hit)
 }
 }
 
-/// Line-bounded filters are useful only with enough input to skip. For a common byte
-/// sample the first block: scan directly if it is already there, but retain the SIMD
-/// rejection when the entire haystack lacks it.
+/// Walk `rd` backward from `hit` down to `cur`, returning `(earliest, true)` if any prefix in
+/// `d[cur..hit]` is accepted, or `(hit, false)` when no valid prefix ends at `hit`.
+pub(crate) fn rev_scan_floor(rd: &Dfa, alpha: &Alphabet, d: &[u8], cur: u64, hit: u64) -> (u64, bool) {
+assert!(cur <= hit && hit <= d.len() as u64);
+let trans = &rd.trans[..rd.trans.len()];
+let accepts = &rd.accepts[..rd.accepts.len()];
+if trans.is_empty() || accepts.len() < 2 {
+return (cur, true);
+}
+let tmask: u64 = (trans.len() as u64).wrapping_sub(1);
+let shift: u32 = rd.shift as u32 & 31;
+let mut s: u64 = (1u32.wrapping_shl(shift) & STATE_MASK) as u64;
+let mut found: bool = accepts[1] != 0;
+let mut earliest: u64 = hit;
+let mut p: u64 = hit;
+while p > cur {
+let (np, cls) = pike_prev_step(alpha, d, p);
+if cls == PIKE_CLS_NONE || np < cur {
+break;
+}
+let e: u32 = trans[(s.wrapping_add(cls) & tmask) as usize];
+if e == 0 {
+break;
+}
+s = (e & STATE_MASK) as u64;
+p = np;
+if e >= MATCH_BIT {
+found = true;
+earliest = p;
+}
+}
+(earliest, found)
+}
+
+/// Next `(floor, hit)` candidate window for `inner` (matching `prog.inner` when active) at or after
+/// `from`, or `(d.len(), d.len())`. With `prog.rev_inner`, rejected hits jump past `hit` so each
+/// byte is scanned backward at most once.
+pub(crate) fn inner_next_window(inner: InnerSkip, prog: &PikeProg, alpha: &Alphabet, d: &[u8], from: u64) -> (u64, u64) {
+assert!(from <= d.len() as u64);
+if matches!(inner, InnerSkip::Lit { .. }) {
+if let Some(rd) = &prog.rev_inner {
+let mut cur: u64 = from;
+while cur < d.len() as u64 {
+let hit: u64 = inner_find_hit(inner, d, cur);
+if hit >= d.len() as u64 {
+return (d.len() as u64, d.len() as u64);
+}
+let (earliest, ok) = rev_scan_floor(rd, alpha, d, cur, hit);
+if ok {
+return (earliest, hit);
+}
+cur = hit + 1;
+}
+return (d.len() as u64, d.len() as u64);
+}
+}
+inner_next_floor(inner, d, from)
+}
+
+#[inline]
+pub(crate) fn inner_blocks_before(inner: InnerSkip, b: u8) -> bool {
+match inner {
+InnerSkip::None => false,
+InnerSkip::Byte { before, use_before, .. } | InnerSkip::Pair { before, use_before, .. } | InnerSkip::Lit { before, use_before, .. } => use_before && !before.allows(b),
+}
+}
+
+/// Next `(floor, hit)` candidate window without a reverse-prefix DFA. When `before` excludes
+/// `d[hit]` and `hit - floor < min_before`, no match can start in `cur..=hit`, so advancing to
+/// `hit + 1` keeps total backward scanning linear.
+pub(crate) fn inner_next_floor(inner: InnerSkip, d: &[u8], from: u64) -> (u64, u64) {
+assert!(from <= d.len() as u64);
+let min_b: u64 = inner_min_before(inner);
+let mut cur: u64 = from;
+while cur <= d.len() as u64 {
+let hit: u64 = inner_find_hit(inner, d, cur);
+if hit >= d.len() as u64 {
+return (d.len() as u64, d.len() as u64);
+}
+let floor: u64 = inner_start_floor(inner, d, cur, hit);
+if hit - floor < min_b && inner_blocks_before(inner, d[hit as usize]) {
+cur = hit + 1;
+continue;
+}
+return (floor, hit);
+}
+(d.len() as u64, d.len() as u64)
+}
+
+/// Unbounded (line-bounded or sparse-prefix) filters are useful only with enough input to skip.
+/// For a common byte sample the first block: scan directly if it is already there, but retain
+/// the SIMD rejection when the entire haystack lacks it.
 #[inline]
 pub(crate) fn inner_ready(inner: InnerSkip, d: &[u8], from: u64) -> bool {
 match inner {
 InnerSkip::None => false,
-InnerSkip::Byte { line_bound, b, fold, .. } => {
-if !line_bound {
+InnerSkip::Byte { line_bound, min_before, max_before, b, fold, .. } => {
+if !line_bound && (max_before <= PREFILTER_MAX_GAP || min_before == max_before) {
 return true;
 }
 let freq: u64 = entry_freq(b, fold);
@@ -762,7 +872,20 @@ return false;
 }
 freq <= 250 || pf_scan_byte(d, from, from + 128, b, fold) == from + 128
 },
-InnerSkip::Pair { line_bound, .. } => !line_bound || d.len() as u64 - from >= 128,
+InnerSkip::Pair { line_bound, min_before, max_before, .. } => {
+(!line_bound && (max_before <= INNER_MAX_BEFORE || min_before == max_before)) || d.len() as u64 - from >= 128
+},
+InnerSkip::Lit { max_before, .. } => max_before <= INNER_MAX_BEFORE || d.len() as u64 - from >= 32,
+}
+}
+
+/// Whether `lead` is weak enough for a non-fixed `InnerSkip` to replace it.
+#[inline]
+pub(crate) fn lead_allows_inner(lead: LeadSkip) -> bool {
+match lead {
+LeadSkip::None | LeadSkip::Byte3 { .. } => true,
+LeadSkip::Fold { full, o1, o2, .. } => !full && o1 == o2,
+LeadSkip::Exact { .. } => false,
 }
 }
 
@@ -770,19 +893,14 @@ InnerSkip::Pair { line_bound, .. } => !line_bound || d.len() as u64 - from >= 12
 pub(crate) fn prefer_inner(lead: LeadSkip, inner: InnerSkip) -> bool {
 // A distant fixed anchor points back to an exact start, even beyond the prefix cap.
 match inner {
-InnerSkip::Byte { min_before, max_before, .. } | InnerSkip::Pair { min_before, max_before, .. } => {
+InnerSkip::Byte { min_before, max_before, .. } | InnerSkip::Pair { min_before, max_before, .. } | InnerSkip::Lit { min_before, max_before, .. } => {
 if min_before >= PREFILTER_MAX_REQS && min_before == max_before {
 return true;
 }
 },
 InnerSkip::None => return false,
 }
-match lead {
-LeadSkip::None => true,
-LeadSkip::Byte3 { .. } => true,
-LeadSkip::Fold { full, o1, o2, .. } => !full && o1 == o2,
-LeadSkip::Exact { .. } => false,
-}
+lead_allows_inner(lead)
 }
 
 /// Compress a 128-bit ASCII start-byte mask (`lo` = `0..63`, `hi` = `64..127`) into `SkipKind`.

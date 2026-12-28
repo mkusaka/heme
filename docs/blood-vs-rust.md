@@ -1,6 +1,6 @@
 # Blood and Rust, as seen from this port
 
-What porting 20 programs from [Blood](https://github.com/anomalyco/blood) v0.0.23 to Rust has shown about the two languages: what each can express, how each uses memory and the system, which one tends to be faster at what, and what the Rust side needed to catch up.
+What porting 20 programs from [Blood](https://github.com/anomalyco/blood) v0.0.23 and v0.0.25 to Rust has shown about the two languages: what each can express, how each uses memory and the system, which one tends to be faster at what, and what the Rust side needed to catch up.
 
 This is a log. It grows with the port; see [Adding to this file](#adding-to-this-file).
 
@@ -312,7 +312,7 @@ Choices that mattered more than the language:
 - **`getattrlistbulk` on macOS** returns names and metadata in one call. It saves about a fifth of the system time when a search needs metadata, and costs more when it does not. hfd uses it exactly there, as Blood does.
 - **The end-of-directory flag** that macOS leaves in the buffer saves the last, empty read of every directory.
 - **`mmap` or `read`:** hhash reads 256 KiB at a time where Blood maps the file: 2 MB of memory instead of 258 MB at the same CPU time (within 3 %).
-- **Closed standard streams:** Rust's standard library fills closed descriptors 0 to 2 at the start; Blood leaves them free, and the next file that is opened gets the number. In Blood `sed 'w out' >&-` therefore writes its output into `out`, and `bsqlite` can damage its database.
+- **Closed standard streams:** Rust's standard library fills closed descriptors 0 to 2 at the start. Blood left them free up to v0.0.23, and the next file that was opened got the number: `sed 'w out' >&-` wrote its output into `out`, and `bsqlite` could damage its database. Since v0.0.25 its compiler puts `/dev/null` there as well.
 
 ## Who tends to win
 

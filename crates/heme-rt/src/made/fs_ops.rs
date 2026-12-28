@@ -215,8 +215,7 @@ pub(crate) fn push_walk_entries(
 #[cfg(test)]
 pub(crate) fn walk_skippable(kind: IoKind) -> bool {
     match kind {
-        IoKind::Denied => true,
-        IoKind::NotFound => true,
+        IoKind::Denied | IoKind::NotPermitted | IoKind::NotFound => true,
         _ => false,
     }
 }

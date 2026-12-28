@@ -1950,7 +1950,7 @@ fn f32_sin_cos_is_bit_identical_to_sin_cos() {
     assert!(const_sin_cos32()[0].1.to_bits() == heme_math::single::cos(1.25).to_bits());
     assert!(const_sin_cos32()[1].0.to_bits() == SIGN32);
     assert!(const_sin_cos32()[1].1.to_bits() == (1.0f32).to_bits());
-    assert!(const_sin_cos32()[2].0.to_bits() == SIGN32);
+    assert!(const_sin_cos32()[2].0.to_bits() == 0x8000_0001);
     assert!(const_sin_cos32()[2].1.to_bits() == (1.0f32).to_bits());
     assert!(const_sin_cos32()[3].0.to_bits() == heme_math::single::sin(-1.0e10).to_bits());
     assert!(const_sin_cos32()[3].1.to_bits() == heme_math::single::cos(-1.0e10).to_bits());
@@ -2007,12 +2007,14 @@ fn f32_sin_cos_is_bit_identical_to_sin_cos() {
         let mut v = f32::from_bits(bits);
         check_sin_cos32_bits(v);
         check_sin_cos32_bits(-v);
-        if bits < 0x0080_0000 {
+        if bits < 0x3980_0000 {
             let (ps, pc) = heme_math::single::sin_cos(bb32(v));
             let (ns, nc) = heme_math::single::sin_cos(bb32(-v));
-            assert!(ps.to_bits() == 0);
+            assert!(ps.to_bits() == bits);
             assert!(pc.to_bits() == (1.0f32).to_bits());
-            assert!(ns.to_bits() == SIGN32);
+            assert!(ns.to_bits() == bits | SIGN32);
+            assert!(heme_math::single::sin(bb32(v)).to_bits() == bits);
+            assert!(heme_math::single::cos(bb32(v)).to_bits() == (1.0f32).to_bits());
             assert!(nc.to_bits() == (1.0f32).to_bits());
         }
     }
@@ -2693,7 +2695,9 @@ fn math_fast_and_cold_cutoff_boundaries_preserve_special_value_parity() {
     assert!(heme_math::single::exp(bb32(86.0)).is_finite());
     assert!(heme_math::single::exp(bb32(88.72283)).is_finite());
     assert!(heme_math::single::exp(bb32(88.72285)) == f32::INFINITY);
-    assert!(heme_math::single::exp(bb32(-87.336_545)).to_bits() == 0);
+    assert!(heme_math::single::exp(bb32(-87.336_545)).to_bits() == 0x007f_ffe6);
+    assert!(heme_math::single::exp(bb32(f32::from_bits(0xc2cf_f1b4))).to_bits() == 1);
+    assert!(heme_math::single::exp(bb32(f32::from_bits(0xc2cf_f1b5))).to_bits() == 0);
     assert!(heme_math::single::exp(bb32(f32::NAN)).is_nan());
     for (x, wb) in [
         (f32::from_bits(1), (1.0f32).to_bits()),
@@ -2719,7 +2723,7 @@ fn math_fast_and_cold_cutoff_boundaries_preserve_special_value_parity() {
     assert!(heme_math::cbrt(bb64(-8.0)).to_bits() == (-2.0f64).to_bits());
     assert!(heme_math::cbrt(bb64(-0.0)).to_bits() == SIGN64);
 
-    assert!(heme_math::single::sin(bb32(f32::from_bits(0x8000_0001))).to_bits() == SIGN32);
+    assert!(heme_math::single::sin(bb32(f32::from_bits(0x8000_0001))).to_bits() == 0x8000_0001);
     assert!(
         heme_math::single::cos(bb32(f32::from_bits(0x807f_ffff))).to_bits() == (1.0f32).to_bits()
     );
@@ -2900,10 +2904,10 @@ fn assert_f32_trig_oracle(x: f32, got: f32, want: f32, which: TrigFn, label: &st
         assert_msg(got.is_nan(), label);
         return;
     }
-    if mag < 0x0080_0000 {
+    if mag < 0x3980_0000 {
         match which {
             TrigFn::Sin => {
-                assert_msg(got.to_bits() == (xb & SIGN32), label);
+                assert_msg(got.to_bits() == xb, label);
             }
             TrigFn::Cos => {
                 assert_msg(got.to_bits() == (1.0f32).to_bits(), label);
@@ -3014,17 +3018,13 @@ fn f32_transcendental_pow_hypot_and_fma_match_widened_f64_across_random_bit_patt
                 TrigFn::Cos,
                 "f32.cos",
             );
-            if !x.is_nan() && x <= -87.336_545 {
-                assert!(heme_math::single::exp(x).to_bits() == 0);
-            } else {
-                assert_f32_oracle(
-                    heme_math::single::exp(x),
-                    (heme_math::exp(dx) as f32),
-                    2,
-                    InfRule::Exact,
-                    "f32.exp",
-                );
-            }
+            assert_f32_oracle(
+                heme_math::single::exp(x),
+                (heme_math::exp(dx) as f32),
+                2,
+                InfRule::Exact,
+                "f32.exp",
+            );
             let mut rows: [(f32, f32, u32, InfRule, &str); 14] = [
                 (
                     heme_math::single::tan(x),
@@ -4076,5 +4076,290 @@ fn f64_and_f32_erf_and_erfc_preserve_specials_symmetry_deep_tail_and_match_mpfr(
             prev_c = c;
             cur = step_up64(cur);
         }
+    }
+}
+
+// New in v0.0.24 and v0.0.25.
+
+const TRIG64_EXACT_VECS: [(TrigFn, u64, u64); 14] = [
+    (TrigFn::Cos, 0x3fe2_2204_7bd5_f756, 0x3fea_ff9c_b742_f935),
+    (TrigFn::Sin, 0x3fe9_21fb_5444_2d16, 0x3fe6_a09e_667f_3bcb),
+    (TrigFn::Cos, 0x3fd0_102e_0157_5704, 0x3fee_ff53_420f_a479),
+    (TrigFn::Cos, 0x3fb0_01e7_a207_6900, 0x3fef_effd_866e_78a1),
+    (TrigFn::Sin, 0x4083_80f0_c812_0bb4, 0x3feb_e7ce_b6b0_c041),
+    (TrigFn::Cos, 0x414c_f44d_64b5_0ce0, 0xbfbd_ca52_7ce0_ff2d),
+    (TrigFn::Sin, 0x4185_6e6e_757d_9044, 0xbfba_b4de_545b_dbb4),
+    (TrigFn::Sin, 0x4098_8b2f_6c5b_f200, 0xbeef_7510_4da2_7720),
+    (TrigFn::Cos, 0x418f_ffff_f6e8_7b9a, 0xbeff_ff4a_6035_6d7b),
+    (TrigFn::Cos, 0x425a_b445_cfcd_e370, 0x3faf_fd40_ab3b_6e88),
+    (TrigFn::Cos, 0x683a_02f3_795b_929e, 0xbfcc_a320_27fb_cbcd),
+    (TrigFn::Sin, 0x6f78_a7d4_7863_3074, 0x3feb_773a_cd01_0ea5),
+    (TrigFn::Sin, 0x7717_9f24_8cb4_a0d7, 0x3fb3_6bc3_d0d6_5839),
+    (TrigFn::Cos, 0x428c_6f8d_abe1_9f58, 0xbfe3_78a6_d575_c645),
+];
+
+#[test]
+fn f64_sin_and_cos_are_exact_where_the_former_kernels_were_one_ulp_off() {
+    // The rows that upstream added to "f64 sin and cos and f32 cos preserve accuracy on large Cody-Waite and cancellation angles".
+    for (which, xbits, want_bits) in TRIG64_EXACT_VECS {
+        let x = bb64(f64::from_bits(xbits));
+        let nx = bb64(f64::from_bits(xbits ^ SIGN64));
+        match which {
+            TrigFn::Sin => {
+                assert_eq!(heme_math::sin(x).to_bits(), want_bits);
+                assert_eq!(heme_math::sin(nx).to_bits(), want_bits ^ SIGN64);
+            }
+            TrigFn::Cos => {
+                assert_eq!(heme_math::cos(x).to_bits(), want_bits);
+                assert_eq!(heme_math::cos(nx).to_bits(), want_bits);
+            }
+        }
+        check_sin_cos_bits(x);
+        check_sin_cos_bits(nx);
+    }
+}
+
+#[test]
+fn f64_atan2_keeps_low_part_of_pi_for_negative_x() {
+    // Exact nearest-f64 bits, including >1-ulp regressions for dropped or double-added pi_lo.
+    let oy = f64::from_bits(0x3ff4_7cd5_2f79_32f4);
+    let ox = f64::from_bits(0xbfe2_34e1_c0a5_8bf9);
+    let vy = f64::from_bits(0x3ff7_9c00_3407_6c23);
+    let vx = f64::from_bits(0xbfe5_44de_7e0c_1c0f);
+    let sub = f64::from_bits(1);
+    let rows: [(f64, f64, u64); 20] = [
+        (0.0, -1.0, 0x4009_21fb_5444_2d18),
+        (1.0e-300, -1.0e300, 0x4009_21fb_5444_2d18),
+        (2.5e-16, -1.0, 0x4009_21fb_5444_2d18),
+        (3.0e-16, -1.0, 0x4009_21fb_5444_2d18),
+        (
+            f64::from_bits(0x3cb8_0000_0000_0000),
+            -1.0,
+            0x4009_21fb_5444_2d18,
+        ),
+        (3.5e-16, -1.0, 0x4009_21fb_5444_2d17),
+        (0.4375, -1.0, 0x4005_d55d_7bca_a899),
+        (1.0, -1.0, 0x4002_d97c_7f33_21d2),
+        (sub, -sub, 0x4002_d97c_7f33_21d2),
+        (1.1875, -1.0, 0x4002_2a5f_18f3_451f),
+        (2.875, -1.0, 0x3ffe_7d10_57d4_d9e9),
+        (oy, ox, 0x3fff_d2a3_d7a1_9ad1),
+        (vy, vx, 0x3fff_e779_cb3c_5f20),
+        (1.0e15, -1.0, 0x3ff9_21fb_5444_2d1d),
+        (1.0e16, -1.0, 0x3ff9_21fb_5444_2d19),
+        (
+            1.0,
+            f64::from_bits(0xbca0_0000_0000_0000),
+            0x3ff9_21fb_5444_2d19,
+        ),
+        (1.0e17, -1.0, 0x3ff9_21fb_5444_2d18),
+        (1.0e30, -1.0, 0x3ff9_21fb_5444_2d18),
+        (1.0e300, -1.0e-300, 0x3ff9_21fb_5444_2d18),
+        (f64::MAX, -sub, 0x3ff9_21fb_5444_2d18),
+    ];
+    for &(y, x, wb) in rows.iter() {
+        let bx = bb64(x);
+        let ny = f64::from_bits(y.to_bits() ^ SIGN64);
+        assert_eq!(heme_math::atan2(bb64(y), bx).to_bits(), wb);
+        assert_eq!(heme_math::atan2(bb64(ny), bx).to_bits(), (wb | SIGN64));
+    }
+    assert_eq!(
+        heme_math::atan2(2.5e-16, -1.0).to_bits(),
+        0x4009_21fb_5444_2d18
+    );
+    assert_eq!(
+        heme_math::atan2(1.0e16, -1.0).to_bits(),
+        0x3ff9_21fb_5444_2d19
+    );
+}
+
+#[test]
+fn f64_atan2_positive_x_branch_matches_mpfr_boundary_and_cliff_vectors() {
+    let exact_rows: [(u64, u64, u64); 4] = [
+        (0xe52149c0cdece74e, 0x6540f4a7d6ff959f, 0xbfcff270cf92f3bf),
+        (0xd2a046ca7f47fb07, 0x52ae21e983c19567, 0xbfdfb25d948f6b13),
+        (0xe6f47659ee38ae72, 0x66f1daa336a170cd, 0xbfeb4ec3f86745b9),
+        (0x80038dc55501dab2, 0x000e26b8eb4b55cb, 0xbfcf7e45a6f8b026),
+    ];
+    for &(yb, xb, wb) in exact_rows.iter() {
+        let y = bb64(f64::from_bits(yb));
+        let x = bb64(f64::from_bits(xb));
+        assert_eq!(heme_math::atan2(y, x).to_bits(), wb);
+        let ny = bb64(f64::from_bits(yb ^ SIGN64));
+        assert_eq!(heme_math::atan2(ny, x).to_bits(), (wb ^ SIGN64));
+    }
+    // Worst-case measured vectors stay within 1 integer ulp.
+    let worst_rows: [(u64, u64, u64); 4] = [
+        (0x551d5f3fc5b0c2ec, 0x55252adb1f278c95, 0x3fe368e72886ff1b),
+        (0xb3ae47c439af9622, 0x3399267c5c1e18ef, 0xbff2d5b813890917),
+        (0x5505dc878bffbbea, 0xd4fdd42fdeb6f8bd, 0x40015b1f28d0077d),
+        (0x7fe19c50f94ef916, 0x7fe97df787a8502b, 0x3fe3586b13b6a09d),
+    ];
+    for &(yb, xb, target) in worst_rows.iter() {
+        let y = bb64(f64::from_bits(yb));
+        let x = bb64(f64::from_bits(xb));
+        assert_ulp64(heme_math::atan2(y, x), f64::from_bits(target), 1);
+    }
+    assert_eq!(
+        heme_math::atan2(bb64(1.0e-9), bb64(1.0)).to_bits(),
+        0x3e11_2e0b_e826_d695
+    );
+    assert_eq!(
+        heme_math::atan2(bb64(1.0), bb64(1.0e-300)).to_bits(),
+        0x3ff9_21fb_5444_2d18
+    );
+    assert_eq!(
+        heme_math::atan2(bb64(f64::from_bits(1)), bb64(f64::from_bits(1))).to_bits(),
+        0x3fe9_21fb_5444_2d18
+    );
+    assert_eq!(
+        heme_math::atan2(bb64(f64::MAX), bb64(f64::MIN_POSITIVE)).to_bits(),
+        0x3ff9_21fb_5444_2d18
+    );
+    assert_eq!(heme_math::atan2(bb64(0.0), bb64(1.0)).to_bits(), 0);
+    assert_eq!(heme_math::atan2(bb64(-0.0), bb64(1.0)).to_bits(), SIGN64);
+    for &xb in [0x1a70_0000_0000_0000u64, 0x6570_0000_0000_0000].iter() {
+        let x = f64::from_bits(xb);
+        assert_eq!(heme_math::atan2(bb64(0.0), bb64(x)).to_bits(), 0);
+        assert_eq!(heme_math::atan2(bb64(-0.0), bb64(x)).to_bits(), SIGN64);
+    }
+    // Power-of-two scaling across the 2^-511/2^513 cutoffs is bit-exact for every interval.
+    for &sb in [
+        0x1a70_0000_0000_0000u64,
+        0x6570_0000_0000_0000,
+        0x07b0_0000_0000_0000,
+        0x7830_0000_0000_0000,
+    ]
+    .iter()
+    {
+        let scale: f64 = f64::from_bits(sb);
+        for &(y, x) in [
+            (0.3f64, 1.0f64),
+            (0.5, 1.0),
+            (1.0, 1.0),
+            (1.5, 1.0),
+            (4.0, 1.0),
+        ]
+        .iter()
+        {
+            let a = heme_math::atan2(bb64(y), bb64(x));
+            let scaled = heme_math::atan2(bb64(y * scale), bb64(x * scale));
+            assert_eq!(scaled.to_bits(), a.to_bits());
+        }
+    }
+}
+
+#[test]
+fn f32_sin_and_cos_match_mpfr_near_k_pi_2_and_preserve_subnormal_bits() {
+    // MPFR RNE targets near k*pi/2 (including worst-case binary32 cancellation) and cutoffs.
+    let trig_rows: [(u32, u32, u32); 11] = [
+        (0x43fce5f1, 0xb20fd1de, 0xbf800000),
+        (0x45d1d93c, 0xbf800000, 0xb439f432),
+        (0x45fce5f1, 0x340fd1de, 0x3f800000),
+        (0xc4c71933, 0x3467d587, 0xbf800000),
+        (0xc5b6f2dd, 0x3f800000, 0x344dcdee),
+        (0x461c3ec2, 0xb81a229a, 0xbf800000),
+        (0x4aea9230, 0x3f35d044, 0xbf3438bd),
+        (0x44101edd, 0xbf800000, 0xb75cdbca),
+        (0x6f79be45, 0x3f800000, 0xb0ddeea9),
+        (0x50a3e87f, 0x3f800000, 0xb10a4ed8),
+        (0x437ce5f1, 0x3f800000, 0xb18fd1de),
+    ];
+    for &(xb, ws, wc) in trig_rows.iter() {
+        let x = bb32(f32::from_bits(xb));
+        let s: f32 = heme_math::single::sin(x);
+        let c: f32 = heme_math::single::cos(x);
+        assert_eq!(s.to_bits(), ws);
+        assert_eq!(c.to_bits(), wc);
+        let (scs, scc) = heme_math::single::sin_cos(x);
+        assert!(scs.to_bits() == ws && scc.to_bits() == wc);
+        let nx = bb32(f32::from_bits(xb ^ SIGN32));
+        assert_eq!(heme_math::single::sin(nx).to_bits(), (ws ^ SIGN32));
+        assert_eq!(heme_math::single::cos(nx).to_bits(), wc);
+    }
+    for &bits in [
+        0u32,
+        0x8000_0000,
+        1,
+        2,
+        0x0000_ffff,
+        0x0040_0000,
+        0x007f_ffff,
+        0x0080_0000,
+        0x8000_0001,
+        0x8000_0002,
+        0x8000_ffff,
+        0x8040_0000,
+        0x807f_ffff,
+        0x8080_0000,
+    ]
+    .iter()
+    {
+        let x = bb32(f32::from_bits(bits));
+        assert_eq!(heme_math::single::sin(x).to_bits(), bits);
+        assert_eq!(heme_math::single::cos(x).to_bits(), 1.0f32.to_bits());
+        let (s, c) = heme_math::single::sin_cos(x);
+        assert!(s.to_bits() == bits && c.to_bits() == 1.0f32.to_bits());
+    }
+}
+
+#[test]
+fn f32_exp_keeps_ieee_754_subnormals_down_to_2_149() {
+    // Sorted by decreasing input (increasing negative f32 bits); verified to 100 decimal digits.
+    let rows: [(u32, u32); 20] = [
+        (0xc2ae_ac4e, 0x0080_0066),
+        (0xc2ae_ac4f, 0x0080_0026),
+        (0xc2ae_ac50, 0x007f_ffe6),
+        (0xc2ae_ac51, 0x007f_ffa6),
+        (0xc2ae_c0d6, 0x007a_f861),
+        (0xc2ae_eb17, 0x0071_3ab5),
+        (0xc2ae_eb71, 0x0071_26cf),
+        (0xc2af_0ee6, 0x0069_94af),
+        (0xc2af_3548, 0x0061_f487),
+        (0xc2b2_e798, 0x000f_6dce),
+        (0xc2b4_0000, 0x0008_ec28),
+        (0xc2be_0000, 0x0000_0f64),
+        (0xc2c8_0000, 0x0000_001b),
+        (0xc2cd_bf36, 0x0000_0002),
+        (0xc2cd_bf37, 0x0000_0001),
+        (0xc2ce_8ed0, 0x0000_0001),
+        (0xc2cf_f1b4, 0x0000_0001),
+        (0xc2cf_f1b5, 0x0000_0000),
+        (0xff7f_ffff, 0x0000_0000),
+        (0xff80_0000, 0x0000_0000),
+    ];
+    let mut prev: u32 = INF32;
+    for &(xb, wb) in rows.iter() {
+        let got = heme_math::single::exp(bb32(f32::from_bits(xb))).to_bits();
+        assert_eq!(got, wb);
+        assert!(got <= prev);
+        prev = got;
+    }
+    assert_eq!(
+        heme_math::single::exp(bb32(f32::from_bits(0x42b1_7217))).to_bits(),
+        0x7f7f_ff84
+    );
+    assert_eq!(
+        heme_math::single::exp(bb32(f32::from_bits(0x42b1_7218))).to_bits(),
+        INF32
+    );
+    assert!(heme_math::single::exp(bb32(f32::from_bits(0xffc0_0001))).is_nan());
+}
+
+#[test]
+fn erf_of_small_arguments_is_exact_on_two_cliffs() {
+    // The rows that upstream added to `std/math/special_tests.blood`.
+    for (xb, wb) in [
+        (0x3efc_5bbc_64d0_c85d, 0x3eff_ffbc_194f_8fcd),
+        (0x3efc_5bbc_64d0_c4e5, 0x3eff_ffbc_194f_8be3),
+        (0x3fac_634f_01d4_3a9a, 0x3faf_ffe2_671b_9347),
+        (0x3fac_6363_ca6b_c857, 0x3faf_fff9_c853_279f),
+        (0x3f9c_5cba_21b1_1fe6, 0x3f9f_fec2_33da_a94b),
+    ] {
+        assert_eq!(heme_math::erf(bb64(f64::from_bits(xb))).to_bits(), wb);
+        assert_eq!(
+            heme_math::erf(bb64(f64::from_bits(xb ^ SIGN64))).to_bits(),
+            wb ^ SIGN64
+        );
     }
 }

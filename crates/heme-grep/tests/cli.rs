@@ -362,8 +362,9 @@ fn an_unwritable_stdout_is_an_error() {
         String::new(),
         "hgrep: Bad file descriptor\n".to_string(),
     );
-    assert_eq!(sh(">&-"), bad);
     assert_eq!(sh("1</dev/null"), bad);
+    // `/dev/null` stands in the place of a closed stream.
+    assert_eq!(sh(">&-"), (Some(0), String::new(), String::new()));
     #[cfg(target_os = "linux")]
     assert_eq!(sh(">/dev/full").0, Some(2));
     // Nothing is written without a match, so nothing can fail.

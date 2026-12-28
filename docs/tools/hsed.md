@@ -1,7 +1,7 @@
 # hsed
 
 Port of `bsed` (`apps/bsed`, which uses `pkg/regex`) at the pinned commit, translated by `blood2rs`. The reference is
-Blood v0.0.23, which itself targets `LC_ALL=C` GNU sed 4.9. Only `Cargo.toml`, the head of `src/lib.rs`, and `src/bin.rs`
+Blood v0.0.25, which itself targets `LC_ALL=C` GNU sed 4.9. Only `Cargo.toml`, the head of `src/lib.rs`, and `src/bin.rs`
 are written by hand. Each file of Blood is the Rust file of the same name.
 
 ## Blood's design
@@ -37,10 +37,10 @@ are written by hand. Each file of Blood is the Rust file of the same name.
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `bsed_tests.blood` | `tests/bsed.rs` | 42 |
+| `bsed_tests.blood` | `tests/bsed.rs` | 44 |
 | `posix_tests.blood` | `tests/posix.rs` | 5 |
 
-47 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test
+49 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test
 
 ## Checks
 

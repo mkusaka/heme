@@ -7,9 +7,13 @@ use crate::tests_caps_encoder::*;
 #[allow(unused_imports)]
 use crate::tests_clip::*;
 #[allow(unused_imports)]
+use crate::tests_color_caps_parity::*;
+#[allow(unused_imports)]
 use crate::tests_decode::*;
 #[allow(unused_imports)]
 use crate::tests_diff::*;
+#[allow(unused_imports)]
+use crate::tests_encode_parity::*;
 #[allow(unused_imports)]
 use crate::tests_encode::*;
 #[allow(unused_imports)]
@@ -28,6 +32,8 @@ use crate::tests_host_modes::*;
 use crate::tests_host::*;
 #[allow(unused_imports)]
 use crate::tests_inline::*;
+#[allow(unused_imports)]
+use crate::tests_input_options::*;
 #[allow(unused_imports)]
 use crate::tests_opentui_conformance::*;
 #[allow(unused_imports)]
@@ -48,6 +54,8 @@ use crate::tests_screen_r7::*;
 use crate::tests_screen::*;
 #[allow(unused_imports)]
 use crate::tests_scroll::*;
+#[allow(unused_imports)]
+use crate::tests_split_scrollback::*;
 #[allow(unused_imports)]
 use crate::tests_subcell::*;
 #[allow(unused_imports)]
@@ -685,6 +693,9 @@ continue;
 }
 };
 assert!(ok);
+// XTVERSION names of 24..=64 bytes exceed 23-byte inline str storage and must still not allocate.
+assert_eq!(tit_count_events(b"\x1bP>|Windows Terminal Preview 1.22\x1b\\"), 1);
+assert_eq!(tit_count_events(b"\x1bP>|aaaaaaaaaaaaaaaaaaaaaaaa b(1.0)\x1b\\"), 1);
 Ok(())
 });
 }
@@ -1091,7 +1102,7 @@ assert!(matches!(tit_at(&mut sdm, &sr, false, 51), Event::Unknown(_)));
 assert!(tit_at(&mut sdm, &sr, false, 51) == tit_k(b'z' as u32, 0));
 let mut sd_short = decoder();
 let short_in: [u8; 3] = *b"0~\x03";
-assert!(ti_paste(&short_in, &mut sd_short, 2, false) == Event::None);
+assert!(ti_paste(&short_in, &mut sd_short, 2, TiStreamEnd::More) == Event::None);
 assert!(sd_short.at == 2 && sd_short.scan == 2 && sd_short.overflow);
 let mut fr: Bytes = Bytes::with_capacity(64);
 let mut fd = decoder();
@@ -1267,7 +1278,7 @@ let mut dc: Decoder = decoder();
 dc.saved[0] = b'm';
 dc.saved[1] = b'n';
 dc.saved_len = 500;
-assert!(ti_commit_piece(b"", &mut dc, TiPiece { ev: tit_k(b'm' as u32, 0), n: 1, drain_csi: false }, false, 1, false) == tit_k(b'm' as u32, 0));
+assert!(ti_commit_piece(b"", &mut dc, TiPiece { ev: tit_k(b'm' as u32, 0), n: 1, proto: None, drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }, false, 1, false) == tit_k(b'm' as u32, 0));
 assert!(dc.saved_len == TI_SAVED_CAP - 1 && dc.saved[0] == b'n');
 let mut du: Decoder = decoder();
 du.saved[0] = 27;
@@ -1293,9 +1304,10 @@ dp.saved[0] = 27;
 dp.saved_len = 300;
 let _ = ti_has_promotable_str(dp, b"x");
 let mut dm: Decoder = decoder();
-dm.at = 1;
-ti_more_text(b"u", &mut dm, 0, TI_SAVED_MAX, 0, KEY_PRESS);
-assert!(dm.text_n <= TI_TEXT_MAX);
+dm.saved[(TI_SAVED_CAP - 1) as usize] = b'6';
+ti_queue_kitty_text(b"5", &mut dm, 0, TI_SAVED_MAX, TI_SAVED_CAP - 1, TI_SAVED_MAX + 2, 0, KEY_PRESS, TiTextQueue::All);
+assert_eq!(dm.text_n, 1);
+assert_eq!(dm.text[0], 65);
 Ok(())
 });
 }
@@ -1361,7 +1373,7 @@ let tail_c1: [u8; 2] = [0x80, b'k'];
 assert!(next_event_at(&tail_c1, &mut d6, false, 1) == Event::Unknown(tit_span(0, 1)));
 assert!(next_event_at(&tail_c1, &mut d6, false, 1) == tit_k(b'k' as u32, 0));
 let mut at: u64 = 0;
-assert!(ti_plain(&hi, &mut at, 0, false) == Event::Unknown(tit_span(0, 2)) && at == 2);
+assert!(ti_plain(&hi, &mut at, 0, false, Options { esc_timeout_ns: ESC_TIMEOUT_NS, max_string_bytes: 128, streaming_paste: false, eight_bit_meta: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false }) == Event::Unknown(tit_span(0, 2)) && at == 2);
 assert!(tit_one("\u{1b}[128u", Event::Unknown(tit_span(0, 6))));
 assert!(tit_one("\u{1b}[155u", Event::Unknown(tit_span(0, 6))));
 assert!(tit_one("\u{1b}[159u", Event::Unknown(tit_span(0, 6))));
@@ -1436,7 +1448,30 @@ dl.saved[i as usize] = b'1';
 }
 dl.saved_len = TI_SAVED_CAP;
 let over: TiPiece = tit_key_piece_no_alloc(dl, b"22", false, false);
-assert!(over.drain_csi);
+assert!(over.drain_proto == Some(RawProtocol::Csi));
+Ok(())
+});
+}
+
+#[test]
+fn overdue_string_promotion_does_not_drop_a_deferred_ctrl_c() {
+rt::testing::check(|| {
+let mut d = decoder();
+d.saved[0] = 0x1b;
+d.saved[1] = b'[';
+d.saved[2] = b'M';
+d.saved_len = 3;
+d.deferred_etx = true;
+let raw = *b"\x03\x1b]1";
+assert!(!ti_has_promotable_str(d, &raw));
+ti_commit_queued_string(b"\x03\x1b]0;hi", &mut d, 5);
+assert!(matches!(d.mode, InputMode::Key));
+let mut observed: u64 = raw.len() as u64;
+let mut deadline: u64 = 10;
+let ev = ti_decode_step(&raw, &mut d, &mut observed, &mut deadline, 20, false);
+assert!(ev == ti_control(3));
+assert!(!d.deferred_etx);
+assert_eq!(d.at, 1);
 Ok(())
 });
 }

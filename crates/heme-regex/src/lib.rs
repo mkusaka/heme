@@ -19,6 +19,8 @@
 #![allow(unused_imports, unused_parens, unused_braces, unused_variables)]
 // Blood keeps fields that nothing reads, and lets public functions name types of the package.
 #![allow(dead_code, private_interfaces, private_bounds)]
+// Blood writes `while true`.
+#![allow(while_true)]
 pub use heme_rt as rt;
 
 #[cfg(test)]

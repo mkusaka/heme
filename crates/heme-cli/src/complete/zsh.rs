@@ -58,18 +58,29 @@ pub(crate) fn zsh_words(words: &Vec<Str>) -> Str {
     out
 }
 
-/// Every zsh spelling for `a` in order (`-s`, `--long`, then aliases), de-duplicated.
-pub(crate) fn zsh_spellings(short: &Option<Str>, long: &str, aliases: &Vec<Str>) -> Vec<Str> {
+/// Every owned zsh spelling for `ai` in order (`-s`, `--long`, then aliases), de-duplicated.
+pub(crate) fn zsh_spellings(
+    s: &Spec,
+    path: &Vec<u64>,
+    ai: u64,
+    short: &Option<Str>,
+    long: &str,
+    aliases: &Vec<Str>,
+) -> Vec<Str> {
     let mut out: Vec<Str> = Vec::with_capacity(aliases.len() + 2);
-    if let Some(value) = short {
+    if let Some(value) = short
+        && !value.is_empty()
+        && arg_owns_positive(s, path, ai, &rt::text(&[&"-", &value]))
+    {
         cmpl_push(&mut out, &rt::text(&[&"-", &value]));
     }
-    cmpl_push(&mut out, &rt::text(&[&"--", &long]));
+    if !long.is_empty() && arg_owns_positive(s, path, ai, &rt::text(&[&"--", &long])) {
+        cmpl_push(&mut out, &rt::text(&[&"--", &long]));
+    }
     for alias in aliases.iter() {
-        if is_exact_alias(alias) {
-            cmpl_push(&mut out, alias);
-        } else {
-            cmpl_push(&mut out, &rt::text(&[&"--", &alias]));
+        let tok = cmpl_alias_token(alias);
+        if arg_owns_positive(s, path, ai, &tok) {
+            cmpl_push(&mut out, &tok);
         }
     }
     out
@@ -126,7 +137,8 @@ pub(crate) fn zsh_builtin_spec(
     zsh_flags(&names, ZshRepeat::Once, &cmpl_zdesc(label))
 }
 
-pub(crate) fn zsh_spec(a: &Arg) -> Str {
+pub(crate) fn zsh_spec(s: &Spec, path: &Vec<u64>, ai: u64) -> Str {
+    let a = &s.args[ai as usize];
     let desc = cmpl_zdesc(&first_line(&a.help));
     match &a.form {
         ArgForm::Positional => zsh_pos_spec(a, 0),
@@ -142,7 +154,14 @@ pub(crate) fn zsh_spec(a: &Arg) -> Str {
             } else {
                 ZshRepeat::Once
             };
-            zsh_flags(&zsh_spellings(short, long, aliases), repeat, &desc)
+            let mut names = zsh_spellings(s, path, ai, short, long, aliases);
+            for neg in cmpl_negated_names(s, path, ai).iter() {
+                cmpl_push(&mut names, &rt::text(&[&"--", &neg]));
+            }
+            if names.is_empty() {
+                return Str::new();
+            }
+            zsh_flags(&names, repeat, &desc)
         }
         ArgForm::Option {
             short,
@@ -151,7 +170,10 @@ pub(crate) fn zsh_spec(a: &Arg) -> Str {
             last_wins,
             ..
         } => {
-            let names = zsh_spellings(short, long, aliases);
+            let names = zsh_spellings(s, path, ai, short, long, aliases);
+            if names.is_empty() {
+                return Str::new();
+            }
             let optional = cmpl_option_arity(a) == 0;
             let arity = arg_arity(a);
             let values = rt::text::repeat(&zsh_action(a), arity);
@@ -237,6 +259,7 @@ pub(crate) fn zsh_cmd_func(s: &Spec, cmd: u64) -> Str {
     }
     let mut arg_specs: Vec<Str> = Vec::new();
     let mut pos_args: Vec<u64> = Vec::new();
+    let path = cmd_path_ids(s, cmd);
     let chain: Vec<u64> = cmd_default_chain(s, cmd);
     for &scope in chain.iter() {
         for idx in 0..s.args.len() as u64 {
@@ -244,7 +267,12 @@ pub(crate) fn zsh_cmd_func(s: &Spec, cmd: u64) -> Str {
             if a.cmd == scope {
                 match a.form {
                     ArgForm::Positional => pos_args.push(idx),
-                    ArgForm::Flag { .. } | ArgForm::Option { .. } => arg_specs.push(zsh_spec(a)),
+                    ArgForm::Flag { .. } | ArgForm::Option { .. } => {
+                        let spec = zsh_spec(s, &path, idx);
+                        if !spec.is_empty() {
+                            arg_specs.push(spec);
+                        }
+                    }
                 }
             }
         }

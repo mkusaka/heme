@@ -51,7 +51,7 @@ pub(crate) struct Cli {
     pub(crate) vars: Vec<Var>,
     pub(crate) files: Vec<Input>,
     pub(crate) args: Vec<Value>,
-    pub(crate) libraries: Vec<OsPath>,
+    pub(crate) libraries: Vec<LibraryEntry>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -499,9 +499,9 @@ pub(crate) fn parse_raw_args_from_depth_target(
     }
     // -b/--binary is a no-op: bjq always writes raw bytes without CRLF translation.
     let _ = r.binary;
-    let mut libraries: Vec<OsPath> = Vec::new();
+    let mut libraries: Vec<LibraryEntry> = Vec::new();
     for dir in r.library_path.iter() {
-        libraries.push_grown(module_path(dir));
+        libraries.push_grown(library_arg_path(dir));
     }
     Ok(Cli {
         compact: r.compact_output,
@@ -537,6 +537,28 @@ pub(crate) fn parse_raw_args_from_depth_target(
         libraries,
         args: arg_values,
     })
+}
+
+/// Resolves an existing `-L` entry like jq's `realpath`, marking it `Anchored` so it stays rooted
+/// at cwd even when `Fs.resolve` cannot produce an absolute path (such as `MemFs` or a non-UTF-8
+/// cwd). Missing entries and dangling symlinks stay `Deferred` and verbatim until lookup.
+pub(crate) fn library_arg_path(path: &OsPath) -> LibraryEntry {
+    let _ = match rt::sys::fs::stat_follow_os(path) {
+        Ok(v) => v,
+        Err(_) => return LibraryEntry::Deferred(path.clone()),
+    };
+    let resolved = module_path(path);
+    if resolved.is_absolute() {
+        return LibraryEntry::Anchored(resolved);
+    }
+    let cwd = match rt::sys::fs::resolve(".") {
+        Ok(v) => v,
+        Err(_) => return LibraryEntry::Anchored(resolved),
+    };
+    if cwd == "." {
+        return LibraryEntry::Anchored(resolved);
+    }
+    LibraryEntry::Anchored(rt::OsPath::from_str(&cwd).join_path(&resolved))
 }
 
 pub(crate) fn parse_raw_args_from_depth(raw: &[Bytes], depth_cap: u64) -> Result<Cli, Fault> {
@@ -675,14 +697,16 @@ pub(crate) fn run_cfg(cfg: Cli, stack_bytes: u64) -> Result<u8, Fault> {
             value: vars[i as usize].value.clone(),
         });
     }
-    let mut ast: Ast = command_program(text, bound, cfg.libraries, stack_bytes)?;
-    if cfg.have_filter_file {
-        let resolved = module_path(&cfg.filter_path);
-        ast.program_origin = if let Some(bytes) = resolved.parent() {
-            rt::OsPath::from_bytes(bytes).display_safe()
-        } else {
-            Str::lit(".")
-        };
+    let origin: Option<OsPath> = if cfg.have_filter_file {
+        Some(module_path(
+            &file_parent(&cfg.filter_path).unwrap_or_else(|| rt::OsPath::from_str(".")),
+        ))
+    } else {
+        None
+    };
+    let mut ast: Ast = command_program(text, bound, cfg.libraries, &origin, stack_bytes)?;
+    if let Some(dir) = &origin {
+        ast.program_origin = dir.display_safe();
     }
     let (indent, tab): (u64, bool) = match cfg.layout {
         Layout::Tabs => (INDENT, true),

@@ -107,44 +107,56 @@ pub(crate) fn frac_to_rad_hilo64(f_hi: u64, f_lo: u64) -> (f64, f64) {
     (r_hi * scale, r_lo * scale)
 }
 
-pub(crate) fn reduce_large_hilo64(a: f64) -> (i64, f64, f64) {
+/// Payne-Hanek reduction of finite `a = |x| >= 2^26` to `(q mod 4, r_hi, r_lo)` with
+/// `r_hi + r_lo` in `[-pi/4, pi/4]`. Uses 8 words of [[TWO_OVER_PI64]] (256 bits) yielding
+/// 128 fraction bits (>= 67 exact bits even after worst-case 61-bit cancellation near `k * pi/2`).
+#[cold]
+pub(crate) fn reduce_large_hilo64(a: f64) -> (u64, f64, f64) {
     let u: u64 = a.to_bits();
-    let p: i64 = (((u >> 52) & 0x7ff) as i64) - 1075;
+    let p: i64 = (((u >> 52u64) & 0x7ff) as i64).wrapping_sub(1075);
     let m: u64 = (u & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
     let m_lo: u64 = m & 0xffff_ffff;
-    let m_hi: u64 = m >> 32;
-    let w0: u64 = if p >= 34 { ((p - 2) / 32) as u64 } else { 0 };
-    let mut prod: [u32; 10] = [0; 10];
+    let m_hi: u64 = m >> 32u64;
+    let w0: u64 = if p >= 34 {
+        (p.wrapping_sub(2) / 32) as u64
+    } else {
+        0
+    };
+    let mut prod: [u32; 10] = [0u32; 10];
     let mut carry: u64 = 0;
     for r in 0u64..8 {
-        let j: u64 = 7 - r;
-        let v: u64 = m_lo * (TWO_OVER_PI64[(w0 + j) as usize] as u64) + carry;
-        prod[(j + 2) as usize] = (v & 0xffff_ffff) as u32;
-        carry = v >> 32;
+        let j: u64 = 7u64.wrapping_sub(r);
+        let v: u64 = m_lo
+            .wrapping_mul(TWO_OVER_PI64[w0.wrapping_add(j) as usize] as u64)
+            .wrapping_add(carry);
+        prod[j.wrapping_add(2) as usize] = (v & 0xffff_ffff) as u32;
+        carry = v >> 32u64;
     }
     prod[1] = carry as u32;
     carry = 0;
     for r in 0u64..8 {
-        let j: u64 = 7 - r;
-        let v: u64 = (prod[(j + 1) as usize] as u64)
-            + m_hi * (TWO_OVER_PI64[(w0 + j) as usize] as u64)
-            + carry;
-        prod[(j + 1) as usize] = (v & 0xffff_ffff) as u32;
-        carry = v >> 32;
+        let j: u64 = 7u64.wrapping_sub(r);
+        let v: u64 = (prod[j.wrapping_add(1) as usize] as u64)
+            .wrapping_add(m_hi.wrapping_mul(TWO_OVER_PI64[w0.wrapping_add(j) as usize] as u64))
+            .wrapping_add(carry);
+        prod[j.wrapping_add(1) as usize] = (v & 0xffff_ffff) as u32;
+        carry = v >> 32u64;
     }
     prod[0] = carry as u32;
-    let bp: u64 = (32 * ((w0 as i64) + 8) - p) as u64;
-    let q0: i64 = (bits_at64(prod, bp) & 3) as i64;
-    let f_hi: u64 = bits_at64(prod, bp - 64);
-    let f_lo: u64 = bits_at64(prod, bp - 128);
-    if (f_hi >> 63) == 1 {
-        let new_lo: u64 = u64::wrapping_sub(0, f_lo);
+    let bp: u64 = 32i64
+        .wrapping_mul((w0 as i64).wrapping_add(8))
+        .wrapping_sub(p) as u64;
+    let q0: u64 = bits_at64(prod, bp) & 3;
+    let f_hi: u64 = bits_at64(prod, bp.wrapping_sub(64));
+    let f_lo: u64 = bits_at64(prod, bp.wrapping_sub(128));
+    if (f_hi >> 63u64) == 1 {
+        let new_lo: u64 = 0u64.wrapping_sub(f_lo);
         let borrow: u64 = if f_lo == 0 { 0 } else { 1 };
-        let new_hi: u64 = u64::wrapping_sub(u64::wrapping_sub(0, f_hi), borrow);
-        let (rh, rl): (f64, f64) = frac_to_rad_hilo64(new_hi, new_lo);
-        ((q0 + 1) & 3, -rh, -rl)
+        let new_hi: u64 = 0u64.wrapping_sub(f_hi).wrapping_sub(borrow);
+        let (rh, rl) = frac_to_rad_hilo64(new_hi, new_lo);
+        (q0.wrapping_add(1) & 3, -rh, -rl)
     } else {
-        let (rh, rl): (f64, f64) = frac_to_rad_hilo64(f_hi, f_lo);
+        let (rh, rl) = frac_to_rad_hilo64(f_hi, f_lo);
         (q0, rh, rl)
     }
 }
@@ -155,117 +167,143 @@ pub(crate) const PRIMARY_LIMIT64: f64 = 0.785_398_163_397_448_2;
 
 pub(crate) const CW_CANCEL_LIMIT64: f64 = 3.051_757_812_5e-5;
 
-pub(crate) fn sin_cancel64(x: f64, q: i64) -> f64 {
-    let (r, _) = reduced_hilo64(x, q);
-    sin_quadrant64(q, r)
+/// Cold full-precision Cody-Waite fallback for `sin` when `|h1| < CW_CANCEL_LIMIT64`, kept in tail
+/// position so callers can tail-call it and keep [[reduced_hilo64]] off the hot path.
+#[cold]
+pub(crate) fn sin_cancel64(x: f64, qf: f64) -> f64 {
+    let (r, rl) = reduced_hilo64(x, qf);
+    sin_quadrant64(qmod4(qf), r, rl)
 }
 
-pub(crate) fn cos_cancel64(x: f64, q: i64) -> f64 {
-    let (r, _) = reduced_hilo64(x, q);
-    cos_quadrant64(q, r)
+/// Cold full-precision Cody-Waite fallback for `cos` when `|h1| < CW_CANCEL_LIMIT64`.
+#[cold]
+pub(crate) fn cos_cancel64(x: f64, qf: f64) -> f64 {
+    let (r, rl) = reduced_hilo64(x, qf);
+    cos_quadrant64(qmod4(qf), r, rl)
 }
 
-pub(crate) fn try_reduce_small64(x: f64) -> (i64, Option<f64>) {
-    let q = quadrant64(x);
-    let qf = q as f64;
+/// Single-Two-Sum Cody-Waite reduction for `PRIMARY_LIMIT64 <= |x| < 2^26`. Returns
+/// `(qf, .Some((r, rl)))` when `|h1| >= CW_CANCEL_LIMIT64`, where FastTwoSum keeps the rounding
+/// tail `rl` alongside `r`, or `(qf, .None)` so the caller can tail-call its `@cold`
+/// [[reduced_hilo64]] fallback.
+#[inline]
+pub(crate) fn try_reduce_small64(x: f64) -> (f64, Option<(f64, f64)>) {
+    let qf: f64 = quadrant64(x);
     let (h1, e1) = two_sum64(x - qf * HALF_PI_1, -qf * HALF_PI_2);
     if h1.abs() >= CW_CANCEL_LIMIT64 {
-        (q, Some(h1 + ((e1 - qf * HALF_PI_3) - qf * HALF_PI_4)))
+        let corr: f64 = (e1 - qf * HALF_PI_3) - qf * HALF_PI_4;
+        let r: f64 = h1 + corr;
+        let rl: f64 = corr - (r - h1);
+        (qf, Some((r, rl)))
     } else {
-        (q, None)
+        (qf, None)
     }
 }
 
+/// `sin x` in radians for every finite `f64`: compensated 4-part Cody-Waite below `2^26`, 1216-bit
+/// integer Payne-Hanek beyond (within 1 ulp of exact up to `f64.MAX`; not correctly rounded to
+/// 0.5 ulp). Preserves `-0.0`; NaN and infinities give NaN.
 pub fn sin(x: f64) -> f64 {
     let a: f64 = x.abs();
     if a < PRIMARY_LIMIT64 {
-        return if a == 0.0 { x } else { sin_kernel64(x) };
+        return if a == 0.0 { x } else { sin_kernel64(x, 0.0) };
     }
     if a < CODY_WAITE_LIMIT64 {
-        let (q, r) = try_reduce_small64(x);
-        if let Some(rv) = r {
-            sin_quadrant64(q, rv)
+        let (qf, r) = try_reduce_small64(x);
+        if let Some((rh, rl)) = r {
+            sin_quadrant64(qmod4(qf), rh, rl)
         } else {
-            sin_cancel64(x, q)
+            sin_cancel64(x, qf)
         }
     } else if a < f64::INFINITY {
-        let (q, r, _): (i64, f64, f64) = reduce_large_hilo64(a);
-        let v: f64 = sin_quadrant64(q, r);
+        let (k, rh, rl) = reduce_large_hilo64(a);
+        let v: f64 = sin_quadrant64(k, rh, rl);
         if x < 0.0 { -v } else { v }
     } else {
         f64::NAN
     }
 }
 
+/// `cos x` in radians for every finite `f64`: [[std.f64.sin]]'s accuracy and domain, even in `x`.
 pub fn cos(x: f64) -> f64 {
     let a: f64 = x.abs();
     if a < PRIMARY_LIMIT64 {
-        return cos_kernel64(a);
+        return cos_kernel64(a, 0.0);
     }
     if a < CODY_WAITE_LIMIT64 {
-        let (q, r) = try_reduce_small64(x);
-        if let Some(rv) = r {
-            cos_quadrant64(q, rv)
+        let (qf, r) = try_reduce_small64(x);
+        if let Some((rh, rl)) = r {
+            cos_quadrant64(qmod4(qf), rh, rl)
         } else {
-            cos_cancel64(x, q)
+            cos_cancel64(x, qf)
         }
     } else if a < f64::INFINITY {
-        let (q, r, _): (i64, f64, f64) = reduce_large_hilo64(a);
-        cos_quadrant64(q, r)
+        let (k, rh, rl) = reduce_large_hilo64(a);
+        cos_quadrant64(k, rh, rl)
     } else {
         f64::NAN
     }
 }
 
-/// `(sin x, cos x)` from one range reduction, with the bits of [`sin`] and [`cos`].
+/// `(sin x, cos x)` in radians for every finite `f64`, sharing a single range reduction and
+/// bit-identical to `([[std.f64.sin]](x), [[std.f64.cos]](x))`. NaN and infinities give `(NaN, NaN)`.
 pub fn sin_cos(x: f64) -> (f64, f64) {
     let a: f64 = x.abs();
     if a < PRIMARY_LIMIT64 {
         return if a == 0.0 {
             (x, 1.0)
         } else {
-            (sin_kernel64(x), cos_kernel64(a))
+            (sin_kernel64(x, 0.0), cos_kernel64(a, 0.0))
         };
     }
     if a < CODY_WAITE_LIMIT64 {
-        let (q, r) = try_reduce_small64(x);
-        let r = r.unwrap_or_else(|| reduced_hilo64(x, q).0);
-        sin_cos_quadrant64(q, r)
+        let (qf, r) = try_reduce_small64(x);
+        if let Some((rh, rl)) = r {
+            sin_cos_quadrant64(qmod4(qf), rh, rl)
+        } else {
+            sin_cos_cancel64(x, qf)
+        }
     } else if a < f64::INFINITY {
-        let (q, r, _) = reduce_large_hilo64(a);
-        let (s, c) = sin_cos_quadrant64(q, r);
+        let (k, rh, rl) = reduce_large_hilo64(a);
+        let (s, c) = sin_cos_quadrant64(k, rh, rl);
         (if x < 0.0 { -s } else { s }, c)
     } else {
         (f64::NAN, f64::NAN)
     }
 }
 
-fn sin_cos_quadrant64(q: i64, r: f64) -> (f64, f64) {
-    let k: u64 = (q & 3) as u64;
-    let sb: u64 = sin_kernel64(r).to_bits();
-    let cb: u64 = cos_kernel64(r).to_bits();
+/// Branchless `(sin, cos)` for finite reduced `r` and quarter-turn count `k` mod 4: `k` selects
+/// the swap and IEEE-754 sign-bit flips (`-x` is an exact sign-bit XOR for finite `f64`).
+#[inline]
+pub(crate) fn sin_cos_quadrant64(k: u64, r: f64, rl: f64) -> (f64, f64) {
+    let sb: u64 = sin_kernel64(r, rl).to_bits();
+    let cb: u64 = cos_kernel64(r, rl).to_bits();
     let swap: u64 = 0u64.wrapping_sub(k & 1);
     let diff: u64 = (sb ^ cb) & swap;
-    let s_sign: u64 = (k & 2) << 62;
-    let c_sign: u64 = ((k + 1) & 2) << 62;
+    let s_sign: u64 = (k & 2) << 62u64;
+    let c_sign: u64 = (k.wrapping_add(1) & 2) << 62u64;
     (
         f64::from_bits((sb ^ diff) ^ s_sign),
         f64::from_bits((cb ^ diff) ^ c_sign),
     )
 }
 
-pub(crate) fn quadrant64(x: f64) -> i64 {
-    let y: f64 = x * 0.636_619_772_367_581_4;
-    (if y < 0.0 { y - 0.5 } else { y + 0.5 }) as i64
+/// The nearest whole number of quarter turns to `x` (halves away from zero), as an exact whole
+/// `f64` far inside `2^52` for `|x| < 2^26`.
+#[inline]
+pub(crate) fn quadrant64(x: f64) -> f64 {
+    let y: f64 = x * INV_HALF_PI;
+    (if y < 0.0 { y - 0.5 } else { y + 0.5 }).trunc()
 }
 
-pub(crate) fn reduced_hilo64(x: f64, q: i64) -> (f64, f64) {
-    let qf: f64 = q as f64;
+/// Error-free `(hi, lo)` form of `x - qf pi/2` for `|x| < 2^26`: keeps 106-bit precision across
+/// both high-cancellation poles and `|r|` near `pi/4`.
+pub(crate) fn reduced_hilo64(x: f64, qf: f64) -> (f64, f64) {
     let hi0: f64 = x - qf * HALF_PI_1;
-    let (h1, e1): (f64, f64) = two_sum64(hi0, -qf * HALF_PI_2);
-    let (h2, e2): (f64, f64) = two_sum64(h1, -qf * HALF_PI_3);
-    let (h3, e3): (f64, f64) = two_sum64(h2, -qf * HALF_PI_4_HI);
-    let (h4, e4): (f64, f64) = two_sum64(h3, -qf * HALF_PI_4_LO);
+    let (h1, e1) = two_sum64(hi0, -qf * HALF_PI_2);
+    let (h2, e2) = two_sum64(h1, -qf * HALF_PI_3);
+    let (h3, e3) = two_sum64(h2, -qf * HALF_PI_4_HI);
+    let (h4, e4) = two_sum64(h3, -qf * HALF_PI_4_LO);
     two_sum64(h4, ((e1 + e2) + e3) + e4)
 }
 
@@ -344,6 +382,9 @@ pub(crate) fn kernel_tan64(x: f64, y: f64, odd: bool) -> f64 {
     }
 }
 
+/// `tan x` in radians for every finite `f64`: within 1 ulp across `(-f64.MAX, f64.MAX)`, reusing
+/// Cody-Waite below `2^26` and 1216-bit integer Payne-Hanek beyond. Preserves `-0.0`; NaN and
+/// infinities give NaN.
 pub fn tan(x: f64) -> f64 {
     let a: f64 = x.abs();
     if a < CODY_WAITE_LIMIT64 {
@@ -353,57 +394,100 @@ pub fn tan(x: f64) -> f64 {
             }
             return kernel_tan64(x, 0.0, false);
         }
-        let q: i64 = quadrant64(x);
-        let (hi, lo): (f64, f64) = reduced_hilo64(x, q);
-        kernel_tan64(hi, lo, (q & 1) != 0)
+        let qf: f64 = quadrant64(x);
+        let (hi, lo) = reduced_hilo64(x, qf);
+        kernel_tan64(hi, lo, (qmod4(qf) & 1) != 0)
     } else if a < f64::INFINITY {
-        let (q, rh, rl): (i64, f64, f64) = reduce_large_hilo64(a);
-        let v: f64 = kernel_tan64(rh, rl, (q & 1) != 0);
+        let (k, rh, rl) = reduce_large_hilo64(a);
+        let v: f64 = kernel_tan64(rh, rl, (k & 1) != 0);
         if x < 0.0 { -v } else { v }
     } else {
         f64::NAN
     }
 }
 
-pub(crate) fn sin_quadrant64(q: i64, r: f64) -> f64 {
-    let k: i64 = q & 3;
+/// `sin r` where `k` is the quarter-turn count mod 4: picks the kernel and its sign.
+#[inline]
+pub(crate) fn sin_quadrant64(k: u64, r: f64, rl: f64) -> f64 {
     let v: f64 = if k == 0 || k == 2 {
-        sin_kernel64(r)
+        sin_kernel64(r, rl)
     } else {
-        cos_kernel64(r)
+        cos_kernel64(r, rl)
     };
     if k < 2 { v } else { -v }
 }
 
-pub(crate) fn cos_quadrant64(q: i64, r: f64) -> f64 {
-    let k: i64 = q & 3;
+/// `cos r` where `k` is the quarter-turn count mod 4: picks the kernel and its sign.
+#[inline]
+pub(crate) fn cos_quadrant64(k: u64, r: f64, rl: f64) -> f64 {
     let v: f64 = if (k & 1) == 0 {
-        cos_kernel64(r)
+        cos_kernel64(r, rl)
     } else {
-        sin_kernel64(r)
+        sin_kernel64(r, rl)
     };
-    if ((k + 1) & 2) != 0 { -v } else { v }
+    if (k.wrapping_add(1) & 2) != 0 { -v } else { v }
 }
 
-pub(crate) fn sin_kernel64(r: f64) -> f64 {
-    let z: f64 = r * r;
-    let q = 0.16666666666666666
-        - z * (0.008333333333333333
-            - z * (0.0001984126984126984
-                - z * (0.0000027557319223985893
-                    - z * (0.00000002505210838544172
-                        - z * (1.6059043836821613e-10 - z * 7.647163731819817e-13)))));
-    r - (r * z) * q
+/// `sin(x + y)` for `|x| <= pi/4` and low tail `|y| <= 0.5 ulp(x)`: clean-room degree-13
+/// relative-minimax odd polynomial `x + (x * z) * P(z)` (max relative error `3.7e-18`, ~0.03
+/// ulp) evaluated with Estrin's `w = z * z` split, plus the tail `y * cos(x) ~ y - 0.5 * z * y`
+/// (omitted `y * z^2 / 24` is `< 0.01 ulp`). Callers handle `±0.0` before calling so `-0.0` keeps
+/// its sign bit; `y = 0.0` folds out at primary call sites.
+#[inline]
+pub(crate) fn sin_kernel64(x: f64, y: f64) -> f64 {
+    let z: f64 = x * x;
+    let w: f64 = z * z;
+    let q: f64 = (-0.166_666_666_666_666_3 + z * 0.008_333_333_333_322_118)
+        + w * ((-0.000_198_412_698_295_895_4 + z * 2.755_731_362_138_567_6e-6)
+            + w * (-2.505_074_776_285_035_5e-8 + z * 1.589_623_015_722_184_4e-10));
+    let corr: f64 = (x * z) * q;
+    if y == 0.0 {
+        x + corr
+    } else {
+        x + (corr + (y - (0.5 * z) * y))
+    }
 }
 
-pub(crate) fn cos_kernel64(r: f64) -> f64 {
-    let z: f64 = r * r;
-    1.0 - z
-        * (0.5
-            - z * (0.041666666666666664
-                - z * (0.001388888888888889
-                    - z * (0.0000248015873015873
-                        - z * (0.0000002755731922398589
-                            - z * (0.00000000208767569878681
-                                - z * (1.1470745597729725e-11 - z * 4.779477332387385e-14)))))))
+/// `cos(x + y)` for `|x| <= pi/4` and low tail `|y| <= 0.5 ulp(x)`: clean-room degree-14
+/// relative-minimax `1 - z / 2 + z^2 * S(z)` (max relative error `5.6e-20`), splitting `1 - z/2`
+/// into an exact FastTwoSum pair `(a, lo)` and subtracting `y * sin(x) ~ y * x` (error `< 0.04
+/// ulp`). `y = 0.0` folds out at primary call sites.
+#[inline]
+pub(crate) fn cos_kernel64(x: f64, y: f64) -> f64 {
+    let z: f64 = x * x;
+    let w: f64 = z * z;
+    let s: f64 = (0.041_666_666_666_666_595 - z * 0.001_388_888_888_887_305_6)
+        + w * ((2.480_158_728_885_170_4e-5 - z * 2.755_731_417_929_674e-7)
+            + w * (2.087_570_084_197_473e-9 - z * 1.135_853_652_138_768_2e-11));
+    let poly: f64 = w * s;
+    let hz: f64 = 0.5 * z;
+    let a: f64 = 1.0 - hz;
+    let lo: f64 = (1.0 - a) - hz;
+    if y == 0.0 {
+        a + (lo + poly)
+    } else {
+        a + ((lo + poly) - y * x)
+    }
+}
+
+/// `2 / pi` nearest `f64`, shared by `quadrant64` and `reduce_small32`.
+pub const INV_HALF_PI: f64 = 0.636_619_772_367_581_4;
+
+/// `pi/2 * 2^-64`: `PIO2_HI` with its exponent lowered by 64.
+pub const HALF_PI_OVER_2P64: f64 = f64::from_bits(0x3bf9_21fb_5444_2d18);
+
+/// `q mod 4` for an exact whole `qf` from [[quadrant64]] (`|qf| < 2^26`, well inside `2^51` where
+/// `qf + 1.5 * 2^52` stays in `[2^52, 2^53)`): adding `1.5 * 2^52` encodes the integer in the low
+/// mantissa bits, so masking the bits gives two's-complement mod 4 without a saturating
+/// float-to-integer cast.
+#[inline]
+pub(crate) fn qmod4(qf: f64) -> u64 {
+    (qf + 6_755_399_441_055_744.0).to_bits() & 3
+}
+
+/// Cold full-precision Cody-Waite fallback for `sin_cos` when `|h1| < CW_CANCEL_LIMIT64`.
+#[cold]
+pub(crate) fn sin_cos_cancel64(x: f64, qf: f64) -> (f64, f64) {
+    let (r, rl) = reduced_hilo64(x, qf);
+    sin_cos_quadrant64(qmod4(qf), r, rl)
 }

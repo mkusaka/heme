@@ -222,6 +222,11 @@ argv
 /// between windows, few enough that a whole tree's captured output is never held at once.
 pub(crate) const EXEC_WINDOW_WAVES: u64 = 8;
 
+/// Descriptors reserved beside the 2 captured read-pipe ends per active child in
+/// `std.sys.run_bytes_batch`: 3 stdio, 1 poller, 2 transient stdout/stderr write ends during
+/// spawn, plus 1 `/dev/null` stdin fd and 2 error-pipe ends on the Linux `fork`+`chdir` fallback.
+pub(crate) const EXEC_FD_RESERVE: u64 = 9;
+
 /// The most argv bytes one `-X` child may carry. Windows builds the whole command line into
 /// `CreateProcessW`'s 32,767-character buffer, so the batch stays far under it; POSIX hosts allow
 /// much more (`ARG_MAX` is 256 KiB on macOS and 2 MiB on Linux), and this conservative budget keeps
@@ -380,8 +385,9 @@ rt::sys::stdio::eprintln(&rt::text(&[&"hfd: could not run a command: ", &why]));
 }
 }
 
-/// Splits `blob` into captured paths and resolves the working directory, worker width (`0` falls
-/// back to the host CPU count, clamped to `1`), and wave-window size. Returns `None` when empty.
+/// Splits `blob` into captured paths and resolves the working directory, worker width (`0` uses
+/// the host CPU count, clamped to `1..=walk.MAX_WORKERS` and the `RLIMIT_NOFILE` budget via
+/// [[walk.compute_fd_plan_reserved]]), and saturating wave-window size. Returns `None` when empty.
 pub(crate) fn exec_setup(blob: &[u8], threads: u64, cwd: &Option<Str>) -> Option<(Str, Vec<Bytes>, u64, u64)> {
 let paths: Vec<Bytes> = split_nul_raw(blob);
 if paths.is_empty() {
@@ -391,17 +397,9 @@ let run_in: Str = match cwd {
 Some(d) => rt::owned(&d),
 None => Str::new(),
 };
-let width: u64 = if threads == 0 {
-let cpus: u64 = rt::os::cpu_count();
-if cpus < 1 {
-1
-} else {
-cpus
-}
-} else {
-threads
-};
-Some((run_in, paths, width, width * EXEC_WINDOW_WAVES))
+let width: u64 = heme_walk::compute_fd_plan_reserved(threads, EXEC_FD_RESERVE).workers;
+let window: u64 = width.saturating_mul(EXEC_WINDOW_WAVES);
+Some((run_in, paths, width, window))
 }
 
 impl Exec {
@@ -411,38 +409,35 @@ Some(s) => s,
 None => return 0,
 };
 let view = &paths[..];
-let mut cmds: Vec<RawCommand> = Vec::new();
-if self.batch {
-// `fd` batches too: one child cannot carry a command line the OS refuses, so the walk's
-// whole result set runs as many children as its argv budget needs, in order.
-let mut start: u64 = 0;
 let max_args: u64 = if batch_size > 0 {
 batch_size
 } else {
 BATCH_MAX_ARGS
 };
+let mut failed: bool = false;
+let mut start: u64 = 0;
 while start < view.len() as u64 {
+let mut chunk: Vec<RawCommand> = Vec::new();
+if self.batch {
+// `fd` batches too: one child cannot carry a command line the OS refuses, so the walk's
+// whole result set runs as many children as its argv budget needs, in order.
+while start < view.len() as u64 && (chunk.len() as u64) < window {
 let last: u64 = batch_end(&self.words, view, start, max_args);
-cmds.push(command_of(argv_batch(&self.words, view, start, last), &run_in));
+chunk.push(command_of(argv_batch(&self.words, view, start, last), &run_in));
 start = last;
 }
 } else {
-for i in 0..view.len() as u64 {
-cmds.push(command_of(argv_one(&self.words, &view[i as usize]), &run_in));
-}
-}
-let total: u64 = cmds.len() as u64;
-let mut failed: bool = false;
-let mut start: u64 = 0;
-while start < total {
-let last: u64 = if start + window > total {
-total
+let rem: u64 = view.len() as u64 - start;
+let take: u64 = if window < rem {
+window
 } else {
-start + window
+rem
 };
-let mut chunk: Vec<RawCommand> = Vec::new();
-for i in start..last {
-chunk.push(cmds[i as usize].clone());
+buf_reserve(&mut chunk, take);
+for i in start..(start + take) {
+chunk.push(command_of(argv_one(&self.words, &view[i as usize]), &run_in));
+}
+start += take;
 }
 let outs: Vec<BytesOutput> = match rt::sys::run_bytes_batch(&chunk, width) { Ok(v) => v, Err(IoError { kind, path }) => {
 report_unrunnable(&IoError { kind, path });
@@ -470,7 +465,6 @@ _ => { failed = true; },
 },
 }
 }
-start = last;
 }
 if failed {
 1
@@ -518,15 +512,22 @@ None => return 0,
 let view = &paths[..];
 let total: u64 = view.len() as u64;
 let per: u64 = specs.len() as u64;
+let max_n: u64 = u64::MAX / per;
+let step: u64 = if window < max_n {
+window
+} else {
+max_n
+};
 let mut failed: bool = false;
 let mut start: u64 = 0;
 while start < total {
-let last: u64 = if start + window > total {
-total
+let rem: u64 = total - start;
+let n: u64 = if step < rem {
+step
 } else {
-start + window
+rem
 };
-let n: u64 = last - start;
+let last: u64 = start + n;
 // One stage per written command: cmd_0 runs for every live result, then cmd_1 for every
 // result cmd_0 did not fail, and so on. Commands of one result therefore never race each
 // other, while different results still run across the whole worker pool.

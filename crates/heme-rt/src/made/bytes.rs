@@ -247,24 +247,27 @@ pub fn ends_with(d: &[u8], suffix: &[u8]) -> bool {
 }
 
 // std/bytes.blood
-/// Whether `a` and `b` hold the same bytes: checks lengths first, returns `true` for empty slices,
-/// compares `4..=16` bytes inline with overlapping scalar loads, and delegates all other lengths
-/// to `eq_other` (which handles `1..=3` and `17..=64` bytes, forwarding longer pairs to `eq_long`).
+/// Whether `a` and `b` hold the same bytes: checks lengths first, compares `0..=64` bytes with
+/// overlapping scalar and SIMD loads, and forwards longer pairs out of line to `eq_long`.
 #[inline]
 pub fn eq(a: &[u8], b: &[u8]) -> bool {
     let n: u64 = a.len() as u64;
     if n != b.len() as u64 {
         false
-    } else if n == 0 {
-        true
-    } else if n >= 8 && n <= 16 {
-        let t = n.wrapping_sub(8);
-        ((load_u64_le(a, 0) ^ load_u64_le(b, 0)) | (load_u64_le(a, t) ^ load_u64_le(b, t))) == 0
-    } else if n >= 4 && n < 8 {
-        let t = n.wrapping_sub(4);
-        ((load_u32_le(a, 0) ^ load_u32_le(b, 0)) | (load_u32_le(a, t) ^ load_u32_le(b, t))) == 0
+    } else if n <= 16 {
+        if n >= 8 {
+            let t = n.wrapping_sub(8);
+            ((load_u64_le(a, 0) ^ load_u64_le(b, 0)) | (load_u64_le(a, t) ^ load_u64_le(b, t))) == 0
+        } else if n >= 4 {
+            let t = n.wrapping_sub(4);
+            ((load_u32_le(a, 0) ^ load_u32_le(b, 0)) | (load_u32_le(a, t) ^ load_u32_le(b, t))) == 0
+        } else {
+            rt::eq_lt4(a, b)
+        }
+    } else if n <= 32 {
+        rt::eq_16_32(a, b)
     } else {
-        rt::eq_other(a, b)
+        rt::eq_gt32(a, b)
     }
 }
 
@@ -337,44 +340,16 @@ pub fn filter_str(input: &str, body: impl FnOnce(&[u8], &mut Bytes)) -> Result<S
 /// needle is at `from`. This is the one search for a run of bytes, under `std.text.find` and
 /// its family too. It looks for the needle's two rarest bytes at their distance apart
 /// ([[BYTE_RANK]]) and compares the whole needle only where both are, so text without them
-/// passes at under half an instruction a byte. When the pair is everywhere and the needle is
-/// not, it is the plain loop: up to `needle.len` comparisons at each offset.
+/// passes at under half an instruction a byte. When at least 32 start offsets fit and the needle
+/// is longer than 16 bytes, once at least 16 rejections match both the first and last 8 bytes and
+/// `rejects * needle.len > 2 * offset`, it switches to a zero-allocation Two-Way scan (fewer than
+/// 32 start offsets stay on the short scan). Sparse and non-overlapping near-misses stay on SIMD
+/// while periodic inputs stay `O(n + m)` time and `O(1)` space.
 #[inline]
 pub fn find(buf: &[u8], from: u64, to: u64, needle: &[u8]) -> u64 {
     assert!(from <= to && to <= buf.len() as u64);
-    let result__ = (|| -> u64 {
-        let m: u64 = needle.len() as u64;
-        if m == 0 {
-            from
-        } else if to.wrapping_sub(from) < m {
-            to
-        } else if m >= 4 && m <= 8 {
-            let (k1, k2) = rt::bytes::find_pair_offsets(needle);
-            if k1 >= m || k2 >= m {
-                return to;
-            }
-            let tail: u64 = m.wrapping_sub(4);
-            let w0: u32 = load_u32_le(needle, 0);
-            let w1: u32 = load_u32_le(needle, tail);
-            from.wrapping_add(rt::find_pair_u32(
-                &buf[from as usize..to as usize],
-                k1,
-                k2,
-                tail,
-                needle[k1 as usize],
-                needle[k2 as usize],
-                w0,
-                w1,
-            ))
-        } else if m == 1 {
-            rt::find_byte_one(buf, from, to, needle[0])
-        } else {
-            from.wrapping_add(rt::find_pair_slice(
-                &buf[from as usize..to as usize],
-                needle,
-            ))
-        }
-    })();
+    let result__: u64 =
+        { from.wrapping_add(rt::find_in_slice(&buf[from as usize..to as usize], needle)) };
     let r = result__;
     assert!(r >= from && r <= to);
     result__
