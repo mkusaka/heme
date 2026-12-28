@@ -211,7 +211,11 @@ fn growth_of_time(small: &mut dyn FnMut(), large: &mut dyn FnMut()) -> f64 {
         all += a + b;
     }
     ratios.sort_by(f64::total_cmp);
-    (least_large as f64 / least_small.max(1) as f64).min(ratios[ratios.len() / 2])
+    let (least, median) = (
+        least_large as f64 / least_small.max(1) as f64,
+        ratios[ratios.len() / 2],
+    );
+    if least < median { least } else { median }
 }
 
 /// Tells the allocator of this process, once, to give no memory back, and to take none from outside of its heap. Only [`growth`] asks
