@@ -60,4 +60,7 @@ Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 Instructions and memory on macOS ARM64, against the Blood binary, with 99 combinations of options and inputs, many of them with text that is not ASCII:
 0.91 times the instructions and 0.87 times the memory (geometric means). No case takes more than 1.10 times the instructions. The largest ratio of memory is 1.11.
 
-Time on Linux x86-64 (`x86-64-v3`, 4 processors of a shared machine), with the 4 workloads of `benchmarks/workloads/hwc.toml`: 0.89 to 0.97 times that of Blood.
+Time on Linux x86-64 (`x86-64-v3`, 4 processors of a shared AMD EPYC 9V74), with the 4 workloads of `benchmarks/workloads/hwc.toml`: 0.89 to 0.97 times that of Blood.
+
+An AMD EPYC 7763 (Zen 3) is an exception. With files of about 90 MB, `hwc` takes 1.2 to 2.4 times as long as `bwc` there, which is 4 to 7 ms more. The kernel copies the file into
+buffers that start 16 bytes into a page, and this processor does that at a sixth of its speed. See [Where large blocks start](heme-alloc.md#where-large-blocks-start).

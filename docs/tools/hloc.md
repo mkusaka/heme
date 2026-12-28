@@ -67,4 +67,4 @@ Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 Instructions and memory on macOS ARM64, against the Blood binary, with 40 combinations of options and inputs, many of them with text that is not ASCII:
 0.95 times the instructions and 0.84 times the memory (geometric means). No case takes more than 1.10 times the instructions. The largest ratio of memory is 0.89.
 
-Time on Linux x86-64 (`x86-64-v3`, 4 processors of a shared machine), with the 2 workloads of `benchmarks/workloads/hloc.toml`: 1.01 to 1.01 times that of Blood.
+Time on Linux x86-64 (`x86-64-v3`, 4 processors of a shared AMD EPYC 9V74), with the 2 workloads of `benchmarks/workloads/hloc.toml`: 1.01 to 1.01 times that of Blood.

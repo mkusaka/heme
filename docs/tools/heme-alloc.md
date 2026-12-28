@@ -34,6 +34,33 @@ Everything else goes to the system unchanged. `SmallHeap` has the same rules for
 - `mallopt` is not called either once the pool of tasks of `heme-rt` has started (`threads_start`), as in Blood. With the limits fixed, lists that the threads have outgrown stay on the heaps of these threads: `hdu -0` needed 1.14 to 1.44 times the memory of Blood with four workers, and needs 0.94 to 0.99 times without.
 - Musl is left out when the crate is compiled, so nothing there refers to `mallopt`.
 
+### Where large blocks start
+
+glibc puts 16 bytes in front of a block. One of 128 KiB or more that gets a mapping of its own therefore starts 16 bytes into a page. An AMD EPYC 7763 (Zen 3) copies to that place, and only to that
+one, very slowly. Measured with `pread` of 256 KiB from a cached file, at all 256 multiples of 16 in a page, on two machines:
+
+| Start in the page | Speed |
+|---|---|
+| 16 bytes (`0x010`) | 3 GB/s |
+| 0 bytes | 18 to 19 GB/s |
+| 64 bytes (`0x040`) | 18 to 19 GB/s |
+| The other places | 14 to 20 GB/s |
+
+On an EPYC 9V45 (Zen 5) the place costs a fifth of the speed, 26 instead of 33 GB/s. It concerns programs that start threads before their first large block, because the limits above are not set then.
+It was seen in `hwc` with files of 90 MB; the other tools were not looked at one by one.
+
+Blood avoids the place for most of the blocks of `bwc`, but not on purpose. It does not call `mallopt` before the threads start. Its threads take small blocks from their own slabs, so their first call
+of `malloc` is the one for 512 KiB, and on x86-64 glibc then seems to serve it from the new heap of the thread. The block of the main thread is slow in Blood too, and on Linux ARM64 all of them start at `0x010`.
+In Rust a thread has asked for small blocks before.
+
+Three remedies were looked at, and none is used:
+
+| Remedy | Result |
+|---|---|
+| Call `mallopt` once 128 KiB were asked for in all, as Blood does | Without effect: `hwc` has asked for 9 to 21 KB when its first thread starts, `bwc` for 9 to 13 KB |
+| Call `mallopt` right before the first thread | `hfzf` took 7 to 12% longer on a Xeon 6975P-C |
+| Ask for blocks of 128 KiB or more with `posix_memalign` at a multiple of 64 | The blocks start at `0x040` and still grow without a copy, but `htoml` took 6, 15 and 17% longer in three of its six workloads on an EPYC 9V74, the same in each of three rounds |
+
 ## `SmallHeap`
 
 | Blocks | Where they come from |
