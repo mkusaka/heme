@@ -13,7 +13,12 @@ fn memory_of_the_larger_input_is_kept_from_run_to_run() {
     let n = 400_000;
     let mut large = || {
         work(4 * n);
-        let mut buffer = vec![1u8; 4 << 20];
+        // One byte of each page: a page that is missing costs as much as ever, and writing takes next to no time. Filling the buffer
+        // is work of its own: with it, this measured 8.4 to 8.7 on AMD EPYC 7763 and 9V74 in the build for x86-64-v3.
+        let mut buffer = Vec::<u8>::with_capacity(4 << 20);
+        for page in buffer.spare_capacity_mut().chunks_mut(4096) {
+            page[0].write(1);
+        }
         black_box(&mut buffer);
     };
     let times = growth(|| work(n), &mut large);
@@ -31,6 +36,7 @@ fn memory_of_the_larger_input_is_kept_from_run_to_run() {
     let new = faults() - before;
     // Memory that was given back would cost a fault for each of its 1024 pages.
     assert!(new < 32, "{new} page faults");
+    println!("{times:.2}");
     // Four times the work. A busy machine once measured 2.42. Tests that use `growth` allow up to 6, so work that grows sixteenfold is
     // found as long as no more than half of it is missed: hence 2.
     assert!((2.0..6.0).contains(&times), "{times:.2}");
