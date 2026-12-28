@@ -38,6 +38,7 @@ The program is called `hsd` in its messages.
 | --- | --- | --- |
 | `replace.rs` | 1 | Borrows: the work leaves its place and comes back, as in Blood |
 | `main.rs` | 3 | A failure of the closure ends this `try` |
+| `main.rs` | 1 | Memory, `run_options`: Blood frees a value after its last use, Rust at the end of the block. Without this the whole input stays beside the JSON of a preview |
 | `tests/sd.rs` | 1 | Test: the text is only read |
 | `replace.rs` | 2 | Speed, `write_gap_and_repl32`: the condition above has made sure of the 32 (64) bytes at `pos` and the 64 (96) at `wp`, and `gap` is at most 32 (64); with both parts cut out first, the compiler drops the checks of the loads and stores |
 | `literal.rs` | 2 | Speed, `fast_byte_replace_inplace`: the 64 bytes of a round are cut out once, so its two loads and two stores need no check of their own |

@@ -718,6 +718,8 @@ let os_path = rt::OsPath::from_str(p);
 process_target(&engine, o, tgt, &os_path, &mut input, &mut prev, &mut re_scratch, &mut st);
 }
 }
+drop(input);
+drop(re_scratch);
 if !st.broken_pipe && o.json {
 let j: Bytes = format_json(st.scanned, st.changed, st.replacements, o.preview, &prev);
 emit_out(&j, &mut st);
