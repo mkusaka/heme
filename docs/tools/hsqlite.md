@@ -205,16 +205,38 @@ C SQLite is still much faster at some work, for Blood and Heme alike: 6 times at
 
 Later builds search and compare text as Blood does. The row for long text and the instructions for `UNION` and FTS5 are from them; the instructions of the other rows changed by less than 1%.
 
-A comparison on macOS has 262 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood v0.0.25 are 0.85 for instructions and 0.89 for peak RSS. With v0.0.23 they were 0.81 and 0.87: Blood needs 5% fewer instructions than before for these cases, `hsqlite` as many. On Linux, with v0.0.23, peak RSS was 0.88 (x86-64) and 0.84 (ARM64).
+A comparison on macOS has 262 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood v0.0.25 are 0.85 for instructions and 0.90 for peak RSS. With v0.0.23 they were 0.81 and 0.87: Blood needs 5% fewer instructions than before for these cases. `hsqlite` needs 2% fewer with the `heme-rt` that follows v0.0.25 than with the one before, and as much memory. On Linux, with v0.0.23, peak RSS was 0.88 (x86-64) and 0.84 (ARM64).
 
-- **No case needs over 1.05 times the instructions.** The highest are the shortest cases, which only start, and `GLOB` on long text with 1.03.
+- **No case needs over 1.03 times the instructions.** The highest are the shortest cases, which only start, and `GLOB` on long text.
 - **`DISTINCT` over few long texts** needs 5% more instructions with the hash map as Blood has it, which reserves room for its keys, values and hashes at once. It is 0.95 times Blood.
 - **Two kinds of expressions** need up to 4% more instructions since the functions of `std` come from `heme-rt`. Their source did not change:
   - A sum of 59 columns needs about 12 instructions more for each operator. The compiler now calls a function that frees values, where it used to expand it in place. It still needs 0.79 times the instructions of Blood.
   - `a || b` needs about 3% more, and 0.75 to 0.84 times those of Blood v0.0.23. Appending to a new buffer takes 0.64 times the instructions of Blood by itself, before 0.57. That is *likely* the reason.
 - **The start** takes about 0.5 million instructions more since files and the clock come from `heme-rt`, 3% of a command that does nothing else: the system has to find eight more of its functions for the program. It is 1.02 times the start of Blood.
-- **Memory:** no case needs over 1.15 times the peak RSS of Blood on macOS.
+- **Memory:** no case needs over 1.08 times the peak RSS of Blood on macOS.
 - **Many `CREATE` in one script:** Blood v0.0.25 adds a table to the catalog that it has, where v0.0.23 read the whole schema again. 600 tables need 1,056 million instructions, before 11,170, and Blood 1,340. The catalog is copied for each of them, with the room that its lists have (`catalog_to_append`). With a plain `clone`, 1,200 tables took 115 MiB, because macOS keeps large blocks of ever new sizes. They take 27 MiB, Blood 25.
+
+### `replace` on long text
+
+`SELECT sum(length(replace(body, 'Qr', 'x'))) FROM doc` of the workload `long-text-functions`: 1,000 texts of 32 KB, 8,000 hits in each, so 8 million short searches. Both programs gave the same bytes for every row, and exit code 0.
+
+| Processor | Blood v0.0.25 | Heme | Ratio | Measured |
+|---|---:|---:|---:|---|
+| AMD EPYC 7763 (x86-64-v3) | 165.5 ms | 161.8 ms | 0.98 | CPU time, median of 41 runs in turns |
+| Neoverse-V3 (ARM64) | 832.2 ms | 167.8 ms | 0.20 | the same |
+| Neoverse-N2 (ARM64) | 2,774 M | 674 M | 0.24 | cycles in user mode, one run |
+| Apple M1 Max | 530 ms | 170 ms | 0.32 | user time, three runs on a busy machine |
+
+| Instructions | Blood v0.0.25 | Heme | Ratio |
+|---|---:|---:|---:|
+| x86-64-v3, callgrind | 2,329 M | 2,340 M | 1.00 |
+| Neoverse-N2, `perf stat` in user mode | 5,850 M | 2,309 M | 0.39 |
+| Apple M1 Max | 6,206 M | 2,380 M | 0.38 |
+
+- **On x86-64 two functions have to be expanded in place:** `holds_at` in the search of `heme-rt`, and `push_bounded` here. In Blood's program the search has no call either (looked up in v0.0.23). With only the first, `replace` took 1.20 times the time of Blood on the EPYC 7763. A call inside the search makes it keep its two vectors in memory.
+- **On ARM64 Blood is slow, and Heme is not unusually fast.** Blood runs 2.5 times as many instructions there as on x86-64, Heme as many. Blood's compiler takes the results of the comparisons in `find_pair_slice` (`std/bytes/ops.blood`) apart, one byte at a time: 128 `umov` and 180 `mov v.b[i], w` in the 4 KiB that take 93% of the time. These two kinds have 44% of the samples on the Neoverse-N2. `heme-simd` uses NEON instructions for the same step. The macOS program has the same pattern.
+- The other parts of the workload (`length`, `upper`, `instr`, `LIKE`) are 0.95 to 0.96 on the EPYC 7763, and 0.80 to 0.99 on the Neoverse-V3.
+- With v0.0.23, `replace` was 0.25 on a Neoverse-N2. The two ratios for ARM64 differ because the processors do.
 
 A script that repeats a statement does not grow without end. Peak memory footprint in MB, for one statement and for 64, the lowest of three runs:
 
