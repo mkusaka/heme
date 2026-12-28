@@ -18,6 +18,8 @@ python3 benchmarks/summary.py results.json
 
 The commands take turns, `--rounds` times with a few runs each, and the medians are compared. Both matter on a busy Mac: the system then needs up to half more instructions for the same calls. In `hgrep walk-literal`, where nearly all time goes to the system, 29 of 30 runs of Blood needed 5,200 to 6,300 million instructions and one met a quiet moment with 4,200. The least of the runs made Heme look 1.23 times as expensive; the medians say 0.97.
 
+On macOS the instructions of `hfd` jump between two levels, 2,000 and 2,900 million for `glob-with-ignore-rules`, for Heme and Blood alike; the reason is not known. The median of 30 runs then says little about the programs: it has been 0.98 and 1.33 with nothing changed. The published numbers of `hfd` for macOS are therefore the medians of 90 runs, three times 30, with none left out.
+
 `--times FILE...` takes the CPU time from other machines that did nothing else, such as those of GitHub Actions. Give it the results of several rounds. Those with the same system and processor count as one, and the median of all runs is used. The sources have to be the same as those of `results.json`.
 
 `--save` keeps the measured values in `data/`, one file for each machine. The published tables and charts can be made again from them, for example after a change of [charts.py](charts.py):
