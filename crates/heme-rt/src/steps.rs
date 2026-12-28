@@ -187,8 +187,10 @@ pub fn growth(mut small: impl FnMut(), mut large: impl FnMut()) -> f64 {
 ///
 /// A larger input can need fresh pages from the system on every run where the smaller one needs none, and that is no work of the
 /// program. So the memory of one run is kept for the next, and a first run of each, which does not count, has put the pages in
-/// place. What else disturbs a run only ever makes it longer, so the least counts. Both take turns for long enough that each also
-/// runs while nothing disturbs it.
+/// place. Both take turns, and there are two ways to compare them. What else disturbs a run only ever makes it longer, so the least
+/// of each counts. But on a processor that others keep busy, the short run finds a quiet moment and the long one never does. The two
+/// runs of one turn see much the same disturbance, so the median of their ratios does not have that error; it has others when the
+/// disturbance comes and goes. Work that grows too fast shows in both, so the lower one is the answer.
 fn growth_of_time(small: &mut dyn FnMut(), large: &mut dyn FnMut()) -> f64 {
     const TURNS: usize = 15;
     const LEAST_NS: u64 = 60_000_000;
@@ -201,13 +203,15 @@ fn growth_of_time(small: &mut dyn FnMut(), large: &mut dyn FnMut()) -> f64 {
         cpu_ns() - start
     };
     let (mut least_small, mut least_large) = (u64::MAX, u64::MAX);
-    let (mut turns, mut all) = (0, 0);
-    while turns < TURNS || all < LEAST_NS {
+    let (mut ratios, mut all) = (Vec::new(), 0);
+    while ratios.len() < TURNS || all < LEAST_NS {
         let (a, b) = (cost(small), cost(large));
         (least_small, least_large) = (least_small.min(a), least_large.min(b));
-        (turns, all) = (turns + 1, all + a + b);
+        ratios.push(b as f64 / a.max(1) as f64);
+        all += a + b;
     }
-    least_large as f64 / least_small.max(1) as f64
+    ratios.sort_by(f64::total_cmp);
+    (least_large as f64 / least_small.max(1) as f64).min(ratios[ratios.len() / 2])
 }
 
 /// Tells the allocator of this process, once, to give no memory back, and to take none from outside of its heap. Only [`growth`] asks
