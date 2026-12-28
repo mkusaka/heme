@@ -16,6 +16,7 @@ pub struct Pty {
     output: Receiver<Vec<u8>>,
     pub screen: vt100::Parser,
     pub raw: Vec<u8>,
+    _slave: OwnedFd,
 }
 
 fn winsize(cols: u16, rows: u16) -> libc::winsize {
@@ -102,6 +103,8 @@ impl Pty {
             libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
             (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave))
         };
+        // Open as long as the `Pty`: macOS can drop what is unread when the last copy closes.
+        let keep = slave.try_clone().unwrap();
         cmd.stdin(slave.try_clone().unwrap())
             .stdout(slave.try_clone().unwrap())
             .stderr(slave)
@@ -123,7 +126,6 @@ impl Pty {
             });
         }
         let child = cmd.spawn().unwrap();
-        // The command still holds slave descriptors, which would hide the child's exit.
         drop(cmd);
         let master = std::fs::File::from(master);
         let mut reader = master.try_clone().unwrap();
@@ -139,6 +141,7 @@ impl Pty {
         Pty {
             child,
             master,
+            _slave: keep,
             output,
             screen: vt100::Parser::new(rows, cols, 0),
             raw: vec![],

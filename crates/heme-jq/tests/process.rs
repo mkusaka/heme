@@ -194,21 +194,26 @@ fn on_terminal(args: &[&str], no_color: Option<&str>) -> String {
     // SAFETY: openpty just returned these descriptors, so nothing else owns them.
     let (master, slave) = unsafe { (File::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
     let mut c = hjq(args);
-    c.stdout(slave);
+    // This side stays open until all is read: macOS can drop what is unread when the last copy closes.
+    c.stdout(slave.try_clone().unwrap());
     if let Some(v) = no_color {
         c.env("NO_COLOR", v);
     }
     let mut p = c.spawn().unwrap();
-    // The parent's copy of the terminal must close before the read can end.
-    drop(c);
     let reader = std::thread::spawn(move || {
-        let (mut master, mut all) = (master, vec![]);
-        // Linux reports EIO at the end instead of an empty read.
-        drop(master.read_to_end(&mut all));
+        let (mut master, mut all, mut buf) = (master, vec![], [0; 4096]);
+        while let Ok(n @ 1..) = master.read(&mut buf) {
+            all.extend_from_slice(&buf[..n]);
+            if all.ends_with(b"<END>") {
+                break;
+            }
+        }
         all
     });
     assert!(p.wait().unwrap().success());
-    text(&reader.join().unwrap())
+    File::from(slave).write_all(b"<END>").unwrap();
+    let out = text(&reader.join().unwrap());
+    out.strip_suffix("<END>").unwrap().to_string()
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! absolute paths.
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -193,21 +193,22 @@ fn a_terminal_turns_color_on() {
         let (master, slave) =
             unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
         let mut c = t.command(&["b"]);
-        c.envs(env).stdout(slave);
+        // This side stays open until all is read: macOS can drop what is unread when the last copy closes.
+        c.envs(env).stdout(slave.try_clone().unwrap());
         let mut child = c.spawn().unwrap();
-        // Drops the parent's copy of the terminal, so reading ends with the child.
-        drop(c);
+        assert!(child.wait().unwrap().success());
+        std::fs::File::from(slave).write_all(b"<END>").unwrap();
         let mut out = vec![];
         let mut buf = [0; 256];
         let mut from = std::fs::File::from(master);
         while let Ok(n @ 1..) = from.read(&mut buf) {
             out.extend_from_slice(&buf[..n]);
-            if out.ends_with(b"\n") {
+            if out.ends_with(b"<END>") {
                 break;
             }
         }
-        assert!(child.wait().unwrap().success());
-        String::from_utf8(out).unwrap()
+        let out = String::from_utf8(out).unwrap();
+        out.strip_suffix("<END>").unwrap().to_string()
     };
     assert_eq!(show(None), "a\x1b[1;32mb\x1b[0mc\r\n");
     assert_eq!(show(Some(("TERM", "dumb"))), "abc\r\n");

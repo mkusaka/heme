@@ -447,12 +447,24 @@ fn color_follows_the_terminal_and_environment() {
     assert_eq!(rc, 0);
     // SAFETY: openpty returned two fresh descriptors that nothing else owns.
     let (mut main, sub) = unsafe { (std::fs::File::from_raw_fd(a), OwnedFd::from_raw_fd(b)) };
-    let mut child = hbench(d.path(), &args).stdout(sub).spawn().unwrap();
-    let mut got = vec![];
-    // Read everything: on macOS a child does not exit with unread terminal output. Linux reports EIO
-    // instead of the end of the file.
-    let _ = main.read_to_end(&mut got);
+    // This side stays open until all is read: macOS can drop what is unread when the last copy closes.
+    let mut child = hbench(d.path(), &args)
+        .stdout(sub.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    let reader = std::thread::spawn(move || {
+        let (mut got, mut buf) = (vec![], [0; 4096]);
+        while let Ok(n @ 1..) = main.read(&mut buf) {
+            got.extend_from_slice(&buf[..n]);
+            if got.ends_with(b"<END>") {
+                break;
+            }
+        }
+        got
+    });
     child.wait().unwrap();
+    std::fs::File::from(sub).write_all(b"<END>").unwrap();
+    let got = reader.join().unwrap();
     assert!(got.contains(&0x1b));
 }
 
