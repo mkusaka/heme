@@ -46,3 +46,7 @@ compare = "trim"                       # exact (default) / trim / sort / none
 - Instructions of child processes are not counted. An original that needs a shell must replace it: `sh -c "exec fzf ... < file"`.
 - Keep results where Heme is slower. Take publishable measurements on an otherwise idle machine; never publish CI numbers.
 - System call counts, cold-cache runs, and multi-core scaling are not covered yet.
+
+## Patterns
+
+`patterns/` has 17 small functions in Blood, in plain Rust and in idiomatic Rust, for the table in [docs/blood-vs-rust.md](../docs/blood-vs-rust.md#the-same-work-in-blood-in-plain-rust-and-in-idiomatic-rust). `run.py` in it builds, compares and measures them. It needs the compiler of Blood and no crate, and nothing else depends on it.

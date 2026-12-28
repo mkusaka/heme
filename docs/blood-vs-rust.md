@@ -228,6 +228,48 @@ The largest gaps that remained were in places we had called "the same".
 
 On average the converted tools need fewer instructions than Blood: `hsort` 0.96 and `hcsv` 0.94 (medians), `hmd` 0.89 (median), `hsed` 0.92, `hjq` 0.94, `htoml` 0.91, `hsqlite` 0.87 (means). What stays above 1.10 is mostly the [start of the program](#startup) in runs of a few milliseconds, and single loops of the kinds 2, 3 and 6.
 
+## The same work in Blood, in plain Rust and in idiomatic Rust
+
+Seventeen small functions, each written three times. *Plain* is the Blood text in the syntax of Rust, which is what the converter writes without its rules. *Idiomatic* is what somebody who knows the library would write. The numbers are times relative to Blood, first on an Intel Xeon Platinum 8573C (x86-64-v3), then on a Neoverse-N2 (ARM64): below 1 is faster than Blood.
+
+| Work | Plain | Idiomatic | Why |
+|---|---|---|---|
+| Count a byte | 11.7, 1.8 | 4.5, 1.4 with `filter().count()`; 1.0, 1.0 with `wrapping_add` | Rust checks the counter for overflow. That check is a second way out of the loop, and LLVM does not vectorize it. Blood proves that the counter cannot overflow and leaves the check out. `count()` of the library is compiled with the checks of the program |
+| Join four bytes to a number | 1.3, 1.9 | 0.26, 0.21 with `as_chunks` and `from_le_bytes` | Blood sees one load of four bytes. Plain Rust keeps four bounds checks and shuffles single bytes; whole chunks have no checks and are vectorized |
+| `push` in a loop | 2.6, 1.2 | 0.65, 0.44 with `(0..n).collect()` | Rust writes the length back to memory after every item, Blood keeps it in a register. `collect` knows the length, asks for memory once, and is vectorized. How much of the 2.6 is the growing of the list was not separated |
+| Append 100 items at a time | 1.3, 1.6 | 0.17, 0.15 with `extend` | As above; and Blood's compiler doubles the room in `reserve`, while the function of its library that the plain text names is exact ([reason 8](#8-memory-is-asked-for-more-often-and-in-other-sizes)) |
+| Cut a line into texts of 8 bytes | 5.3, 8.9 | 0.17, 0.24 with `&str` | A short `str` of Blood lives inside the value. `String` asks for memory each time; a borrowed part needs none |
+| Write `key17=119` 20,000 times | 3.3, 2.8 | 3.8, 2.5 with `writeln!` | Blood writes the digits in place. `to_string` makes a `String` for each number, and `writeln!` goes through the machinery for formats. Here the idiom does not help; `heme-rt` has a function of its own |
+| Copy 1 MiB byte by byte | 1.2, 1.0 | 0.98, 0.90 with `copy_from_slice` | All three are block copies. Longer loops with more in them are not recognized in Rust ([reason 1](#1-a-loop-is-not-recognized-as-a-block-copy)) |
+| Find a byte that is not there | 1.0, 1.0 | 0.11, 0.12 with chunks of 64 | Neither compiler vectorizes a loop that may leave early. Blood's `find_byte` takes 0.05 and 0.10; so does the crate `memchr`, *likely* |
+| Is it sorted? | 1.0, 1.0 | 0.33, 0.49 with `is_sorted` | The same: the library compares in blocks |
+| Largest of the numbers | 1.0, 0.67 | 1.0, 0.69 with `max` | Both are vectorized. On ARM64 Rust's loop takes eight numbers a round and Blood's four |
+| Sign from the data, smallest and largest | 1.0, 1.1 | 1.0, 0.71 with `select_unpredictable` | On ARM64 the hint keeps LLVM from vectorizing, and that is the faster way: NEON has no multiplication of 64-bit numbers, so the vector loop takes them out one by one |
+| Sum | 1.0, 1.0 | 1.0, 1.0 with `sum` | All three check for overflow, also Blood's: a sum of any numbers can overflow |
+| Product of two lists, wrapping | 1.0, 1.0 | 1.0, 1.0 with `zip` | The same machine code |
+| Count characters above ASCII | 0.36, 0.47 | 0.11, 0.34 on the bytes | Blood calls a function for every character that is not ASCII. Rust's `chars` is inlined |
+| Count words in a map | 1.0, 1.0 | 0.46, 0.39 with `entry` and `&str` | The idiom looks up once and copies no word |
+| Sort numbers | 0.41, 0.42 | 0.27, 0.27 with `sort_unstable` | Other algorithms: driftsort and ipnsort of Rust against what `sort` of Blood's `Vec` does |
+| Pass 256 bytes by value through 20 calls | 0.91, 0.99 | 0.91, 0.99 by reference | Both compilers pass the address of a large value that nobody changes |
+
+What to take from it:
+
+- **Checks cost little by themselves and much by what they prevent.** With `-C overflow-checks=off` all ways of counting take 1.0, and the sum 0.35 and 0.36. Copying, `is_sorted` and `chars` were measured without the checks as well and gained nothing.
+- **Wrap only where you can say why nothing overflows.** A counter that goes up by at most one for each byte of a slice is such a case.
+- **Idiomatic is not always faster.** `filter().count()`, `writeln!` and, on x86-64, `select_unpredictable` do not help. Where the library has the whole operation (`extend`, `is_sorted`, `copy_from_slice`, `sort_unstable`), it wins clearly.
+- **The largest effects are not in the compiler.** They come from memory that is not asked for (`&str`, `collect`) and from another algorithm.
+
+In the tools the first case hardly occurs. We searched the machine code of all 20 programs (x86-64-v3) for innermost loops that only add up, with a check for overflow and without vectors: 43 are left. The busiest add up the lengths of terms in the full-text index and the widths of a few table columns in `hmd`. None is a long count, because Blood's source writes those with vectors or marks them `@overflow(wrap)`, which the converter carries over.
+
+The programs are in `benchmarks/patterns/`. `run.py` builds both, compares their results, and measures them in turns; `--loops` shows the machine code of the innermost loops, `--checks off` leaves out the checks for overflow:
+
+```sh
+scripts/build-blood.sh .blood hwc     # leaves the compiler in .blood/toolchain
+python3 benchmarks/patterns/run.py .blood/toolchain/blood -k 'count|sum' --cpu x86-64-v3
+```
+
+On ARM64 the compiler of Blood has a weakness that this table does not show: see "Many short searches in text on ARM64" under [Rust tends to be ahead](#rust-tends-to-be-ahead).
+
 ## Expressiveness
 
 ### What Blood says directly and Rust needs more for
@@ -488,5 +530,6 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-28 | The copy loop of Blood's `slice.copy_bytes` is not worth its code outside of the SQL engine; `copy_from_slice` does as well | Instructions of all cases, before and after: `hcsv` (27 uses) 0.885 and 0.884 of Blood, `hsed` 0.891 and 0.891, `hgrep` 0.833 and 0.836 **[converted]** |
 | 2026-12-28 | `a.append(&mut b)` of Rust copies into a new block of exactly the needed size when `a` is empty. `append_move` of Blood takes `b` as it is, with the room that is left in it. The copy is cheap; what is lost is the room: the next list that comes to it asks for a new block, and the next. A repair of the second step alone (twice the room) made another case worse, since macOS keeps a freed block of 20 MiB for later instead of giving it back. A log of the large blocks of both programs, one line for each with the footprint, showed in a minute what two rounds of reading had not | SQL engine, peak memory: 64 selects with `UNION ALL` 136 → 27 MiB (Blood 32), `UNION` of two large tables 122 → 94 (Blood 106), a list for `IN` 54 → 47 (Blood 46). 23 places **[main]** |
 | 2026-12-28 | A choice between two values that depends on the data can be a branch in Rust and a conditional move in Blood. Neither instructions nor ARM64 showed it clearly; time and the disassembly on x86-64 did | `hsort --parallel=1 -n`, 2 million numbers of random sign, medians of 30 runs in turns, three rounds. Before: EPYC 9V45 1.08 to 1.09, Xeon 8573C 1.15, Xeon 8370C 1.08 to 1.09, Neoverse-V3 1.04. After: 1.00, 1.02, 1.01 to 1.02, 0.99 to 1.00. With positive numbers only there was no difference before **[main]** |
+| 2026-12-28 | A check for overflow makes a count of bytes 1.4 to 11.7 times as slow, and only because the loop is not vectorized then. The library's `count()` has the check as well. In the tools nothing had to change for it: no hot loop is of this kind. Look at the whole call before you say that one side has no vectors: `scan_chars_only` of `hwc` seemed to have none, but one compiler had put the loop into its caller and the other had not | [Seventeen works in three ways](#the-same-work-in-blood-in-plain-rust-and-in-idiomatic-rust), `benchmarks/patterns/`, medians of 9 rounds on a Xeon 8573C and a Neoverse-N2. `hwc` on mixed text: 1.06 times the processor time of Blood on the Xeon, 0.93 on the Neoverse, 60 runs each; one range check a round instead of two, and another form of the masks, changed nothing **[main]** |
 | 2026-12-28 | `hwc` takes more processor time than `bwc` with files of 90 MB on x86-64, and less time, because its threads run more at the same time and share the two cores of the machine | `-l`, medians of 60 runs, EPYC 9V45, processor time against Blood: 0.93 on one processor, 1.03 on two cores, 1.25 on the two threads of one core, 1.23 on all four, where the time is 0.85. The same on two Xeons; on Neoverse-V3, with one thread for each core, 0.97 to 0.99 **[main]** |
 | 2026-12-28 | A ratio that looks too good deserves the same questions as one that looks bad. `replace` in SQL took 0.20 times the time of Blood on ARM64, and 0.98 on x86-64. Heme runs as many instructions on both; Blood runs 2.5 times as many on ARM64, because its compiler takes the masks of `find_pair_slice` apart byte by byte. The places that `perf` prints for a stripped program are offsets in the file, not the addresses of `objdump`: the first reading of the disassembly showed unrelated code | Same bytes for 1,000 rows and exit code 0. Instructions, Blood and Heme: 5,850 M and 2,309 M (Neoverse-N2, `perf stat`), 2,329 M and 2,340 M (x86-64-v3, callgrind). 44% of the samples of Blood on the Neoverse-N2 are `umov` and `mov v.b[i], w` **[converted]** |

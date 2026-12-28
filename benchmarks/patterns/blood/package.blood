@@ -1,0 +1,6 @@
+Package {
+    name: "patterns"
+    src: "."
+    entry: "patterns.main"
+    deps: []
+}

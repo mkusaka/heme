@@ -1,0 +1,183 @@
+/// The patterns of docs/blood-vs-rust.md in Blood. `patterns NAME RUNS` prints a sum of the results.
+namespace patterns
+
+const BYTES: u64 = 1_048_576
+const WORDS: u64 = 131_072
+
+fn next(x: u64) -> u64 { x.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64) }
+
+@inline(never)
+fn count(xs: [u8], b: u8) -> u64 {
+    let n: u64 = 0
+    for i in 0u64..xs.len { if xs[i] == b { n += 1u64 } }
+    n
+}
+
+@inline(never)
+fn copy(mut dst: [u8], src: [u8], n: u64) {
+    let i: u64 = 0
+    while i < n { dst[i] = src[i]; i += 1u64 }
+}
+
+@inline(never)
+fn sum(xs: [u64]) -> u64 {
+    let s: u64 = 0
+    for i in 0u64..xs.len { s += xs[i] }
+    s
+}
+
+@inline(never) @overflow(wrap)
+fn dot(a: [u64], b: [u64]) -> u64 {
+    let s: u64 = 0
+    for i in 0u64..a.len { s += a[i] * b[i] }
+    s
+}
+
+@inline(never)
+fn largest(xs: [u64]) -> u64 {
+    let m: u64 = 0
+    for i in 0u64..xs.len { if xs[i] > m { m = xs[i] } }
+    m
+}
+
+@inline(never)
+fn sorted(xs: [u64]) -> bool {
+    let i: u64 = 1
+    while i < xs.len { if xs[i - 1u64] > xs[i] { return false }; i += 1u64 }
+    true
+}
+
+@inline(never)
+fn find_loop(xs: [u8], b: u8) -> u64 {
+    for i in 0u64..xs.len { if xs[i] == b { return i } }
+    xs.len
+}
+
+@inline(never)
+fn find_std(xs: [u8], b: u8) -> u64 { std.bytes.find_byte(xs, 0, xs.len, b) }
+
+@inline(never) @overflow(wrap)
+fn load4(xs: [u8]) -> u64 {
+    let s: u64 = 0; let i: u64 = 0
+    while i + 4u64 <= xs.len { s += xs[i].to_u64() + (xs[i + 1u64].to_u64() << 8u64) + (xs[i + 2u64].to_u64() << 16u64) + (xs[i + 3u64].to_u64() << 24u64); i += 4u64 }
+    s
+}
+
+@inline(never) @overflow(wrap)
+fn keys(xs: [u64], mut out: [u64]) -> u64 {
+    let min: u64 = std.u64.MAX; let max: u64 = 0
+    for i in 0u64..xs.len {
+        let mag: u64 = (xs[i] >> 8u64) * 20_000u64
+        let k: u64 = if xs[i] % 2u64 == 1u64 { 9223372036854775808u64 - mag } else { 9223372036854775808u64 + mag }
+        out[i] = k
+        if k < min { min = k }
+        if k > max { max = k }
+    }
+    min ^ max
+}
+
+@inline(never)
+fn push(n: u64) -> Vec<u64> {
+    let v: Vec<u64> = []
+    for i in 0u64..n { v.push(i) }
+    v
+}
+
+@inline(never)
+fn groups(n: u64) -> Vec<u32> {
+    let v: Vec<u32> = []
+    for g in 0u64..n {
+        v.reserve(100u64)
+        for i in 0u64..100u64 { v.push((g + i).to_u32()) }
+    }
+    v
+}
+
+@inline(never)
+fn short_texts(line: str) -> Vec<str> {
+    let v: Vec<str> = []
+    let at: u64 = 0
+    while at + 8u64 <= line.len() { v.push(line[at..at + 8u64].clone()); at += 8u64 }
+    v
+}
+
+@inline(never)
+fn lines(n: u64) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0u64..n { out.push_str("key"); out.push_u64(i); out.push_byte('='); out.push_u64(i * 7u64); out.push_byte('\n') }
+    out
+}
+
+@inline(never)
+fn words(text: str) -> u64 {
+    let m: Map<str, u64> = Map.new<str, u64>()
+    let at: u64 = 0
+    while at + 3u64 <= text.len() {
+        let w = text[at..at + 3u64]
+        let n: u64 = m.lookup(w) ?? 0u64
+        m.insert(w.clone(), n + 1u64)
+        at += 3u64
+    }
+    m.len()
+}
+
+@inline(never)
+fn sort_numbers(xs: Vec<u64>) -> u64 {
+    let v: Vec<u64> = xs.clone()
+    v.sort()
+    v[v.len() / 2u64]
+}
+
+@inline(never)
+fn chars(t: str) -> u64 {
+    let n: u64 = 0
+    for c in t.chars() { if c > 127u32 { n += 1u64 } }
+    n
+}
+
+struct Wide { a: [u64; 32] }
+@inline(never)
+fn wide(w: Wide, d: u64) -> u64 { if d == 0u64 { w.a[3] } else { wide(w, d - 1u64) ^ w.a[d % 32u64] } }
+
+pub fn main() {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let name: str = args[0].clone()
+        let runs: u64 = try { std.num.parse_u64(args[1])? } catch { std.Malformed { .. } => return, std.Overflow { .. } => return }
+        let bytes: Vec<u8> = Vec.with_capacity<u8>(BYTES); let nums: Vec<u64> = Vec.with_capacity<u64>(WORDS); let asc: Vec<u64> = Vec.with_capacity<u64>(WORDS)
+        let x: u64 = 1
+        for i in 0u64..BYTES { x = next(x); bytes.push((97u64 + (x >> 60u64)).to_u8()) }
+        for i in 0u64..WORDS { x = next(x); nums.push(x >> 24u64); asc.push(i) }
+        let text: str = try { std.text.from_utf8_slice(bytes)? } catch { std.Malformed { .. } => return }
+        let wide_text: str = "h\u{e9}llo w\u{f6}rld \u{65e5}\u{672c}\u{8a9e} ".repeat(40_000u64)
+        let dst: Vec<u8> = Vec.filled<u8>(BYTES, 0u8); let out: Vec<u64> = Vec.filled<u64>(WORDS, 0u64)
+        let w: Wide = Wide { a: [7u64; 32] }
+        let t: u64 = 0
+        for r in 0u64..runs {
+            let k: u64 = std.u64.black_box(r)
+            let g: u64 = match name {
+                "count" => count(bytes, (97u64 + k % 16u64).to_u8())
+                "copy" => { copy(mut dst, bytes, BYTES); dst[k].to_u64() }
+                "sum" => sum(nums)
+                "dot" => dot(nums, asc)
+                "largest" => largest(nums)
+                "sorted" => if sorted(asc) { 1u64 } else { 0u64 }
+                "find_loop" => find_loop(bytes, 1u8)
+                "find_std" => find_std(bytes, 1u8)
+                "load4" => load4(bytes)
+                "keys" => keys(nums, mut out)
+                "push" => push(WORDS).len()
+                "groups" => groups(1300u64).len()
+                "short_texts" => short_texts(text).len()
+                "lines" => lines(20_000u64).len()
+                "words" => words(text)
+                "sort_numbers" => sort_numbers(nums)
+                "chars" => chars(wide_text)
+                "wide" => { let s: u64 = 0; for i in 0u64..1000u64 { s = s.wrapping_add(wide(w, 20u64 + i % 2u64)) }; s }
+                _ => 0u64
+            }
+            t = t.wrapping_add(g)
+        }
+        std.sys.Stdio.eprintln("${t}")
+    }
+}
