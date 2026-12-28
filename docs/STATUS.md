@@ -28,8 +28,8 @@ A finished implementation alone does not make Parity or Conformance `x`.
 
 Every `~` and `-` is explained here:
 
-- Benchmark: instructions and memory of every workload are in the [README](../README.md#performance). Times are missing: they need an idle machine.
-- Tests of the standard library: `heme-rt` runs 1,891 of 5,259. [Its test map](tools/heme-rt.md) counts the others by reason.
+- Benchmark: instructions and memory of every workload are in the [README](../README.md#performance). CPU times come from Linux machines of GitHub Actions. Times on macOS are missing: they need an idle machine.
+- Tests of the standard library: `heme-rt` runs 1,979 of 5,413. [Its test map](tools/heme-rt.md) counts the others by reason.
 - Release: none is planned. The tools are installed from source with `cargo install-git`. The release workflow exists but has never run.
 
 How the code came from Blood:
