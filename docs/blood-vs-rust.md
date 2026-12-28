@@ -268,7 +268,25 @@ scripts/build-blood.sh .blood hwc     # leaves the compiler in .blood/toolchain
 python3 benchmarks/patterns/run.py .blood/toolchain/blood -k 'count|sum' --cpu x86-64-v3
 ```
 
-On ARM64 the compiler of Blood has a weakness that this table does not show: see "Many short searches in text on ARM64" under [Rust tends to be ahead](#rust-tends-to-be-ahead).
+### A mask that is used twice, on ARM64
+
+`replace` in SQL takes Blood about five times as long as Heme on ARM64, see [hsqlite](tools/hsqlite.md#replace-on-long-text). The cause can be reproduced with the inner step of `find_pair_slice` alone (`scan_pair128` in `std/bytes/ops.blood`), which compares 128 bytes, asks whether any of them matched, and then takes the positions from the same masks:
+
+```
+let h0: simd<bool, 32> = pair_eq32(a, b, at, c1, c2);              // and h1, h2, h3
+if ((h0 | h1) | (h2 | h3)).bitmask() != 0u32 {
+    let lo: u64 = h0.bitmask().to_u64() | (h1.bitmask().to_u64() << 32u64);
+```
+
+Blood's compiler writes `bitmask()` with a conversion of all 32 lanes to single bits and back, before it splits them into two halves of 16. When a mask comes from an `and` of two comparisons and has another use, LLVM keeps it as a `<32 x i1>`. NEON has no register for that, so every lane goes through a general register. x86-64 has an instruction that makes bits of a comparison (`pmovmskb`) and is not affected. This was reported to Blood by others as [#8569](https://github.com/anomalyco/blood/issues/8569) for v0.0.23, with a repair: split first, then convert each half. It was open on 2026-12-29, and the function that writes the conversion was unchanged in v0.0.25 and on the branch `dev`.
+
+| The same function, Blood v0.0.25, macOS ARM64 | `umov` | `mov v.b[i], w` |
+|---|---:|---:|
+| Each mask used twice, as in `std` | 128 | 180 |
+| Used twice, but all before the branch | 128 | 180 |
+| Used once: turned into numbers, and the numbers compared with 0 | 0 | 0 |
+
+128 is four masks of 32 lanes. `heme-simd` calls the NEON instructions itself and keeps a mask as bytes, all ones or all zeros, so it has no `i1` that LLVM could keep.
 
 ## Expressiveness
 
@@ -533,3 +551,4 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-28 | A check for overflow makes a count of bytes 1.4 to 11.7 times as slow, and only because the loop is not vectorized then. The library's `count()` has the check as well. In the tools nothing had to change for it: no hot loop is of this kind. Look at the whole call before you say that one side has no vectors: `scan_chars_only` of `hwc` seemed to have none, but one compiler had put the loop into its caller and the other had not | [Seventeen works in three ways](#the-same-work-in-blood-in-plain-rust-and-in-idiomatic-rust), `benchmarks/patterns/`, medians of 9 rounds on a Xeon 8573C and a Neoverse-N2. `hwc` on mixed text: 1.06 times the processor time of Blood on the Xeon, 0.93 on the Neoverse, 60 runs each; one range check a round instead of two, and another form of the masks, changed nothing **[main]** |
 | 2026-12-28 | `hwc` takes more processor time than `bwc` with files of 90 MB on x86-64, and less time, because its threads run more at the same time and share the two cores of the machine | `-l`, medians of 60 runs, EPYC 9V45, processor time against Blood: 0.93 on one processor, 1.03 on two cores, 1.25 on the two threads of one core, 1.23 on all four, where the time is 0.85. The same on two Xeons; on Neoverse-V3, with one thread for each core, 0.97 to 0.99 **[main]** |
 | 2026-12-28 | A ratio that looks too good deserves the same questions as one that looks bad. `replace` in SQL took 0.20 times the time of Blood on ARM64, and 0.98 on x86-64. Heme runs as many instructions on both; Blood runs 2.5 times as many on ARM64, because its compiler takes the masks of `find_pair_slice` apart byte by byte. The places that `perf` prints for a stripped program are offsets in the file, not the addresses of `objdump`: the first reading of the disassembly showed unrelated code | Same bytes for 1,000 rows and exit code 0. Instructions, Blood and Heme: 5,850 M and 2,309 M (Neoverse-N2, `perf stat`), 2,329 M and 2,340 M (x86-64-v3, callgrind). 44% of the samples of Blood on the Neoverse-N2 are `umov` and `mov v.b[i], w` **[converted]** |
+| 2026-12-29 | As many instructions do not mean as much time. `Str`, written by hand after Blood's `str`, made a short text by writing it into memory in pieces of 8, 4 or 1 bytes. The move that followed read it in other pieces, and `==` read it with the 32-byte loads of `memcmp`. *Likely* the processor has to wait until such writes have left its buffer. Blood puts the three words together in registers (`str_small_words`) and compares short texts in overlapping words (`str_equal`); `Str` does both now. No fault of Rust, but easy to do there: a type that is filled byte by byte and then moved. Cache misses looked like the cause at first, 2 to 3 times as many as Blood's, but the function that has most of them takes about 1% of the time | `hjq` with `test` and `sub` on 300,000 lines, processor time against Blood, medians of 35 runs in turns, before and after: EPYC 9V45 1.13 and 1.00, EPYC 9V74 1.07 and 1.01, Neoverse-N2 1.02 and 0.95, Xeon 8370C 0.98 and 0.99. Instructions 1.00 on x86-64 before. The price: `repeated-join` of `hsqlite` 2 to 4% slower on x86-64, still 0.71 to 0.96 of Blood **[converted]** |

@@ -15,7 +15,8 @@
 //! | `rt_str_parts`, `str_place_parts` | [`Str::parts`], `as_str` |
 //! | `str_small_cap`, `buf_bytes_cap` | `room` |
 //! | `str_alloc`, `str_with_capacity` | `block`, `with_block`, [`Str::with_capacity`] |
-//! | `str_copy_to`, `str_small_words`, `str_join_word` | `copy_few` |
+//! | `str_copy_to`, `str_join_word` | `copy_few` |
+//! | `str_small_word`, `str_small_words` | `small_word`, `small_words` |
 //! | `str_clone_val`, `str_clone_val_slow` | `Clone` |
 //! | `str_free_val`, `str_free_link`, `str_free_slow` | `Drop`; free lists are the allocator's |
 //! | `str_push_bytes`, `str_push_bytes_long`, `str_push_slow_place`, `str_push_grow` | [`Str::push_str`], `push_grow` |
@@ -24,7 +25,8 @@
 //! | `str_clear`, `str_reserve` | [`Str::clear`], [`Str::reserve`] |
 //! | `str_spare_begin`, `str_spare_slot`, `str_spare_commit` | [`Str::push_with`] |
 //! | `str_zeroize` | [`Str::zeroize`] |
-//! | `str_equal`, `str_slice_v2`, `str_utf8_valid`, `str_join` | those of `str`, and `str_concat` |
+//! | `str_equal` | [`str_equal`], `==` |
+//! | `str_slice_v2`, `str_utf8_valid`, `str_join` | those of `str`, and `str_concat` |
 //!
 //! Differences: a borrowed text is a `&str`, so no capacity stands for one. `push_with` clears the bytes
 //! that it lends and checks what was written.
@@ -121,6 +123,89 @@ unsafe fn copy_few(from: *const u8, to: *mut u8, n: usize) {
             *to = *from;
             *to.add(n / 2) = middle;
             *to.add(n - 1) = last;
+        }
+    }
+}
+
+/// `str_small_word`: `n` bytes, at most 8, as a number whose other bytes are 0. It reads no byte behind them.
+///
+/// # Safety
+///
+/// `from` has `n` readable bytes.
+#[inline(always)]
+unsafe fn small_word(from: *const u8, n: usize) -> u64 {
+    // SAFETY: every read is inside of the `n` bytes.
+    unsafe {
+        let four = |at: usize| u64::from(from.add(at).cast::<u32>().read_unaligned());
+        let one = |at: usize| u64::from(*from.add(at));
+        match n {
+            0 => 0,
+            1 => one(0),
+            2 => one(0) | one(1) << 8,
+            3 => one(0) | one(1) << 8 | one(2) << 16,
+            4..=7 => four(0) | four(n - 4) << ((n - 4) * 8),
+            _ => from.cast::<u64>().read_unaligned(),
+        }
+    }
+}
+
+/// `str_small_words`: the three words of a `Str` with these `n` bytes inside, at most 23.
+///
+/// They are put together in registers. Writing the text into a new `Str` piece by piece and then moving that takes as many
+/// instructions, but the move reads bytes that were written in other pieces a moment ago, and the processor has to wait for them.
+///
+/// # Safety
+///
+/// `from` has `n` readable bytes.
+#[inline(always)]
+unsafe fn small_words(from: *const u8, n: usize) -> [u64; 3] {
+    debug_assert!(n <= INLINE);
+    // SAFETY: each part is inside of the `n` bytes.
+    unsafe {
+        [
+            small_word(from, n.min(8)),
+            if n <= 8 {
+                0
+            } else {
+                small_word(from.add(8), (n - 8).min(8))
+            },
+            (if n <= 16 {
+                0
+            } else {
+                small_word(from.add(16), n - 16)
+            }) | (0x80 | n as u64) << 56,
+        ]
+    }
+}
+
+/// `str_equal`: whether two texts are the same. Up to 24 bytes are compared in words that overlap, without a call. `memcmp` reads
+/// 32 bytes at once, and has to wait when the text was written in words a moment ago.
+#[inline]
+pub fn str_equal(a: &str, b: &str) -> bool {
+    let (p, q, n) = (a.as_ptr(), b.as_ptr(), a.len());
+    if n != b.len() {
+        return false;
+    }
+    if n == 0 || p == q {
+        return true;
+    }
+    if n > 24 {
+        return a == b;
+    }
+    // SAFETY: every read is inside of the `n` bytes that both have.
+    unsafe {
+        let eight = |at: usize| {
+            p.add(at).cast::<u64>().read_unaligned() ^ q.add(at).cast::<u64>().read_unaligned()
+        };
+        let four = |at: usize| {
+            p.add(at).cast::<u32>().read_unaligned() ^ q.add(at).cast::<u32>().read_unaligned()
+        };
+        let one = |at: usize| *p.add(at) ^ *q.add(at);
+        match n {
+            8..=16 => eight(0) | eight(n - 8) == 0,
+            4..=7 => four(0) | four(n - 4) == 0,
+            1..=3 => one(0) | one(n / 2) | one(n - 1) == 0,
+            _ => eight(0) | eight(8) | eight(n - 16) | eight(n - 8) == 0,
         }
     }
 }
@@ -397,12 +482,9 @@ impl Clone for Str {
     #[inline]
     fn clone(&self) -> Str {
         if self.word() <= 0 {
-            return Str {
-                data: self.data,
-                len: self.len,
-                cap: self.cap,
-                tag: self.tag,
-            };
+            // SAFETY: neither of the two has a block, so both may own the same words. As a whole, because the fields would be copied in
+            // other pieces than they were written.
+            return unsafe { std::ptr::read(self) };
         }
         Str::from(self.as_str())
     }
@@ -416,7 +498,7 @@ impl Default for Str {
 impl PartialEq for Str {
     #[inline]
     fn eq(&self, o: &Str) -> bool {
-        self.as_str() == o.as_str()
+        str_equal(self, o)
     }
 }
 impl Eq for Str {}
@@ -463,13 +545,9 @@ impl From<&str> for Str {
         if s.len() > INLINE {
             return Str::with_block(s, 0);
         }
-        let mut new = Str::new();
-        // SAFETY: a new `Str` has 23 bytes inside, and all of them are initialized.
-        unsafe {
-            copy_few(s.as_ptr(), std::ptr::from_mut(&mut new).cast(), s.len());
-            new.set_inside(s.len());
-        }
-        new
+        // SAFETY: `s` has as many bytes as it says. The words are 24 initialized bytes, any address and any numbers will do for the
+        // fields, and the last byte is one of the values of `Tag` from 0x80 to 0x97.
+        unsafe { std::mem::transmute::<[u64; 3], Str>(small_words(s.as_ptr(), s.len())) }
     }
 }
 impl From<String> for Str {
@@ -569,8 +647,7 @@ macro_rules! equal {
         impl PartialEq<$b> for $a {
             #[inline]
             fn eq(&self, o: &$b) -> bool {
-                let (a, b): (&str, &str) = (self, o);
-                a == b
+                str_equal(self, o)
             }
         }
     )*};
@@ -868,6 +945,41 @@ mod upstream_tests;
 mod tests {
     use super::*;
 
+    /// The words of a text inside are those of Blood: the bytes, then zeroes, then the length with its highest bit.
+    #[test]
+    fn a_text_of_every_length_is_whole() {
+        let all = "aé日本語xyz0123456789ABCDEFGHIJKLMNOP";
+        for n in (0..=all.len()).filter(|n| all.is_char_boundary(*n)) {
+            // A block of its own size, so that Miri sees a read behind it.
+            let from: Box<str> = all[..n].into();
+            let new = Str::from(&*from);
+            assert_eq!((new.as_str(), new.clone().as_str()), (&*from, &*from));
+            if n <= INLINE {
+                let mut want = [0u8; 24];
+                want[..n].copy_from_slice(from.as_bytes());
+                want[23] = 0x80 | n as u8;
+                // SAFETY: a `Str` is 24 initialized bytes, and has no block here.
+                assert_eq!(unsafe { std::mem::transmute::<Str, [u8; 24]>(new) }, want);
+            }
+        }
+    }
+
+    #[test]
+    fn a_difference_at_any_place_is_seen() {
+        for n in 0..=40usize {
+            let a: Box<str> = "x".repeat(n).into();
+            let same: Box<str> = "x".repeat(n).into();
+            assert!(str_equal(&a, &same));
+            assert!(!str_equal(&a, &"x".repeat(n + 1)));
+            for at in 0..n {
+                let mut b = a.to_string();
+                b.replace_range(at..=at, "y");
+                assert!(!str_equal(&a, &b), "{n} {at}");
+                let (a, b) = (Str::from(&*a), Str::from(&*b));
+                assert_ne!(a, b);
+            }
+        }
+    }
     #[test]
     fn pieces_are_joined_with_one_allocation() {
         let before = crate::heap_allocs();
