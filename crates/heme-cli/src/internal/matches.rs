@@ -90,7 +90,7 @@ pub fn collect_active<T>(
     field: &str,
     use_fb: bool,
     mut push_hit: impl FnMut(u64, &mut Vec<T>),
-    mut fb: impl FnMut(Str) -> Option<T>,
+    fb: impl FnOnce(Str) -> Option<T>,
 ) -> Vec<T> {
     let mut out: Vec<T> = Vec::new();
     let Some(arg) = m.spec.find_arg(cmd, field) else {
@@ -126,7 +126,7 @@ pub(crate) fn collect_positions<T>(
     cmd: CmdId,
     field: &str,
     mut map_hit: impl FnMut(u64) -> T,
-    mut map_fb: impl FnMut(Str) -> T,
+    map_fb: impl FnOnce(Str) -> T,
 ) -> Vec<T> {
     let mut out: Vec<T> = Vec::new();
     let Some(arg) = m.spec.find_arg(cmd, field) else {

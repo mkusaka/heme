@@ -32,7 +32,7 @@ allows it, for trying something out.
 
 - `bparse.py`: the parser. `b2r.py`: names and types (`World`), and the writer (`Emit`). `b2r_std.py`: rules for functions of std that Rust has.
 - `gen.py`: one program or package. `genrt.py`: the functions of std that programs use, to `heme-rt/src/made`. `gentest.py`: tests of std.
-- `stage.py`: puts sources in another order before `gen.py` reads them, for `git`, `gitindex`, `hfd` and the three codecs of `std.compress`. It changes names of packages and nothing else.
+- `stage.py`: puts sources in another order before `gen.py` reads them, for `git`, `gitindex`, `hfd`, `hgrep` and the three codecs of `std.compress`. It changes names of packages and nothing else.
 - `rt.py`: runs `genrt.py` with everything that it takes, all of it here: the lists in `names/` and `rt/`, and `rt/sources.patch`. `rt.py check` compares the result with the crate.
 - `fixes.py`: replacements in the text of `heme-rt/src/made`, each with its count. A last resort; it does not touch programs.
 - `tests/run`: small Blood functions, run by Blood and as translated Rust, and compared. Every new rule gets a case here, whose functions and types have a prefix of their own. `check.sh` asks Blood whether it takes them.
@@ -74,8 +74,9 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 
 | Package | Code | Tests | Reason |
 | --- | ---: | ---: | --- |
-| `cli` | 1123 | 5 | 8 lines: `Bytes` and `Vec<u8>` are one type in Rust, so one of them reads its option through a type of its own. The others are the output of an earlier version of the translator |
-| `hbat` | 26 | 69 | `unsafe` with its reason around calls that take a handler or fork. The others, among them the tests' services, are the output of an earlier version of the translator |
+| `cli` | 15 | 0 | `Bytes` and `Vec<u8>` are one type in Rust, so one of them reads its option through a type of its own |
+| `hbat` | 24 | 60 | `unsafe` with its reason around calls that take a handler or fork; a child that is taken out of its place |
+| `hgrep` | 79 | 18 | `unsafe` with its reason around the calls that start a decoder; buffers that leave their owner while they are read, as in `hfd`; the names of its variables |
 | `hfd` | 143 | 38 | A buffer of the walk is read while a method changes the rest: it is taken out and put back. The name of the language in the help. Tests: names of files of this repository, a message on failure, `git` without the settings of the user |
 | `hdu` | 41 | 2 | As in `hfd`, for two functions; the order of two `&mut` in one call; the name of the language |
 | `gzip` | 78 | 0 | As in `hfd`; the main loop of the decoder checks its bounds once for each round |
@@ -87,7 +88,6 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `hbench` | 68 | 0 | `unsafe` with its reason around the calls that prepare a child; paths of functions of `raw.rs` |
 | `walk` | 9 | 6 | `mut` that is not needed; a borrow that needs no `held` |
 | `gitindex` | 0 | 54 | `git` without the settings of the user, who may sign commits; a borrow of a value that ends too early; text compared with text |
-| `hsqlite` | 0 | 21 | Tests that wait until the engine takes its files, clock and streams from `heme-rt` |
 | `terminal` | 0 | 17 | `unsafe` around `fork`; one test reads the intermediate code of Blood's compiler and is ignored |
 | `hloc` | 2 | 2 | The name of the language in the help |
 | `hsort` | 23 | 0 | `sysctl`, which `bsort` declares as an `extern service`, for the size of the memory |
@@ -95,6 +95,6 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `tui` | 0 | 2 | Rust ends with another signal when memory runs out |
 | `heme-rt` | 0 | 66 | Types that stand only in Blood's source; owned texts and views of them; bytes behind the length of a list, which Rust has no safe way to read |
 
-The other 20 packages have none. Rules could take over: what is left from earlier versions (`cli`, `hbat`), borrows, `mut` and `ref` that are spelled wrong (`walk`, `hpm`, `deflate`, `gitindex`, the tests of `hsd`),
+The other 21 packages have none. Rules could take over: borrows, `mut` and `ref` that are spelled wrong (`walk`, `hpm`, `deflate`, `gitindex`, the tests of `hsd`),
 the early return in `hsd`, the order of two `&mut` in `hdu`, the values given away in deferred blocks in `hjq`, and the paths in `hbench`. No rule will know when a whole function may take a buffer out of its owner, how a
 loop has to look for the compiler to drop checks, why an `unsafe` call is right, or what differs between the two languages and test environments.

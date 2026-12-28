@@ -79,33 +79,6 @@
 +let old: Option<PipeChild> = sink_moved_pager(held.take());
  match old {
  Some(c) => c.abort(),
---- a/render.rs
-+++ b/render.rs
-@@ -161,5 +161,5 @@
- return tmp;
- }
--rt::sure(rt::vec_::sort_by(&mut tmp, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(a.start.cmp(&b.start).then(a.end.cmp(&b.end))) }));
-+tmp.sort_by(|&a, &b| a.start.cmp(&b.start).then(a.end.cmp(&b.end)));
- let mut merged: Vec<LineRange> = Vec::with_capacity(tmp.len());
- let mut cur: LineRange = tmp[0];
---- a/tests/bbat_cli_render.rs
-+++ b/tests/bbat_cli_render.rs
-@@ -14,5 +14,6 @@
- impl BtEmptyEnv {
- pub fn provide() -> rt::service::Provided {
--rt::sys::ENV.provide_fixed(&(&Self as &dyn rt::sys::Env))
-+let layer = std::sync::Arc::new(Self);
-+rt::sys::ENV.provide(layer)
- }
- }
-@@ -51,5 +52,6 @@
- impl BtTestEnv {
- pub fn provide() -> rt::service::Provided {
--rt::sys::ENV.provide_fixed(&(&Self as &dyn rt::sys::Env))
-+let layer = std::sync::Arc::new(Self);
-+rt::sys::ENV.provide(layer)
- }
- }
 --- a/tests/detect_git.rs
 +++ b/tests/detect_git.rs
 @@ -9,4 +9,5 @@
@@ -178,15 +151,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -443,5 +449,6 @@
- impl FailingSignals {
- pub fn provide() -> rt::service::Provided {
--rt::sys::SIGNALS.provide_fixed(&(&Self as &dyn rt::sys::Signals))
-+let layer = std::sync::Arc::new(Self);
-+rt::sys::SIGNALS.provide(layer)
- }
- }
-@@ -594,5 +601,6 @@
+@@ -594,5 +600,6 @@
  return Ok(());
  }
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -194,7 +159,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -824,5 +832,6 @@
+@@ -824,5 +831,6 @@
  rt::sys::write_text(&fail_early, "exit 7\n")?;
  let err_out: Str = rt::text(&[&root, &"/stderr.txt"]);
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -202,7 +167,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -868,5 +877,6 @@
+@@ -868,5 +876,6 @@
  let kill_pipe: Str = rt::text(&[&root, &"/sigpipe.sh"]);
  rt::sys::write_text(&kill_pipe, r"kill -PIPE $$; exit 7")?;
 -let sp_pid: i32 = rt::host::test::trap_child::fork()?;
@@ -210,7 +175,7 @@
 +let sp_pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if sp_pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -899,5 +909,6 @@
+@@ -899,5 +908,6 @@
  // 1. Writerless FIFO with SIGCHLD initially blocked: wakes on pager exit and restores both
  // SIGCHLD mask and SIG_DFL handler (plus SIGINT unblocked).
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -218,7 +183,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -938,5 +949,6 @@
+@@ -938,5 +948,6 @@
  // 2. Inherited SIGCHLD = SIG_IGN on both Linux and macOS: pager exit 0 must not auto-reap
  // into ECHILD / exit 1, and SIG_IGN must be restored on exit.
 -let ign_pid: i32 = rt::host::test::trap_child::fork()?;
@@ -226,7 +191,7 @@
 +let ign_pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if ign_pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -1003,5 +1015,6 @@
+@@ -1003,5 +1014,6 @@
  let wchild: PipeChild = rt::sys::spawn_stdin(&wcmd)?;
  let status: i32 = match 'try_78: {
 -let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'try_78 Err(e) };
@@ -234,14 +199,14 @@
 +let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'try_78 Err(e) };
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -1016,5 +1029,5 @@
+@@ -1016,5 +1028,5 @@
  if (status & 127) != 0 || ((status >> 8) & 255) != 0 {
  wchild.abort();
 -assert!(false);
 +panic!("the reader failed");
  }
  let _ = wchild.close_exit().unwrap_or(Exit::Unknown);
-@@ -1048,5 +1061,6 @@
+@@ -1048,5 +1060,6 @@
  let _ = rt::host::test::trap_child::pipe(&mut pair)?;
  rt::os::fcntl_nonblocking(pair.read, true)?;
 -let wpid: i32 = rt::host::test::trap_child::fork()?;
@@ -249,7 +214,7 @@
 +let wpid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if wpid == 0 {
  close_raw_fd(pair.read);
-@@ -1058,5 +1072,6 @@
+@@ -1058,5 +1071,6 @@
  }
  close_raw_fd(pair.write);
 -let rpid: i32 = rt::host::test::trap_child::fork()?;
@@ -257,7 +222,7 @@
 +let rpid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if rpid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -1125,5 +1140,6 @@
+@@ -1125,5 +1139,6 @@
  let _ = rt::host::test::trap_child::pipe(&mut bpair)?;
  rt::os::fcntl_nonblocking(bpair.read, true)?;
 -let wpid: i32 = rt::host::test::trap_child::fork()?;
@@ -265,13 +230,13 @@
 +let wpid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if wpid == 0 {
  close_raw_fd(bpair.read);
-@@ -1197,4 +1213,5 @@
+@@ -1197,4 +1212,5 @@
  fn open_cloexec_pipe_lifts_descriptors_above_stdio_and_watch_err_signaled_observes_failure_marker() {
  rt::testing::check(|| {
 +{
  let Some(p) = open_cloexec_pipe() else {
  assert!(false);
-@@ -1212,4 +1229,5 @@
+@@ -1212,4 +1228,5 @@
  close_raw_fd(p.write);
  Ok(())
 -});

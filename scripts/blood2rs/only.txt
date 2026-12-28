@@ -6636,3 +6636,5 @@ WhichFsTape.resolve
 WhichFsTape.stat
 std.sm_hash_le
 std.slice.sort_i64
+std.test.make_dir_link
+std.test.try_make_file_link

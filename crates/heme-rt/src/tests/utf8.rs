@@ -314,3 +314,27 @@ fn a_byte_that_is_not_ascii_is_seen_at_every_place_of_a_short_text() {
         }
     }
 }
+
+/// Where Blood's `std.bytes.to_str` and `std.bytes.validate_utf8` say that text goes wrong. The values are those of the pinned Blood.
+/// `Utf8Error::valid_up_to` differs: it is the start of the broken sequence.
+#[test]
+fn broken_utf8_names_the_byte_that_does_not_fit() {
+    for (text, at) in [
+        (&b"\xff"[..], 0),
+        (b"ab\xff", 2),
+        (b"\xe3\x81", 2),
+        (b"ab\xe3\x81", 4),
+        (b"\xe3\x28\xa1", 1),
+        (b"\xc0\x80", 0),
+        (b"abc\xed\xa0\x80", 4),
+        (b"\xf4\x90\x80\x80", 1),
+        (b"\xf0\x9f\x98", 3),
+        (b"0123456789012345678901234567890123456789\xf0\x9f\x98", 43),
+    ] {
+        let one = bytes_to_str(text).map(|_| ()).map_err(|e| e.at);
+        let other = crate::bytes::validate_utf8(text).map_err(|e| e.at);
+        assert_eq!((one, other), (Err(at), Err(at)), "{text:x?}");
+    }
+    assert_eq!(&*bytes_to_str("é日".as_bytes()).unwrap(), "é日");
+    assert!(crate::bytes::validate_utf8(b"").is_ok());
+}

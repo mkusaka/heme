@@ -80,6 +80,10 @@ pub const NOTE_SECONDS: u32 = 1;
 // std/os/poll.blood
 pub const NOTE_USECONDS: u32 = 2;
 
+// std/os.blood
+/// Null device path for the target OS (`"NUL"` on Windows, `"/dev/null"` elsewhere).
+pub const NULL_DEVICE: &str = rt::os::os_names(target_os()).null_device;
+
 // std/sys/fs/os.blood
 pub const O_APPEND: i32 = if cfg!(target_os = "linux") { 1024 } else { 8 };
 
@@ -591,6 +595,17 @@ pub fn into_raw(fd: Fd) -> i32 {
     }
 }
 
+// std/sys/fs/os.blood
+/// The end of the next chunk of `at..end` one `read` or `write` call may take, at most
+/// `std.os.IO_MAX` bytes past `at`.
+pub fn io_end(at: u64, end: u64) -> u64 {
+    if end > at && end - at > rt::os::IO_MAX {
+        at + rt::os::IO_MAX
+    } else {
+        end
+    }
+}
+
 // std/os/fd/statx.blood
 /// Whether Linux `statfs.f_type` `magic` identifies a virtual kernel pseudo-filesystem
 /// (`proc`, `sysfs`, `cgroup`/`cgroup2`, `debugfs`, `tracefs`, `securityfs`, `selinuxfs`,
@@ -663,6 +678,46 @@ pub fn lstat(path: &str) -> Result<CStat, Errno> {
         return Err(Errno { code });
     }
     Ok(st)
+}
+
+// std/sys/fs/tree.blood
+/// Makes the directory `path` and every missing one above it, like `mkdir -p`. Empty paths
+/// and interior NUL bytes fail `EINVAL`. A directory or a symlink already standing at a step is
+/// fine; anything else in the way fails that step's `EEXIST`, and deeper steps are not made.
+/// The drivers' `make_dir` shapes this by hand.
+pub fn mkdir_all(path: &str) -> Result<(), Errno> {
+    if path.is_empty() || rt::text::find_byte_in(path, 0, path.len() as u64, 0) < path.len() as u64
+    {
+        return Err(Errno { code: libc::EINVAL });
+    }
+    let end: u64 = rt::path::trim_slashes(path);
+    if end > 0 && rt::mkdir_all_leaf((&path[..end as usize]).as_bytes()) {
+        return Ok(());
+    }
+    for i in 1..end + 1 {
+        if (i == end || path.as_bytes()[i as usize] == 47)
+            && path.as_bytes()[(i - 1) as usize] != 47
+        {
+            let part: Str = Str::from(&path[..i as usize]);
+            match 'try_2: {
+                {
+                    match rt::raw::sys::fs_sys::mkdir(&part, 511) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_2 Err(e),
+                    };
+                }
+                Ok(())
+            } {
+                Ok(()) => {}
+                Err(Errno { code }) => {
+                    if code != libc::EEXIST || !rt::is_dir_or_link(&part) {
+                        return Err(Errno { code });
+                    }
+                }
+            };
+        }
+    }
+    Ok(())
 }
 
 // std/sys/fs/os.blood
@@ -744,6 +799,21 @@ pub fn open(path: &str, flags: i32, mode: u32) -> Result<Fd, Errno> {
             continue;
         }
     })
+}
+
+// std/os/fd/paths.blood
+/// Opens raw OS-byte `path` (supporting arbitrary non-UTF-8 POSIX filenames) with `flags` and
+/// permission bits `mode` (`O_CLOEXEC` forced), rejecting embedded NUL bytes with `EINVAL`.
+pub fn open_bytes(path: &[u8], flags: i32, mode: u32) -> Result<Fd, Errno> {
+    if path.is_empty() {
+        return Err(Errno { code: libc::ENOENT });
+    }
+    Ok(rt::wrap_fd_raw(rt::openat_slice_raw(
+        rt::os::AT_FDCWD,
+        path,
+        flags,
+        mode,
+    )?))
 }
 
 // std/os.blood
@@ -899,6 +969,24 @@ pub fn raise_stack_limit(want: u64) -> u64 {
     rl.cur
 }
 
+// std/sys/fs/os.blood
+/// The size of the regular file open as `fd` (`fstat`), or `0` when it is not a regular file
+/// or `fstat` fails, as for a pipe. Use it only to size a buffer: the file can grow or shrink
+/// before it is read.
+pub fn regular_file_size(fd: Fd) -> u64 {
+    let mut st: CStat = rt::sys::zero_stat();
+    if rt::fstat_code(fd.raw, &mut st) != 0 {
+        return 0;
+    }
+    let n: StatLayout = rt::sys::stat_layout();
+    let size: i64 = st.words[n.size_at as usize];
+    if matches!(rt::mode_kind(rt::mode_of(st, n)), FileKind::File) && size > 0 {
+        size as u64
+    } else {
+        0
+    }
+}
+
 // std/sys/fs/tree.blood
 /// Removes the file, link or whole directory tree at `path`, like `rm -r`: directories are
 /// opened `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC` and emptied via descriptor-relative `openat` /
@@ -996,6 +1084,18 @@ pub fn remove_all(path: &str) -> Result<(), Errno> {
     } else {
         Err(Errno { code: err })
     }
+}
+
+// std/sys/fs/tree.blood
+/// Replaces the file at `path` with `bytes` atomically, with `durability`: writes a new
+/// `.<leaf>.heme-tmp-<pid>-<n>` beside it (`O_EXCL`, mode `0600`, so two writers never share
+/// one and partial writes are never group/world-readable), preserves an existing regular target's
+/// `0o777` permission bits via `fchmod` (leaving new files `0600`), then renames it over `path`.
+/// A failure before the `rename` leaves `path` as it was and no temp file behind; a `Synced`
+/// failure after it (flushing the directory) leaves the new bytes there, not yet safe from a
+/// crash. Two processes saving one path each land whole; the last `rename` wins.
+pub fn replace_file(path: &str, bytes: &[u8], durability: Durability) -> Result<(), Errno> {
+    rt::os::replace_file_bytes(path.as_bytes(), bytes, durability)
 }
 
 // std/sys/fs/os.blood
@@ -1225,6 +1325,12 @@ pub fn unlink(path: &str) -> Result<(), Errno> {
     Ok(())
 }
 
+// std/sys/fs/os.blood
+/// Unlinks `path` on an error cleanup path, ignoring any secondary `unlink` error.
+pub fn unlink_quiet(path: &str) {
+    let _ = rt::os::unlink(path);
+}
+
 // std/os/poll.blood
 /// The CPU `uname(2)` wrote into `name`: the `machine` field, at byte 260 on Linux (its fourth
 /// of six 65-byte fields) and byte 1024 on Darwin (its fifth of five 256-byte ones), compared
@@ -1442,46 +1548,6 @@ pub fn lstat_bytes(path: &[u8]) -> Result<CStat, Errno> {
     Ok(st)
 }
 
-// std/sys/fs/tree.blood
-/// Makes the directory `path` and every missing one above it, like `mkdir -p`. Empty paths
-/// and interior NUL bytes fail `EINVAL`. A directory or a symlink already standing at a step is
-/// fine; anything else in the way fails that step's `EEXIST`, and deeper steps are not made.
-/// The drivers' `make_dir` shapes this by hand.
-pub fn mkdir_all(path: &str) -> Result<(), Errno> {
-    if path.is_empty() || rt::text::find_byte_in(path, 0, path.len() as u64, 0) < path.len() as u64
-    {
-        return Err(Errno { code: libc::EINVAL });
-    }
-    let end: u64 = rt::path::trim_slashes(path);
-    if end > 0 && rt::mkdir_all_leaf((&path[..end as usize]).as_bytes()) {
-        return Ok(());
-    }
-    for i in 1..end + 1 {
-        if (i == end || path.as_bytes()[i as usize] == 47)
-            && path.as_bytes()[(i - 1) as usize] != 47
-        {
-            let part: Str = Str::from(&path[..i as usize]);
-            match 'try_2: {
-                {
-                    match rt::raw::sys::fs_sys::mkdir(&part, 511) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_2 Err(e),
-                    };
-                }
-                Ok(())
-            } {
-                Ok(()) => {}
-                Err(Errno { code }) => {
-                    if code != libc::EEXIST || !rt::is_dir_or_link(&part) {
-                        return Err(Errno { code });
-                    }
-                }
-            };
-        }
-    }
-    Ok(())
-}
-
 // std/os/fd/paths.blood
 /// Creates directory at raw OS-byte `path` with permission bits `mode`.
 pub fn mkdir_bytes(path: &[u8], mode: u32) -> Result<(), Errno> {
@@ -1510,21 +1576,6 @@ pub fn mmap_ro_bytes(path: &[u8]) -> Result<ReadMap, Errno> {
     let end_1__ = { rt::mmap_ro_fd_range(fd, None) };
     rt::os::close_quiet(fd);
     end_1__
-}
-
-// std/os/fd/paths.blood
-/// Opens raw OS-byte `path` (supporting arbitrary non-UTF-8 POSIX filenames) with `flags` and
-/// permission bits `mode` (`O_CLOEXEC` forced), rejecting embedded NUL bytes with `EINVAL`.
-pub fn open_bytes(path: &[u8], flags: i32, mode: u32) -> Result<Fd, Errno> {
-    if path.is_empty() {
-        return Err(Errno { code: libc::ENOENT });
-    }
-    Ok(rt::wrap_fd_raw(rt::openat_slice_raw(
-        rt::os::AT_FDCWD,
-        path,
-        flags,
-        mode,
-    )?))
 }
 
 // std/sys/fs/os.blood
@@ -1805,6 +1856,41 @@ pub(crate) fn dir_pin_slot(p: DirPin) -> u32 {
     p.slot
 }
 
+// std/os.blood
+/// The one target-specific filename and null-device mapping for `os`.
+pub const fn os_names(os: Os) -> OsNames {
+    match os {
+        Os::Linux => OsNames {
+            exe_suffix: "",
+            test_bin_suffix: ".bin",
+            dll_prefix: "lib",
+            dll_suffix: ".so",
+            null_device: "/dev/null",
+        },
+        Os::MacOs => OsNames {
+            exe_suffix: "",
+            test_bin_suffix: ".bin",
+            dll_prefix: "lib",
+            dll_suffix: ".dylib",
+            null_device: "/dev/null",
+        },
+        Os::Windows => OsNames {
+            exe_suffix: ".exe",
+            test_bin_suffix: ".exe",
+            dll_prefix: "",
+            dll_suffix: ".dll",
+            null_device: "NUL",
+        },
+        Os::Wasm => OsNames {
+            exe_suffix: "",
+            test_bin_suffix: ".bin",
+            dll_prefix: "lib",
+            dll_suffix: ".so",
+            null_device: "/dev/null",
+        },
+    }
+}
+
 // std/os/fd/statx.blood
 pub const STATX_NLINK: u32 = 4;
 
@@ -2053,6 +2139,13 @@ pub fn rmdir_bytes(path: &[u8]) -> Result<(), Errno> {
     rt::unlinkat_slice_raw(rt::os::AT_FDCWD, path, rt::os::AT_REMOVEDIR)
 }
 
+// std/sys/fs/tree.blood
+/// Atomically replaces raw OS-byte `path` with `bytes`, matching [[std.os.replace_file]]
+/// (new files are created with mode `0600`).
+pub fn replace_file_bytes(path: &[u8], bytes: &[u8], durability: Durability) -> Result<(), Errno> {
+    rt::os::replace_file_bytes_with_mode(path, bytes, durability, 384)
+}
+
 // std/sys/fs/os.blood
 /// The bytes `std.os.SelfBuf` holds — the count `_NSGetExecutablePath` is offered. The call
 /// writes no length back on success, so the path ends at the buffer's first NUL.
@@ -2202,13 +2295,6 @@ pub fn flock_flags(mode: FlockMode) -> i32 {
     }
 }
 
-// std/sys/fs/tree.blood
-/// Atomically replaces raw OS-byte `path` with `bytes`, matching [[std.os.replace_file]]
-/// (new files are created with mode `0600`).
-pub fn replace_file_bytes(path: &[u8], bytes: &[u8], durability: Durability) -> Result<(), Errno> {
-    rt::os::replace_file_bytes_with_mode(path, bytes, durability, 384)
-}
-
 // std/sys/fs/os.blood
 /// Flushes `fd`'s written bytes to stable storage: `fsync` on Linux, `fcntl(F_FULLFSYNC)` on
 /// macOS, and `FlushFileBuffers` on Windows.
@@ -2342,18 +2428,6 @@ pub fn utimens(path: &str, times: FileTimes, flags: i32) -> Result<(), Errno> {
 /// `tcsetattr`'s "after the output drains, dropping unread input", the same on both.
 pub const TCSAFLUSH: i32 = 2;
 
-// std/sys/fs/tree.blood
-/// Replaces the file at `path` with `bytes` atomically, with `durability`: writes a new
-/// `.<leaf>.heme-tmp-<pid>-<n>` beside it (`O_EXCL`, mode `0600`, so two writers never share
-/// one and partial writes are never group/world-readable), preserves an existing regular target's
-/// `0o777` permission bits via `fchmod` (leaving new files `0600`), then renames it over `path`.
-/// A failure before the `rename` leaves `path` as it was and no temp file behind; a `Synced`
-/// failure after it (flushing the directory) leaves the new bytes there, not yet safe from a
-/// crash. Two processes saving one path each land whole; the last `rename` wins.
-pub fn replace_file(path: &str, bytes: &[u8], durability: Durability) -> Result<(), Errno> {
-    rt::os::replace_file_bytes(path.as_bytes(), bytes, durability)
-}
-
 // std/os/fd/cpath.blood
 pub(crate) fn statx_cpath_raw(
     raw_dir: i32,
@@ -2374,17 +2448,6 @@ pub(crate) fn statx_cpath_raw(
             rt::raw::os::fd_at_sys::statx_sys(nr, dfd, p, fl, mk, stx)
         })?;
         Ok(())
-    }
-}
-
-// std/sys/fs/os.blood
-/// The end of the next chunk of `at..end` one `read` or `write` call may take, at most
-/// `std.os.IO_MAX` bytes past `at`.
-pub fn io_end(at: u64, end: u64) -> u64 {
-    if end > at && end - at > rt::os::IO_MAX {
-        at + rt::os::IO_MAX
-    } else {
-        end
     }
 }
 
@@ -2593,6 +2656,23 @@ pub const EP_UDATA: u64 = 4294967295;
 /// Darwin's `fcntl` command that preallocates backing storage (`<sys/fcntl.h>`).
 pub const F_PREALLOCATE: i32 = 42;
 
+// std/sys/fs/tree.blood
+/// Atomically replaces raw OS-byte `path` with `bytes`, using `create_mode` (subject to the
+/// process `umask` on POSIX) when creating a new file and preserving an existing regular target's
+/// `0o777` permission bits (staging overwrites at `0600` before `fchmod`).
+pub fn replace_file_bytes_with_mode(
+    path: &[u8],
+    bytes: &[u8],
+    durability: Durability,
+    create_mode: u32,
+) -> Result<(), Errno> {
+    {
+        let _layer_1 = rt::HostReplaceModeProbe::provide();
+
+        rt::replace_file_bytes_with_probe(path, bytes, durability, create_mode)
+    }
+}
+
 // std/os/fd/dirent.blood
 /// Whether `leaf` is exactly one path component under `is_windows`'s rules, failing `EINVAL`
 /// when it is not: empty, `.`, `..` and a NUL are never a leaf, and neither is a separator
@@ -2765,23 +2845,6 @@ pub(crate) fn renameat_cpath_raw(
     }
 }
 
-// std/sys/fs/tree.blood
-/// Atomically replaces raw OS-byte `path` with `bytes`, using `create_mode` (subject to the
-/// process `umask` on POSIX) when creating a new file and preserving an existing regular target's
-/// `0o777` permission bits (staging overwrites at `0600` before `fchmod`).
-pub fn replace_file_bytes_with_mode(
-    path: &[u8],
-    bytes: &[u8],
-    durability: Durability,
-    create_mode: u32,
-) -> Result<(), Errno> {
-    {
-        let _layer_1 = rt::HostReplaceModeProbe::provide();
-
-        rt::replace_file_bytes_with_probe(path, bytes, durability, create_mode)
-    }
-}
-
 // std/os/fd/cpath.blood
 pub(crate) fn symlinkat_cpath_raw(
     target: RawCPath,
@@ -2857,12 +2920,6 @@ pub fn ep_tag(fd: i32, udata: u64) -> Option<u64> {
 // std/os/poll.blood
 /// `<sys/epoll.h>`.
 pub const EPOLL_CLOEXEC: i32 = rt::os::O_CLOEXEC;
-
-// std/sys/fs/os.blood
-/// Unlinks `path` on an error cleanup path, ignoring any secondary `unlink` error.
-pub fn unlink_quiet(path: &str) {
-    let _ = rt::os::unlink(path);
-}
 
 // std/sys/fs/os.blood
 /// Whether a failed `fclonefileat` means this host or file system cannot clone a file, so the
@@ -2970,6 +3027,12 @@ pub fn copy_file_range_all(src_fd: Fd, dst_fd: Fd) -> Result<Option<u64>, Errno>
     }
 }
 
+// std/os/fd/paths.blood
+/// Unlinks raw OS-byte `path` on an error cleanup path, ignoring secondary errors.
+pub fn unlink_bytes_quiet(path: &[u8]) {
+    let _ = rt::os::unlink_bytes(path);
+}
+
 // std/os/poll.blood
 /// Size in bytes of Linux's kernel `sigset_t` on 64-bit `x86_64` and `aarch64`.
 pub const LINUX_SIGSET_BYTES: i64 = 8;
@@ -3000,12 +3063,6 @@ pub fn copy_range_unsupported(code: i32) -> bool {
         || code == libc::ENOTSUP
         || code == libc::EINVAL
         || code == libc::EPERM
-}
-
-// std/os/fd/paths.blood
-/// Unlinks raw OS-byte `path` on an error cleanup path, ignoring secondary errors.
-pub fn unlink_bytes_quiet(path: &[u8]) {
-    let _ = rt::os::unlink_bytes(path);
 }
 
 // std/os/poll.blood
@@ -3157,50 +3214,9 @@ pub const DLL_SUFFIX: &str = rt::os::os_names(target_os()).dll_suffix;
 pub const EXE_SUFFIX: &str = rt::os::os_names(target_os()).exe_suffix;
 
 // std/os.blood
-/// Null device path for the target OS (`"NUL"` on Windows, `"/dev/null"` elsewhere).
-#[cfg(test)]
-pub const NULL_DEVICE: &str = rt::os::os_names(target_os()).null_device;
-
-// std/os.blood
 /// Test harness binary suffix for the target OS (`".exe"` on Windows, `".bin"` elsewhere).
 #[cfg(test)]
 pub const TEST_BIN_SUFFIX: &str = rt::os::os_names(target_os()).test_bin_suffix;
-
-// std/os.blood
-/// The one target-specific filename and null-device mapping for `os`.
-#[cfg(test)]
-pub const fn os_names(os: Os) -> OsNames {
-    match os {
-        Os::Linux => OsNames {
-            exe_suffix: "",
-            test_bin_suffix: ".bin",
-            dll_prefix: "lib",
-            dll_suffix: ".so",
-            null_device: "/dev/null",
-        },
-        Os::MacOs => OsNames {
-            exe_suffix: "",
-            test_bin_suffix: ".bin",
-            dll_prefix: "lib",
-            dll_suffix: ".dylib",
-            null_device: "/dev/null",
-        },
-        Os::Windows => OsNames {
-            exe_suffix: ".exe",
-            test_bin_suffix: ".exe",
-            dll_prefix: "",
-            dll_suffix: ".dll",
-            null_device: "NUL",
-        },
-        Os::Wasm => OsNames {
-            exe_suffix: "",
-            test_bin_suffix: ".bin",
-            dll_prefix: "lib",
-            dll_suffix: ".so",
-            null_device: "/dev/null",
-        },
-    }
-}
 
 // std/sys/fs/os.blood
 /// Maps ONLY the first `prefix` bytes of `path` read-only (`PROT_READ | MAP_PRIVATE`), failing
@@ -3399,25 +3415,6 @@ pub const NOTE_TRIGGER: u32 = 16777216;
 #[cfg(test)]
 pub fn poll_batch_fd(fd: BorrowedFd, events: i16) -> PollBatch {
     rt::os::poll_batch(fd.raw_fd(), events)
-}
-
-// std/sys/fs/os.blood
-/// The size of the regular file open as `fd` (`fstat`), or `0` when it is not a regular file
-/// or `fstat` fails, as for a pipe. Use it only to size a buffer: the file can grow or shrink
-/// before it is read.
-#[cfg(test)]
-pub fn regular_file_size(fd: Fd) -> u64 {
-    let mut st: CStat = rt::sys::zero_stat();
-    if rt::fstat_code(fd.raw, &mut st) != 0 {
-        return 0;
-    }
-    let n: StatLayout = rt::sys::stat_layout();
-    let size: i64 = st.words[n.size_at as usize];
-    if matches!(rt::mode_kind(rt::mode_of(st, n)), FileKind::File) && size > 0 {
-        size as u64
-    } else {
-        0
-    }
 }
 
 // std/os/net.blood

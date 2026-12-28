@@ -5815,6 +5815,14 @@ pub(crate) fn lex_with_delim(bytes: &[u8], at: &mut u64, delim: ScalarDelim) -> 
 }
 
 // std/json/emit.blood
+/// Short-escape second byte for ASCII control bytes `0x00..0x1f` (`\b`, `\t`, `\n`, `\f`, `\r`),
+/// or `0` when `\u00XX` is required.
+pub const ESC_SHORT: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, b'b', b't', b'n', 0, b'f', b'r', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,
+];
+
+// std/json/emit.blood
 pub(crate) fn push_str_bytes_escaped(out: &mut Bytes, bytes: &[u8], esc0: u64) {
     let need: u64 = 2 + esc0 + rt::str_encoded_tail_len(bytes, esc0);
     let _ = write_spare(out, need, |w| {
@@ -7598,6 +7606,38 @@ pub(crate) fn clamp_kevent_rc(rc: i32, limit: u64) -> u64 {
     if rc <= 0 { 0 } else { (rc as u64).min(limit) }
 }
 
+// std/sys/fs/tree.blood
+/// Whether the thing at `path` is a directory or a symlink, by `lstat`: the two kinds that may
+/// already stand where `std.os.mkdir_all` is asked to make a directory.
+pub(crate) fn is_dir_or_link(path: &str) -> bool {
+    let mut st: CStat = rt::sys::zero_stat();
+    let code: i32 = rt::os::lstat_code(path, &mut st);
+    if code != 0 {
+        false
+    } else {
+        let kind: FileKind = rt::mode_kind(rt::sys::stat_mode(st));
+        matches!(kind, FileKind::Dir) || matches!(kind, FileKind::Symlink)
+    }
+}
+
+// std/sys/fs/tree.blood
+/// Probe the trimmed path without cloning it. On POSIX, try creating a missing
+/// leaf directly so the kernel resolves existing parents in one call.
+pub(crate) fn mkdir_all_leaf(path: &[u8]) -> bool {
+    let mut st: CStat = rt::sys::zero_stat();
+    let code: i32 = rt::os::lstat_bytes_code(path, &mut st);
+    if code == 0 {
+        let kind: FileKind = rt::mode_kind(rt::sys::stat_mode(st));
+        return matches!(kind, FileKind::Dir) || matches!(kind, FileKind::Symlink);
+    }
+    // Leave missing parents, racing creators and all errors to the prefix walk.
+    // Leave missing parents, racing creators and all errors to the prefix walk.
+    if code != libc::ENOENT {
+        return false;
+    }
+    rt::os::mkdir_bytes(path, 511).is_ok()
+}
+
 // std/sys/fs/os.blood
 /// Opens `path` read-only with `O_NONBLOCK`, validates it is a regular file (and at least `limit`
 /// bytes when `Some`), maps the requested prefix `PROT_READ | MAP_PRIVATE`, and always closes the
@@ -7674,6 +7714,29 @@ pub(crate) fn ftruncate_raw(raw: i32, len: i64) -> Result<(), Errno> {
 // std/os/fd/limits.blood
 /// `RLIMIT_STACK`'s resource number: 3 on Linux and Darwin.
 pub const STACK_RESOURCE: i32 = 3;
+
+// std/sys/fs/os.blood
+/// `fstat`s the file open as `raw` into `st`: `0`, or the `errno` it failed with.
+pub(crate) fn fstat_code(raw: i32, st: &mut CStat) -> i32 {
+    match 'try_1: {
+        match rt::raw::os::libc::fstat(raw, st) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(0)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
+    }
+}
+
+// std/sys/fs/stat.blood
+/// The `st_mode` of `st` at `n`'s offsets: the one decode of the mode word, for a caller that
+/// already holds the layout.
+pub(crate) fn mode_of(st: CStat, n: StatLayout) -> u16 {
+    let w: i64 = st.words[n.mode_at as usize] >> n.mode_shift;
+    (w & 65535) as u64 as u16
+}
 
 // std/sys/fs/tree.blood
 pub(crate) fn clear_tree_root(dir: &DirFd) -> Result<(), Errno> {
@@ -11007,14 +11070,6 @@ pub fn stat_number(st: CStat) -> FileId {
         low: st.words[n.ino_at as usize] as u64,
         high: 0,
     }
-}
-
-// std/sys/fs/stat.blood
-/// The `st_mode` of `st` at `n`'s offsets: the one decode of the mode word, for a caller that
-/// already holds the layout.
-pub(crate) fn mode_of(st: CStat, n: StatLayout) -> u16 {
-    let w: i64 = st.words[n.mode_at as usize] >> n.mode_shift;
-    (w & 65535) as u64 as u16
 }
 
 // std/sys/fs/stat.blood
@@ -15932,21 +15987,6 @@ pub(crate) fn fs_copy_path(path: &str) -> Result<(), IoError> {
     Ok(())
 }
 
-// std/sys/fs/os.blood
-/// `fstat`s the file open as `raw` into `st`: `0`, or the `errno` it failed with.
-pub(crate) fn fstat_code(raw: i32, st: &mut CStat) -> i32 {
-    match 'try_1: {
-        match rt::raw::os::libc::fstat(raw, st) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        Ok(0)
-    } {
-        Ok(v) => v,
-        Err(Errno { code }) => code,
-    }
-}
-
 // std/sys/fs/stat.blood
 /// Appends the entries of the directory at `path` to `out`, skipping `.` and `..` and sending
 /// each non-UTF-8 name to `invalid` as its raw bytes: `0`, or the `errno` opening or reading it
@@ -16054,38 +16094,6 @@ pub(crate) fn linkat_cpath_raw(
     flags: i32,
 ) -> Result<(), Errno> {
     rt::os::linkat_cpath_raw(old_dir, old_p, new_dir, new_p, flags)
-}
-
-// std/sys/fs/tree.blood
-/// Whether the thing at `path` is a directory or a symlink, by `lstat`: the two kinds that may
-/// already stand where `std.os.mkdir_all` is asked to make a directory.
-pub(crate) fn is_dir_or_link(path: &str) -> bool {
-    let mut st: CStat = rt::sys::zero_stat();
-    let code: i32 = rt::os::lstat_code(path, &mut st);
-    if code != 0 {
-        false
-    } else {
-        let kind: FileKind = rt::mode_kind(rt::sys::stat_mode(st));
-        matches!(kind, FileKind::Dir) || matches!(kind, FileKind::Symlink)
-    }
-}
-
-// std/sys/fs/tree.blood
-/// Probe the trimmed path without cloning it. On POSIX, try creating a missing
-/// leaf directly so the kernel resolves existing parents in one call.
-pub(crate) fn mkdir_all_leaf(path: &[u8]) -> bool {
-    let mut st: CStat = rt::sys::zero_stat();
-    let code: i32 = rt::os::lstat_bytes_code(path, &mut st);
-    if code == 0 {
-        let kind: FileKind = rt::mode_kind(rt::sys::stat_mode(st));
-        return matches!(kind, FileKind::Dir) || matches!(kind, FileKind::Symlink);
-    }
-    // Leave missing parents, racing creators and all errors to the prefix walk.
-    // Leave missing parents, racing creators and all errors to the prefix walk.
-    if code != libc::ENOENT {
-        return false;
-    }
-    rt::os::mkdir_bytes(path, 511).is_ok()
 }
 
 // std/os/fd/cpath.blood
@@ -18752,6 +18760,15 @@ pub(crate) fn two_sum64(a: f64, b: f64) -> (f64, f64) {
     (s, (a - (s - v)) + (b - v))
 }
 
+// std/sys/host/dirs.blood
+/// Returns the first non-empty value among `first` and `second` via `std.sys.Env.var_non_empty`.
+pub(crate) fn first_env_non_empty(first: &str, second: &str) -> Option<Str> {
+    if let Some(value) = rt::sys::env::var_non_empty(first) {
+        return Some(value);
+    }
+    rt::sys::env::var_non_empty(second)
+}
+
 // std/hash_fast.blood
 /// `CRC32_T[k][n]` (tables 0..7) and `CRC32_T_HI[k][n]` (tables 8..15) hold the remainder of byte
 /// `n` after `8 * (k + 1)` shift-and-xor steps of `0xEDB88320`: table 15 takes the byte fifteen
@@ -19006,14 +19023,6 @@ pub(crate) fn unescape_body_buf(
         Surrogates::Replace,
     )
 }
-
-// std/json/emit.blood
-/// Short-escape second byte for ASCII control bytes `0x00..0x1f` (`\b`, `\t`, `\n`, `\f`, `\r`),
-/// or `0` when `\u00XX` is required.
-pub const ESC_SHORT: [u8; 32] = [
-    0, 0, 0, 0, 0, 0, 0, 0, b'b', b't', b'n', 0, b'f', b'r', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0,
-];
 
 // std/json/emit.blood
 #[inline]
@@ -24487,15 +24496,6 @@ pub(crate) fn winp_write_pipe_empty() -> WinWritePipe {
         cap: 0,
         in_flight: false,
     }
-}
-
-// std/sys/host/dirs.blood
-/// Returns the first non-empty value among `first` and `second` via `std.sys.Env.var_non_empty`.
-pub(crate) fn first_env_non_empty(first: &str, second: &str) -> Option<Str> {
-    if let Some(value) = rt::sys::env::var_non_empty(first) {
-        return Some(value);
-    }
-    rt::sys::env::var_non_empty(second)
 }
 
 // std/sys/process.blood
@@ -32708,6 +32708,109 @@ pub(crate) fn classify_remove_path_in(flavor: PathFlavor, path: &str) -> RemoveP
     RemovePathKind::Valid
 }
 
+// std/sys/fs/tree.blood
+pub struct HostReplaceModeProbe;
+impl HostReplaceModeProbe {
+    pub fn provide() -> rt::service::Provided {
+        REPLACE_MODE_PROBE.provide_fixed(&(&Self as &dyn ReplaceModeProbe))
+    }
+}
+impl ReplaceModeProbe for HostReplaceModeProbe {
+    fn lstat_code(&self, path: &[u8], st: &mut CStat) -> i32 {
+        rt::os::lstat_bytes_code(path, st)
+    }
+}
+
+// std/sys/fs/tree.blood
+pub(crate) fn replace_file_bytes_with_probe(
+    path: &[u8],
+    bytes: &[u8],
+    durability: Durability,
+    create_mode: u32,
+) -> Result<(), Errno> {
+    if path.is_empty() {
+        return Err(Errno { code: libc::ENOENT });
+    }
+    if rt::bytes::find_byte(path, 0, path.len() as u64, 0) < path.len() as u64 {
+        return Err(Errno { code: libc::EINVAL });
+    }
+    let flavor: PathFlavor = rt::path::host_flavor();
+    if rt::path::is_sep_in(flavor, path[path.len() - 1]) {
+        return Err(Errno {
+            code: rt::slash_write_bytes_code(path),
+        });
+    }
+    let os_p: OsPath = rt::OsPath::from_bytes(path);
+    let Some(leaf) = os_p.file_name_in(flavor) else {
+        return Err(Errno { code: libc::EINVAL });
+    };
+    rt::os::validate_single_leaf_bytes_in(matches!(flavor, PathFlavor::Windows), leaf)?;
+    let Some(dir) = os_p.parent_in(flavor) else {
+        return Err(Errno { code: libc::EINVAL });
+    };
+    let synced: bool = match durability {
+        Durability::Synced => true,
+        Durability::RenameOnly => false,
+    };
+    let keep_mode: Option<u32> = if rt::replace_preserves_mode_os(target_os(), durability) {
+        rt::existing_file_mode_bytes(path)?
+    } else {
+        None
+    };
+    // Keep overwrites staged at 0600 until `stage_fd_bytes` applies `keep_mode`, so an existing
+    // restricted file is never briefly exposed; new files take `create_mode` (masked by POSIX umask).
+    // Keep overwrites staged at 0600 until `stage_fd_bytes` applies `keep_mode`, so an existing
+    // restricted file is never briefly exposed; new files take `create_mode` (masked by POSIX umask).
+    let open_mode: u32 = match keep_mode {
+        Some(_) => 384,
+        None => create_mode,
+    };
+    let pid: i32 = rt::os::current_pid() as i32;
+    let seed: u64 = rt::rt::temp_nonce_bytes(pid, leaf);
+    'find_1: {
+        for attempt in 0u64..64 {
+            let tmp: OsPath =
+                rt::os::temp_name_bytes_in(flavor, dir, leaf, pid, seed.wrapping_add(attempt));
+            let opened: Result<Fd, i32> = match 'try_3: {
+                Ok(Ok(
+                    match rt::os::open_bytes(
+                        tmp.view_of(),
+                        rt::os::O_WRONLY | rt::os::O_CREAT | rt::os::O_EXCL,
+                        open_mode,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_3 Err(e),
+                    },
+                ))
+            } {
+                Ok(v) => v,
+                Err(Errno { code }) => Err(code),
+            };
+            match opened {
+                Ok(fd) => {
+                    rt::fill_and_replace_bytes(
+                        fd,
+                        tmp.view_of(),
+                        path,
+                        dir,
+                        bytes,
+                        synced,
+                        keep_mode,
+                    )?;
+                    break 'find_1;
+                }
+                Err(error) => {
+                    if error != libc::EEXIST {
+                        return Err(Errno { code: error });
+                    }
+                }
+            }
+        }
+        return Err(Errno { code: libc::EEXIST });
+    };
+    Ok(())
+}
+
 // std/expanded/perf/epoch_lock.blood
 // Defined in std/perf/epoch_lock.blood:31 as
 //     @derive(std.Eq, std.Show, std.Json, Copy)
@@ -38783,109 +38886,6 @@ pub(crate) fn fs_copy_bytes_fd(src_fd: Fd, dst_fd: Fd) -> Result<u64, IoError> {
     }
 }
 
-// std/sys/fs/tree.blood
-pub struct HostReplaceModeProbe;
-impl HostReplaceModeProbe {
-    pub fn provide() -> rt::service::Provided {
-        REPLACE_MODE_PROBE.provide_fixed(&(&Self as &dyn ReplaceModeProbe))
-    }
-}
-impl ReplaceModeProbe for HostReplaceModeProbe {
-    fn lstat_code(&self, path: &[u8], st: &mut CStat) -> i32 {
-        rt::os::lstat_bytes_code(path, st)
-    }
-}
-
-// std/sys/fs/tree.blood
-pub(crate) fn replace_file_bytes_with_probe(
-    path: &[u8],
-    bytes: &[u8],
-    durability: Durability,
-    create_mode: u32,
-) -> Result<(), Errno> {
-    if path.is_empty() {
-        return Err(Errno { code: libc::ENOENT });
-    }
-    if rt::bytes::find_byte(path, 0, path.len() as u64, 0) < path.len() as u64 {
-        return Err(Errno { code: libc::EINVAL });
-    }
-    let flavor: PathFlavor = rt::path::host_flavor();
-    if rt::path::is_sep_in(flavor, path[path.len() - 1]) {
-        return Err(Errno {
-            code: rt::slash_write_bytes_code(path),
-        });
-    }
-    let os_p: OsPath = rt::OsPath::from_bytes(path);
-    let Some(leaf) = os_p.file_name_in(flavor) else {
-        return Err(Errno { code: libc::EINVAL });
-    };
-    rt::os::validate_single_leaf_bytes_in(matches!(flavor, PathFlavor::Windows), leaf)?;
-    let Some(dir) = os_p.parent_in(flavor) else {
-        return Err(Errno { code: libc::EINVAL });
-    };
-    let synced: bool = match durability {
-        Durability::Synced => true,
-        Durability::RenameOnly => false,
-    };
-    let keep_mode: Option<u32> = if rt::replace_preserves_mode_os(target_os(), durability) {
-        rt::existing_file_mode_bytes(path)?
-    } else {
-        None
-    };
-    // Keep overwrites staged at 0600 until `stage_fd_bytes` applies `keep_mode`, so an existing
-    // restricted file is never briefly exposed; new files take `create_mode` (masked by POSIX umask).
-    // Keep overwrites staged at 0600 until `stage_fd_bytes` applies `keep_mode`, so an existing
-    // restricted file is never briefly exposed; new files take `create_mode` (masked by POSIX umask).
-    let open_mode: u32 = match keep_mode {
-        Some(_) => 384,
-        None => create_mode,
-    };
-    let pid: i32 = rt::os::current_pid() as i32;
-    let seed: u64 = rt::rt::temp_nonce_bytes(pid, leaf);
-    'find_1: {
-        for attempt in 0u64..64 {
-            let tmp: OsPath =
-                rt::os::temp_name_bytes_in(flavor, dir, leaf, pid, seed.wrapping_add(attempt));
-            let opened: Result<Fd, i32> = match 'try_3: {
-                Ok(Ok(
-                    match rt::os::open_bytes(
-                        tmp.view_of(),
-                        rt::os::O_WRONLY | rt::os::O_CREAT | rt::os::O_EXCL,
-                        open_mode,
-                    ) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_3 Err(e),
-                    },
-                ))
-            } {
-                Ok(v) => v,
-                Err(Errno { code }) => Err(code),
-            };
-            match opened {
-                Ok(fd) => {
-                    rt::fill_and_replace_bytes(
-                        fd,
-                        tmp.view_of(),
-                        path,
-                        dir,
-                        bytes,
-                        synced,
-                        keep_mode,
-                    )?;
-                    break 'find_1;
-                }
-                Err(error) => {
-                    if error != libc::EEXIST {
-                        return Err(Errno { code: error });
-                    }
-                }
-            }
-        }
-        return Err(Errno { code: libc::EEXIST });
-    };
-    Ok(())
-}
-
 // std/sys/fs/os.blood
 /// `fcntl(cmd)` on `raw`, run again on `EINTR`: `0`, or the `errno` it failed with.
 pub(crate) fn fcntl_code(raw: i32, cmd: i32) -> i32 {
@@ -40576,6 +40576,97 @@ pub(crate) fn win_has_trailing_dot_or_space(path: &str, wp: WinPrefix) -> bool {
     false
 }
 
+// std/sys/fs/tree.blood
+/// Mode-probe seam for `replace_file_bytes_with_probe`, returning `0` on success or an `errno`.
+pub trait ReplaceModeProbe: Send + Sync {
+    fn lstat_code(&self, path: &[u8], st: &mut CStat) -> i32 {
+        rt::service::undefined("ReplaceModeProbe.lstat_code")
+    }
+}
+pub static REPLACE_MODE_PROBE: rt::service::Service<dyn ReplaceModeProbe> =
+    rt::service::Service::new();
+
+// std/sys/fs/tree.blood
+pub(crate) fn existing_file_mode_bytes(path: &[u8]) -> Result<Option<u32>, Errno> {
+    let mut st: CStat = rt::sys::zero_stat();
+    let code: i32 = rt::replace_mode_probe::lstat_code(path, &mut st);
+    if code == libc::ENOENT {
+        return Ok(None);
+    }
+    if code != 0 {
+        return Err(Errno { code });
+    }
+    let raw: u16 = rt::sys::stat_mode(st);
+    if matches!(rt::mode_kind(raw), FileKind::File) {
+        Ok(Some((raw & 511) as u32))
+    } else {
+        Ok(None)
+    }
+}
+
+// std/sys/fs/tree.blood
+pub(crate) fn fill_and_replace_bytes(
+    fd: Fd,
+    tmp: &[u8],
+    path: &[u8],
+    dir: &[u8],
+    bytes: &[u8],
+    synced: bool,
+    keep_mode: Option<u32>,
+) -> Result<(), Errno> {
+    let write_err: Option<i32> = rt::stage_fd_bytes(fd, bytes, synced, keep_mode);
+    match write_err {
+        Some(code) => {
+            rt::os::close_quiet(fd);
+            rt::os::unlink_bytes_quiet(tmp);
+            Err(Errno { code })
+        }
+        None => {
+            match 'try_1: {
+                match rt::os::close(fd) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                };
+                match rt::os::rename_bytes(tmp, path) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_1 Err(e),
+                }
+                Ok(())
+            } {
+                Ok(()) => {}
+                Err(Errno { code }) => {
+                    rt::os::unlink_bytes_quiet(tmp);
+                    return Err(Errno { code });
+                }
+            };
+            if synced {
+                rt::os::sync_dir_bytes(dir)?;
+            };
+            Ok(())
+        }
+    }
+}
+
+// std/sys/fs/tree.blood
+pub(crate) fn replace_preserves_mode_os(os: Os, durability: Durability) -> bool {
+    !(matches!(os, Os::Windows) && matches!(durability, Durability::RenameOnly))
+}
+
+// std/sys/fs/tree.blood
+pub(crate) fn slash_write_bytes_code(path: &[u8]) -> i32 {
+    match 'try_1: {
+        let fd: Fd = match rt::os::open_bytes(path, rt::os::O_RDONLY, 0) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        rt::os::close_quiet(fd);
+        Ok(libc::EISDIR)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => code,
+    }
+}
+
 // std/sim/fs.blood
 pub(crate) fn simfs_clone_barrier(b: &SimBarrier) -> SimBarrier {
     SimBarrier {
@@ -42196,97 +42287,6 @@ pub(crate) fn fs_copy_stream_fd(src_fd: Fd, dst_fd: Fd) -> Result<u64, IoError> 
     })
 }
 
-// std/sys/fs/tree.blood
-/// Mode-probe seam for `replace_file_bytes_with_probe`, returning `0` on success or an `errno`.
-pub trait ReplaceModeProbe: Send + Sync {
-    fn lstat_code(&self, path: &[u8], st: &mut CStat) -> i32 {
-        rt::service::undefined("ReplaceModeProbe.lstat_code")
-    }
-}
-pub static REPLACE_MODE_PROBE: rt::service::Service<dyn ReplaceModeProbe> =
-    rt::service::Service::new();
-
-// std/sys/fs/tree.blood
-pub(crate) fn existing_file_mode_bytes(path: &[u8]) -> Result<Option<u32>, Errno> {
-    let mut st: CStat = rt::sys::zero_stat();
-    let code: i32 = rt::replace_mode_probe::lstat_code(path, &mut st);
-    if code == libc::ENOENT {
-        return Ok(None);
-    }
-    if code != 0 {
-        return Err(Errno { code });
-    }
-    let raw: u16 = rt::sys::stat_mode(st);
-    if matches!(rt::mode_kind(raw), FileKind::File) {
-        Ok(Some((raw & 511) as u32))
-    } else {
-        Ok(None)
-    }
-}
-
-// std/sys/fs/tree.blood
-pub(crate) fn fill_and_replace_bytes(
-    fd: Fd,
-    tmp: &[u8],
-    path: &[u8],
-    dir: &[u8],
-    bytes: &[u8],
-    synced: bool,
-    keep_mode: Option<u32>,
-) -> Result<(), Errno> {
-    let write_err: Option<i32> = rt::stage_fd_bytes(fd, bytes, synced, keep_mode);
-    match write_err {
-        Some(code) => {
-            rt::os::close_quiet(fd);
-            rt::os::unlink_bytes_quiet(tmp);
-            Err(Errno { code })
-        }
-        None => {
-            match 'try_1: {
-                match rt::os::close(fd) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-                match rt::os::rename_bytes(tmp, path) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                }
-                Ok(())
-            } {
-                Ok(()) => {}
-                Err(Errno { code }) => {
-                    rt::os::unlink_bytes_quiet(tmp);
-                    return Err(Errno { code });
-                }
-            };
-            if synced {
-                rt::os::sync_dir_bytes(dir)?;
-            };
-            Ok(())
-        }
-    }
-}
-
-// std/sys/fs/tree.blood
-pub(crate) fn replace_preserves_mode_os(os: Os, durability: Durability) -> bool {
-    !(matches!(os, Os::Windows) && matches!(durability, Durability::RenameOnly))
-}
-
-// std/sys/fs/tree.blood
-pub(crate) fn slash_write_bytes_code(path: &[u8]) -> i32 {
-    match 'try_1: {
-        let fd: Fd = match rt::os::open_bytes(path, rt::os::O_RDONLY, 0) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        rt::os::close_quiet(fd);
-        Ok(libc::EISDIR)
-    } {
-        Ok(v) => v,
-        Err(Errno { code }) => code,
-    }
-}
-
 // std/sort.blood
 #[inline]
 pub(crate) fn sort3_idx32<K: Ord>(ps: &mut [KeyIdx32<K>], a: u64, b: u64, c: u64) {
@@ -42830,6 +42830,39 @@ pub(crate) fn entry_kind(raw: i32, t: u8, unknown: UnknownEntry, name: &str) -> 
     }
 }
 
+// std/sys/fs/tree.blood
+/// Writes `bytes` to staging descriptor `fd`, applies `keep_mode` when present, and flushes
+/// when `synced`. Returns `Some(errno)` on failure so the caller can close and unlink the temp.
+pub(crate) fn stage_fd_bytes(
+    fd: Fd,
+    bytes: &[u8],
+    synced: bool,
+    keep_mode: Option<u32>,
+) -> Option<i32> {
+    match 'try_1: {
+        match rt::os::write_all(fd, bytes) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        if let Some(mode) = keep_mode {
+            match rt::os::fchmod(fd.raw, mode) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+        }
+        if synced {
+            match rt::os::sync(fd) {
+                Ok(v) => v,
+                Err(e) => break 'try_1 Err(e),
+            };
+        }
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(Errno { code }) => Some(code),
+    }
+}
+
 // std/slice.blood
 /// Moves `xs[at]` down a max-heap of `xs.len` items, swapping with the larger child.
 pub(crate) fn sift_down_by<E, T, O: SortOrder<T>>(
@@ -43272,39 +43305,6 @@ pub(crate) fn rename_noreplace_unsupported(code: i32) -> bool {
         || code == libc::ENOTSUP
         || code == libc::EINVAL
         || (cfg!(target_os = "macos") && code == rt::rt::TH_EOPNOTSUPP)
-}
-
-// std/sys/fs/tree.blood
-/// Writes `bytes` to staging descriptor `fd`, applies `keep_mode` when present, and flushes
-/// when `synced`. Returns `Some(errno)` on failure so the caller can close and unlink the temp.
-pub(crate) fn stage_fd_bytes(
-    fd: Fd,
-    bytes: &[u8],
-    synced: bool,
-    keep_mode: Option<u32>,
-) -> Option<i32> {
-    match 'try_1: {
-        match rt::os::write_all(fd, bytes) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        if let Some(mode) = keep_mode {
-            match rt::os::fchmod(fd.raw, mode) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-        }
-        if synced {
-            match rt::os::sync(fd) {
-                Ok(v) => v,
-                Err(e) => break 'try_1 Err(e),
-            };
-        }
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(Errno { code }) => Some(code),
-    }
 }
 
 // std/sort.blood

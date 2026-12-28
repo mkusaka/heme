@@ -12,12 +12,13 @@ AT={'regex':'heme-regex/src','cli':'heme-cli/src','walk':'heme-walk/src','git':'
  'zstd':'heme-compress/src/zstd','hfd':'heme-fd/src','hsd':'heme-sd/src','hwc':'heme-wc/src','hhash':'heme-hash/src','hloc':'heme-loc/src','diff':'heme-diff-lib/src','hdiff':'heme-diff/src','toml':'heme-toml-lib/src',
  'htoml':'heme-toml/src','fuzzy':'heme-fuzzy/src','hfzf':'heme-fzf/src','hjq':'heme-jq/src','binfmt':'heme-binfmt/src','hbench':'heme-bench/src','hsqlite':'heme-sqlite/src','tokens':'heme-ui-tokens/src',
  'doc':'heme-ui-doc/src','terminal':'heme-terminal/src','tui':'heme-tui/src','hdu':'heme-du/src','hpm':'heme-pm/src','csv':'heme-csv-lib/src','hcsv':'heme-csv/src','hsort':'heme-sort/src','hawk':'heme-awk/src',
- 'hsed':'heme-sed/src','ansi':'heme-ansi/src','html':'heme-html/src','md':'heme-markdown/src','hmd':'heme-md/src','hbat':'heme-bat/src'}
+ 'hsed':'heme-sed/src','ansi':'heme-ansi/src','html':'heme-html/src','md':'heme-markdown/src','hmd':'heme-md/src','hbat':'heme-bat/src','hgrep':'heme-grep/src'}
 INSIDE={'git','gitindex','deflate','gzip','zstd'}   # packages that are modules of a crate
 FORMATTED={'deflate','gzip','zstd','git','gitindex','cli','hwc','hhash','hloc','diff','hdiff','toml','htoml','fuzzy','hfzf','hjq'}
 def files(d): return sorted(os.path.relpath(os.path.join(a,f),d) for a,_,fs in os.walk(d) for f in fs if f.endswith('.rs') and f!='mods.rs')
 def settle(name,d):
     """What happens to every file of some packages on the way into the crate."""
+    if name=='cli': os.rename(d+'/lib.rs',d+'/interface.rs')   # `lib.rs` is the head of the crate
     for f in files(d):
         p=os.path.join(d,f);s=open(p).read()
         if name in INSIDE: s=re.sub(r'(?m)^use crate::\*;',r'use super::*;',s);s=re.sub(r'(?m)^use crate::tests_',r'use super::tests_',s)

@@ -5,7 +5,6 @@ use crate::*;
 use std::sync::{Arc, Mutex};
 
 // std/fs_ops.blood
-#[cfg(test)]
 impl TempFile {
     /// Consumes the temp file, closing its descriptor via `std.sys.Fs.close` and keeping it on disk at
     /// `path` for the owner to read or remove; any close error propagates as `std.sys.IoError`. Because
@@ -17,7 +16,6 @@ impl TempFile {
 }
 
 // std/fs_ops.blood
-#[cfg(test)]
 impl TempFile {
     /// Creates an empty scratch file under `std.sys.temp_dir_for` (POSIX `TMPDIR` or `/tmp`; Windows
     /// `TEMP`/`TMP`/`TMPDIR` or `%SystemRoot%\Temp`), opened exclusively through
@@ -69,7 +67,6 @@ impl TempFile {
 }
 
 // std/fs_ops.blood
-#[cfg(test)]
 impl TempFile {
     /// The path of the file this temp file created.
     pub fn path(&self) -> Str {
@@ -78,7 +75,6 @@ impl TempFile {
 }
 
 // std/fs_ops.blood
-#[cfg(test)]
 impl TempFile {
     /// Consumes the temp file, closing its descriptor and unlinking `path` via `std.sys.Fs`; close and
     /// remove failures are swallowed so cleanup never leaves the `linear` value unconsumed.
@@ -108,7 +104,6 @@ impl TempFile {
 }
 
 // std/fs_ops.blood
-#[cfg(test)]
 impl TempFile {
     /// Appends `bytes` to the temp file's descriptor via `std.sys.Fs.write_all`, failing `std.sys.IoError`.
     pub fn write_all(&self, bytes: &[u8]) -> Result<(), IoError> {

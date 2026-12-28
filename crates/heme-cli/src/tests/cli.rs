@@ -3770,8 +3770,7 @@ fn derived_multi_arity_options_parse_pairs_auto_inferred_pairs_last_wins_triples
 pub struct ArgsProcess;
 impl ArgsProcess {
     pub fn provide() -> rt::service::Provided {
-        let layer = std::sync::Arc::new(Self);
-        rt::sys::PROCESS.provide(layer)
+        rt::sys::PROCESS.provide_fixed(&(&Self as &dyn rt::sys::Process))
     }
 }
 impl rt::sys::Process for ArgsProcess {

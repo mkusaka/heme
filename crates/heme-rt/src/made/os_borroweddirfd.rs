@@ -270,6 +270,20 @@ impl BorrowedDirFd {
     }
 }
 
+// std/os/fd/dir.blood
+impl BorrowedDirFd {
+    /// Zero-copy `openat(2)` (`O_RDONLY | O_CLOEXEC`) directly out of NUL-terminated `buf[off..off + len]`.
+    pub fn open_file_at_in(self, buf: &Bytes, off: u64, len: u64) -> Result<Fd, Errno> {
+        Ok(rt::wrap_fd_raw(rt::open_raw_at(
+            self,
+            buf,
+            off,
+            len,
+            rt::os::O_RDONLY,
+        )?))
+    }
+}
+
 // std/os/fd/dirent.blood
 impl BorrowedDirFd {
     /// Recursively removes directory subtree `leaf` (raw single-component leaf bytes, arbitrary
@@ -409,21 +423,6 @@ impl BorrowedDirFd {
             rel,
             rt::os::O_RDONLY,
             0,
-        )?))
-    }
-}
-
-// std/os/fd/dir.blood
-#[cfg(test)]
-impl BorrowedDirFd {
-    /// Zero-copy `openat(2)` (`O_RDONLY | O_CLOEXEC`) directly out of NUL-terminated `buf[off..off + len]`.
-    pub fn open_file_at_in(self, buf: &Bytes, off: u64, len: u64) -> Result<Fd, Errno> {
-        Ok(rt::wrap_fd_raw(rt::open_raw_at(
-            self,
-            buf,
-            off,
-            len,
-            rt::os::O_RDONLY,
         )?))
     }
 }

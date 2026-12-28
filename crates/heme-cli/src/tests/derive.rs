@@ -1169,7 +1169,7 @@ fn a_tuple_variant_holds_several_commands_a_subcommand_enum_or_the_root_action()
         assert!(matches!(parsed::<TupleVerb>("--x 4")?, TupleVerb::Status(v) if v.x == 4));
         assert!(matches!(parsed::<TupleVerb>("clean")?, TupleVerb::Clean));
         let shown = parsed::<TupleGeneric<DeferredTestVal>>("show --x 7")?;
-        assert!(matches!(shown, TupleGeneric::Show(v) if v.x == 7));
+        assert!(matches!(&shown, TupleGeneric::Show(v) if v.x == 7));
         Ok(())
     });
 }

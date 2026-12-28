@@ -157,6 +157,17 @@ impl OsPath {
 
 // std/path/os_path.blood
 impl OsPath {
+    /// Consumes `p` and returns its underlying `std.bytes.Bytes` buffer without copying.
+    #[inline]
+    pub fn into_bytes(self) -> Bytes {
+        match self {
+            OsPath { raw } => raw,
+        }
+    }
+}
+
+// std/path/os_path.blood
+impl OsPath {
     /// Whether `p` is the single ASCII dash `"-"` (stdin/stdout convention when not after `--`).
     #[inline]
     pub fn is_dash(&self) -> bool {
@@ -305,18 +316,6 @@ impl OsPath {
     #[inline]
     pub fn from_owned_bytes(raw: Bytes) -> OsPath {
         OsPath { raw }
-    }
-}
-
-// std/path/os_path.blood
-#[cfg(test)]
-impl OsPath {
-    /// Consumes `p` and returns its underlying `std.bytes.Bytes` buffer without copying.
-    #[inline]
-    pub fn into_bytes(self) -> Bytes {
-        match self {
-            OsPath { raw } => raw,
-        }
     }
 }
 

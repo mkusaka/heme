@@ -234,6 +234,14 @@ impl DirFd {
 
 // std/os/fd/dir.blood
 impl DirFd {
+    /// Zero-copy `openat(2)` (`O_RDONLY | O_CLOEXEC`) directly out of NUL-terminated `buf[off..off + len]`.
+    pub fn open_file_at_in(&self, buf: &Bytes, off: u64, len: u64) -> Result<Fd, Errno> {
+        self.borrow_dir().open_file_at_in(buf, off, len)
+    }
+}
+
+// std/os/fd/dir.blood
+impl DirFd {
     /// Opens a raw byte directory path of arbitrary length (`> PATH_MAX` safe) by splitting paths
     /// `>= 900` B (Darwin) or `>= 3500` B (Linux) into `<= 768` B / `<= 3000` B `openat` hops.
     /// Matches POSIX `open(2)` semantics identically across fast and chunked paths: intermediate
@@ -429,15 +437,6 @@ impl DirFd {
     /// the descriptor and returns without issuing a directory flush.
     pub fn sync(&self) -> Result<(), Errno> {
         self.borrow_dir().sync()
-    }
-}
-
-// std/os/fd/dir.blood
-#[cfg(test)]
-impl DirFd {
-    /// Zero-copy `openat(2)` (`O_RDONLY | O_CLOEXEC`) directly out of NUL-terminated `buf[off..off + len]`.
-    pub fn open_file_at_in(&self, buf: &Bytes, off: u64, len: u64) -> Result<Fd, Errno> {
-        self.borrow_dir().open_file_at_in(buf, off, len)
     }
 }
 

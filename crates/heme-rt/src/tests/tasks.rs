@@ -319,7 +319,7 @@ fn deterministic_tasks_run_in_order_on_the_calling_thread() {
     parallel_for(3, |i| note(30 + i));
     assert_eq!(
         order.into_inner(),
-        [0, 10, 1, 11, 2, 12, 20, 21, 30, 31, 32]
+        [0, 10, 1, 11, 2, 12, 20, 21, 31, 32, 30]
     );
 }
 

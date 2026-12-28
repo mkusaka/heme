@@ -279,11 +279,11 @@ pub(crate) fn effective_row_left(s: &Spec, path: &Vec<u64>, ai: u64) -> Option<S
     };
     let short_kept: &str = match &short {
         Some(v) => {
-            &(if !v.is_empty() && arg_owns_token(s, path, ai, &rt::text(&[&"-", &v])) {
+            if !v.is_empty() && arg_owns_token(s, path, ai, &rt::text(&[&"-", &v])) {
                 v
             } else {
                 ""
-            })
+            }
         }
         None => "",
     };
@@ -524,7 +524,7 @@ pub(crate) fn arg_sections(
     let mut opts: Vec<Row> = Vec::new();
     for ai in 0..s.args.len() as u64 {
         let a = &s.args[ai as usize];
-        if !own_chain.contains(&a.cmd) {
+        if !rt::vec_::contains(own_chain, &a.cmd) {
             continue;
         }
         let Some(left) = effective_row_left(s, path, ai) else {

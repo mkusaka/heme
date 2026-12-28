@@ -440,7 +440,11 @@ fn split(n: u64, runs: u64, r: u64) -> u64 {
 /// Waits for all of them, also when the scope around is cancelled.
 fn dispatch(runs: u64, here: Option<u64>, work: &(dyn Fn(u64) + Sync)) {
     if TASKS.active().is_some() {
-        (0..runs).for_each(work);
+        // Blood forks the others first, and a fork of such a layer runs at once: `here` is the last.
+        (0..runs)
+            .filter(|r| Some(*r) != here)
+            .chain(here)
+            .for_each(work);
         return;
     }
     /// Waits even while a panic unwinds.

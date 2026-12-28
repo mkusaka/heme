@@ -1,0 +1,231 @@
+--- a/cli/parse.rs
++++ b/cli/parse.rs
+@@ -372,4 +372,7 @@
+ 
+ pub(crate) fn resolve_config_env() -> Option<(Str, Str)> {
++if let Some(p) = rt::sys::env::var("HGREP_CONFIG_PATH") && !p.is_empty() {
++return Some((Str::lit("HGREP_CONFIG_PATH"), p));
++}
+ if let Some(p) = rt::sys::env::var("BGREP_CONFIG_PATH") && !p.is_empty() {
+ return Some((Str::lit("BGREP_CONFIG_PATH"), p));
+@@ -982,5 +985,5 @@
+ pub const USAGE_LINE: &str = "usage: hgrep [OPTIONS] PATTERN [PATH ...]";
+ 
+-pub const HELP_TEXT: &str = "Recursive line-oriented searcher written in Blood.\n\nUSAGE:\n  hgrep [OPTIONS] PATTERN [PATH ...]\n  hgrep [OPTIONS] -e PATTERN ... [PATH ...]\n  hgrep --files [PATH ...]\n\nSEARCH OPTIONS:\n  -e, --regexp PATTERN        Pattern to search for (may repeat)\n  -f, --file FILE             Search for patterns from FILE, one per line\n  -F, --fixed-strings         Treat patterns as literal strings\n  -U, --multiline             Enable matching across multiple lines\n      --no-multiline          Disable matching across multiple lines\n      --multiline-dotall      Allow '.' to match newlines when -U is enabled\n      --no-multiline-dotall   Disallow '.' matching newlines when -U is enabled\n  -P, --pcre2                 Enable PCRE2 syntax (lookarounds, backreferences)\n      --no-pcre2              Disable PCRE2 syntax\n      --auto-hybrid-regex     Use PCRE2 only when the pattern requires it\n      --engine ENGINE         Select regex engine: default, pcre2, or auto\n      --no-unicode            Disable Unicode mode (ASCII \\w, \\d, \\s, \\b and case folding)\n      --no-pcre2-unicode      Disable Unicode globally across engines\n      --unicode               Enable Unicode mode (default)\n      --pcre2-unicode         Enable Unicode mode across engines (default; shared with --unicode)\n  -i, --ignore-case           Case-insensitive search (Unicode simple folding)\n  -s, --case-sensitive        Case-sensitive search (default)\n  -S, --smart-case            Case-insensitive if pattern has no uppercase\n  -v, --invert-match          Select non-matching lines\n  -w, --word-regexp           Match whole words only (Unicode word boundaries)\n  -x, --line-regexp           Only show matches surrounded by line boundaries\n  -a, --text                  Search binary files as if they were text\n      --binary                Search binary files (print notice, no raw bytes)\n  -z, --search-zip            Search compressed files (gzip, bzip2, xz, lz4, zstd)\n      --no-search-zip         Don't search compressed files\n  -m, --max-count NUM         Limit matching lines per file\n  -j, --threads NUM           Number of worker threads (0 = auto)\n      --sort MODE             Sort ascending: none (default), path, modified, accessed, created\n      --sortr MODE            Sort descending: none, path, modified, accessed, created\n      --sort-files            Alias for --sort path\n      --no-sort-files         Disable result sorting (default)\n      --no-config             Never read configuration files\n      --cache / --no-cache    Reuse persistent search cache (opt-in; BGREP_CACHE=1)\n      --mmap / --no-mmap      Check a named file for NUL as ripgrep's mmap or read buffer does\n\nFILTER OPTIONS:\n  -d, --max-depth NUM         Limit directory traversal depth\n      --maxdepth NUM          Alias for --max-depth\n  -L, --follow                Follow symbolic links (with cycle detection)\n      --no-follow             Don't follow symbolic links\n      --max-filesize SIZE     Skip walked files larger than SIZE (K/M/G suffix)\n  -g, --glob GLOB             Include or exclude paths matching GLOB\n  -G, --glob-not GLOB         Exclude paths matching GLOB (same as -g '!GLOB'; -G '!GLOB' includes)\n      --iglob GLOB            Case-insensitive include/exclude GLOB\n      --glob-case-insensitive Process all glob patterns case insensitively\n      --no-glob-case-insensitive\n                              Restore case-sensitive glob matching (default)\n      --ignore-file PATH      Load additional gitignore-format rules from PATH\n      --ignore-file-case-insensitive\n                              Match ignore-file globs case insensitively\n      --no-ignore-dot         Don't read .ignore files\n      --no-ignore-global      Don't read the global gitignore\n      --no-ignore-exclude     Don't read .git/info/exclude\n      --no-ignore-files       Don't read any --ignore-file\n      --one-file-system       Don't cross file system boundaries\n      --require-git           Only respect ignore files inside git repositories (default)\n  -t, --type TYPE             Only search files matching TYPE (repeatable)\n  -T, --type-not TYPE         Exclude files matching TYPE (repeatable)\n      --type-add SPEC         Add a new glob for a file type (NAME:GLOB)\n      --type-clear TYPE       Clear all globs previously defined for TYPE\n      --type-list             Print all built-in file types and exit 0\n  -E, --encoding ENC          Text encoding: auto, none, utf-8, utf-16, utf-16le,\n                              utf-16be, latin1, iso-8859-1, windows-1252, cp1252\n      --no-encoding           Reset encoding to auto (default)\n  -., --hidden                Search hidden files and directories\n      --no-hidden             Don't search hidden files and directories\n      --no-ignore             Ignore .gitignore and .ignore files\n      --no-ignore-vcs         Ignore .gitignore/.git/info/exclude (keep .ignore)\n      --no-ignore-parent      Don't respect ignore files in parent directories\n      --no-require-git        Respect .gitignore files even outside a git repository\n  -u, --unrestricted          Reduce filtering (-u no-ignore, -uu hidden, -uuu binary)\n\nOUTPUT OPTIONS:\n  -c, --count                 Print matching line count per file\n      --count-matches         Print individual match count per file\n      --include-zero          Print 0 counts under -c/--count-matches\n      --no-include-zero       Omit 0 counts under -c/--count-matches\n  -l, --files-with-matches    Print paths with at least one match\n      --files-without-match   Print paths with no matches\n      --files                 Print each file that would be searched\n      --json                  Emit ripgrep-compatible JSON Lines\n  -o, --only-matching         Print each matching span on its own line\n  -r, --replace TEXT          Replace matches with TEXT ($0, $1, ${name}, $$)\n  -q, --quiet                 Suppress match/path output; exit 0 on first match (--stats/--json\n                              scan all and print summary unless -m 0 or zero total patterns from\n                              -f without -v; --files --stats still scans and prints no summary)\n  -p, --pretty                Alias for --color always --heading --line-number\n      --heading               Print file path heading above matches (TTY default)\n      --no-heading            Print file path on every matching line\n  -H, --with-filename         Print file path prefix\n  -I, --no-filename           Suppress file path prefix\n  -n, --line-number           Print 1-based line numbers (TTY default)\n  -N, --no-line-number        Suppress line numbers\n      --column                Print 1-based column number (implies -n)\n      --no-column             Suppress column numbers\n      --vimgrep               Print path:line:col:text once per match\n      --stats                 Print summary search statistics\n      --passthru              Print both matching and non-matching lines\n      --crlf                  Treat CRLF (\\r\\n) as line terminator\n      --no-crlf               Disable CRLF handling without overriding --null-data (rg 16.0.0)\n  -b, --byte-offset           Print 0-based byte offset for each line or match\n      --no-byte-offset        Suppress byte offsets\n  -0, --null                  Terminate/separate file paths with NUL bytes\n      --null-data             Use NUL as the line terminator instead of newline\n      --path-separator SEP    Replace '/' in printed paths with SEP\n  -M, --max-columns NUM       Omit lines longer than NUM bytes (0 disables)\n      --max-columns-preview   Print a preview for lines exceeding --max-columns\n      --no-max-columns-preview\n                              Omit previews for lines exceeding --max-columns\n  -A, --after-context NUM     Print NUM lines after each match\n  -B, --before-context NUM    Print NUM lines before each match\n  -C, --context NUM           Print NUM lines before and after each match\n      --trim                  Trim leading ASCII whitespace on printed lines\n      --context-separator SEP Print SEP between non-adjacent context groups\n      --no-context-separator  Omit the context group separator\n      --color WHEN            never, always, auto, or ansi\n      --colors SPEC           Set path, line, column, match, or highlight colors\n      --line-buffered         Flush stdout after each output chunk\n      --block-buffered        Buffer stdout in 64 KiB blocks\n      --field-match-separator SEP\n      --field-context-separator SEP\n      --hyperlink-format FMT  none, default (OSC-8 file:// paths), or a terminal's target\n      --no-messages           Suppress file error messages\n  -h, --help                  Print this help message and exit 0\n  -V, --version               Print version and exit 0";
++pub const HELP_TEXT: &str = "Recursive line-oriented searcher written in Rust.\n\nUSAGE:\n  hgrep [OPTIONS] PATTERN [PATH ...]\n  hgrep [OPTIONS] -e PATTERN ... [PATH ...]\n  hgrep --files [PATH ...]\n\nSEARCH OPTIONS:\n  -e, --regexp PATTERN        Pattern to search for (may repeat)\n  -f, --file FILE             Search for patterns from FILE, one per line\n  -F, --fixed-strings         Treat patterns as literal strings\n  -U, --multiline             Enable matching across multiple lines\n      --no-multiline          Disable matching across multiple lines\n      --multiline-dotall      Allow '.' to match newlines when -U is enabled\n      --no-multiline-dotall   Disallow '.' matching newlines when -U is enabled\n  -P, --pcre2                 Enable PCRE2 syntax (lookarounds, backreferences)\n      --no-pcre2              Disable PCRE2 syntax\n      --auto-hybrid-regex     Use PCRE2 only when the pattern requires it\n      --engine ENGINE         Select regex engine: default, pcre2, or auto\n      --no-unicode            Disable Unicode mode (ASCII \\w, \\d, \\s, \\b and case folding)\n      --no-pcre2-unicode      Disable Unicode globally across engines\n      --unicode               Enable Unicode mode (default)\n      --pcre2-unicode         Enable Unicode mode across engines (default; shared with --unicode)\n  -i, --ignore-case           Case-insensitive search (Unicode simple folding)\n  -s, --case-sensitive        Case-sensitive search (default)\n  -S, --smart-case            Case-insensitive if pattern has no uppercase\n  -v, --invert-match          Select non-matching lines\n  -w, --word-regexp           Match whole words only (Unicode word boundaries)\n  -x, --line-regexp           Only show matches surrounded by line boundaries\n  -a, --text                  Search binary files as if they were text\n      --binary                Search binary files (print notice, no raw bytes)\n  -z, --search-zip            Search compressed files (gzip, bzip2, xz, lz4, zstd)\n      --no-search-zip         Don't search compressed files\n  -m, --max-count NUM         Limit matching lines per file\n  -j, --threads NUM           Number of worker threads (0 = auto)\n      --sort MODE             Sort ascending: none (default), path, modified, accessed, created\n      --sortr MODE            Sort descending: none, path, modified, accessed, created\n      --sort-files            Alias for --sort path\n      --no-sort-files         Disable result sorting (default)\n      --no-config             Never read configuration files\n      --cache / --no-cache    Reuse persistent search cache (opt-in; HGREP_CACHE=1)\n      --mmap / --no-mmap      Check a named file for NUL as ripgrep's mmap or read buffer does\n\nFILTER OPTIONS:\n  -d, --max-depth NUM         Limit directory traversal depth\n      --maxdepth NUM          Alias for --max-depth\n  -L, --follow                Follow symbolic links (with cycle detection)\n      --no-follow             Don't follow symbolic links\n      --max-filesize SIZE     Skip walked files larger than SIZE (K/M/G suffix)\n  -g, --glob GLOB             Include or exclude paths matching GLOB\n  -G, --glob-not GLOB         Exclude paths matching GLOB (same as -g '!GLOB'; -G '!GLOB' includes)\n      --iglob GLOB            Case-insensitive include/exclude GLOB\n      --glob-case-insensitive Process all glob patterns case insensitively\n      --no-glob-case-insensitive\n                              Restore case-sensitive glob matching (default)\n      --ignore-file PATH      Load additional gitignore-format rules from PATH\n      --ignore-file-case-insensitive\n                              Match ignore-file globs case insensitively\n      --no-ignore-dot         Don't read .ignore files\n      --no-ignore-global      Don't read the global gitignore\n      --no-ignore-exclude     Don't read .git/info/exclude\n      --no-ignore-files       Don't read any --ignore-file\n      --one-file-system       Don't cross file system boundaries\n      --require-git           Only respect ignore files inside git repositories (default)\n  -t, --type TYPE             Only search files matching TYPE (repeatable)\n  -T, --type-not TYPE         Exclude files matching TYPE (repeatable)\n      --type-add SPEC         Add a new glob for a file type (NAME:GLOB)\n      --type-clear TYPE       Clear all globs previously defined for TYPE\n      --type-list             Print all built-in file types and exit 0\n  -E, --encoding ENC          Text encoding: auto, none, utf-8, utf-16, utf-16le,\n                              utf-16be, latin1, iso-8859-1, windows-1252, cp1252\n      --no-encoding           Reset encoding to auto (default)\n  -., --hidden                Search hidden files and directories\n      --no-hidden             Don't search hidden files and directories\n      --no-ignore             Ignore .gitignore and .ignore files\n      --no-ignore-vcs         Ignore .gitignore/.git/info/exclude (keep .ignore)\n      --no-ignore-parent      Don't respect ignore files in parent directories\n      --no-require-git        Respect .gitignore files even outside a git repository\n  -u, --unrestricted          Reduce filtering (-u no-ignore, -uu hidden, -uuu binary)\n\nOUTPUT OPTIONS:\n  -c, --count                 Print matching line count per file\n      --count-matches         Print individual match count per file\n      --include-zero          Print 0 counts under -c/--count-matches\n      --no-include-zero       Omit 0 counts under -c/--count-matches\n  -l, --files-with-matches    Print paths with at least one match\n      --files-without-match   Print paths with no matches\n      --files                 Print each file that would be searched\n      --json                  Emit ripgrep-compatible JSON Lines\n  -o, --only-matching         Print each matching span on its own line\n  -r, --replace TEXT          Replace matches with TEXT ($0, $1, ${name}, $$)\n  -q, --quiet                 Suppress match/path output; exit 0 on first match (--stats/--json\n                              scan all and print summary unless -m 0 or zero total patterns from\n                              -f without -v; --files --stats still scans and prints no summary)\n  -p, --pretty                Alias for --color always --heading --line-number\n      --heading               Print file path heading above matches (TTY default)\n      --no-heading            Print file path on every matching line\n  -H, --with-filename         Print file path prefix\n  -I, --no-filename           Suppress file path prefix\n  -n, --line-number           Print 1-based line numbers (TTY default)\n  -N, --no-line-number        Suppress line numbers\n      --column                Print 1-based column number (implies -n)\n      --no-column             Suppress column numbers\n      --vimgrep               Print path:line:col:text once per match\n      --stats                 Print summary search statistics\n      --passthru              Print both matching and non-matching lines\n      --crlf                  Treat CRLF (\\r\\n) as line terminator\n      --no-crlf               Disable CRLF handling without overriding --null-data (rg 16.0.0)\n  -b, --byte-offset           Print 0-based byte offset for each line or match\n      --no-byte-offset        Suppress byte offsets\n  -0, --null                  Terminate/separate file paths with NUL bytes\n      --null-data             Use NUL as the line terminator instead of newline\n      --path-separator SEP    Replace '/' in printed paths with SEP\n  -M, --max-columns NUM       Omit lines longer than NUM bytes (0 disables)\n      --max-columns-preview   Print a preview for lines exceeding --max-columns\n      --no-max-columns-preview\n                              Omit previews for lines exceeding --max-columns\n  -A, --after-context NUM     Print NUM lines after each match\n  -B, --before-context NUM    Print NUM lines before each match\n  -C, --context NUM           Print NUM lines before and after each match\n      --trim                  Trim leading ASCII whitespace on printed lines\n      --context-separator SEP Print SEP between non-adjacent context groups\n      --no-context-separator  Omit the context group separator\n      --color WHEN            never, always, auto, or ansi\n      --colors SPEC           Set path, line, column, match, or highlight colors\n      --line-buffered         Flush stdout after each output chunk\n      --block-buffered        Buffer stdout in 64 KiB blocks\n      --field-match-separator SEP\n      --field-context-separator SEP\n      --hyperlink-format FMT  none, default (OSC-8 file:// paths), or a terminal's target\n      --no-messages           Suppress file error messages\n  -h, --help                  Print this help message and exit 0\n  -V, --version               Print version and exit 0";
+ 
+ /// The full `--help` text: [[VERSION_TEXT]] heads it, so the header and `--version` cannot drift.
+--- a/file/decompress.rs
++++ b/file/decompress.rs
+@@ -245,6 +245,5 @@
+ 
+ pub(crate) fn zs_finish(s: &mut DecompressStream, out: &mut Vec<u8>) -> Result<u64, DecompressError> {
+-let decoder: heme_compress::zstd::Decoder = std::mem::take(&mut s.zs);
+-s.zs = heme_compress::zstd::Decoder::new();
++let decoder: heme_compress::zstd::Decoder = std::mem::replace(&mut s.zs, heme_compress::zstd::Decoder::new());
+ Ok(decoder.finish(out).map_err(|e| zstd_to_decompress_err(e))?)
+ }
+@@ -482,4 +481,6 @@
+ /// Reads the tool's next stdout block into `src`; `0` is end of stream. A failed read ends the
+ /// tool and refuses the stream rather than passing a short read off as the whole output.
++// Blood has the statement that is never reached, too.
++#[allow(unreachable_code)]
+ pub(crate) fn tool_read(s: &mut DecompressStream) -> Result<u64, DecompressError> {
+ s.at = 0;
+@@ -592,11 +593,13 @@
+ pub(crate) fn next_gzip(s: &mut DecompressStream, out: &mut Vec<u8>, budget: u64) -> Result<Option<u64>, rt::OneOf2<DecompressError, Errno>> {
+ while true {
+-let (_, staged) = gz_push(s, &(&s.src)[..0], budget, out).map_err(rt::OneOf2::A)?;
++let (_, staged) = gz_push(s, &[], budget, out).map_err(rt::OneOf2::A)?;
+ if staged > 0 {
+ return Ok(Some(staged));
+ }
+ if s.at < s.have {
+-let chunk = &(&s.src)[s.at as usize..s.have as usize];
+-let (used, made) = gz_push(s, chunk, budget, out).map_err(rt::OneOf2::A)?;
++let src = std::mem::take(&mut s.src);
++let pushed = gz_push(s, &src[s.at as usize..s.have as usize], budget, out);
++s.src = src;
++let (used, made) = pushed.map_err(rt::OneOf2::A)?;
+ s.at += used;
+ if made > 0 {
+@@ -630,11 +633,13 @@
+ pub(crate) fn next_zstd(s: &mut DecompressStream, out: &mut Vec<u8>, budget: u64) -> Result<Option<u64>, rt::OneOf2<DecompressError, Errno>> {
+ while true {
+-let (_, staged) = zs_push(s, &(&s.src)[..0], budget, out).map_err(rt::OneOf2::A)?;
++let (_, staged) = zs_push(s, &[], budget, out).map_err(rt::OneOf2::A)?;
+ if staged > 0 {
+ return Ok(Some(staged));
+ }
+ if s.at < s.have {
+-let chunk = &(&s.src)[s.at as usize..s.have as usize];
+-let (used, made) = zs_push(s, chunk, budget, out).map_err(rt::OneOf2::A)?;
++let src = std::mem::take(&mut s.src);
++let pushed = zs_push(s, &src[s.at as usize..s.have as usize], budget, out);
++s.src = src;
++let (used, made) = pushed.map_err(rt::OneOf2::A)?;
+ s.at += used;
+ if made > 0 {
+@@ -893,7 +898,10 @@
+ // Every source is `>= 3` and distinct from its target, so each dup clears close-on-exec and
+ // the stderr open cannot overwrite a descriptor a later action still reads.
+-let in_dup: i32 = rt::host::sys::proc_sys::actions_dup(&mut actions, input, 0);
+-let out_dup: i32 = rt::host::sys::proc_sys::actions_dup(&mut actions, pair.write, 1);
+-let null_err: i32 = rt::host::sys::proc_sys::actions_open(&mut actions, 2, "/dev/null", rt::os::O_WRONLY, 0);
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let in_dup: i32 = unsafe { rt::host::sys::proc_sys::actions_dup(&mut actions, input, 0) };
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let out_dup: i32 = unsafe { rt::host::sys::proc_sys::actions_dup(&mut actions, pair.write, 1) };
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let null_err: i32 = unsafe { rt::host::sys::proc_sys::actions_open(&mut actions, 2, "/dev/null", rt::os::O_WRONLY, 0) };
+ let actions_rc: i32 = if in_dup != 0 {
+ in_dup
+@@ -904,5 +912,6 @@
+ };
+ if actions_rc != 0 {
+-let _ = rt::host::sys::proc_sys::actions_destroy(&mut actions);
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
+ rt::sys::close_raw(pair.read);
+ rt::sys::close_raw(pair.write);
+@@ -920,12 +929,16 @@
+ if cfg!(target_os = "macos") {
+ if rt::host::sys::proc_sys::attrs_init(&mut darwin_attrs) != 0 {
+-let _ = rt::host::sys::proc_sys::actions_destroy(&mut actions);
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
+ rt::sys::close_raw(pair.read);
+ rt::sys::close_raw(pair.write);
+ break 'defer_20 Err(DecompressError::ToolFailed);
+ }
+-if rt::host::sys::proc_sys::attrs_flags(&mut darwin_attrs, 0x4000) != 0 {
+-let _ = rt::host::sys::proc_sys::attrs_destroy(&mut darwin_attrs);
+-let _ = rt::host::sys::proc_sys::actions_destroy(&mut actions);
++// SAFETY: `darwin_attrs` was filled by `attrs_init` above and is not destroyed yet.
++if unsafe { rt::host::sys::proc_sys::attrs_flags(&mut darwin_attrs, 0x4000) } != 0 {
++// SAFETY: `darwin_attrs` was filled by `attrs_init` above and is not destroyed yet.
++let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(&mut darwin_attrs) };
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
+ rt::sys::close_raw(pair.read);
+ rt::sys::close_raw(pair.write);
+@@ -941,9 +954,12 @@
+ let acts: Option<SpawnActions> = Some(actions);
+ let mut pid: SpawnPid = SpawnPid { value: 0 };
+-let spawned: i32 = match rt::host::sys::proc_sys::spawn_attrs(&mut pid, &tool_name(kind), acts, attrs_opt, &argv, &envp) { Ok(v) => v, Err(Errno { code }) => code, };
++// SAFETY: `acts` and `attrs_opt` were filled above, and both are destroyed only after this call.
++let spawned: i32 = match unsafe { rt::host::sys::proc_sys::spawn_attrs(&mut pid, &tool_name(kind), acts, attrs_opt, &argv, &envp) } { Ok(v) => v, Err(Errno { code }) => code, };
+ if has_attrs {
+-let _ = rt::host::sys::proc_sys::attrs_destroy(&mut darwin_attrs);
+-}
+-let _ = rt::host::sys::proc_sys::actions_destroy(&mut actions);
++// SAFETY: `darwin_attrs` was filled by `attrs_init` above and is not destroyed yet.
++let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(&mut darwin_attrs) };
++}
++// SAFETY: `actions` was filled by `actions_init` above and is not destroyed yet.
++let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
+ rt::sys::close_raw(pair.write);
+ if spawned != 0 {
+--- a/fragments.rs
++++ b/fragments.rs
+@@ -391,5 +391,5 @@
+ pub(crate) fn cache_dir() -> Option<Str> {
+ let flavor = rt::path::host_flavor();
+-let custom = rt::sys::env::var("BGREP_CACHE_DIR").unwrap_or_default();
++let custom = crate::own_var("CACHE_DIR").unwrap_or_default();
+ if rt::path::is_abs_in(flavor, &custom) {
+ return Some(custom);
+@@ -847,9 +847,9 @@
+ 
+ pub fn open_fragments(opts: &Options, e: &Engine) -> (Option<FragmentCache>, ReadMap) {
+-if rt::sys::env::var("BGREP_NO_CACHE") == Some(Str::lit("1")) {
++if crate::own_var("NO_CACHE") == Some(Str::lit("1")) {
+ return (None, rt::ReadMap::empty());
+ }
+ // Opt-in, as the README promises: `--cache` or `BGREP_CACHE=1`; the default does no cache I/O.
+-let enabled: bool = opts.cache.unwrap_or_else(|| (rt::sys::env::var("BGREP_CACHE") == Some(Str::lit("1"))));
++let enabled: bool = opts.cache.unwrap_or_else(|| (crate::own_var("CACHE") == Some(Str::lit("1"))));
+ if !enabled || opts.roots.len() != 1 || opts.search_zip || opts.text || opts.binary || opts.invert || opts.passthru || opts.include_zero || opts.null_data || opts.multiline || opts.json || opts.stats || opts.crlf || opts.is_sorted() || !matches!(opts.encoding, Encoding::Auto) || opts.follow || matches!(opts.mode, Mode::Files) || matches!(opts.mode, Mode::FilesWithoutMatch) || is_early_stream(opts, file_shape(opts)) {
+ return (None, rt::ReadMap::empty());
+--- a/output/context.rs
++++ b/output/context.rs
+@@ -244,5 +244,10 @@
+ let after_hit: bool = self.last_match > 0 && number > self.last_match && number - self.last_match <= self.after;
+ if matched || after_hit || before_hit {
+-self.emit_and_record(out, paint, e, number, offset, &self.ring[idx as usize].text, matched, &self.ring[idx as usize].subs)?;
++let text = std::mem::take(&mut self.ring[idx as usize].text);
++let subs = std::mem::take(&mut self.ring[idx as usize].subs);
++let shown = self.emit_and_record(out, paint, e, number, offset, &text, matched, &subs);
++self.ring[idx as usize].text = text;
++self.ring[idx as usize].subs = subs;
++shown?;
+ };
+ Ok(())
+--- a/output/multiline.rs
++++ b/output/multiline.rs
+@@ -1123,5 +1123,6 @@
+ let rv = &raw[..];
+ if !tc.needs_decode() && bskip == 0 && known > rv.len() as u64 {
+-bytes_reserve(&mut raw, known - rv.len() as u64);
++let more = known - rv.len() as u64;
++bytes_reserve(&mut raw, more);
+ *carry = raw;
+ raw = Bytes::new();
+--- a/tests/cli_path_fidelity.rs
++++ b/tests/cli_path_fidelity.rs
+@@ -543,5 +543,5 @@
+ for row in actual.iter() {
+ let Some(i) = find_help_row(expected, &row.long) else {
+-assert!(false);
++panic!("a row that is not there");
+ };
+ assert!(row.short == expected[i as usize].short);
+--- a/tests/expanded_parallel.rs
++++ b/tests/expanded_parallel.rs
+@@ -159,5 +159,5 @@
+ let mut v1: Str = {
+ let mut v1: Str = {
+-let mut v1: Str = crate::verify::Statechart::chart_detail(self.w0);
++let mut v1: Str = crate::verify::Statechart::chart_detail(&self.w0);
+ if v1 != "" {
+ Piece::put(", ", &mut v1);
+@@ -165,5 +165,5 @@
+ v1
+ };
+-crate::verify::chart_push_nested(&mut v1, "w1=", crate::verify::Statechart::chart_id(self.w1), crate::verify::Statechart::chart_detail(self.w1));
++crate::verify::chart_push_nested(&mut v1, "w1=", &crate::verify::Statechart::chart_id(&self.w1), &crate::verify::Statechart::chart_detail(&self.w1));
+ v1
+ };
+@@ -265,8 +265,8 @@
+ }
+ fn chart_id(&self) -> Str {
+-crate::verify::Statechart::chart_id(self.w0)
++crate::verify::Statechart::chart_id(&self.w0)
+ }
+ fn chart_nodes() -> Vec<crate::verify::ChartNode> {
+-crate::verify::Statechart::chart_nodes()
+-}
+-}
++<WorkerPhase as crate::verify::Statechart>::chart_nodes()
++}
++}
+--- a/tests/walk.rs
++++ b/tests/walk.rs
+@@ -844,7 +844,5 @@
+ }
+ }
+-let probe_path: Str = {
+-rt::os::NULL_DEVICE
+-};
++let probe_path: Str = Str::lit(rt::os::NULL_DEVICE);
+ let probe_fd_before: Fd = match rt::os::open(&probe_path.clone(), rt::os::O_RDONLY, 0) { Ok(v) => v, Err(e) => break 'defer_61 Err(e.into()) };
+ let probe_before: i32 = probe_fd_before.raw;
+--- a/walk/ignore.rs
++++ b/walk/ignore.rs
+@@ -194,5 +194,5 @@
+ pub fn resolve_walk_errors(errs: &mut Vec<Str>) {
+ for err in errs.iter_mut() {
+-let bad = err;
++let bad = &*err;
+ if !bad.starts_with("hgrep: ") {
+ match rt::os::open(bad, rt::os::O_RDONLY, 0) {

@@ -33,6 +33,7 @@ TOOLS={'hsed':b2r.Conf('hsed','apps/bsed','bsed',{'regex':'heme_regex'},zeroed=F
  'fuzzy':b2r.Conf('fuzzy','pkg/fuzzy','fuzzy'),'diff':b2r.Conf('diff','pkg/diff','diff'),'toml':b2r.Conf('toml','pkg/toml','toml',grown=True),
  'hdiff':b2r.Conf('hdiff','apps/bdiff','bdiff',{'cli':'heme_cli','diff':'heme_diff_lib'}),'htoml':b2r.Conf('htoml','apps/btoml','btoml',{'cli':'heme_cli','toml':'heme_toml_lib','diff':'heme_diff_lib'},grown=True),
  'hloc':b2r.Conf('hloc','apps/blood-loc','bloc',{'cli':'heme_cli','walk':'heme_walk'}),
+ 'hgrep':b2r.Conf('hgrep','apps/bgrep','bgrep',{'walk':'heme_walk','regex':'heme_regex','cli':'heme_cli','verify':'crate::verify','deflate':'heme_compress::deflate','gzip':'heme_compress::gzip','zstd':'heme_compress::zstd'}),
  'cli':b2r.Conf('cli','std/cli','cli',skip=b2r.MACROS),
  'tokens':b2r.Conf('tokens','pkg/ui_tokens','ui_tokens'),'doc':b2r.Conf('doc','pkg/ui_doc','ui_doc',{'ui_tokens':'heme_ui_tokens'}),
  'terminal':b2r.Conf('terminal','pkg/terminal','terminal',{'ansi':'heme_ansi','ui_tokens':'heme_ui_tokens'}),

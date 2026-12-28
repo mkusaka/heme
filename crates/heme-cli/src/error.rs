@@ -302,7 +302,7 @@ impl Suggest {
     /// exact-token alias (`+i`, `-safe`) are never suggested; the query itself is offered only when
     /// `allow_exact` is set (e.g. wrong dash count on an unknown flag). Calls `accepted` only when
     /// the candidate would strictly improve the best match.
-    pub(crate) fn offer(&mut self, cand: &str, mut accepted: impl FnMut() -> bool) {
+    pub(crate) fn offer(&mut self, cand: &str, accepted: impl FnOnce() -> bool) {
         if cand.is_empty() || is_exact_alias(cand) {
             return;
         }
@@ -699,7 +699,7 @@ pub(crate) fn head_compact(err: &ParseError, s: &Spec, prefix: &str) -> Str {
 
 /// Appends the `{"kind":<name>` first member of an error object whose `{` is already written.
 pub(crate) fn json_kind(out: &mut Str, name: &str) {
-    out.push_str(&rt::json::encode("kind"));
+    out.push_str(&rt::json::encode(&Str::lit("kind")));
     out.push_str(":");
     out.push_str(&rt::json::encode(name));
 }
@@ -739,7 +739,7 @@ pub(crate) fn required_arg_display(s: &Spec, path: &Vec<u64>, arg: ArgId) -> Str
 pub(crate) fn json_args(out: &mut Str, s: &Spec, cmd: CmdId, args: &Vec<ArgId>) {
     let path: Vec<u64> = cmd_path_ids(s, visible_cmd(s, cmd.id as u64));
     out.push_str(",");
-    out.push_str(&rt::json::encode("args"));
+    out.push_str(&rt::json::encode(&Str::lit("args")));
     out.push_str(":[");
     let mut k: u64 = 0;
     for &a in args.iter() {

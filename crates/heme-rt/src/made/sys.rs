@@ -2340,6 +2340,14 @@ pub fn cwd() -> Result<Str, IoError> {
 }
 
 // std/sys/pal/win/host.blood
+/// Idempotently enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` on Windows when `fd` is a real
+/// Win32 console handle; returns `false` only when `fd` is a real legacy console that refuses VT
+/// mode, so fake-`Stdio` tests running under a piped harness stay deterministic on Windows.
+pub fn enable_vt_if_console(fd: i32) -> bool {
+    { true }
+}
+
+// std/sys/pal/win/host.blood
 /// Enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` (`0x0004`) on Windows `STD_OUTPUT_HANDLE` when
 /// stdout is an interactive console. Returns `true` if VT ANSI escapes are supported (always
 /// `true` on non-Windows targets), or `false` on legacy `conhost` consoles where VT cannot be
@@ -3302,6 +3310,53 @@ pub fn stat_ino(st: CStat) -> u64 {
 }
 
 // std/sys/fs/stat.blood
+/// Chosen per target, in the shape of std.os's per-target rules (the `O_*` flags, errno): a
+/// function, because the checker admits a call in a body where a const's initializer takes
+/// literals only. The target test folds, so this is the same one layout every call reads.
+pub fn stat_layout() -> StatLayout {
+    if cfg!(target_os = "linux") {
+        return rt::sys::linux_stat_layout(rt::os::host_cpu());
+    }
+    // Windows packs `CStat` at Darwin's offsets (`win_pack_cstat`), except words 15..17 hold its
+    // 32-bit link count, volume serial and high file-ID half. Only macOS fills
+    // `st_birthtimespec` (byte 80, word 10). A `.None` here keeps [[std.sys.stat_birth]] from
+    // reading zeroed words as a real `(0, 0)`.
+    // Windows packs `CStat` at Darwin's offsets (`win_pack_cstat`), except words 15..17 hold its
+    // 32-bit link count, volume serial and high file-ID half. Only macOS fills
+    // `st_birthtimespec` (byte 80, word 10). A `.None` here keeps [[std.sys.stat_birth]] from
+    // reading zeroed words as a real `(0, 0)`.
+    let birth_at: Option<u64> = if cfg!(target_os = "macos") {
+        Some(10)
+    } else {
+        None
+    };
+    let (nlink_at, nlink_shift, nlink_mask) = { (0u64, 48u64, 65535u64) };
+    StatLayout {
+        dev_mask: 0xffffffff,
+        rdev_at: 3,
+        rdev_mask: 0xffffffff,
+        mode_at: 0,
+        mode_shift: 32,
+        nlink_at,
+        nlink_shift,
+        nlink_mask,
+        size_at: 12,
+        blocks_at: 13,
+        atime_at: 4,
+        mtime_at: 6,
+        ctime_at: 8,
+        ino_at: 1,
+        uid_at: 2,
+        uid_shift: 0,
+        gid_at: 2,
+        gid_shift: 32,
+        flags_at: 14,
+        flags_shift: 32,
+        birth_at,
+    }
+}
+
+// std/sys/fs/stat.blood
 /// The metadata `st` states, as `stat` and `stat_fd` answer it: one mapping of a `struct stat`
 /// onto `std.sys.Stat`, so a path and the descriptor open on it say the same thing.
 pub fn stat_meta(st: CStat) -> Stat {
@@ -3392,6 +3447,20 @@ pub fn utf8_to_utf16_nul(s: &str) -> Vec<u16> {
     let mut out: Vec<u16> = Vec::with_capacity(s.len() + 1);
     let _ = rt::sys::win_push_utf8_into_vec(s, 0, false, &mut out);
     out
+}
+
+// std/sys/process/capture/drain.blood
+/// `waitpid`'s encoding of how a child ended: its exit code, the signal that killed it, or
+/// `Unknown` for a stop or an encoding this host does not use.
+pub fn wait_exit(bits: i32) -> Exit {
+    let low: i32 = bits & 127;
+    if low == 0 {
+        Exit::Code(((bits >> 8) & 255) as u8)
+    } else if low != 127 {
+        Exit::Signal(low as u8)
+    } else {
+        Exit::Unknown
+    }
 }
 
 // std/sys/process.blood
@@ -4228,6 +4297,39 @@ pub fn host_is_windows() -> bool {
     rt::sys::env::var("OS").unwrap_or_default() == "Windows_NT"
 }
 
+// std/sys/host/dirs.blood
+/// Temporary directory under `flavor`, with trailing non-root separators trimmed:
+/// `TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` -> `%SystemRoot%\Temp`
+/// (defaulting `SystemRoot` to `"C:\Windows"`) on Windows.
+pub fn temp_dir_for(flavor: PathFlavor) -> Str {
+    match flavor {
+        PathFlavor::Posix => {
+            let raw = rt::sys::env::var_non_empty("TMPDIR").unwrap_or_else(|| Str::lit("/tmp"));
+            rt::path::temp_base_of_in(PathFlavor::Posix, &raw)
+        }
+        PathFlavor::Windows => {
+            for k in rt::path::WIN_TEMP_VARS.iter().copied() {
+                if let Some(value) = rt::sys::env::var_non_empty(k) {
+                    return rt::path::trim_dir_in(PathFlavor::Windows, &value);
+                }
+            }
+            let root_own__;
+            let root: &str = match rt::first_env_non_empty("SystemRoot", "SYSTEMROOT") {
+                Some(value) if rt::path::is_fully_qualified_win(&value) => {
+                    root_own__ = value;
+                    &*root_own__
+                }
+                _ => "C:\\Windows",
+            };
+            rt::path::join_in(
+                PathFlavor::Windows,
+                &rt::path::trim_dir_in(PathFlavor::Windows, root),
+                "Temp",
+            )
+        }
+    }
+}
+
 // std/sys/fs/stat.blood
 /// Chosen per target, in the shape of `std.sys.stat_layout`.
 pub fn dirent_layout() -> DirentLayout {
@@ -4256,20 +4358,6 @@ pub fn allows_native_spawn() -> bool {
     matches!(rt::sys::process::native_spawn_token(), Some(_))
 }
 
-// std/sys/process/capture/drain.blood
-/// `waitpid`'s encoding of how a child ended: its exit code, the signal that killed it, or
-/// `Unknown` for a stop or an encoding this host does not use.
-pub fn wait_exit(bits: i32) -> Exit {
-    let low: i32 = bits & 127;
-    if low == 0 {
-        Exit::Code(((bits >> 8) & 255) as u8)
-    } else if low != 127 {
-        Exit::Signal(low as u8)
-    } else {
-        Exit::Unknown
-    }
-}
-
 // std/sys/fs.blood
 /// Rejects `leaf` when it is not a single path component under `flavor` (such as a Windows `:`
 /// alternate-data-stream separator past the path prefix), tagging the error with `path`.
@@ -4283,14 +4371,6 @@ pub(crate) fn require_sibling_leaf(
         Err(Errno { code }) => return Err(rt::sys::io_of(code, path)),
     };
     Ok(())
-}
-
-// std/sys/pal/win/host.blood
-/// Idempotently enables `ENABLE_VIRTUAL_TERMINAL_PROCESSING` on Windows when `fd` is a real
-/// Win32 console handle; returns `false` only when `fd` is a real legacy console that refuses VT
-/// mode, so fake-`Stdio` tests running under a piped harness stay deterministic on Windows.
-pub fn enable_vt_if_console(fd: i32) -> bool {
-    { true }
 }
 
 // std/sys/poll/backend.blood
@@ -4956,49 +5036,58 @@ pub const POLL_BATCH: u64 = 64;
 pub const READ_CHUNK: u64 = 8192;
 
 // std/sys/fs/stat.blood
-/// Chosen per target, in the shape of std.os's per-target rules (the `O_*` flags, errno): a
-/// function, because the checker admits a call in a body where a const's initializer takes
-/// literals only. The target test folds, so this is the same one layout every call reads.
-pub fn stat_layout() -> StatLayout {
-    if cfg!(target_os = "linux") {
-        return rt::sys::linux_stat_layout(rt::os::host_cpu());
-    }
-    // Windows packs `CStat` at Darwin's offsets (`win_pack_cstat`), except words 15..17 hold its
-    // 32-bit link count, volume serial and high file-ID half. Only macOS fills
-    // `st_birthtimespec` (byte 80, word 10). A `.None` here keeps [[std.sys.stat_birth]] from
-    // reading zeroed words as a real `(0, 0)`.
-    // Windows packs `CStat` at Darwin's offsets (`win_pack_cstat`), except words 15..17 hold its
-    // 32-bit link count, volume serial and high file-ID half. Only macOS fills
-    // `st_birthtimespec` (byte 80, word 10). A `.None` here keeps [[std.sys.stat_birth]] from
-    // reading zeroed words as a real `(0, 0)`.
-    let birth_at: Option<u64> = if cfg!(target_os = "macos") {
-        Some(10)
-    } else {
-        None
-    };
-    let (nlink_at, nlink_shift, nlink_mask) = { (0u64, 48u64, 65535u64) };
-    StatLayout {
-        dev_mask: 0xffffffff,
-        rdev_at: 3,
-        rdev_mask: 0xffffffff,
-        mode_at: 0,
-        mode_shift: 32,
-        nlink_at,
-        nlink_shift,
-        nlink_mask,
-        size_at: 12,
-        blocks_at: 13,
-        atime_at: 4,
-        mtime_at: 6,
-        ctime_at: 8,
-        ino_at: 1,
-        uid_at: 2,
-        uid_shift: 0,
-        gid_at: 2,
-        gid_shift: 32,
-        flags_at: 14,
-        flags_shift: 32,
-        birth_at,
+/// Linux's `struct stat` in words, per CPU: both share `st_dev` (0), `st_ino` (8), `st_size`
+/// (48), `st_blocks` (64), `st_atim` (72), `st_mtim` (88) and `st_ctim` (104); x86_64 puts 8B
+/// `st_nlink` at 16, 4B `st_mode` at 24 and 8B `st_rdev` at 40, whereas aarch64 puts 4B `st_mode`
+/// at 16, 4B `st_nlink` at 20 and 8B `st_rdev` at 32.
+pub fn linux_stat_layout(arch: CpuArch) -> StatLayout {
+    match arch {
+        CpuArch::X86_64 => StatLayout {
+            dev_mask: 0xffffffffffffffff,
+            rdev_at: 5,
+            rdev_mask: 0xffffffffffffffff,
+            mode_at: 3,
+            mode_shift: 0,
+            nlink_at: 2,
+            nlink_shift: 0,
+            nlink_mask: 0xffffffffffffffff,
+            size_at: 6,
+            blocks_at: 8,
+            atime_at: 9,
+            mtime_at: 11,
+            ctime_at: 13,
+            ino_at: 1,
+            uid_at: 3,
+            uid_shift: 32,
+            gid_at: 4,
+            gid_shift: 0,
+            flags_at: 0,
+            flags_shift: 0,
+            birth_at: None,
+        },
+        CpuArch::Aarch64 => StatLayout {
+            dev_mask: 0xffffffffffffffff,
+            rdev_at: 4,
+            rdev_mask: 0xffffffffffffffff,
+            mode_at: 2,
+            mode_shift: 0,
+            nlink_at: 2,
+            nlink_shift: 32,
+            nlink_mask: 0xffffffff,
+            size_at: 6,
+            blocks_at: 8,
+            atime_at: 9,
+            mtime_at: 11,
+            ctime_at: 13,
+            ino_at: 1,
+            uid_at: 3,
+            uid_shift: 0,
+            gid_at: 3,
+            gid_shift: 32,
+            flags_at: 0,
+            flags_shift: 0,
+            birth_at: None,
+        },
     }
 }
 
@@ -5011,39 +5100,6 @@ pub fn stdin_stat() -> Option<Stat> {
     let got: Option<Stat> = rt::sys::fs::stat_fd(fd0).ok();
     let _ = rt::os::into_raw(fd0);
     got
-}
-
-// std/sys/host/dirs.blood
-/// Temporary directory under `flavor`, with trailing non-root separators trimmed:
-/// `TMPDIR` -> `"/tmp"` on POSIX; `TEMP` -> `TMP` -> `TMPDIR` -> `%SystemRoot%\Temp`
-/// (defaulting `SystemRoot` to `"C:\Windows"`) on Windows.
-pub fn temp_dir_for(flavor: PathFlavor) -> Str {
-    match flavor {
-        PathFlavor::Posix => {
-            let raw = rt::sys::env::var_non_empty("TMPDIR").unwrap_or_else(|| Str::lit("/tmp"));
-            rt::path::temp_base_of_in(PathFlavor::Posix, &raw)
-        }
-        PathFlavor::Windows => {
-            for k in rt::path::WIN_TEMP_VARS.iter().copied() {
-                if let Some(value) = rt::sys::env::var_non_empty(k) {
-                    return rt::path::trim_dir_in(PathFlavor::Windows, &value);
-                }
-            }
-            let root_own__;
-            let root: &str = match rt::first_env_non_empty("SystemRoot", "SYSTEMROOT") {
-                Some(value) if rt::path::is_fully_qualified_win(&value) => {
-                    root_own__ = value;
-                    &*root_own__
-                }
-                _ => "C:\\Windows",
-            };
-            rt::path::join_in(
-                PathFlavor::Windows,
-                &rt::path::trim_dir_in(PathFlavor::Windows, root),
-                "Temp",
-            )
-        }
-    }
 }
 
 // std/sys/pal/win/paths.blood
@@ -6477,62 +6533,6 @@ pub(crate) fn wake_close_and_release(cell: u64) {
     } else if kind == rt::sys::WAKE_KIND_WINSOCK {
     }
     rt::sys::wake_cell_dec(cell);
-}
-
-// std/sys/fs/stat.blood
-/// Linux's `struct stat` in words, per CPU: both share `st_dev` (0), `st_ino` (8), `st_size`
-/// (48), `st_blocks` (64), `st_atim` (72), `st_mtim` (88) and `st_ctim` (104); x86_64 puts 8B
-/// `st_nlink` at 16, 4B `st_mode` at 24 and 8B `st_rdev` at 40, whereas aarch64 puts 4B `st_mode`
-/// at 16, 4B `st_nlink` at 20 and 8B `st_rdev` at 32.
-pub fn linux_stat_layout(arch: CpuArch) -> StatLayout {
-    match arch {
-        CpuArch::X86_64 => StatLayout {
-            dev_mask: 0xffffffffffffffff,
-            rdev_at: 5,
-            rdev_mask: 0xffffffffffffffff,
-            mode_at: 3,
-            mode_shift: 0,
-            nlink_at: 2,
-            nlink_shift: 0,
-            nlink_mask: 0xffffffffffffffff,
-            size_at: 6,
-            blocks_at: 8,
-            atime_at: 9,
-            mtime_at: 11,
-            ctime_at: 13,
-            ino_at: 1,
-            uid_at: 3,
-            uid_shift: 32,
-            gid_at: 4,
-            gid_shift: 0,
-            flags_at: 0,
-            flags_shift: 0,
-            birth_at: None,
-        },
-        CpuArch::Aarch64 => StatLayout {
-            dev_mask: 0xffffffffffffffff,
-            rdev_at: 4,
-            rdev_mask: 0xffffffffffffffff,
-            mode_at: 2,
-            mode_shift: 0,
-            nlink_at: 2,
-            nlink_shift: 32,
-            nlink_mask: 0xffffffff,
-            size_at: 6,
-            blocks_at: 8,
-            atime_at: 9,
-            mtime_at: 11,
-            ctime_at: 13,
-            ino_at: 1,
-            uid_at: 3,
-            uid_shift: 0,
-            gid_at: 3,
-            gid_shift: 32,
-            flags_at: 0,
-            flags_shift: 0,
-            birth_at: None,
-        },
-    }
 }
 
 // std/sys/pal/win/paths.blood

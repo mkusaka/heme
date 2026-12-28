@@ -160,7 +160,7 @@ tmp.push(LineRange { start: s, end: e });
 if tmp.len() <= 1 {
 return tmp;
 }
-tmp.sort_by(|&a, &b| a.start.cmp(&b.start).then(a.end.cmp(&b.end)));
+rt::sure(rt::vec_::sort_by(&mut tmp, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(a.start.cmp(&b.start).then(a.end.cmp(&b.end))) }));
 let mut merged: Vec<LineRange> = Vec::with_capacity(tmp.len());
 let mut cur: LineRange = tmp[0];
 for i in 1..tmp.len() as u64 {

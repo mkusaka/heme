@@ -110,7 +110,7 @@ pub fn parse_self<T: Command>() -> Result<T, Usage> {
 /// silently dropped on the floor. Marked `@inline` so `body` can use ambient services from the
 /// caller's scope and propagate failures (`fails E`).
 #[inline]
-pub fn run<E, T: Command>(mut body: impl FnMut(&T) -> Result<u8, E>) -> Result<u8, E> {
+pub fn run<E, T: Command>(body: impl FnOnce(&T) -> Result<u8, E>) -> Result<u8, E> {
     let parsed: T = match parse_self::<T>() {
         Ok(v) => v,
         Err(u) => return Ok(report(u)),
@@ -127,7 +127,7 @@ pub fn run<E, T: Command>(mut body: impl FnMut(&T) -> Result<u8, E>) -> Result<u
 pub fn run_as<E, T: Command>(
     name: &str,
     version: &str,
-    mut body: impl FnMut(&T) -> Result<u8, E>,
+    body: impl FnOnce(&T) -> Result<u8, E>,
 ) -> Result<u8, E> {
     let parsed: T = match try_parse_env_as::<T>(name, version) {
         Ok(v) => v,

@@ -448,8 +448,7 @@ Ok(())
 pub struct FailingSignals;
 impl FailingSignals {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::SIGNALS.provide(layer)
+rt::sys::SIGNALS.provide_fixed(&(&Self as &dyn rt::sys::Signals))
 }
 }
 impl rt::sys::Signals for FailingSignals {

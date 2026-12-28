@@ -38,6 +38,20 @@ pub fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), Errno> {
 }
 
 // std/fs_ops.blood
+pub(crate) fn temp_prefix_valid(prefix: &str) -> bool {
+    if prefix == "." || prefix == ".." {
+        return false;
+    }
+    for i in 0..prefix.len() as u64 {
+        let b: u8 = prefix.as_bytes()[i as usize];
+        if b == b'/' || b == b'\\' || b == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+// std/fs_ops.blood
 /// Every entry below the directory at `root`, depth first and deterministic: a directory's
 /// children come in name order, and each directory is listed before its contents, so two walks
 /// of one tree answer the same vector. `root` itself is not an entry; its children have depth 1.
@@ -59,21 +73,6 @@ pub fn walk_dir_report(root: &str) -> Result<WalkReport, IoError> {
     let mut skipped: Vec<Str> = Vec::new();
     let entries = rt::fs_ops::walk_entries(root, &mut skipped)?;
     Ok(WalkReport { entries, skipped })
-}
-
-// std/fs_ops.blood
-#[cfg(test)]
-pub(crate) fn temp_prefix_valid(prefix: &str) -> bool {
-    if prefix == "." || prefix == ".." {
-        return false;
-    }
-    for i in 0..prefix.len() as u64 {
-        let b: u8 = prefix.as_bytes()[i as usize];
-        if b == b'/' || b == b'\\' || b == 0 {
-            return false;
-        }
-    }
-    true
 }
 
 // std/fs_ops.blood

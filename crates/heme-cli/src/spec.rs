@@ -516,7 +516,7 @@ pub(crate) fn cmd_default_chain(s: &Spec, cmd: u64) -> Vec<u64> {
     let mut cur: u64 = cmd;
     loop {
         let def: u64 = default_child(s, cur);
-        if def == cur || out.contains(&def) {
+        if def == cur || rt::vec_::contains(&out, &def) {
             break;
         }
         out.push(def);
@@ -536,7 +536,7 @@ pub(crate) fn cmd_ancestors(s: &Spec, cmd: u64) -> Vec<u64> {
             break;
         }
         cur = s.cmds[cur as usize].parent;
-        if cur == cmd || out.contains(&cur) {
+        if cur == cmd || rt::vec_::contains(&out, &cur) {
             break;
         }
         out.push(cur);
@@ -567,7 +567,7 @@ pub(crate) fn cmd_option_scopes(s: &Spec, cmd: u64) -> Vec<u64> {
     }
     let chain: Vec<u64> = cmd_default_chain(s, cmd);
     for i in 1..chain.len() as u64 {
-        if !out.contains(&chain[i as usize]) {
+        if !rt::vec_::contains(&out, &chain[i as usize]) {
             out.push(chain[i as usize]);
         }
     }
@@ -979,7 +979,7 @@ pub fn usage(s: &Spec, cmd: CmdId) -> Str {
     let mut default_operands: bool = false;
     for ai in 0..s.args.len() as u64 {
         let a = &s.args[ai as usize];
-        if !own_chain.contains(&a.cmd) {
+        if !rt::vec_::contains(&own_chain, &a.cmd) {
             continue;
         }
         if matches!(a.form, ArgForm::Positional) {

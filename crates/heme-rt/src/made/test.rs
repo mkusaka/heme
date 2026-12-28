@@ -45,6 +45,13 @@ pub fn child_report(run: impl FnOnce()) -> Result<(i32, Str), Errno> {
     rt::test::collect_child_report(fds.read, pid)
 }
 
+// std/test/host_helpers.blood
+/// Creates a directory link at `link_path` pointing to `target` (`ln -s` on POSIX, unprivileged
+/// `cmd.exe /d /s /c mklink /J` NTFS junction on Windows).
+pub fn make_dir_link(link_path: &str, target: &str) -> Result<(), IoError> {
+    rt::test::make_dir_link_in(rt::path::host_flavor(), link_path, target)
+}
+
 // std/test/temp_dir.blood
 /// Reads the preferred temp directory environment variable under `flavor`, delegating to
 /// [[std.sys.temp_dir_for]]: `TMPDIR` -> `"/tmp"` on POSIX; [[std.path.WIN_TEMP_VARS]] (`TEMP`,
@@ -59,6 +66,13 @@ pub fn tmp_base_in(flavor: PathFlavor) -> Str {
 /// to be an existing directory. A test provides `std.sys.Env.Test` to keep it in memory.
 pub fn tmp_root() -> Result<Str, IoError> {
     rt::test::tempdir_root_of(&rt::test::tmp_base_in(rt::path::host_flavor()))
+}
+
+// std/test/host_helpers.blood
+/// Creates a file symlink at `link_path` pointing to `target` (`ln -s` on POSIX, `mklink` on
+/// Windows). Returns `true` when created, or `false` cleanly on Windows if `ERROR_PRIVILEGE_NOT_HELD`.
+pub fn try_make_file_link(link_path: &str, target: &str) -> Result<bool, IoError> {
+    rt::test::try_make_file_link_in(rt::path::host_flavor(), link_path, target)
 }
 
 // std/test/trap.blood
@@ -1746,6 +1760,38 @@ pub(crate) fn collect_child_report(read_fd: i32, pid: i32) -> Result<(i32, Str),
     ))
 }
 
+// std/test/host_helpers.blood
+/// Creates a directory link at `link_path` pointing to `target` using `flavor` (`ln -s` on POSIX,
+/// unprivileged NTFS junction `cmd.exe /d /s /c mklink /J` on Windows).
+pub fn make_dir_link_in(flavor: PathFlavor, link_path: &str, target: &str) -> Result<(), IoError> {
+    let cmd: Command = rt::test::link_command_in(flavor, link_path, target, true)?;
+    let out: Output = rt::sys::process::run_status(&cmd)?;
+    if !matches!(out.status, Exit::Code(0)) {
+        return Err(rt::sys::io(IoKind::Invalid, link_path));
+    };
+    Ok(())
+}
+
+// std/test/host_helpers.blood
+/// Creates a file symlink at `link_path` pointing to `target` using `flavor`. Returns `true` when
+/// created, `false` on Windows when `mklink` fails with `ERROR_PRIVILEGE_NOT_HELD`, and fails
+/// `IoError` on any other error.
+pub fn try_make_file_link_in(
+    flavor: PathFlavor,
+    link_path: &str,
+    target: &str,
+) -> Result<bool, IoError> {
+    let cmd: Command = rt::test::link_command_in(flavor, link_path, target, false)?;
+    let out: Output = rt::sys::process::run_status(&cmd)?;
+    if matches!(out.status, Exit::Code(0)) {
+        return Ok(true);
+    }
+    if matches!(flavor, PathFlavor::Windows) && rt::test::is_win_privilege_error(&out) {
+        return Ok(false);
+    }
+    Err(rt::sys::io(IoKind::Invalid, link_path))
+}
+
 // std/test/layers.blood
 #[inline]
 pub(crate) fn env_test_apply(
@@ -2093,6 +2139,63 @@ pub(crate) fn memfs_patch_bytes(cur: &mut Bytes, at: u64, bytes: &[u8]) {
     }
 }
 
+// std/test/host_helpers.blood
+/// Builds the platform command that creates a symlink (`ln -s -- <target> <link>` on POSIX) or a
+/// Windows `cmd.exe /d /s /c mklink` invocation (`/J` NTFS junction when `is_dir` is true, file
+/// symlink otherwise) via [[std.sys.shell_command_for]].
+pub(crate) fn link_command_in(
+    flavor: PathFlavor,
+    link_path: &str,
+    target: &str,
+    is_dir: bool,
+) -> Result<Command, IoError> {
+    if link_path.is_empty() || target.is_empty() {
+        return Err(rt::sys::io(IoKind::Invalid, link_path));
+    }
+    match flavor {
+        PathFlavor::Windows => {
+            if rt::test::win_mklink_arg_unsafe(link_path) || rt::test::win_mklink_arg_unsafe(target)
+            {
+                return Err(rt::sys::io(IoKind::Invalid, link_path));
+            }
+            let lp: Str = rt::test::win_slashes(link_path);
+            if is_dir {
+                let tgt: Str = rt::test::win_junction_target(link_path, target);
+                Ok(rt::sys::shell_command_for(
+                    PathFlavor::Windows,
+                    &rt::text(&[&"mklink /J \"", &lp, &"\" \"", &tgt, &"\""]),
+                ))
+            } else {
+                let tgt: Str = rt::test::win_slashes(target);
+                Ok(rt::sys::shell_command_for(
+                    PathFlavor::Windows,
+                    &rt::text(&[&"mklink \"", &lp, &"\" \"", &tgt, &"\""]),
+                ))
+            }
+        }
+        PathFlavor::Posix => {
+            let mut cmd: Command = rt::sys::command("ln");
+            rt::sys::arg(&mut cmd, "-s");
+            rt::sys::arg(&mut cmd, "--");
+            rt::sys::arg(&mut cmd, target);
+            rt::sys::arg(&mut cmd, link_path);
+            Ok(cmd)
+        }
+    }
+}
+
+// std/test/host_helpers.blood
+/// Whether `mklink` output indicates `ERROR_PRIVILEGE_NOT_HELD` (1314) on an unprivileged Windows
+/// host without Developer Mode.
+pub(crate) fn is_win_privilege_error(out: &Output) -> bool {
+    let err_lo: Str = rt::text::lower(&out.stderr);
+    let out_lo: Str = rt::text::lower(&out.stdout);
+    err_lo.contains("privil")
+        || out_lo.contains("privil")
+        || err_lo.contains("1314")
+        || out_lo.contains("1314")
+}
+
 // std/test/memfs.blood
 /// A failure over descriptor `fd`: `kind` at the path the descriptor names.
 pub(crate) fn memfs_fd_io(m: &MemFsBox, fd: i32, kind: IoKind) -> IoError {
@@ -2124,6 +2227,54 @@ pub(crate) fn memfs_copy_stat(m: &MemFsBox, path: &str) -> Result<Stat, IoError>
         dev: 0,
         changed: Timestamp { ns: 0 },
     })
+}
+
+// std/test/host_helpers.blood
+/// Resolves a relative directory-junction target against `link_path`'s parent directory on Windows
+/// (`mklink /J` otherwise resolves relative targets against `cmd.exe`'s current directory).
+pub(crate) fn win_junction_target(link_path: &str, target: &str) -> Str {
+    if rt::path::is_abs_in(PathFlavor::Windows, target) {
+        return rt::test::win_slashes(target);
+    }
+    let resolved: Str = match 'try_1: {
+        let parent: Str = match rt::path::parent_in(PathFlavor::Windows, link_path) {
+            Ok(v) => v,
+            Err(e) => break 'try_1 Err(e),
+        };
+        Ok(rt::path::normalize_in(
+            PathFlavor::Windows,
+            &rt::path::join_in(PathFlavor::Windows, &parent, target),
+        ))
+    } {
+        Ok(v) => v,
+        Err(NotFound {}) => rt::owned(&target),
+    };
+    rt::test::win_slashes(&resolved)
+}
+
+// std/test/host_helpers.blood
+/// Whether `s` contains characters that cannot be safely quoted inside a `cmd.exe /d /s /c`
+/// `mklink` argument (`"`, `%`, `!`, `\r`, `\n`, NUL). Rejecting `!` guards against registry-enabled
+/// `DelayedExpansion`.
+pub(crate) fn win_mklink_arg_unsafe(s: &str) -> bool {
+    for i in 0u64..s.len() as u64 {
+        let b: u8 = s.as_bytes()[i as usize];
+        if b == 0 || b == b'\n' || b == b'\r' || b == b'!' || b == b'"' || b == b'%' {
+            return true;
+        }
+    }
+    false
+}
+
+// std/test/host_helpers.blood
+/// Replaces `'/'` with `'\\'` so `mklink` never mistakes a path segment for a `/Switch`.
+pub(crate) fn win_slashes(s: &str) -> Str {
+    let mut out: Vec<u8> = Vec::with_capacity(s.len());
+    for i in 0u64..s.len() as u64 {
+        let b: u8 = s.as_bytes()[i as usize];
+        out.push(if b == b'/' { 92 } else { b });
+    }
+    bytes_to_str(&out).unwrap_or_else(|_| rt::owned(&s))
 }
 
 // std/test/memfs.blood
@@ -2743,40 +2894,6 @@ pub fn find_clang_in(flavor: PathFlavor) -> Str {
         PathFlavor::Posix => Str::lit("clang"),
         PathFlavor::Windows => Str::lit("clang.exe"),
     }
-}
-
-// std/test/host_helpers.blood
-/// Creates a directory link at `link_path` pointing to `target` using `flavor` (`ln -s` on POSIX,
-/// unprivileged NTFS junction `cmd.exe /d /s /c mklink /J` on Windows).
-#[cfg(test)]
-pub fn make_dir_link_in(flavor: PathFlavor, link_path: &str, target: &str) -> Result<(), IoError> {
-    let cmd: Command = rt::test::link_command_in(flavor, link_path, target, true)?;
-    let out: Output = rt::sys::process::run_status(&cmd)?;
-    if !matches!(out.status, Exit::Code(0)) {
-        return Err(rt::sys::io(IoKind::Invalid, link_path));
-    };
-    Ok(())
-}
-
-// std/test/host_helpers.blood
-/// Creates a file symlink at `link_path` pointing to `target` using `flavor`. Returns `true` when
-/// created, `false` on Windows when `mklink` fails with `ERROR_PRIVILEGE_NOT_HELD`, and fails
-/// `IoError` on any other error.
-#[cfg(test)]
-pub fn try_make_file_link_in(
-    flavor: PathFlavor,
-    link_path: &str,
-    target: &str,
-) -> Result<bool, IoError> {
-    let cmd: Command = rt::test::link_command_in(flavor, link_path, target, false)?;
-    let out: Output = rt::sys::process::run_status(&cmd)?;
-    if matches!(out.status, Exit::Code(0)) {
-        return Ok(true);
-    }
-    if matches!(flavor, PathFlavor::Windows) && rt::test::is_win_privilege_error(&out) {
-        return Ok(false);
-    }
-    Err(rt::sys::io(IoKind::Invalid, link_path))
 }
 
 // std/test/memfs_tests.blood
@@ -4432,65 +4549,6 @@ pub(crate) fn host_file_exists(path: &str) -> bool {
     }
 }
 
-// std/test/host_helpers.blood
-/// Builds the platform command that creates a symlink (`ln -s -- <target> <link>` on POSIX) or a
-/// Windows `cmd.exe /d /s /c mklink` invocation (`/J` NTFS junction when `is_dir` is true, file
-/// symlink otherwise) via [[std.sys.shell_command_for]].
-#[cfg(test)]
-pub(crate) fn link_command_in(
-    flavor: PathFlavor,
-    link_path: &str,
-    target: &str,
-    is_dir: bool,
-) -> Result<Command, IoError> {
-    if link_path.is_empty() || target.is_empty() {
-        return Err(rt::sys::io(IoKind::Invalid, link_path));
-    }
-    match flavor {
-        PathFlavor::Windows => {
-            if rt::test::win_mklink_arg_unsafe(link_path) || rt::test::win_mklink_arg_unsafe(target)
-            {
-                return Err(rt::sys::io(IoKind::Invalid, link_path));
-            }
-            let lp: Str = rt::test::win_slashes(link_path);
-            if is_dir {
-                let tgt: Str = rt::test::win_junction_target(link_path, target);
-                Ok(rt::sys::shell_command_for(
-                    PathFlavor::Windows,
-                    &rt::text(&[&"mklink /J \"", &lp, &"\" \"", &tgt, &"\""]),
-                ))
-            } else {
-                let tgt: Str = rt::test::win_slashes(target);
-                Ok(rt::sys::shell_command_for(
-                    PathFlavor::Windows,
-                    &rt::text(&[&"mklink \"", &lp, &"\" \"", &tgt, &"\""]),
-                ))
-            }
-        }
-        PathFlavor::Posix => {
-            let mut cmd: Command = rt::sys::command("ln");
-            rt::sys::arg(&mut cmd, "-s");
-            rt::sys::arg(&mut cmd, "--");
-            rt::sys::arg(&mut cmd, target);
-            rt::sys::arg(&mut cmd, link_path);
-            Ok(cmd)
-        }
-    }
-}
-
-// std/test/host_helpers.blood
-/// Whether `mklink` output indicates `ERROR_PRIVILEGE_NOT_HELD` (1314) on an unprivileged Windows
-/// host without Developer Mode.
-#[cfg(test)]
-pub(crate) fn is_win_privilege_error(out: &Output) -> bool {
-    let err_lo: Str = rt::text::lower(&out.stderr);
-    let out_lo: Str = rt::text::lower(&out.stdout);
-    err_lo.contains("privil")
-        || out_lo.contains("privil")
-        || err_lo.contains("1314")
-        || out_lo.contains("1314")
-}
-
 // std/test/memfs_tests.blood
 #[cfg(test)]
 #[cfg(test)]
@@ -4535,55 +4593,4 @@ pub(crate) fn parity_lock_err(fd: Fd, how: FlockMode) -> Option<IoError> {
         Ok(v) => v,
         Err(e) => Some(e),
     }
-}
-
-// std/test/host_helpers.blood
-/// Resolves a relative directory-junction target against `link_path`'s parent directory on Windows
-/// (`mklink /J` otherwise resolves relative targets against `cmd.exe`'s current directory).
-#[cfg(test)]
-pub(crate) fn win_junction_target(link_path: &str, target: &str) -> Str {
-    if rt::path::is_abs_in(PathFlavor::Windows, target) {
-        return rt::test::win_slashes(target);
-    }
-    let resolved: Str = match 'try_1: {
-        let parent: Str = match rt::path::parent_in(PathFlavor::Windows, link_path) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        Ok(rt::path::normalize_in(
-            PathFlavor::Windows,
-            &rt::path::join_in(PathFlavor::Windows, &parent, target),
-        ))
-    } {
-        Ok(v) => v,
-        Err(NotFound {}) => rt::owned(&target),
-    };
-    rt::test::win_slashes(&resolved)
-}
-
-// std/test/host_helpers.blood
-/// Whether `s` contains characters that cannot be safely quoted inside a `cmd.exe /d /s /c`
-/// `mklink` argument (`"`, `%`, `!`, `\r`, `\n`, NUL). Rejecting `!` guards against registry-enabled
-/// `DelayedExpansion`.
-#[cfg(test)]
-pub(crate) fn win_mklink_arg_unsafe(s: &str) -> bool {
-    for i in 0u64..s.len() as u64 {
-        let b: u8 = s.as_bytes()[i as usize];
-        if b == 0 || b == b'\n' || b == b'\r' || b == b'!' || b == b'"' || b == b'%' {
-            return true;
-        }
-    }
-    false
-}
-
-// std/test/host_helpers.blood
-/// Replaces `'/'` with `'\\'` so `mklink` never mistakes a path segment for a `/Switch`.
-#[cfg(test)]
-pub(crate) fn win_slashes(s: &str) -> Str {
-    let mut out: Vec<u8> = Vec::with_capacity(s.len());
-    for i in 0u64..s.len() as u64 {
-        let b: u8 = s.as_bytes()[i as usize];
-        out.push(if b == b'/' { 92 } else { b });
-    }
-    bytes_to_str(&out).unwrap_or_else(|_| rt::owned(&s))
 }

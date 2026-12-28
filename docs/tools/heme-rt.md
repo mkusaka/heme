@@ -76,7 +76,7 @@ from Blood. The 14 tests reach every function of the sorts that uses an address,
 ## Test map
 
 Blood's `std` has 5,259 tests. 1,891 of them are translated and run, each with the eight seeds that Blood's runner uses; those of `std/cli` among them are in
-`heme-cli`. 3,368 are left out. `heme-rt` has 137 more tests of what is written by hand.
+`heme-cli`. 3,368 are left out. `heme-rt` has 138 more tests of what is written by hand.
 
 | Left out | Reason |
 | ---: | --- |

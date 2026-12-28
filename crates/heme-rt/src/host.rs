@@ -18,7 +18,7 @@ pub mod os {
     /// `std.os.Libc`.
     pub mod libc {
         use super::super::*;
-        pub use crate::raw::os::libc::{open, poll, read, write};
+        pub use crate::raw::os::libc::{fstat, open, poll, read, write};
 
         /// `fcntl` with a command that takes an integer or nothing.
         ///
@@ -127,12 +127,29 @@ pub mod sys {
         pub unsafe fn actions_destroy(actions: &mut crate::SpawnActions) -> i32 {
             crate::raw::sys::proc_sys::actions_destroy(actions)
         }
+        pub use crate::raw::sys::proc_sys::attrs_init;
+        /// What the start of the child does besides `actions`: `POSIX_SPAWN_*`.
+        ///
+        /// # Safety
+        ///
+        /// `attrs` is what [`attrs_init`] or [`attrs_flags`] left. Neither it nor a copy of it is used after [`attrs_destroy`].
+        pub unsafe fn attrs_flags(attrs: &mut crate::SpawnAttrs, flags: i16) -> i32 {
+            crate::raw::sys::proc_sys::attrs_flags(attrs, flags)
+        }
+        /// Gives back what the C library holds for `attrs`.
+        ///
+        /// # Safety
+        ///
+        /// `attrs` is what [`attrs_init`] or [`attrs_flags`] left. Neither it nor a copy of it is used after [`attrs_destroy`].
+        pub unsafe fn attrs_destroy(attrs: &mut crate::SpawnAttrs) -> i32 {
+            crate::raw::sys::proc_sys::attrs_destroy(attrs)
+        }
         /// Starts a process.
         ///
         /// # Safety
         ///
         /// `actions` is `None` or what [`actions_init`] or one of the calls after it left, and [`actions_destroy`] has not had it.
-        /// `attrs` is `None`.
+        /// `attrs` is `None` or what [`attrs_init`] or [`attrs_flags`] left, and [`attrs_destroy`] has not had it.
         pub unsafe fn spawn_attrs(
             pid: &mut crate::SpawnPid,
             path: &str,
@@ -141,7 +158,6 @@ pub mod sys {
             argv: &[crate::Str],
             envp: &[crate::Str],
         ) -> Result<i32, Errno> {
-            assert!(attrs.is_none(), "only heme-rt fills attributes");
             crate::raw::sys::proc_sys::spawn_attrs(pid, path, actions, attrs, argv, envp)
         }
         use crate::{DarwinSigaction, LinuxSigaction};

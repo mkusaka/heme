@@ -471,6 +471,13 @@ pub fn parent_view_in(flavor: PathFlavor, p: &str) -> Option<&str> {
     Some(&p[lo as usize..hi as usize])
 }
 
+// std/path/posix.blood
+/// Byte length after stripping all trailing slashes, including the root slash.
+#[inline]
+pub fn trim_slashes(p: &str) -> u64 {
+    rt::path::trim_seps_floor(p.as_bytes(), 0, p.len() as u64, PathFlavor::Posix, false)
+}
+
 // std/path/os_path.blood
 pub(crate) fn push_hex_escape_byte(out: &mut Str, b: u8) {
     let hex: Str = Str::lit("0123456789abcdef");
@@ -1191,13 +1198,6 @@ pub fn file_name_view_in(flavor: PathFlavor, p: &str) -> Option<&str> {
     }
 }
 
-// std/path/posix.blood
-/// Byte length after stripping all trailing slashes, including the root slash.
-#[inline]
-pub fn trim_slashes(p: &str) -> u64 {
-    rt::path::trim_seps_floor(p.as_bytes(), 0, p.len() as u64, PathFlavor::Posix, false)
-}
-
 // std/path.blood
 /// Records that the candidate just returned by [[std.path.resolve_next]] is a symbolic link to
 /// `target`, rewinding that component and prepending `target`'s components to the walk. Fails
@@ -1257,6 +1257,104 @@ pub fn resolve_link(w: &mut ResolveWalk, target: &str, raw_path: &str) -> Result
                 Ok(())
             }
         }
+    }
+}
+
+// std/path.blood
+/// Windows temp directory environment variable lookup order (`TEMP`, `TMP`, `TMPDIR`).
+pub const WIN_TEMP_VARS: [&str; 3] = ["TEMP", "TMP", "TMPDIR"];
+
+// std/path.blood
+/// Whether `p` is a fully-qualified Windows path independent of the current drive and working
+/// directory: drive-absolute (`C:\...`, `C:/...`), UNC with non-empty server and share
+/// (`\\srv\share`, `//srv/share/...`), verbatim (`\\?\C:\...`, `\\?\UNC\srv\share`,
+/// `\\?\Volume{...}`), or device (`\\.\...`, including DOS device UNC `\\.\UNC\srv\share`,
+/// `//./UNC/...`, `\\?/UNC/...`, `//?/UNC/...`). Rejects bare rooted paths (`\foo`, `/foo`),
+/// drive-relative paths (`C:foo`, `C:`), relative paths, and incomplete UNC, verbatim, or device
+/// prefixes (`\\srv`, `\\?\`, `\\?\UNC`, `\\?\C:`, `\\.`, `\\.\UNC`, `\\.\UNC\srv`).
+pub fn is_fully_qualified_win(p: &str) -> bool {
+    let wp: WinPrefix = rt::path::parse_win_prefix_fast(p.as_bytes());
+    match wp.kind {
+        WinPrefixKind::DriveAbs => true,
+        WinPrefixKind::Unc
+        | WinPrefixKind::VerbatimDrive
+        | WinPrefixKind::VerbatimUnc
+        | WinPrefixKind::Verbatim
+        | WinPrefixKind::Device => rt::path::win_prefix_is_complete(p.as_bytes(), wp),
+        WinPrefixKind::Relative | WinPrefixKind::Rooted | WinPrefixKind::DriveRel => false,
+    }
+}
+
+// std/path.blood
+/// Normalizes a raw env temp directory string under `flavor`: empty falls back to `"/tmp"`,
+/// trailing separators are trimmed, and roots (`"/"`, `"\\"`, `"C:\\"`, `"C:/"`, `"\\\\srv\\sh\\"`,
+/// `"\\\\?\\C:\\"`) are preserved intact.
+pub fn temp_base_of_in(flavor: PathFlavor, from_env: &str) -> Str {
+    if from_env.is_empty() {
+        Str::lit("/tmp")
+    } else {
+        rt::path::trim_dir_in(flavor, from_env)
+    }
+}
+
+// std/path.blood
+/// Trims trailing separators from directory path `p` under `flavor` while preserving roots
+/// (`"C:\\Temp\\"` -> `"C:\\Temp"`, `"C:\\\\"` -> `"C:\\"`, `"///"` -> `"/"`, `""` -> `""`).
+pub fn trim_dir_in(flavor: PathFlavor, p: &str) -> Str {
+    let pb = p.as_bytes();
+    if pb.is_empty() {
+        return Str::new();
+    }
+    match flavor {
+        PathFlavor::Posix => {
+            let end: u64 =
+                rt::path::trim_seps_floor(pb, 0, pb.len() as u64, PathFlavor::Posix, false);
+            if end == 0 {
+                Str::lit("/")
+            } else if end == pb.len() as u64 {
+                rt::owned(&p)
+            } else {
+                rt::path::path_raw_str(&pb[..end as usize])
+            }
+        }
+        PathFlavor::Windows => {
+            let wp: WinPrefix = rt::path::parse_win_prefix_fast(pb);
+            let end: u64 = rt::path::win_trim_end(pb, wp);
+            if end == pb.len() as u64 {
+                rt::owned(&p)
+            } else {
+                rt::path::path_raw_str(&pb[..end as usize])
+            }
+        }
+    }
+}
+
+// std/path.blood
+#[inline(always)]
+pub(crate) fn trim_seps_floor(
+    b: &[u8],
+    floor: u64,
+    end: u64,
+    flavor: PathFlavor,
+    verbatim: bool,
+) -> u64 {
+    if end <= floor || !rt::path::is_sep_mode(flavor, verbatim, b[end.wrapping_sub(1) as usize]) {
+        return end;
+    }
+    let mut k: u64 = end.wrapping_sub(1);
+    if k <= floor || !rt::path::is_sep_mode(flavor, verbatim, b[k.wrapping_sub(1) as usize]) {
+        return k;
+    }
+    if k.wrapping_sub(floor) < 32 {
+        k = k.wrapping_sub(1);
+        while k > floor && rt::path::is_sep_mode(flavor, verbatim, b[k.wrapping_sub(1) as usize]) {
+            k = k.wrapping_sub(1);
+        }
+        return k;
+    }
+    match flavor {
+        PathFlavor::Posix => rt::path::trim_seps_slow(b, floor, k, 47, false),
+        PathFlavor::Windows => rt::path::trim_seps_slow(b, floor, k, 92, !verbatim),
     }
 }
 
@@ -1381,35 +1479,6 @@ pub(crate) fn rfind_byte_range(b: &[u8], floor: u64, end: u64, c: u8) -> u64 {
         }
     }
     end
-}
-
-// std/path.blood
-#[inline(always)]
-pub(crate) fn trim_seps_floor(
-    b: &[u8],
-    floor: u64,
-    end: u64,
-    flavor: PathFlavor,
-    verbatim: bool,
-) -> u64 {
-    if end <= floor || !rt::path::is_sep_mode(flavor, verbatim, b[end.wrapping_sub(1) as usize]) {
-        return end;
-    }
-    let mut k: u64 = end.wrapping_sub(1);
-    if k <= floor || !rt::path::is_sep_mode(flavor, verbatim, b[k.wrapping_sub(1) as usize]) {
-        return k;
-    }
-    if k.wrapping_sub(floor) < 32 {
-        k = k.wrapping_sub(1);
-        while k > floor && rt::path::is_sep_mode(flavor, verbatim, b[k.wrapping_sub(1) as usize]) {
-            k = k.wrapping_sub(1);
-        }
-        return k;
-    }
-    match flavor {
-        PathFlavor::Posix => rt::path::trim_seps_slow(b, floor, k, 47, false),
-        PathFlavor::Windows => rt::path::trim_seps_slow(b, floor, k, 92, !verbatim),
-    }
 }
 
 // std/path.blood
@@ -2178,75 +2247,6 @@ pub fn resolve_start(base: &str, path: &str) -> ResolveWalk {
 }
 
 // std/path.blood
-/// Trims trailing separators from directory path `p` under `flavor` while preserving roots
-/// (`"C:\\Temp\\"` -> `"C:\\Temp"`, `"C:\\\\"` -> `"C:\\"`, `"///"` -> `"/"`, `""` -> `""`).
-pub fn trim_dir_in(flavor: PathFlavor, p: &str) -> Str {
-    let pb = p.as_bytes();
-    if pb.is_empty() {
-        return Str::new();
-    }
-    match flavor {
-        PathFlavor::Posix => {
-            let end: u64 =
-                rt::path::trim_seps_floor(pb, 0, pb.len() as u64, PathFlavor::Posix, false);
-            if end == 0 {
-                Str::lit("/")
-            } else if end == pb.len() as u64 {
-                rt::owned(&p)
-            } else {
-                rt::path::path_raw_str(&pb[..end as usize])
-            }
-        }
-        PathFlavor::Windows => {
-            let wp: WinPrefix = rt::path::parse_win_prefix_fast(pb);
-            let end: u64 = rt::path::win_trim_end(pb, wp);
-            if end == pb.len() as u64 {
-                rt::owned(&p)
-            } else {
-                rt::path::path_raw_str(&pb[..end as usize])
-            }
-        }
-    }
-}
-
-// std/path.blood
-/// Windows temp directory environment variable lookup order (`TEMP`, `TMP`, `TMPDIR`).
-pub const WIN_TEMP_VARS: [&str; 3] = ["TEMP", "TMP", "TMPDIR"];
-
-// std/path.blood
-/// Whether `p` is a fully-qualified Windows path independent of the current drive and working
-/// directory: drive-absolute (`C:\...`, `C:/...`), UNC with non-empty server and share
-/// (`\\srv\share`, `//srv/share/...`), verbatim (`\\?\C:\...`, `\\?\UNC\srv\share`,
-/// `\\?\Volume{...}`), or device (`\\.\...`, including DOS device UNC `\\.\UNC\srv\share`,
-/// `//./UNC/...`, `\\?/UNC/...`, `//?/UNC/...`). Rejects bare rooted paths (`\foo`, `/foo`),
-/// drive-relative paths (`C:foo`, `C:`), relative paths, and incomplete UNC, verbatim, or device
-/// prefixes (`\\srv`, `\\?\`, `\\?\UNC`, `\\?\C:`, `\\.`, `\\.\UNC`, `\\.\UNC\srv`).
-pub fn is_fully_qualified_win(p: &str) -> bool {
-    let wp: WinPrefix = rt::path::parse_win_prefix_fast(p.as_bytes());
-    match wp.kind {
-        WinPrefixKind::DriveAbs => true,
-        WinPrefixKind::Unc
-        | WinPrefixKind::VerbatimDrive
-        | WinPrefixKind::VerbatimUnc
-        | WinPrefixKind::Verbatim
-        | WinPrefixKind::Device => rt::path::win_prefix_is_complete(p.as_bytes(), wp),
-        WinPrefixKind::Relative | WinPrefixKind::Rooted | WinPrefixKind::DriveRel => false,
-    }
-}
-
-// std/path.blood
-/// Normalizes a raw env temp directory string under `flavor`: empty falls back to `"/tmp"`,
-/// trailing separators are trimmed, and roots (`"/"`, `"\\"`, `"C:\\"`, `"C:/"`, `"\\\\srv\\sh\\"`,
-/// `"\\\\?\\C:\\"`) are preserved intact.
-pub fn temp_base_of_in(flavor: PathFlavor, from_env: &str) -> Str {
-    if from_env.is_empty() {
-        Str::lit("/tmp")
-    } else {
-        rt::path::trim_dir_in(flavor, from_env)
-    }
-}
-
-// std/path.blood
 pub fn split_paths_in(flavor: PathFlavor, raw: &str) -> Vec<Str> {
     let rb = raw.as_bytes();
     let n: u64 = rb.len() as u64;
@@ -2412,6 +2412,103 @@ pub fn is_under_in(flavor: PathFlavor, path: &str, dir: &str) -> bool {
 pub const MAX_SYMLINKS: u64 = 40;
 
 // std/path.blood
+/// Whether raw bytes `b` under parsed prefix `wp` carry enough of a Windows volume, UNC,
+/// verbatim, or device prefix to name a stable root: UNC needs a server and a non-empty share,
+/// verbatim drive needs its trailing separator (`\\?\C:\`), verbatim UNC needs a server and
+/// non-empty share (`\\?\UNC\srv\share`), DOS device UNC prefixes (`\\.\UNC`, `//./UNC`,
+/// `\\?/UNC`, `//?/UNC`) also need a non-empty server and share, bare `\\?\` /
+/// `\\?\UNC` are incomplete, bare two-separator UNC introducers (`\\`, `//`, `\/`, `/\`)
+/// are incomplete, and device needs a name past `\\.\`. Relative and drive paths are always
+/// complete; rooted paths are complete except bare two-separator UNC introducers.
+pub fn win_prefix_is_complete(b: &[u8], wp: WinPrefix) -> bool {
+    if wp.prefix_end > b.len() as u64 || wp.root_end > b.len() as u64 || wp.root_end < wp.prefix_end
+    {
+        return false;
+    }
+    match wp.kind {
+        WinPrefixKind::Relative | WinPrefixKind::DriveRel | WinPrefixKind::DriveAbs => true,
+        WinPrefixKind::Rooted => {
+            !(b.len() == 2 && rt::path::is_win_sep(b[0]) && rt::path::is_win_sep(b[1]))
+        }
+        WinPrefixKind::Unc => rt::path::unc_tail_is_complete(b, 2, false),
+        WinPrefixKind::VerbatimDrive => wp.root_end > wp.prefix_end,
+        WinPrefixKind::VerbatimUnc => rt::path::unc_tail_is_complete(b, 8, true),
+        WinPrefixKind::Verbatim => {
+            if wp.prefix_end <= 4 {
+                return false;
+            }
+            if wp.prefix_end == 7 && rt::path::is_unc_label_at_4(b) {
+                return false;
+            }
+            true
+        }
+        WinPrefixKind::Device => {
+            if wp.prefix_end <= 4 {
+                return false;
+            }
+            if rt::path::is_unc_label_at_4(b)
+                && rt::path::is_win_sep(b[3])
+                && (b.len() == 7 || rt::path::is_win_sep(b[7]))
+            {
+                return rt::path::unc_tail_is_complete(b, 8, false);
+            }
+            true
+        }
+    }
+}
+
+// std/path.blood
+/// Byte offset in `b` after trimming trailing separators down to the parsed prefix's root floor
+/// (never stripping bytes below `wp.root_end`, and treating `'/'` as literal in verbatim paths).
+#[inline]
+pub fn win_trim_end(b: &[u8], wp: WinPrefix) -> u64 {
+    let floor: u64 = if wp.root_end <= b.len() as u64 {
+        wp.root_end
+    } else {
+        b.len() as u64
+    };
+    rt::path::trim_seps_floor(
+        b,
+        floor,
+        b.len() as u64,
+        PathFlavor::Windows,
+        rt::path::win_kind_seps_literal(wp.kind),
+    )
+}
+
+// std/path.blood
+/// Byte offset in `b[floor..end]` after stripping trailing separators without crossing `floor`.
+pub(crate) fn trim_seps_slow(b: &[u8], floor: u64, end: u64, sep: u8, two_win: bool) -> u64 {
+    let mut k: u64 = end.wrapping_sub(1);
+    if k.wrapping_sub(floor) >= 32 {
+        let vs: U8x32 = U8x32::splat(sep);
+        let vf: U8x32 = U8x32::splat(47);
+        while k.wrapping_sub(floor) >= 32 {
+            let v: U8x32 = U8x32::load(b, k.wrapping_sub(32) as usize);
+            let m: u32 = if two_win {
+                ((!v.eq(vs)) & (!v.eq(vf))).bitmask()
+            } else {
+                (!v.eq(vs)).bitmask()
+            };
+            if m != 0 {
+                return k.wrapping_sub(m.leading_zeros() as u32 as u64);
+            }
+            k = k.wrapping_sub(32);
+        }
+    }
+    while k > floor
+        && (if two_win {
+            rt::path::is_win_sep(b[k.wrapping_sub(1) as usize])
+        } else {
+            b[k.wrapping_sub(1) as usize] == sep
+        })
+    {
+        k = k.wrapping_sub(1);
+    }
+    k
+}
+
+// std/path.blood
 /// Last index of `'/'` or `'\\'` in `b[floor..end]`, or `end` when absent.
 pub(crate) fn rfind_win_sep_range(b: &[u8], floor: u64, end: u64) -> u64 {
     let rem: u64 = end.wrapping_sub(floor);
@@ -2497,38 +2594,6 @@ pub(crate) fn eq_byte_mask_u64(w: u64, c: u8) -> u64 {
     let x: u64 = w ^ (c as u64).wrapping_mul(0x0101_0101_0101_0101);
     let lo: u64 = 0x7f7f_7f7f_7f7f_7f7f;
     !((x & lo).wrapping_add(lo) | x | lo)
-}
-
-// std/path.blood
-/// Byte offset in `b[floor..end]` after stripping trailing separators without crossing `floor`.
-pub(crate) fn trim_seps_slow(b: &[u8], floor: u64, end: u64, sep: u8, two_win: bool) -> u64 {
-    let mut k: u64 = end.wrapping_sub(1);
-    if k.wrapping_sub(floor) >= 32 {
-        let vs: U8x32 = U8x32::splat(sep);
-        let vf: U8x32 = U8x32::splat(47);
-        while k.wrapping_sub(floor) >= 32 {
-            let v: U8x32 = U8x32::load(b, k.wrapping_sub(32) as usize);
-            let m: u32 = if two_win {
-                ((!v.eq(vs)) & (!v.eq(vf))).bitmask()
-            } else {
-                (!v.eq(vs)).bitmask()
-            };
-            if m != 0 {
-                return k.wrapping_sub(m.leading_zeros() as u32 as u64);
-            }
-            k = k.wrapping_sub(32);
-        }
-    }
-    while k > floor
-        && (if two_win {
-            rt::path::is_win_sep(b[k.wrapping_sub(1) as usize])
-        } else {
-            b[k.wrapping_sub(1) as usize] == sep
-        })
-    {
-        k = k.wrapping_sub(1);
-    }
-    k
 }
 
 // std/path.blood
@@ -2957,71 +3022,6 @@ pub(crate) fn bytes_eq_ci_seps(a: &[u8], b: &[u8], fold_seps: bool) -> bool {
 }
 
 // std/path.blood
-/// Byte offset in `b` after trimming trailing separators down to the parsed prefix's root floor
-/// (never stripping bytes below `wp.root_end`, and treating `'/'` as literal in verbatim paths).
-#[inline]
-pub fn win_trim_end(b: &[u8], wp: WinPrefix) -> u64 {
-    let floor: u64 = if wp.root_end <= b.len() as u64 {
-        wp.root_end
-    } else {
-        b.len() as u64
-    };
-    rt::path::trim_seps_floor(
-        b,
-        floor,
-        b.len() as u64,
-        PathFlavor::Windows,
-        rt::path::win_kind_seps_literal(wp.kind),
-    )
-}
-
-// std/path.blood
-/// Whether raw bytes `b` under parsed prefix `wp` carry enough of a Windows volume, UNC,
-/// verbatim, or device prefix to name a stable root: UNC needs a server and a non-empty share,
-/// verbatim drive needs its trailing separator (`\\?\C:\`), verbatim UNC needs a server and
-/// non-empty share (`\\?\UNC\srv\share`), DOS device UNC prefixes (`\\.\UNC`, `//./UNC`,
-/// `\\?/UNC`, `//?/UNC`) also need a non-empty server and share, bare `\\?\` /
-/// `\\?\UNC` are incomplete, bare two-separator UNC introducers (`\\`, `//`, `\/`, `/\`)
-/// are incomplete, and device needs a name past `\\.\`. Relative and drive paths are always
-/// complete; rooted paths are complete except bare two-separator UNC introducers.
-pub fn win_prefix_is_complete(b: &[u8], wp: WinPrefix) -> bool {
-    if wp.prefix_end > b.len() as u64 || wp.root_end > b.len() as u64 || wp.root_end < wp.prefix_end
-    {
-        return false;
-    }
-    match wp.kind {
-        WinPrefixKind::Relative | WinPrefixKind::DriveRel | WinPrefixKind::DriveAbs => true,
-        WinPrefixKind::Rooted => {
-            !(b.len() == 2 && rt::path::is_win_sep(b[0]) && rt::path::is_win_sep(b[1]))
-        }
-        WinPrefixKind::Unc => rt::path::unc_tail_is_complete(b, 2, false),
-        WinPrefixKind::VerbatimDrive => wp.root_end > wp.prefix_end,
-        WinPrefixKind::VerbatimUnc => rt::path::unc_tail_is_complete(b, 8, true),
-        WinPrefixKind::Verbatim => {
-            if wp.prefix_end <= 4 {
-                return false;
-            }
-            if wp.prefix_end == 7 && rt::path::is_unc_label_at_4(b) {
-                return false;
-            }
-            true
-        }
-        WinPrefixKind::Device => {
-            if wp.prefix_end <= 4 {
-                return false;
-            }
-            if rt::path::is_unc_label_at_4(b)
-                && rt::path::is_win_sep(b[3])
-                && (b.len() == 7 || rt::path::is_win_sep(b[7]))
-            {
-                return rt::path::unc_tail_is_complete(b, 8, false);
-            }
-            true
-        }
-    }
-}
-
-// std/path.blood
 /// Splits a `PATH`-style search-list string under `flavor`, skipping empty entries.
 /// - On POSIX, splits on `':'` without stripping quotes.
 /// - On Windows, splits on unquoted `';'` while stripping `'"'` quote pairs so entries such as
@@ -3101,6 +3101,19 @@ pub(crate) fn has_non_sep_from(b: &[u8], from: u64, flavor: PathFlavor, verbatim
         PathFlavor::Posix => rt::path::has_non_sep_slow(b, i, 47, false),
         PathFlavor::Windows => rt::path::has_non_sep_slow(b, i, 92, !verbatim),
     }
+}
+
+// std/path.blood
+/// Whether the bytes after a UNC server at `start` name a non-empty share
+/// (`\\srv\share`, `\\?\UNC\srv\share`, ...).
+pub(crate) fn unc_tail_is_complete(b: &[u8], start: u64, verbatim: bool) -> bool {
+    if (b.len() as u64) <= start {
+        return false;
+    }
+    let srv_end: u64 = rt::path::scan_until_sep(b, start, verbatim);
+    srv_end > start
+        && srv_end + 1 < b.len() as u64
+        && !rt::path::is_sep_mode(PathFlavor::Windows, verbatim, b[(srv_end + 1) as usize])
 }
 
 // std/path.blood
@@ -3188,19 +3201,6 @@ pub const DOTS_WIN_24: [u8; 24] = [
 pub fn parent_view(p: &str) -> Option<&str> {
     let (lo, hi): (u64, u64) = rt::path::parent_bounds_posix(p.as_bytes())?;
     Some(&p[lo as usize..hi as usize])
-}
-
-// std/path.blood
-/// Whether the bytes after a UNC server at `start` name a non-empty share
-/// (`\\srv\share`, `\\?\UNC\srv\share`, ...).
-pub(crate) fn unc_tail_is_complete(b: &[u8], start: u64, verbatim: bool) -> bool {
-    if (b.len() as u64) <= start {
-        return false;
-    }
-    let srv_end: u64 = rt::path::scan_until_sep(b, start, verbatim);
-    srv_end > start
-        && srv_end + 1 < b.len() as u64
-        && !rt::path::is_sep_mode(PathFlavor::Windows, verbatim, b[(srv_end + 1) as usize])
 }
 
 // std/path.blood

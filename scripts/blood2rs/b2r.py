@@ -94,8 +94,8 @@ def cached(key,files,sig=False):
     for f,_,p in jobs:
         v=pickle.load(open(p,'rb'));n=os.path.relpath(f,ROOT)
         if isinstance(v,str):
-            if not sig and not(n.startswith('std/') and 'quote' in open(f).read()): raise SyntaxErr(f'{n}: {v}')
-            print('std file without signatures:',n,v,file=sys.stderr);continue
+            if not sig and not(n.startswith(('std/','pkg/verify/')) and 'quote' in open(f).read()): raise SyntaxErr(f'{n}: {v}')
+            print('file without signatures:' if not n.startswith('std/') else 'std file without signatures:',n,v,file=sys.stderr);continue
         r.append((n,v))
     return r
 def sources(d,tests=True,skip=()):
@@ -782,6 +782,7 @@ class World:
             n=t[1]
             if n in PRIM: return True
             if n=='Infallible': return True
+            if n=='CancelToken' and not CONF.std: return False   # two addresses in Blood; heme-rt's holds what it names
             if n in('Option','Result','Span','Ordering') or isun(t): return all(s.iscopy(a) for a in t[2])
             if SIMD.match(n): return True
             if n in('Fd','SyncMode','SipKey','FileId','Stat','IoKind','OpenHow','FlockMode','Os','Exit'): return True
@@ -1082,7 +1083,7 @@ class Emit:
             if s.cp(pt) and pt[0]!='slice': return '*'+s.par(r,90)
             return r.c
         if pt[0]=='slice':
-            if t[0]=='path' and r.k=='val' and re.match(r'^match .*\{ Ok\(v\) => v, Err\((e|_)\) => [^{}]*(\{[^{}]*\}[^{}]*)*\}$',r.c,re.S): return '&'+r.c
+            if t[0]=='path' and r.k=='val' and re.match(r'^match .*\{ Ok\(v\) => v, Err\((e|_)\) => [^{}]*(\{[^{}]*\}[^{}]*)*\}$',r.c,re.S): return r.c+'.as_bytes()' if t==STR else '&'+r.c
             if t[0]=='slice' or r.c.startswith(('if ','match ')): return r.c
             if t==STR: return s.par(r,95)+'.as_bytes()'
             if r.k in('ref','mref') or r.lit: return r.c

@@ -1,7 +1,6 @@
 # heme-walk
 
-The directory walk that `hgrep`, `hfd`, `hdu` and `hloc` share: Blood's `pkg/walk`, translated by `blood2rs`. (Until it is
-translated, `hgrep` uses the first port, [heme-walk-v1](heme-walk-v1.md).) Each file of Blood is
+The directory walk that `hgrep`, `hfd`, `hdu` and `hloc` share: Blood's `pkg/walk`, translated by `blood2rs`. Each file of Blood is
 the Rust file of the same name, and every public name of Blood is public here under its Rust spelling. macOS and Linux are
 supported.
 

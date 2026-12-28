@@ -13,8 +13,7 @@ use crate::tests_io_pager::*;
 pub struct BtEmptyEnv;
 impl BtEmptyEnv {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::ENV.provide(layer)
+rt::sys::ENV.provide_fixed(&(&Self as &dyn rt::sys::Env))
 }
 }
 impl rt::sys::Env for BtEmptyEnv {
@@ -51,8 +50,7 @@ bt_env_map(&[(Str::lit("BAT_THEME"), Str::lit("Nord")), (Str::lit("BAT_STYLE"), 
 pub struct BtTestEnv;
 impl BtTestEnv {
 pub fn provide() -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self);
-rt::sys::ENV.provide(layer)
+rt::sys::ENV.provide_fixed(&(&Self as &dyn rt::sys::Env))
 }
 }
 impl rt::sys::Env for BtTestEnv {

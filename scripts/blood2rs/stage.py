@@ -11,7 +11,7 @@ need it (`NEEDS`). What it changes is names, and only these:
 Everything else is a link to the sources as they are."""
 import glob,os,re,shutil,sys
 import paths
-NEEDS={'git','gitindex','hfd','deflate','gzip','zstd'}
+NEEDS={'hgrep','git','gitindex','hfd','deflate','gzip','zstd'}
 UI={'pkg/ui_tokens':'pkg/ui/tokens','pkg/ui_doc':'pkg/ui/doc','pkg/terminal':'pkg/terminal','pkg/tui':'pkg/tui','apps/bdu':'apps/bdu','apps/bpm':'apps/bpm'}
 NEEDS_UI={'tokens','doc','terminal','tui','hdu','hpm'}
 GIT=('oid.blood','repo.blood','repo_tests.blood')
@@ -30,9 +30,9 @@ def make(out):
                 if f.endswith('.blood') and which(r): put(p,os.path.join(dst,r));n+=1
         if not n: sys.exit(f'stage.py: nothing in {src}')
     for f in GIT: put(f'{P}pkg/git/{f}',f'{out}/pkg/git/{f}')
-    tree(P+'pkg/git/index',out+'/pkg/gitindex');tree(P+'apps/bfd',out+'/apps/bfd')
+    tree(P+'pkg/git/index',out+'/pkg/gitindex');tree(P+'apps/bfd',out+'/apps/bfd');tree(P+'apps/bgrep',out+'/apps/bgrep')
     for c in CODECS: tree(P+'std/compress',f'{out}/pkg/{c}',lambda r: r.split('/')[0]==c or re.fullmatch(c+r'(_\w+)?\.blood',r) is not None)
-    for d in('walk','regex'): os.symlink(f'{P}pkg/{d}',f'{out}/pkg/{d}')
+    for d in('walk','regex','verify'): os.symlink(f'{P}pkg/{d}',f'{out}/pkg/{d}')
     os.symlink(P+'std',out+'/std');return out+'/'
 def code(l,i):
     """Whether place `i` of a line is outside of quotes, or inside of `${..}`"""

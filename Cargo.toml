@@ -34,9 +34,6 @@ overflow-checks = true
 [profile.release.package.heme-regex]
 overflow-checks = true
 
-[profile.release.package.heme-regex-v1]
-overflow-checks = true
-
 [profile.release.package.heme-cli]
 overflow-checks = true
 

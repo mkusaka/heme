@@ -211,6 +211,30 @@ pub fn lex(bytes: &[u8], at: &mut u64) -> rt::json::Token {
 }
 
 // std/json/emit.blood
+/// Appends the RFC 8259 JSON escape sequence for `c` (`0x00..0x1f`, `"`, or `\`) into `out`.
+/// Any other byte (including `0x7f` DEL) is written verbatim.
+#[inline]
+pub fn push_escape_byte(out: &mut Bytes, c: u8) {
+    let short: u8 = if c < b' ' {
+        rt::ESC_SHORT[c as u64 as usize]
+    } else if c == b'"' || c == b'\\' {
+        c
+    } else {
+        0
+    };
+    if short != 0 {
+        rt::push_bytes(out, &(92 | ((short as u16) << 8u16)).to_le_bytes());
+    } else if c < b' ' {
+        let hi: u16 = (b'0' | (c >> 4)) as u16;
+        let lo: u16 = rt::enc::hex_digit_lower(c as u64) as u16;
+        rt::push_bytes(out, &0x3030_755cu32.to_le_bytes());
+        rt::push_bytes(out, &(hi | (lo << 8u16)).to_le_bytes());
+    } else {
+        rt::push_byte(out, c);
+    }
+}
+
+// std/json/emit.blood
 /// Appends the JSON escape sequence for `c` (`0x00..=0x1f`, `"`, `\`, and `0x7f` DEL as `\u007f`
 /// when `escape_del` is true), writing every other byte (including UTF-8 bytes `>= 0x80`) verbatim.
 /// Escaping non-ASCII Unicode scalars requires UTF-8 decoding; use [[std.json.push_str_bytes_with]]
@@ -505,30 +529,6 @@ pub fn encode_pretty_with<T: rt::Json>(x: &T, options: PrettyOptions) -> Str {
             }
             compact
         }
-    }
-}
-
-// std/json/emit.blood
-/// Appends the RFC 8259 JSON escape sequence for `c` (`0x00..0x1f`, `"`, or `\`) into `out`.
-/// Any other byte (including `0x7f` DEL) is written verbatim.
-#[inline]
-pub fn push_escape_byte(out: &mut Bytes, c: u8) {
-    let short: u8 = if c < b' ' {
-        rt::ESC_SHORT[c as u64 as usize]
-    } else if c == b'"' || c == b'\\' {
-        c
-    } else {
-        0
-    };
-    if short != 0 {
-        rt::push_bytes(out, &(92 | ((short as u16) << 8u16)).to_le_bytes());
-    } else if c < b' ' {
-        let hi: u16 = (b'0' | (c >> 4)) as u16;
-        let lo: u16 = rt::enc::hex_digit_lower(c as u64) as u16;
-        rt::push_bytes(out, &0x3030_755cu32.to_le_bytes());
-        rt::push_bytes(out, &(hi | (lo << 8u16)).to_le_bytes());
-    } else {
-        rt::push_byte(out, c);
     }
 }
 

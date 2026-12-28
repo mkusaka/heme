@@ -789,6 +789,22 @@ pub struct DirPinPool {
 #[derive(Clone, Copy, Debug)]
 pub struct DivByZero {}
 
+// std/sys/fs/tree.blood
+/// Replacing a file. One path for every save: a new temp file beside the target, opened
+/// with `O_EXCL` under a name no other process or call shares, then `rename`d over it, so a
+/// reader sees the old bytes or the new ones and never a mix.
+///
+/// How much `std.os.replace_file` does to keep a save across a crash or power loss.
+#[derive(Clone, Copy, Debug)]
+pub enum Durability {
+    /// The default: flush the new file (`std.os.sync`) before the `rename` and its directory
+    /// after it, so a save that returned survives a power loss.
+    Synced,
+    /// Only atomic: a crash can lose a save that returned, or keep an empty or partial file
+    /// on file systems that reorder the `rename` ahead of the data. For benchmarks.
+    RenameOnly,
+}
+
 // std/time.blood
 /// A span of time in nanoseconds; negative is earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2679,6 +2695,15 @@ pub struct SpawnActions {
     pub words: [u64; 12],
 }
 
+// std/sys/process.blood
+/// A `posix_spawnattr_t` as `posix_spawnattr_init` fills it, kept as words like `SpawnActions`:
+/// one opaque pointer on Darwin and 336 bytes on glibc Linux, so 384 bytes hold every host's.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct SpawnAttrs {
+    pub words: [u64; 48],
+}
+
 // std/sys.blood
 /// Options for streaming and inherited-stream child launches (`spawn_io`, `spawn_stdin_raw`,
 /// `spawn_stdout_raw`, `run_raw_inherit`). `spawn_io` supports `Stream.Capture`,
@@ -2779,6 +2804,40 @@ impl std::fmt::Display for Stat {
             self.nlink
         )
     }
+}
+
+// std/sys/fs/stat.blood
+/// The `struct stat` field offsets of the build target's kernel, one place: every reader of
+/// a `struct stat` indexes it. `st_dev` starts at byte 0 (`dev_mask` width); `st_rdev` sits at
+/// 8-byte-aligned word `rdev_at` (`rdev_mask` width); `st_mode`, `st_nlink` and Darwin `st_flags`
+/// use a word and shift; `st_size`, `st_blocks`, `st_ino`, `st_atim`, `st_mtim`, `st_ctim` and
+/// Darwin's `st_birthtim` are whole words (nanoseconds in the following word), and `birth_at` is
+/// `None` where the kernel states no birth time.
+#[derive(Clone, Copy, Debug)]
+pub struct StatLayout {
+    pub dev_mask: u64,
+    pub rdev_at: u64,
+    pub rdev_mask: u64,
+    pub mode_at: u64,
+    pub mode_shift: i64,
+    pub nlink_at: u64,
+    pub nlink_shift: u64,
+    pub nlink_mask: u64,
+    pub size_at: u64,
+    pub blocks_at: u64,
+    pub atime_at: u64,
+    pub mtime_at: u64,
+    pub ctime_at: u64,
+    pub ino_at: u64,
+    pub uid_at: u64,
+    pub uid_shift: u64,
+    pub gid_at: u64,
+    pub gid_shift: u64,
+    pub flags_at: u64,
+    pub flags_shift: u64,
+    /// The word index where `st_birthtim` starts, or `None` on a kernel whose `struct stat` states no
+    /// birth time (Linux, Windows, WASM), where [[std.sys.stat_birth]] answers `None`.
+    pub birth_at: Option<u64>,
 }
 
 // std/os/fd/statx.blood
@@ -2904,6 +2963,17 @@ pub enum SyncMode {
 pub struct TempDir {
     pub path: Str,
     pub root: Str,
+}
+
+// std/fs_ops.blood
+/// A scratch file this process owns: `TempFile.create` opens it exclusively (`0o600`, `O_EXCL`,
+/// `O_CLOEXEC` on POSIX) under `std.sys.temp_dir_for` with an unpredictable OS-entropy nonce from
+/// `std.sys.Fs.temp_seed`. `linear`, so forgetting `close` (keep on disk) or `remove` (close and
+/// unlink) is a check error, and double-close / write-after-close cannot compile.
+#[derive(Debug)]
+pub struct TempFile {
+    pub path: Str,
+    pub fd: Fd,
 }
 
 // std/time.blood
@@ -4536,40 +4606,6 @@ impl std::fmt::Display for Token {
     }
 }
 
-// std/sys/fs/stat.blood
-/// The `struct stat` field offsets of the build target's kernel, one place: every reader of
-/// a `struct stat` indexes it. `st_dev` starts at byte 0 (`dev_mask` width); `st_rdev` sits at
-/// 8-byte-aligned word `rdev_at` (`rdev_mask` width); `st_mode`, `st_nlink` and Darwin `st_flags`
-/// use a word and shift; `st_size`, `st_blocks`, `st_ino`, `st_atim`, `st_mtim`, `st_ctim` and
-/// Darwin's `st_birthtim` are whole words (nanoseconds in the following word), and `birth_at` is
-/// `None` where the kernel states no birth time.
-#[derive(Clone, Copy, Debug)]
-pub struct StatLayout {
-    pub dev_mask: u64,
-    pub rdev_at: u64,
-    pub rdev_mask: u64,
-    pub mode_at: u64,
-    pub mode_shift: i64,
-    pub nlink_at: u64,
-    pub nlink_shift: u64,
-    pub nlink_mask: u64,
-    pub size_at: u64,
-    pub blocks_at: u64,
-    pub atime_at: u64,
-    pub mtime_at: u64,
-    pub ctime_at: u64,
-    pub ino_at: u64,
-    pub uid_at: u64,
-    pub uid_shift: u64,
-    pub gid_at: u64,
-    pub gid_shift: u64,
-    pub flags_at: u64,
-    pub flags_shift: u64,
-    /// The word index where `st_birthtim` starts, or `None` on a kernel whose `struct stat` states no
-    /// birth time (Linux, Windows, WASM), where [[std.sys.stat_birth]] answers `None`.
-    pub birth_at: Option<u64>,
-}
-
 // std/sys/signals/sigpipe.blood
 /// Independent write-spill slot for Windows interactive console UTF-8 reassembly so `stdout`,
 /// `stderr`, and direct `win_write_handle` calls stay isolated even when sharing one `HANDLE`.
@@ -4889,22 +4925,6 @@ pub enum MemTreeCopyNeed {
     Ready(Str),
 }
 
-// std/sys/fs/tree.blood
-/// Replacing a file. One path for every save: a new temp file beside the target, opened
-/// with `O_EXCL` under a name no other process or call shares, then `rename`d over it, so a
-/// reader sees the old bytes or the new ones and never a mix.
-///
-/// How much `std.os.replace_file` does to keep a save across a crash or power loss.
-#[derive(Clone, Copy, Debug)]
-pub enum Durability {
-    /// The default: flush the new file (`std.os.sync`) before the `rename` and its directory
-    /// after it, so a save that returned survives a power loss.
-    Synced,
-    /// Only atomic: a crash can lose a save that returned, or keep an empty or partial file
-    /// on file systems that reorder the `rename` ahead of the data. For benchmarks.
-    RenameOnly,
-}
-
 // std/mem/mmap_table.blood
 /// Byte location of a matched entry's value inside the table image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5022,6 +5042,18 @@ pub struct LinuxStatfsBuf {
 #[repr(C)]
 pub struct CNameStack256 {
     pub bytes: [u8; 256],
+}
+
+// std/os.blood
+/// Executable, test-binary, and dynamic-library filename affixes plus the null device for one
+/// target OS.
+#[derive(Clone, Debug)]
+pub struct OsNames {
+    pub exe_suffix: &'static str,
+    pub test_bin_suffix: &'static str,
+    pub dll_prefix: &'static str,
+    pub dll_suffix: &'static str,
+    pub null_device: &'static str,
 }
 
 // std/sys/fs/stat.blood
@@ -5529,15 +5561,6 @@ pub struct ForkChildPlan {
     pub final_mask: SigSet,
 }
 
-// std/sys/process.blood
-/// A `posix_spawnattr_t` as `posix_spawnattr_init` fills it, kept as words like `SpawnActions`:
-/// one opaque pointer on Darwin and 336 bytes on glibc Linux, so 384 bytes hold every host's.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct SpawnAttrs {
-    pub words: [u64; 48],
-}
-
 // std/sys/poll.blood
 /// Which readiness conditions a [[std.sys.PollReg]] reports:
 /// `std.sys.ReadySet.of(.Readable).with(.Hangup)`.
@@ -5949,17 +5972,6 @@ pub struct WalkEntry {
     pub path: Str,
     pub is_dir: bool,
     pub depth: u32,
-}
-
-// std/fs_ops.blood
-/// A scratch file this process owns: `TempFile.create` opens it exclusively (`0o600`, `O_EXCL`,
-/// `O_CLOEXEC` on POSIX) under `std.sys.temp_dir_for` with an unpredictable OS-entropy nonce from
-/// `std.sys.Fs.temp_seed`. `linear`, so forgetting `close` (keep on disk) or `remove` (close and
-/// unlink) is a check error, and double-close / write-after-close cannot compile.
-#[derive(Debug)]
-pub struct TempFile {
-    pub path: Str,
-    pub fd: Fd,
 }
 
 // std/fs_ops.blood
@@ -6442,18 +6454,6 @@ pub struct OwnedNote {
 #[cfg(test)]
 pub struct Tok {
     pub n: u64,
-}
-
-// std/os.blood
-/// Executable, test-binary, and dynamic-library filename affixes plus the null device for one
-/// target OS.
-#[derive(Clone, Debug)]
-pub struct OsNames {
-    pub exe_suffix: &'static str,
-    pub test_bin_suffix: &'static str,
-    pub dll_prefix: &'static str,
-    pub dll_suffix: &'static str,
-    pub null_device: &'static str,
 }
 
 // std/sys/pal/win/fs/mutate.blood
