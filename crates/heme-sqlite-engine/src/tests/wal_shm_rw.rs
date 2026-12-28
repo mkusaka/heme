@@ -1520,28 +1520,18 @@ fn wal_shm_map_peer_wal_write_between_open_rw_and_first_write_refreshes_cleanly_
     }
 }
 
-pub fn wr_has_stock_sqlite3() -> bool {
-    let mut cmd = command("/usr/bin/env");
-    arg(&mut cmd, "sqlite3");
-    arg(&mut cmd, "-version");
-    match run_status(&cmd) {
-        Ok(o) => matches!(o.status, Exit::Code(0)),
-        Err(_) => false,
-    }
-}
-
-pub fn wr_run_stock_sqlite3(db: &str, sql: &str) -> Result<Str, Error> {
-    let mut cmd = command("/usr/bin/env");
-    arg(&mut cmd, "sqlite3");
-    arg(&mut cmd, "-batch");
-    arg(&mut cmd, "-tabs");
-    arg(&mut cmd, db);
-    arg(&mut cmd, sql);
-    let out = run_status(&cmd).map_err(|_| Error::Io)?;
-    if !matches!(out.status, Exit::Code(0)) {
-        return Err(Error::Io);
-    }
-    Ok(out.stdout)
+/// Seed a WAL-mode database via stock `sqlite3` with `PERSIST_WAL` disabled so closing the last
+/// connection removes `-wal` and `-shm` on both Linux and Apple's `sqlite3`.
+pub fn seed_stock_wal_without_sidecars(path: &str) -> Result<(), AnyError> {
+    let out = run_stock_sqlite3(
+        path,
+        "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT);",
+        &[Str::lit("-cmd"), Str::lit(".filectrl persist_wal 0")],
+    )?;
+    assert_eq!(&*out, "0\nwal\n");
+    assert!(!fs::exists(&format!("{path}-wal"))?);
+    assert!(!fs::exists(&format!("{path}-shm"))?);
+    Ok(())
 }
 
 #[test]
@@ -1551,7 +1541,7 @@ fn wal_shm_map_cross_process_stock_sqlite3_read_and_write_between_open_rw_and_fi
         return Ok(());
     }
     {
-        if !wr_has_stock_sqlite3() {
+        if !b8_has_stock() {
             return Ok(());
         }
         let tmp = TempDir::with_prefix("bsq-wal-stock-proc-655")?;
@@ -1560,47 +1550,38 @@ fn wal_shm_map_cross_process_stock_sqlite3_read_and_write_between_open_rw_and_fi
         let dir = tmp.path();
         // 1. Exact #655 cross-process repro: sqlite3 creates WAL DB (removing sidecars on close),
         //    bsqlite calls open_rw, child sqlite3 runs SELECT (leaving 0-byte -wal), bsqlite writes 5x.
-        let p_ro = Str::from(format!("{dir}/stock_ro.db"));
-        assert_eq!(
-            &*wr_run_stock_sqlite3(&p_ro, "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT);")?,
-            "wal\n"
-        );
+        let p_ro = format!("{dir}/stock_ro.db");
+        seed_stock_wal_without_sidecars(&p_ro)?;
         let db_ro = Database::open_rw(&p_ro)?;
         let mut db_ro_scope = Scoped::new(db_ro, Database::close);
         let db_ro = &mut *db_ro_scope;
-        assert!(matches!(db_ro.session.pager.files.wal, None));
-        assert_eq!(
-            &*wr_run_stock_sqlite3(&p_ro, "SELECT count(*) FROM t;")?,
-            "0\n"
-        );
+        assert!(db_ro.session.pager.files.wal.is_none());
+        assert_eq!(&*b8_stock(&p_ro, "SELECT count(*) FROM t;")?, "0\n");
         for i in 1i64..6 {
             let _ = db_ro.exec(&Str::from(format!("INSERT INTO t VALUES({i})")))?;
             assert!(!matches!(db_ro.session.pager.phase, Phase::Poisoned));
         }
         assert_eq!(
-            &*wr_run_stock_sqlite3(
+            &*b8_stock(
                 &p_ro,
                 "SELECT count(*), sum(x) FROM t; PRAGMA integrity_check;"
             )?,
             "5\t15\nok\n"
         );
         // 2. Cross-process stock sqlite3 write between open_rw and bsqlite's first write.
-        let p_rw = Str::from(format!("{dir}/stock_rw.db"));
-        assert_eq!(
-            &*wr_run_stock_sqlite3(&p_rw, "PRAGMA journal_mode=WAL; CREATE TABLE t(x INT);")?,
-            "wal\n"
-        );
+        let p_rw = format!("{dir}/stock_rw.db");
+        seed_stock_wal_without_sidecars(&p_rw)?;
         let db_rw = Database::open_rw(&p_rw)?;
         let mut db_rw_scope = Scoped::new(db_rw, Database::close);
         let db_rw = &mut *db_rw_scope;
-        assert!(matches!(db_rw.session.pager.files.wal, None));
-        let _ = wr_run_stock_sqlite3(&p_rw, "INSERT INTO t VALUES(100);")?;
+        assert!(db_rw.session.pager.files.wal.is_none());
+        let _ = b8_stock(&p_rw, "INSERT INTO t VALUES(100);")?;
         let _ = db_rw.exec("INSERT INTO t VALUES(25)")?;
         let _ = db_rw.exec("INSERT INTO t VALUES(50)")?;
         assert!(!matches!(db_rw.session.pager.phase, Phase::Poisoned));
         assert_eq!(wr_int(db_rw, "SELECT sum(x) FROM t")?, 175);
         assert_eq!(
-            &*wr_run_stock_sqlite3(
+            &*b8_stock(
                 &p_rw,
                 "SELECT count(*), sum(x) FROM t; PRAGMA integrity_check;"
             )?,

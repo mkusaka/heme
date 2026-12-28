@@ -1368,3 +1368,145 @@ fn default_expr_validation_accepts_scalar_expressions_and_rejects_disallowed_for
     let _ = bind_view("CREATE VIEW v_re AS SELECT ('a' REGEXP 'b' ESCAPE '!')")?;
     Ok(())
 }
+
+#[test]
+fn single_pass_schema_paren_scan_preserves_quoting_comments_options_and_predicates() -> TestResult {
+    let cases: &[Str] = &[
+        Str::lit("()"),
+        Str::lit(
+            "(a, 'b,)', \"c,)\", [d,)], `e,)`, x'2c29', f -- ),\n, /* ), */ g(1, (2, 3)) /* ) */)",
+        ),
+        Str::lit("(a INT CHECK (a IN (1, 2)), b TEXT DEFAULT 'it''s, (ok)', PRIMARY KEY (a, b))"),
+    ];
+    for sql in cases.iter() {
+        let b = sql.as_bytes();
+        let want_close = find_close_paren(b, 0);
+        let want_items = split_items(b, 1, want_close);
+        let ParenScan::Items { close, items } = split_paren_items(b, 0, 32_767) else {
+            assert!(false);
+            return Ok(());
+        };
+        assert_eq!(close, want_close);
+        assert_eq!(items.len() as u64, want_items.len() as u64);
+        for i in 0..want_items.len() as u64 {
+            assert!(items[i as usize] == want_items[i as usize]);
+        }
+    }
+    assert!(matches!(
+        split_paren_items(b"(a, (b, c)", 0, 16),
+        ParenScan::Unclosed
+    ));
+    assert!(matches!(
+        split_paren_items(b"(a, 'unclosed)", 0, 16),
+        ParenScan::Unclosed
+    ));
+    assert!(matches!(
+        split_paren_items(b"(a /* unclosed)", 0, 16),
+        ParenScan::Unclosed
+    ));
+    assert!(matches!(
+        split_paren_items(b"(a, b)", 0, 2),
+        ParenScan::Items { .. }
+    ));
+    assert!(matches!(
+        split_paren_items(b"(a, b, c)", 0, 2),
+        ParenScan::TooMany(8)
+    ));
+    assert!(matches!(
+        split_paren_items(b"(a, b, c", 0, 2),
+        ParenScan::Unclosed
+    ));
+    assert!(matches!(
+        split_paren_items(b"()", 0, 0),
+        ParenScan::TooMany(1)
+    ));
+    let mut pk1: Vec<IndexKey> = Vec::new();
+    let (cols1, opts1) = table_columns_with_options(
+        "CREATE TABLE t(id INT, v ANY, PRIMARY KEY(id)) STRICT, WITHOUT ROWID",
+        &mut pk1,
+    );
+    assert_eq!(cols1.len() as u64, 2);
+    assert!(opts1.strict);
+    assert!(opts1.without_rowid);
+    assert_eq!(pk1.len() as u64, 1);
+    // Malformed column list still reports trailing options when the outer ')' is present.
+    let mut pk2: Vec<IndexKey> = Vec::new();
+    let (cols2, opts2) = table_columns_with_options("CREATE TABLE t(123) WITHOUT ROWID", &mut pk2);
+    assert_eq!(cols2.len() as u64, 0);
+    assert!(opts2.without_rowid);
+    assert!(!opts2.strict);
+    let mut pk3: Vec<IndexKey> = Vec::new();
+    let (cols3, opts3) = table_columns_with_options("CREATE TABLE t(a INT", &mut pk3);
+    assert_eq!(cols3.len() as u64, 0);
+    assert!(!opts3.without_rowid);
+    assert!(!opts3.strict);
+    // Partial index predicate is extracted in the same pass as layout (including quoted ')').
+    let tbl = write_table("CREATE TABLE t(a INT, b TEXT)")?.table;
+    let s = Schema {
+        tables: vec![tbl],
+        indexes: Vec::new(),
+        views: Vec::new(),
+        hash_key: default_hash_key(),
+        fts: Vec::new(),
+    };
+    let mut defs: Vec<CachedDef> = Vec::new();
+    let ix = DbIndex {
+        name: Str::lit("ix"),
+        table: Str::lit("t"),
+        root: 2,
+        unique: false,
+        layout: IndexLayout {
+            arity: 0,
+            keys: Vec::new(),
+        },
+        sql: Str::lit("CREATE INDEX ix ON t(a /* ) */, b) WHERE b != ')' AND a > 0;"),
+        predicate: Str::new(),
+    };
+    let (lay, pred) = index_layout(&s, &ix, 4, &mut defs);
+    assert_eq!(lay.keys.len() as u64, 2);
+    assert_eq!(&*pred, "b != ')' AND a > 0");
+    let ix_expr = DbIndex {
+        name: Str::lit("ix_e"),
+        table: Str::lit("t"),
+        root: 3,
+        unique: false,
+        layout: IndexLayout {
+            arity: 0,
+            keys: Vec::new(),
+        },
+        sql: Str::lit("CREATE INDEX ix_e ON t(lower(b)) WHERE a > 0"),
+        predicate: Str::new(),
+    };
+    let (lay_e, pred_e) = index_layout(&s, &ix_expr, 4, &mut defs);
+    assert_eq!(lay_e.arity, 1);
+    assert_eq!(lay_e.keys.len() as u64, 0);
+    assert_eq!(&*pred_e, "a > 0");
+    // Over-limit comma-dense lists stop retaining spans yet still locate ')' for options/WHERE.
+    let mut commas = Str::new();
+    for _ in 0u64..32_767 {
+        commas.push_str(",");
+    }
+    let mut pk_big: Vec<IndexKey> = Vec::new();
+    let (cols_big, opts_big) = table_columns_with_options(
+        &format!("CREATE TABLE big({commas}) WITHOUT ROWID"),
+        &mut pk_big,
+    );
+    assert_eq!(cols_big.len() as u64, 0);
+    assert!(opts_big.without_rowid);
+    let ix_big = DbIndex {
+        name: Str::lit("ix_big"),
+        table: Str::lit("t"),
+        root: 4,
+        unique: false,
+        layout: IndexLayout {
+            arity: 0,
+            keys: Vec::new(),
+        },
+        sql: Str::from(format!("CREATE INDEX ix_big ON t({commas}) WHERE a = 1")),
+        predicate: Str::new(),
+    };
+    let (lay_big, pred_big) = index_layout(&s, &ix_big, 4, &mut defs);
+    assert_eq!(lay_big.arity, 0);
+    assert_eq!(&*pred_big, "a = 1");
+    Ok(())
+}

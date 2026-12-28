@@ -249,6 +249,10 @@ pub fn dt_jd_to_ms(jd: f64) -> Option<i64> {
     Some(julian_ms + DT_MS_MIN)
 }
 
+pub fn dt_ms_to_jd(ms: i64) -> f64 {
+    (ms - DT_MS_MIN) as f64 / DT_MS_DAY as f64
+}
+
 pub fn dt_unix_to_ms(sec: f64) -> Option<i64> {
     if sec.is_nan() || sec.is_infinite() {
         return None;
@@ -267,16 +271,8 @@ pub fn dt_eq_ci(a: &[u8], b: &str) -> bool {
     bytes_eq_ci(a, 0, a.len() as u64, b)
 }
 
-pub fn dt_trim(b: &[u8]) -> &[u8] {
-    let mut s: u64 = 0;
-    let mut e = b.len() as u64;
-    while s < e && is_space(b[s as usize]) {
-        s += 1;
-    }
-    while e > s && is_space(b[(e - 1) as usize]) {
-        e -= 1;
-    }
-    &b[s as usize..e as usize]
+pub fn dt_is_subsec(s: &[u8]) -> bool {
+    dt_eq_ci(s, "subsec") || dt_eq_ci(s, "subsecond")
 }
 
 pub fn dt_digit(b: &[u8], i: u64) -> i64 {
@@ -415,6 +411,15 @@ pub fn dt_parse_iso_bytes(b0: &[u8], now_ms: i64) -> Option<DtState> {
             ms: now_ms,
             zone: DtZone::Utc,
             subsec: false,
+            n_floor: 0,
+            ymd_state: DtYmdState::FromMs,
+        });
+    }
+    if dt_is_subsec(b) {
+        return Some(DtState {
+            ms: now_ms,
+            subsec: true,
+            zone: DtZone::Utc,
             n_floor: 0,
             ymd_state: DtYmdState::FromMs,
         });
@@ -562,77 +567,18 @@ pub fn dt_parse_iso_bytes(b0: &[u8], now_ms: i64) -> Option<DtState> {
     })
 }
 
-pub fn dt_eq_ci_str(a: &str, b: &str) -> bool {
-    text_eq_ci(a, b)
-}
-
 pub fn dt_parse_number(s: &str) -> Option<(f64, u64)> {
     let b = s.as_bytes();
-    let mut i: u64 = 0;
-    let mut neg = false;
-    if i < b.len() as u64 && (b[i as usize] == b'+' || b[i as usize] == b'-') {
-        neg = b[i as usize] == b'-';
-        i += 1;
-    }
-    let start = i;
-    let mut mut_digits = false;
-    let mut val: f64 = 0.0;
-    while i < b.len() as u64 && is_digit(b[i as usize]) {
-        val = val * 10.0 + (b[i as usize] - b'0') as f64;
-        i += 1;
-        mut_digits = true;
-    }
-    if i < b.len() as u64 && b[i as usize] == b'.' {
-        i += 1;
-        let mut scale: f64 = 0.1;
-        while i < b.len() as u64 && is_digit(b[i as usize]) {
-            val += (b[i as usize] - b'0') as f64 * scale;
-            scale *= 0.1;
-            i += 1;
-            mut_digits = true;
-        }
-    }
-    if !mut_digits {
+    let at: u64 = if !b.is_empty() && (b[0] == b'+' || b[0] == b'-') {
+        1
+    } else {
+        0
+    };
+    let end = decimal_end(b, at, Digits::Text);
+    if end == at {
         return None;
     }
-    if i == start {
-        return None;
-    }
-    if i < b.len() as u64 && (b[i as usize] == b'e' || b[i as usize] == b'E') {
-        let save = i;
-        i += 1;
-        let mut mut_exp = false;
-        let esign: i64 = if i < b.len() as u64 && (b[i as usize] == b'+' || b[i as usize] == b'-') {
-            let sign_val: i64 = if b[i as usize] == b'-' { -1 } else { 1 };
-            i += 1;
-            sign_val
-        } else {
-            1
-        };
-        let mut ev: i64 = 0;
-        while i < b.len() as u64 && is_digit(b[i as usize]) {
-            ev = ev * 10 + (b[i as usize] - b'0') as i64;
-            if ev > 308 {
-                ev = 308;
-            }
-            i += 1;
-            mut_exp = true;
-        }
-        if !mut_exp {
-            i = save;
-        } else {
-            let mut factor: f64 = 1.0;
-            for _ in 0..ev as u64 {
-                factor *= 10.0;
-            }
-            if esign < 0 {
-                val /= factor;
-            } else {
-                val *= factor;
-            }
-        }
-    }
-    Some((if neg { 0.0 - val } else { val }, i))
+    Some((parse_f64_bytes_opt(&b[..end as usize])?, end))
 }
 
 /// Parses and applies a `±YYYY-MM-DD[ HH:MM[:SS[.fff]]]` (or 5-digit year `00000..=14712`)
@@ -719,24 +665,23 @@ pub fn dt_try_shift_hms(ms: i64, b: &[u8]) -> Option<i64> {
 }
 
 pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<DtState> {
-    let b = mod_.as_bytes();
-    if dt_eq_ci(b, "floor") {
+    let s = mod_.as_bytes();
+    if dt_eq_ci(s, "floor") {
         let Some(next) = dt_add_bounded(st.ms, 0 - st.n_floor * DT_MS_DAY) else {
             return None;
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci(b, "ceiling") {
+    if dt_eq_ci(s, "ceiling") {
         return Some(st.advance(st.ms, 0));
     }
-    if let Some((next, nf)) = dt_try_shift_ymd(st, b) {
+    if let Some((next, nf)) = dt_try_shift_ymd(st, s) {
         return Some(st.advance(next, nf));
     }
-    if let Some(next) = dt_try_shift_hms(st.ms, b) {
+    if let Some(next) = dt_try_shift_hms(st.ms, s) {
         return Some(st.advance(next, 0));
     }
-    let s = dt_trim(b);
-    if dt_eq_ci(s, "subsec") {
+    if dt_is_subsec(s) {
         let mut next = st;
         next.subsec = true;
         return Some(next);
@@ -772,15 +717,12 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
     if dt_eq_ci(s, "start of year") {
         return st.start_of(DtStartUnit::Year);
     }
-    if s.len() >= 9 && dt_eq_ci(&s[..7], "weekday") {
-        let rest = dt_trim(&s[7..s.len()]);
-        if rest.len() != 1 || !is_digit(rest[0]) {
+    if s.len() >= 9 && dt_eq_ci(&s[..8], "weekday ") {
+        let day = real_of(parse_numeric(&s[8..], true)?).abs();
+        if day > 6.0 || day.trunc() != day {
             return None;
         }
-        let target = (rest[0] - b'0') as i64;
-        if target < 0 || target > 6 {
-            return None;
-        }
+        let target = day as i64;
         let base_ms: i64 = match st.ymd_state {
             DtYmdState::TimeOnly(tz) => st.ms + tz,
             DtYmdState::FromMs | DtYmdState::Cached(_) => {
@@ -791,11 +733,16 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         let ijd: i64 = base_ms - DT_MS_MIN;
         // Match SQLite date.c signed truncating division/remainder for pre-epoch dates.
         let wd: i64 = ((ijd + 129_600_000) / DT_MS_DAY) % 7;
-        let advance: i64 = if target >= wd {
+        let mut advance = if target >= wd {
             target - wd
         } else {
             target - wd + 7
         };
+        // SQLite 3.55 checks `strchr(z + 8, '-') != 0`, so `weekday -0` and
+        // negative exponents such as `weekday 2e-0` step backward.
+        if advance != 0 && find_byte(s, 8, s.len() as u64, b'-') < s.len() as u64 {
+            advance -= 7;
+        }
         let Some(next_ms) = dt_add_bounded(base_ms, advance * DT_MS_DAY) else {
             return None;
         };
@@ -806,26 +753,21 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         return Some(next);
     }
     // Numeric offset: [+/-]N unit
-    if s.is_empty() || (s[0] != b'+' && s[0] != b'-' && (s[0] < b'0' || s[0] > b'9')) {
+    if s.is_empty() || (s[0] != b'+' && s[0] != b'-' && !is_digit(s[0])) {
         return None;
     }
-    let text = str_from_utf8(s).unwrap_or_default();
-    let Some((num, used)) = dt_parse_number(&text) else {
+    let Some((num, used)) = dt_parse_number(mod_) else {
         return None;
     };
     if num.is_nan() || num.is_infinite() {
         return None;
     }
-    let ws_end = dt_skip_space(s, used);
+    let ws_end = dt_skip_ws(s, used);
     if ws_end == used {
         return None;
     }
-    let rest = dt_trim(&s[ws_end as usize..s.len()]);
-    if rest.is_empty() {
-        return None;
-    }
-    let unit = str_from_utf8(rest).unwrap_or_default();
-    if dt_eq_ci_str(&unit, "years") || dt_eq_ci_str(&unit, "year") {
+    let unit = &s[ws_end as usize..];
+    if dt_eq_ci(unit, "years") || dt_eq_ci(unit, "year") {
         if num.abs() > DT_MOD_YEARS {
             return None;
         }
@@ -834,7 +776,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, nf));
     }
-    if dt_eq_ci_str(&unit, "months") || dt_eq_ci_str(&unit, "month") {
+    if dt_eq_ci(unit, "months") || dt_eq_ci(unit, "month") {
         if num.abs() > DT_MOD_MONTHS {
             return None;
         }
@@ -843,7 +785,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, nf));
     }
-    if dt_eq_ci_str(&unit, "days") || dt_eq_ci_str(&unit, "day") {
+    if dt_eq_ci(unit, "days") || dt_eq_ci(unit, "day") {
         if num.abs() > DT_MOD_DAYS {
             return None;
         }
@@ -852,7 +794,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci_str(&unit, "hours") || dt_eq_ci_str(&unit, "hour") {
+    if dt_eq_ci(unit, "hours") || dt_eq_ci(unit, "hour") {
         if num.abs() > DT_MOD_HOURS {
             return None;
         }
@@ -861,7 +803,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci_str(&unit, "minutes") || dt_eq_ci_str(&unit, "minute") {
+    if dt_eq_ci(unit, "minutes") || dt_eq_ci(unit, "minute") {
         if num.abs() > DT_MOD_MINUTES {
             return None;
         }
@@ -870,7 +812,7 @@ pub fn dt_apply_modifier(st: DtState, zone_offset_s: i64, mod_: &str) -> Option<
         };
         return Some(st.advance(next, 0));
     }
-    if dt_eq_ci_str(&unit, "seconds") || dt_eq_ci_str(&unit, "second") {
+    if dt_eq_ci(unit, "seconds") || dt_eq_ci(unit, "second") {
         if num.abs() > DT_MOD_SECONDS {
             return None;
         }
@@ -1001,8 +943,12 @@ pub fn dt_is_now_val(v: Val, buf: Buf<'_>) -> bool {
     if matches!(v, Val::Null) || is_num(v) {
         return false;
     }
-    let s = str_from_utf8(until_nul(val_bytes(v, buf))).unwrap_or_default();
-    dt_eq_ci_str(s.trim_ascii(), "now")
+    let s = until_nul(val_bytes(v, buf));
+    dt_eq_ci(s, "now") || dt_is_subsec(s)
+}
+
+pub fn nondeterministic_modifier(s: &[u8]) -> bool {
+    dt_eq_ci(s, "localtime") || dt_eq_ci(s, "utc") || dt_eq_ci(s, "subsec")
 }
 
 pub fn dt_parse_args(
@@ -1032,21 +978,14 @@ pub fn dt_parse_args(
         let mbuf = row.buf(q, tmp);
         let mut mb = Bytes::new();
         let mbytes = until_nul(arg_text(mv, mbuf, &mut mb));
-        let ms = str_from_utf8(mbytes).unwrap_or_default();
-        let mt = ms.trim_ascii();
-        if row.sql.schema
-            && (dt_eq_ci_str(mt, "localtime")
-                || dt_eq_ci_str(mt, "utc")
-                || dt_eq_ci_str(mt, "subsec"))
-        {
+        if row.sql.schema && nondeterministic_modifier(mbytes) {
             return Err(Error::Sql(0));
         }
-        // SQLite rejects whitespace around "julianday". Keep the existing trimming for "unixepoch" and "auto".
         if dt_eq_ci(mbytes, "julianday") {
             mode = DateInput::JulianDay;
-        } else if dt_eq_ci_str(mt, "unixepoch") {
+        } else if dt_eq_ci(mbytes, "unixepoch") {
             mode = DateInput::UnixEpoch;
-        } else if dt_eq_ci_str(mt, "auto") {
+        } else if dt_eq_ci(mbytes, "auto") {
             mode = DateInput::Auto;
         } else {
             let mut owned: Vec<u8> = Vec::new();
@@ -1282,7 +1221,7 @@ pub fn dt_push_year_2(out: &mut Bytes, y: i64) {
     dt_push_uint(out, v, 2);
 }
 
-pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
+pub fn dt_strftime(ms: i64, subsec: bool, fmt: &[u8], out: &mut Bytes) -> Result<bool, Error> {
     let p = dt_parts(ms);
     let days = dt_div_floor(ms, DT_MS_DAY);
     let jan1 = dt_days_from_civil(p.year, 1, 1);
@@ -1293,16 +1232,25 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
     while i < fmt.len() as u64 {
         let c = fmt[i as usize];
         if c != b'%' {
-            out.push_byte(c);
+            check_tmp_fit(out.len() as u64, 1)?;
+            out.push(c);
             i += 1;
             continue;
         }
         i += 1;
         if i >= fmt.len() as u64 {
-            return false;
+            return Ok(false);
         }
         let s = fmt[i as usize];
         i += 1;
+        // Every specifier below emits at most 32 bytes; stage near the cap so an
+        // over-limit specifier fails before growing `out` past MAX_BUFFERED_RECORD.
+        let near_cap = out.len() as u64 > MAX_BUFFERED_RECORD - 32;
+        let saved = if near_cap {
+            std::mem::take(out)
+        } else {
+            Bytes::new()
+        };
         if s == b'%' {
             out.push_byte(b'%');
         } else if s == b'Y' {
@@ -1332,13 +1280,29 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
         } else if s == b'U' {
             dt_push_uint(out, (doy + 6 - wd_sun) / 7, 2);
         } else if s == b's' {
-            dt_push_uint(out, dt_div_floor(ms, 1000), 1);
+            if subsec {
+                if ms < 0 {
+                    out.push(b'-');
+                }
+                let mag = ms.unsigned_abs();
+                dt_push_uint(out, (mag / 1000) as i64, 1);
+                out.push(b'.');
+                dt_push_uint(out, (mag % 1000) as i64, 3);
+            } else {
+                dt_push_uint(out, dt_div_floor(ms, 1000), 1);
+            }
         } else if s == b'J' {
-            let jd = 2440587.5 + ms as f64 / 86400000.0;
+            let jd = dt_ms_to_jd(ms);
             if jd < 0.0 {
                 out.push_byte(b'-');
             }
-            general_body(jd.abs(), 16, false, NumAlt::Plain, out);
+            let spec = FloatFormat {
+                conv: b'g',
+                precision: 16,
+                alt: false,
+                alt2: false,
+            };
+            let _ = render_float(spec, jd.abs(), out)?;
         } else if s == b'e' {
             if p.day < 10 {
                 out.push_byte(b' ');
@@ -1390,10 +1354,18 @@ pub fn dt_strftime(ms: i64, fmt: &[u8], out: &mut Bytes) -> bool {
                 dt_push_year_2(out, ty);
             }
         } else {
-            return false;
+            if near_cap {
+                *out = saved;
+            }
+            return Ok(false);
+        }
+        if near_cap {
+            let piece = std::mem::replace(out, saved);
+            check_tmp_fit(out.len() as u64, piece.len() as u64)?;
+            out.push_bytes(&piece);
         }
     }
-    true
+    Ok(true)
 }
 
 /// Shifts a parsed instant by whole `delta_months` using SQLite's non-clamping
@@ -1557,11 +1529,11 @@ pub fn eval_date(
         } else {
             dt_parse_args(q, row, args, 1, tmp, now_ms, row.sql.zone_offset_s)?
         };
-        let Some((ms, _)) = parsed else {
+        let Some((ms, sub)) = parsed else {
             return Ok(Val::Null);
         };
         let mut out = Bytes::new();
-        if !dt_strftime(ms, fmt, &mut out) {
+        if !dt_strftime(ms, sub, fmt, &mut out)? {
             return Ok(Val::Null);
         }
         return computed(&out, true, tmp);
@@ -1587,7 +1559,7 @@ pub fn eval_date(
         return dt_computed_datetime(dt_parts(ms), sub, tmp);
     }
     if matches!(f, DateFn::JulianDay) {
-        return Ok(Val::Real(2440587.5 + ms as f64 / 86400000.0));
+        return Ok(Val::Real(dt_ms_to_jd(ms)));
     }
     if matches!(f, DateFn::UnixEpoch) {
         if sub {

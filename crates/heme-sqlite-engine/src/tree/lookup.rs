@@ -1269,17 +1269,3 @@ pub fn tr_find_record(
         id = tr_child_view(p, t, id, n, i)?;
     }
 }
-
-/// Descend for a full physical key. tmp.path holds the route; the last step's
-/// child is the hit or insertion slot. An index-format hit may stop at a branch.
-pub fn tr_find(
-    p: &mut Pager,
-    spec: &TreeSpec,
-    key: Key<'_>,
-    tmp: &mut TreeWork,
-) -> Result<bool, Error> {
-    match key {
-        Key::Rowid(target) => Ok(tr_rowid_path(p, spec, target, &mut tmp.path)?.is_some()),
-        Key::Record(right, terms) => Ok(tr_find_record(p, spec, right, terms, tmp)?.0),
-    }
-}

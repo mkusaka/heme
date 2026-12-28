@@ -584,7 +584,7 @@ pub fn sub_in_tvf_arg(q: &Query, target: ExprId) -> bool {
 
 pub fn clone_outer_null(o: &OuterScope) -> OuterScope {
     OuterScope {
-        name: o.name.to_text(),
+        name: o.name.clone(),
         cols: o.cols.clone(),
         vals: vec![OwnedVal::Null; o.cols.len()],
         rowid: 0,
@@ -652,7 +652,7 @@ pub fn sub_refs_enclosing_alias(
         // so outer-column references alongside a local alias do not fail with NotFound.
         for si in 0..q.sources.len() as u64 {
             let psrc = &q.sources[si as usize];
-            let sname = psrc.alias.as_deref().unwrap_or(&psrc.name);
+            let sname = source_qualifier(psrc);
             let mut scols: Vec<ColSpec> = Vec::new();
             let mut without_rid = true;
             let mut rid_alias: Option<u32> = None;
@@ -717,7 +717,7 @@ pub fn sub_refs_enclosing_alias(
             }
             let nc = scols.len() as u64;
             probe_extra.push(OuterScope {
-                name: sname.to_text(),
+                name: sname,
                 cols: scols,
                 vals: vec![OwnedVal::Null; nc as usize],
                 rowid: 0,
@@ -783,7 +783,7 @@ pub fn sub_refs_enclosing_alias(
         if !sib_cols.is_empty() {
             let nc = sib_cols.len() as u64;
             probe_extra.push(OuterScope {
-                name: Str::new(),
+                name: None,
                 cols: sib_cols,
                 vals: vec![OwnedVal::Null; nc as usize],
                 rowid: 0,
@@ -800,7 +800,7 @@ pub fn sub_refs_enclosing_alias(
             });
         }
         let synth = OuterScope {
-            name: Str::new(),
+            name: None,
             cols: vec![result_column(
                 Str::from(alias),
                 Affinity::None,
@@ -849,8 +849,9 @@ pub fn sub_refs_enclosing_alias(
                     header: false,
                     pull: false,
                     exists_only: false,
-                    key_proj: KeyProj::None,
                     trusted_indexes: false,
+                    key_proj: KeyProj::None,
+                    pushed: PushedRef::Absent,
                 },
                 &mut rel,
                 &mut sink,
@@ -2270,6 +2271,13 @@ pub fn col_aff_kind_of(q: &Query, e: ExprId, depth: u32) -> ColAffKind {
         return ColAffKind::Text;
     }
     if numeric_affinity(aff) {
+        let node = q.exprs[e.raw as usize];
+        if node.collate.is_none()
+            && let ExprKind::Call(c) = node.kind
+            && matches!(c.func, Scalar::Cast(_))
+        {
+            return ColAffKind::CastNum;
+        }
         return ColAffKind::Num;
     }
     if matches!(aff, Affinity::Blob) {
@@ -2393,7 +2401,13 @@ pub fn col_aff_kind_of(q: &Query, e: ExprId, depth: u32) -> ColAffKind {
 
 pub fn merge_aff_kind(a: ColAffKind, b: ColAffKind) -> ColAffKind {
     match a {
-        ColAffKind::AnyNull => b,
+        ColAffKind::AnyNull => {
+            if matches!(b, ColAffKind::CastNum) {
+                ColAffKind::Num
+            } else {
+                b
+            }
+        }
         ColAffKind::Text => {
             if matches!(b, ColAffKind::Text | ColAffKind::AnyNull) {
                 ColAffKind::Text
@@ -2401,8 +2415,11 @@ pub fn merge_aff_kind(a: ColAffKind, b: ColAffKind) -> ColAffKind {
                 ColAffKind::Blob
             }
         }
-        ColAffKind::Num => {
-            if matches!(b, ColAffKind::Num | ColAffKind::AnyNull) {
+        ColAffKind::Num | ColAffKind::CastNum => {
+            if matches!(
+                b,
+                ColAffKind::Num | ColAffKind::CastNum | ColAffKind::AnyNull
+            ) {
                 ColAffKind::Num
             } else {
                 ColAffKind::Blob
@@ -2429,7 +2446,11 @@ pub fn merge_col_affinity(
         return (Affinity::Blob, ColAffKind::Blob);
     }
     let decl = if !matches!(a_decl, Affinity::None) {
-        a_decl
+        if matches!(a_kind, ColAffKind::CastNum) {
+            Affinity::Numeric
+        } else {
+            a_decl
+        }
     } else {
         b_decl
     };

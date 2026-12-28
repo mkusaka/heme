@@ -894,7 +894,9 @@ pub fn arith(op: u8, a: Val, b: Val, buf: Buf<'_>) -> Val {
     number_result(fa * fb)
 }
 
-/// Unary minus with the same overflow promotion.
+/// Unary minus with the same overflow promotion. Uses `0.0 - f` on REAL so
+/// negating a runtime zero yields `+0.0` (only literal `-0.0` keeps its sign,
+/// folded in `parse_primary` and `negate_default`).
 pub fn arith_neg(a: Val, buf: Buf<'_>) -> Val {
     let x = numeric(a, buf);
     if let Val::Int(i) = x {
@@ -904,7 +906,7 @@ pub fn arith_neg(a: Val, buf: Buf<'_>) -> Val {
         }
     }
     if let Val::Real(f) = x {
-        return Val::Real(-f);
+        return Val::Real(0.0 - f);
     }
     Val::Null
 }
@@ -1154,10 +1156,6 @@ pub fn compare_owned(a: &OwnedVal, b: &OwnedVal, coll: Collation) -> Ordering {
         return compare_text(buf.row, buf.lits, coll);
     }
     sort_cmp(left, right, buf)
-}
-
-pub fn owned_cmp(a: &OwnedVal, b: &OwnedVal) -> Ordering {
-    compare_owned(a, b, Collation::Binary)
 }
 
 /// Exact number of bytes `append_key(v, buf, coll, ...)` appends (saturating at `u64.MAX`).

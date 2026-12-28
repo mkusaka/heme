@@ -39,7 +39,6 @@ Every statement that writes fails with `unsupported SQLite feature` if the datab
 
 | In the database | How to make it writable, with `sqlite3` |
 |---|---|
-| Statistics from `ANALYZE` or `PRAGMA optimize` | `DROP TABLE sqlite_stat1;` and the same for `sqlite_stat4` if it exists |
 | An index on an expression | Drop the index |
 | `auto_vacuum`, full or incremental | `PRAGMA auto_vacuum=0; VACUUM;` |
 | Schema format 1, 2 or 3, from very old versions | `VACUUM;` |
@@ -63,7 +62,7 @@ These fail with `unsupported SQLite feature`:
 
 - Queries: `WITH RECURSIVE`, `RIGHT`, `FULL` and `NATURAL` joins, `REGEXP`, `MATCH` outside FTS5, most correlated subqueries outside the result columns, `ORDER BY` inside an aggregate, custom collations.
 - Functions: `json_group_array`, `json_group_object`, `json_pretty`, all `jsonb` functions, `median`, `load_extension`; table functions other than `json_each` and `json_tree`, such as `generate_series` and `pragma_table_info`.
-- FTS5: in a search, everything except words, prefixes (`word*`), phrases (`"two words"`) and `AND`. So no `OR`, `NOT`, `NEAR`, column filters or parentheses. `bm25`, and searching with `table('word')`. `ORDER BY rank` fails with `not found`, `highlight` and `snippet` with a syntax error.
+- FTS5: in a search, everything except words, prefixes (`word*`), phrases (`"two words"`) and `AND`. So no `OR`, `NOT`, `NEAR`, column filters or parentheses. Searching with `table('word')`, and `UPDATE` of a table with `content=`. `ORDER BY rank` (use `ORDER BY bm25(table)`) fails with `not found`, `highlight` and `snippet` with a syntax error.
 - Statements: `ATTACH`, `DETACH`, `ANALYZE`, `EXPLAIN` (use `--plan`), `VACUUM INTO`, `TEMP` tables, indexes on expressions, virtual tables other than `fts5`, some trigger bodies.
 - PRAGMAs: `quick_check` (use `integrity_check`), `max_page_count`, `compile_options`, setting `temp_store`; changing `encoding`, `auto_vacuum`, or `page_size` after the file has content.
 
@@ -157,7 +156,17 @@ All 28 tests of `apps/bsqlite/main_tests.blood` run as `blood2rs` writes them, i
 
 ## Verification
 
-Compared with the Blood binary and with `sqlite3` 3.54, on macOS ARM64. Output, errors, exit codes and plans are compared, and after every step the bytes of the database, log and journal. Only the random salts of a log, and the checksums that depend on them, are left out.
+With Blood v0.0.25, on macOS ARM64:
+
+| Compared | Amount | Differences from Blood |
+|---|---:|---|
+| Statements from the engine's own tests in Blood, each after those before it in the same test | 15,518 | none but the clock |
+| Statements that write to or read from damaged databases, with the files that they leave | 3,623 | none |
+| Statements with 18 characters that some programs take for white space | 7,290 | none |
+| Sorts and indexes over values that are hard to compare | 340 | none |
+| Cases of the comparison of speed and memory, see Benchmark | 262 | none |
+
+Earlier with Blood v0.0.23 and with `sqlite3` 3.54, on macOS ARM64. Output, errors, exit codes and plans are compared, and after every step the bytes of the database, log and journal. Only the random salts of a log, and the checksums that depend on them, are left out.
 
 | Compared | Amount | Differences from Blood |
 |---|---:|---|
@@ -197,15 +206,16 @@ C SQLite is still much faster at some work, for Blood and Heme alike: 6 times at
 
 Later builds search and compare text as Blood does. The row for long text and the instructions for `UNION` and FTS5 are from them; the instructions of the other rows changed by less than 1%.
 
-A comparison on macOS has 262 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood are 0.81 for instructions and 0.87 for peak RSS. On Linux, peak RSS is 0.88 (x86-64) and 0.84 (ARM64).
+A comparison on macOS has 262 cases: reads, writes, WAL, FTS5, window functions, JSON, long text, errors, and 134 of them with text that is not ASCII (median of 5 runs). The answers, the errors and the bytes of the files are the same. The geometric means relative to Blood v0.0.25 are 0.85 for instructions and 0.89 for peak RSS. With v0.0.23 they were 0.81 and 0.87: Blood needs 5% fewer instructions than before for these cases, `hsqlite` as many. On Linux, with v0.0.23, peak RSS was 0.88 (x86-64) and 0.84 (ARM64).
 
-- **No case needs over 1.03 times the instructions.** The highest is `GLOB` on long text.
+- **No case needs over 1.05 times the instructions.** The highest are the shortest cases, which only start, and `GLOB` on long text with 1.03.
 - **`DISTINCT` over few long texts** needs 5% more instructions with the hash map as Blood has it, which reserves room for its keys, values and hashes at once. It is 0.95 times Blood.
 - **Two kinds of expressions** need up to 4% more instructions since the functions of `std` come from `heme-rt`. Their source did not change:
   - A sum of 59 columns needs about 12 instructions more for each operator. The compiler now calls a function that frees values, where it used to expand it in place. It still needs 0.79 times the instructions of Blood.
-  - `a || b` needs about 3% more, and 0.75 to 0.84 times those of Blood. Appending to a new buffer takes 0.64 times the instructions of Blood by itself, before 0.57. That is *likely* the reason.
+  - `a || b` needs about 3% more, and 0.75 to 0.84 times those of Blood v0.0.23. Appending to a new buffer takes 0.64 times the instructions of Blood by itself, before 0.57. That is *likely* the reason.
 - **The start** takes about 0.5 million instructions more since files and the clock come from `heme-rt`, 3% of a command that does nothing else: the system has to find eight more of its functions for the program. It is 1.02 times the start of Blood.
-- **Memory:** no case needs over 1.03 times the peak RSS of Blood, on macOS and on Linux (x86-64 and ARM64).
+- **Memory:** no case needs over 1.15 times the peak RSS of Blood on macOS.
+- **Many `CREATE` in one script:** Blood v0.0.25 adds a table to the catalog that it has, where v0.0.23 read the whole schema again. 600 tables need 1,056 million instructions, before 11,170, and Blood 1,340. The catalog is copied for each of them, with the room that its lists have (`catalog_to_append`). With a plain `clone`, 1,200 tables took 115 MiB, because macOS keeps large blocks of ever new sizes. They take 27 MiB, Blood 25.
 
 A script that repeats a statement does not grow without end. Peak memory footprint in MB, for one statement and for 64, the lowest of three runs:
 

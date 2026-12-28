@@ -48,12 +48,18 @@ pub fn trigger_target(cat: &Catalog, owner: &str, timing: FireAt) -> Result<Obje
         }
         return view_object(cat, i);
     }
+    if is_schema_table(owner) {
+        return Err(Error::Sql(0));
+    }
     if fts_is_shadow(&cat.schema, owner) {
         return Err(Error::Unsupported);
     }
     let Some(t) = cat.schema.table_index(owner) else {
         return Err(Error::NotFound);
     };
+    if admit_prefix(owner, "sqlite_") {
+        return Err(Error::Sql(0));
+    }
     if timing == FireAt::Instead {
         return Err(Error::Sql(0));
     }

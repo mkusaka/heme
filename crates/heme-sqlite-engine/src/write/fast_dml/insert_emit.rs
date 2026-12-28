@@ -850,24 +850,14 @@ pub fn fast_wr_insert(
 // ---- UPSERT DO UPDATE expression evaluation and in-place patching ------------
 #[inline]
 pub fn fd_tracked_upsert(facts: &Evidence, table: TableId, sets: &[FastUpsertSet]) -> bool {
-    if matches!(facts.current, ClassWork::Unavailable) {
-        return false;
-    }
-    let classes = match &facts.current {
-        ClassWork::Active(c) => c,
-        _ => &facts.committed,
-    };
-    for c in classes.iter() {
-        if c.table != table || matches!(c.state, ClassCounts::Unavailable) {
-            continue;
-        }
+    evidence_has_tracked(facts, table, |col| 'find_2: {
         for &set in sets.iter() {
-            if set.col == c.column.raw {
-                return true;
+            if set.col == col {
+                break 'find_2 true;
             }
         }
-    }
-    false
+        false
+    })
 }
 
 pub fn fd_upsert_within_arena(plan: &InsertProgram, values: &[OwnedVal]) -> bool {
@@ -1207,7 +1197,7 @@ pub fn fd_upsert_splice(
         buf[0] = h as u8;
         let mut hpos = 1u64;
         let mut hp = 0u64;
-        let hdr_ok = 'find_2: {
+        let hdr_ok = 'find_3: {
             for i in 0..n {
                 let ct = if hp < k && sets[order[hp as usize] as usize].field as u64 == i {
                     let v = new_tys[order[hp as usize] as usize];
@@ -1217,7 +1207,7 @@ pub fn fd_upsert_splice(
                     rec.types[i as usize]
                 };
                 if ct >= 0x80 || hpos >= h {
-                    break 'find_2 false;
+                    break 'find_3 false;
                 }
                 buf[hpos as usize] = ct as u8;
                 hpos = hpos.wrapping_add(1);

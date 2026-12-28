@@ -5,7 +5,7 @@ Port of Blood's `pkg/bsqlite` to Rust. Crate: `crates/heme-sqlite-engine`. It is
 ## Status
 
 - Every file the CLI can reach is translated.
-- 1,584 of the 1,644 upstream tests in scope are ported and pass. The Test map lists the other 60 with the reason for each; 58 of them need the C interface.
+- 1,624 of the 1,685 upstream tests in scope are ported and pass. The Test map lists the other 61 with the reason for each; 59 of them need the C interface.
 - The ported tests include power loss, I/O errors, a full disk and lock races, on a simulated disk, and Blood's allocation budgets.
 - `hsqlite` still uses `rusqlite`. See Limits for databases that would stop working with this engine.
 
@@ -27,7 +27,6 @@ SQLite accepts databases that this engine does not. Blood has the same limits, c
 
 | Database | Read | Write |
 |---|---|---|
-| Run through `ANALYZE` (has `sqlite_stat1`) | yes | `unsupported SQLite feature` |
 | `auto_vacuum` full or incremental | yes | `unsupported SQLite feature` |
 | Schema format 1, 2 or 3 (`legacy_file_format`) | yes | `unsupported SQLite feature` |
 | An index on an expression | yes | `unsupported SQLite feature` |
@@ -86,7 +85,8 @@ The Rust source was produced by a translator that parses Blood, infers types, an
 
 Changes that ownership rules forced:
 
-- `Session::catalog` is an `Arc<Catalog>`, because Blood lends the catalog while the session is edited.
+- `Session::catalog` is an `Arc<Catalog>`, because Blood lends the catalog while the session is edited. Where Blood changes a catalog that is shared, `catalog_to_append` copies it.
+- `run_compound_arm` takes the outer scopes of the query instead of the query, whose arm is still borrowed.
 - Connection tags come from a counter instead of a heap address.
 - `defer` and `errdefer` became closures or guards.
 
@@ -161,7 +161,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | Blood file | Lines | Rust file | Lines | State |
 |---|---:|---|---:|---|
 | `cabi/abi.blood` | 263 | - | | out of scope |
-| `database.blood` | 797 | `src/database.rs` | 1421 | translated |
+| `database.blood` | 797 | `src/database.rs` | 1433 | translated |
 | `error.blood` | 102 | `src/error.rs` | 124 | translated |
 | `ffi.blood` | 954 | - | | out of scope |
 | `ffi/bind.blood` | 864 | - | | out of scope |
@@ -170,142 +170,142 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `ffi/getters.blood` | 153 | - | | out of scope |
 | `ffi/registry.blood` | 322 | - | | out of scope |
 | `ffi/volume.blood` | 42 | - | | out of scope |
-| `fixtures.blood` | 40 | - | | test data, moves with the tests |
 | `fts5/batch.blood` | 118 | `src/fts5/batch.rs` | 273 | translated |
-| `fts5/dml_match.blood` | 1119 | `src/fts5/dml_match.rs` | 1811 | translated |
-| `fts5/fts5.blood` | 1103 | `src/fts5/fts5.rs` | 1834 | translated |
+| `fts5/bm25.blood` | 343 | `src/fts5/bm25.rs` | 490 | translated |
+| `fts5/dml_match.blood` | 1486 | `src/fts5/dml_match.rs` | 2364 | translated |
+| `fts5/fts5.blood` | 1110 | `src/fts5/fts5.rs` | 1853 | translated |
 | `fts5/porter.blood` | 405 | `src/fts5/porter.rs` | 954 | translated |
-| `fts5/query.blood` | 999 | `src/fts5/query.rs` | 1629 | translated |
-| `fts5/segment.blood` | 1092 | `src/fts5/segment.rs` | 1745 | translated |
+| `fts5/query.blood` | 1027 | `src/fts5/query.rs` | 1653 | translated |
+| `fts5/segment.blood` | 1122 | `src/fts5/segment.rs` | 1766 | translated |
 | `fts5/tombstone.blood` | 243 | `src/fts5/tombstone.rs` | 361 | translated |
-| `functions/datetime.blood` | 1127 | `src/functions/datetime.rs` | 1613 | translated |
+| `functions/datetime.blood` | 1114 | `src/functions/datetime.rs` | 1571 | translated |
 | `functions/json1.blood` | 908 | `src/functions/json1.rs` | 1332 | translated |
-| `functions/json1/eval.blood` | 820 | `src/functions/json1/eval.rs` | 1211 | translated |
+| `functions/json1/eval.blood` | 817 | `src/functions/json1/eval.rs` | 1200 | translated |
 | `functions/json1/path_ops.blood` | 765 | `src/functions/json1/path_ops.rs` | 1402 | translated |
 | `functions/json1/tvf.blood` | 460 | `src/functions/json1/tvf.rs` | 720 | translated |
-| `functions/scalar.blood` | 1045 | `src/functions/scalar.rs` | 1623 | translated |
-| `functions/scalar/format.blood` | 1028 | `src/functions/scalar/format.rs` | 1615 | translated |
+| `functions/scalar.blood` | 1041 | `src/functions/scalar.rs` | 1612 | translated |
+| `functions/scalar/format.blood` | 956 | `src/functions/scalar/format.rs` | 1511 | translated |
 | `memory.blood` | 183 | `src/memory.rs` | 298 | translated |
 | `oracle/acid/edges.blood` | 932 | - | | out of scope |
 | `oracle/acid/kill_matrix.blood` | 1066 | - | | out of scope |
 | `oracle/acid/main.blood` | 1033 | - | | out of scope |
-| `output.blood` | 405 | `src/output.rs` | 606 | translated |
-| `query.blood` | 749 | `src/query.rs` | 1463 | translated |
-| `query/aggregate.blood` | 786 | `src/query/aggregate.rs` | 1222 | translated |
-| `query/aggregate/finish.blood` | 807 | `src/query/aggregate/finish.rs` | 1314 | translated |
-| `query/compound.blood` | 501 | `src/query/compound.rs` | 923 | translated |
-| `query/ctes.blood` | 289 | `src/query/ctes.rs` | 460 | translated |
+| `output.blood` | 405 | `src/output.rs` | 605 | translated |
+| `query.blood` | 761 | `src/query.rs` | 1488 | translated |
+| `query/aggregate.blood` | 781 | `src/query/aggregate.rs` | 1212 | translated |
+| `query/aggregate/finish.blood` | 807 | `src/query/aggregate/finish.rs` | 1315 | translated |
+| `query/compound.blood` | 539 | `src/query/compound.rs` | 957 | translated |
+| `query/ctes.blood` | 289 | `src/query/ctes.rs` | 461 | translated |
 | `query/exec.blood` | 1240 | `src/query/exec.rs` | 2085 | translated |
-| `query/fast_scan.blood` | 1304 | `src/query/fast_scan.rs` | 2514 | translated |
+| `query/fast_scan.blood` | 1301 | `src/query/fast_scan.rs` | 2508 | translated |
 | `query/fast_scan/agg.blood` | 1218 | `src/query/fast_scan/agg.rs` | 2313 | translated |
 | `query/group_scan.blood` | 539 | `src/query/group_scan.rs` | 915 | translated |
-| `query/index.blood` | 632 | `src/query/index.rs` | 1072 | translated |
-| `query/index/access.blood` | 676 | `src/query/index/access.rs` | 1299 | translated |
+| `query/index.blood` | 652 | `src/query/index.rs` | 1121 | translated |
+| `query/index/access.blood` | 676 | `src/query/index/access.rs` | 1300 | translated |
 | `query/index/plan.blood` | 1072 | `src/query/index/plan.rs` | 1807 | translated |
 | `query/index/seek.blood` | 1354 | `src/query/index/seek.rs` | 2265 | translated |
 | `query/join.blood` | 1669 | `src/query/join.rs` | 3039 | translated |
-| `query/join/plan.blood` | 1112 | `src/query/join/plan.rs` | 2229 | translated |
-| `query/join/probe.blood` | 1098 | `src/query/join/probe.rs` | 2080 | translated |
-| `query/join/scan.blood` | 1282 | `src/query/join/scan.rs` | 2596 | translated |
+| `query/join/plan.blood` | 1108 | `src/query/join/plan.rs` | 2206 | translated |
+| `query/join/probe.blood` | 1098 | `src/query/join/probe.rs` | 2085 | translated |
+| `query/join/scan.blood` | 1282 | `src/query/join/scan.rs` | 2601 | translated |
 | `query/local_scan.blood` | 940 | `src/query/local_scan.rs` | 1620 | translated |
-| `query/relation.blood` | 1145 | `src/query/relation.rs` | 1921 | translated |
+| `query/pushdown.blood` | 1447 | `src/query/pushdown.rs` | 2350 | translated |
+| `query/relation.blood` | 1305 | `src/query/relation.rs` | 2200 | translated |
 | `query/results.blood` | 625 | `src/query/results.rs` | 1052 | translated |
-| `query/results/project.blood` | 631 | `src/query/results/project.rs` | 1059 | translated |
-| `query/subquery.blood` | 2829 | `src/query/subquery.rs` | 5192 | translated |
-| `query/subquery/bind.blood` | 1329 | `src/query/subquery/bind.rs` | 2566 | translated |
-| `query/subquery/row_set.blood` | 895 | `src/query/subquery/row_set.rs` | 1844 | translated |
-| `query/topk.blood` | 963 | `src/query/topk.rs` | 1771 | translated |
+| `query/results/project.blood` | 631 | `src/query/results/project.rs` | 1078 | translated |
+| `query/subquery.blood` | 2806 | `src/query/subquery.rs` | 5227 | translated |
+| `query/subquery/bind.blood` | 1339 | `src/query/subquery/bind.rs` | 2587 | translated |
+| `query/subquery/row_set.blood` | 1137 | `src/query/subquery/row_set.rs` | 2394 | translated |
+| `query/topk.blood` | 963 | `src/query/topk.rs` | 1772 | translated |
 | `query/window/eval.blood` | 1349 | `src/query/window/eval.rs` | 2379 | translated |
-| `query/window/frame.blood` | 389 | `src/query/window/frame.rs` | 703 | translated |
+| `query/window/frame.blood` | 387 | `src/query/window/frame.rs` | 695 | translated |
 | `query/window/parse.blood` | 566 | `src/query/window/parse.rs` | 932 | translated |
-| `real.blood` | 151 | `src/real.rs` | 264 | translated |
-| `schema.blood` | 975 | `src/schema.rs` | 1641 | translated |
-| `schema/alter.blood` | 313 | `src/schema/alter.rs` | 530 | translated |
-| `schema/alter_rows.blood` | 142 | `src/schema/alter_rows.rs` | 244 | translated |
-| `schema/catalog.blood` | 172 | `src/schema/catalog.rs` | 390 | translated |
-| `schema/ddl.blood` | 1043 | `src/schema/ddl.rs` | 1751 | translated |
-| `schema/fk/actions.blood` | 530 | `src/schema/fk/actions.rs` | 947 | translated |
+| `real.blood` | 164 | `src/real.rs` | 282 | translated |
+| `schema.blood` | 1112 | `src/schema.rs` | 1775 | translated |
+| `schema/alter.blood` | 327 | `src/schema/alter.rs` | 556 | translated |
+| `schema/alter_rows.blood` | 144 | `src/schema/alter_rows.rs` | 297 | translated |
+| `schema/catalog.blood` | 196 | `src/schema/catalog.rs` | 416 | translated |
+| `schema/ddl.blood` | 1136 | `src/schema/ddl.rs` | 1832 | translated |
+| `schema/fk/actions.blood` | 530 | `src/schema/fk/actions.rs` | 953 | translated |
 | `schema/fk/check.blood` | 266 | `src/schema/fk/check.rs` | 476 | translated |
 | `schema/fk/ddl.blood` | 117 | `src/schema/fk/ddl.rs` | 232 | translated |
-| `schema/fk/debt.blood` | 855 | `src/schema/fk/debt.rs` | 1416 | translated |
-| `schema/fk/schema.blood` | 195 | `src/schema/fk/schema.rs` | 397 | translated |
-| `schema/generated.blood` | 324 | `src/schema/generated.rs` | 535 | translated |
-| `schema/introspect.blood` | 564 | `src/schema/introspect.rs` | 941 | translated |
-| `schema/name_sites.blood` | 168 | `src/schema/name_sites.rs` | 368 | translated |
-| `schema/rename.blood` | 243 | `src/schema/rename.rs` | 478 | translated |
+| `schema/fk/debt.blood` | 855 | `src/schema/fk/debt.rs` | 1424 | translated |
+| `schema/fk/schema.blood` | 201 | `src/schema/fk/schema.rs` | 402 | translated |
+| `schema/generated.blood` | 382 | `src/schema/generated.rs` | 619 | translated |
+| `schema/introspect.blood` | 564 | `src/schema/introspect.rs` | 954 | translated |
+| `schema/name_sites.blood` | 168 | `src/schema/name_sites.rs` | 378 | translated |
+| `schema/rename.blood` | 243 | `src/schema/rename.rs` | 483 | translated |
 | `schema/views.blood` | 100 | `src/schema/views.rs` | 192 | translated |
-| `session.blood` | 874 | `src/session.rs` | 1587 | translated |
-| `session/control.blood` | 919 | `src/session/control.rs` | 1455 | translated |
-| `session/pragma.blood` | 398 | `src/session/pragma.rs` | 784 | translated |
-| `session/pull.blood` | 881 | `src/session/pull.rs` | 1777 | translated |
-| `session/pull/batch.blood` | 1034 | `src/session/pull/batch.rs` | 1893 | translated |
-| `session/pull/cursor.blood` | 881 | `src/session/pull/cursor.rs` | 1703 | translated |
-| `session/schema_exec.blood` | 847 | `src/session/schema_exec.rs` | 1467 | translated |
-| `session/statement.blood` | 890 | `src/session/statement.rs` | 1668 | translated |
+| `session.blood` | 869 | `src/session.rs` | 1584 | translated |
+| `session/control.blood` | 933 | `src/session/control.rs` | 1465 | translated |
+| `session/pragma.blood` | 398 | `src/session/pragma.rs` | 778 | translated |
+| `session/pull.blood` | 881 | `src/session/pull.rs` | 1784 | translated |
+| `session/pull/batch.blood` | 1034 | `src/session/pull/batch.rs` | 1898 | translated |
+| `session/pull/cursor.blood` | 881 | `src/session/pull/cursor.rs` | 1702 | translated |
+| `session/schema_exec.blood` | 1088 | `src/session/schema_exec.rs` | 1798 | translated |
+| `session/statement.blood` | 893 | `src/session/statement.rs` | 1667 | translated |
 | `session/statement/exec.blood` | 977 | `src/session/statement/exec.rs` | 1580 | translated |
-| `session/writer.blood` | 1029 | `src/session/writer.rs` | 1701 | translated |
-| `sql.blood` | 964 | `src/sql.rs` | 1625 | translated |
-| `sql/bind.blood` | 1326 | `src/sql/bind.rs` | 2195 | translated |
-| `sql/clauses.blood` | 860 | `src/sql/clauses.rs` | 1639 | translated |
+| `session/writer.blood` | 1042 | `src/session/writer.rs` | 1715 | translated |
+| `sql.blood` | 987 | `src/sql.rs` | 1665 | translated |
+| `sql/bind.blood` | 1526 | `src/sql/bind.rs` | 2502 | translated |
+| `sql/clauses.blood` | 864 | `src/sql/clauses.rs` | 1645 | translated |
 | `sql/eval.blood` | 330 | `src/sql/eval.rs` | 571 | translated |
-| `sql/expr.blood` | 900 | `src/sql/expr.rs` | 1558 | translated |
+| `sql/expr.blood` | 901 | `src/sql/expr.rs` | 1563 | translated |
 | `sql/lexer.blood` | 293 | `src/sql/lexer.rs` | 456 | translated |
 | `sql/parameters.blood` | 193 | `src/sql/parameters.rs` | 397 | translated |
-| `sql/slots.blood` | 503 | `src/sql/slots.rs` | 889 | translated |
-| `storage/admit.blood` | 1477 | `src/storage/admit.rs` | 2466 | translated |
-| `storage/admit/catalog.blood` | 1050 | `src/storage/admit/catalog.rs` | 1880 | translated |
-| `storage/admit/index.blood` | 166 | `src/storage/admit/index.rs` | 272 | translated |
+| `sql/slots.blood` | 519 | `src/sql/slots.rs` | 923 | translated |
+| `storage/admit.blood` | 1768 | `src/storage/admit.rs` | 2878 | translated |
+| `storage/admit/catalog.blood` | 1341 | `src/storage/admit/catalog.rs` | 2327 | translated |
+| `storage/admit/index.blood` | 200 | `src/storage/admit/index.rs` | 305 | translated |
 | `storage/format.blood` | 404 | `src/storage/format.rs` | 513 | translated |
-| `storage/pager.blood` | 1022 | `src/storage/pager.rs` | 1831 | translated |
-| `storage/pager/sidecars.blood` | 1035 | `src/storage/pager/sidecars.rs` | 1689 | translated |
+| `storage/pager.blood` | 1163 | `src/storage/pager.rs` | 2043 | translated |
+| `storage/pager/sidecars.blood` | 1019 | `src/storage/pager/sidecars.rs` | 1666 | translated |
 | `storage/pool.blood` | 662 | `src/storage/pool.rs` | 1048 | translated |
 | `storage/pool/pages.blood` | 671 | `src/storage/pool/pages.rs` | 1136 | translated |
-| `storage/snapshot_guard.blood` | 890 | `src/storage/snapshot_guard.rs` | 1405 | translated |
-| `storage/snapshot_guard/acquire.blood` | 843 | `src/storage/snapshot_guard/acquire.rs` | 1219 | translated |
-| `storage/snapshot_guard/pin.blood` | 807 | `src/storage/snapshot_guard/pin.rs` | 1233 | translated |
+| `storage/snapshot_guard.blood` | 891 | `src/storage/snapshot_guard.rs` | 1412 | translated |
+| `storage/snapshot_guard/acquire.blood` | 844 | `src/storage/snapshot_guard/acquire.rs` | 1221 | translated |
+| `storage/snapshot_guard/pin.blood` | 809 | `src/storage/snapshot_guard/pin.rs` | 1236 | translated |
 | `storage/space.blood` | 329 | `src/storage/space.rs` | 525 | translated |
 | `storage/trace.blood` | 157 | - | | test support, see Test map |
-| `storage/undo_journal.blood` | 1096 | `src/storage/undo_journal.rs` | 1691 | translated |
-| `storage/versions.blood` | 706 | `src/storage/versions.rs` | 1068 | translated |
+| `storage/undo_journal.blood` | 1117 | `src/storage/undo_journal.rs` | 1725 | translated |
+| `storage/versions.blood` | 706 | `src/storage/versions.rs` | 1064 | translated |
 | `storage/versions/seal.blood` | 868 | `src/storage/versions/seal.rs` | 1353 | translated |
 | `storage/wal.blood` | 990 | `src/storage/wal.rs` | 1411 | translated |
-| `storage/wal_write.blood` | 760 | `src/storage/wal_write.rs` | 1088 | translated |
-| `storage/wal_write/checkpoint.blood` | 691 | `src/storage/wal_write/checkpoint.rs` | 1122 | translated |
+| `storage/wal_write.blood` | 761 | `src/storage/wal_write.rs` | 1089 | translated |
+| `storage/wal_write/checkpoint.blood` | 712 | `src/storage/wal_write/checkpoint.rs` | 1142 | translated |
 | `storage/work.blood` | 1161 | `src/storage/work.rs` | 1793 | translated |
-| `tree.blood` | 357 | `src/tree.rs` | 666 | translated |
+| `tree.blood` | 351 | `src/tree.rs` | 658 | translated |
 | `tree/access.blood` | 531 | `src/tree/access.rs` | 988 | translated |
 | `tree/balance.blood` | 621 | `src/tree/balance.rs` | 1059 | translated |
 | `tree/btree.blood` | 922 | `src/tree/btree.rs` | 1361 | translated |
-| `tree/btree/seek.blood` | 921 | `src/tree/btree/seek.rs` | 1854 | translated |
-| `tree/bulk.blood` | 643 | `src/tree/bulk.rs` | 1145 | translated |
-| `tree/bulk/build.blood` | 994 | `src/tree/bulk/build.rs` | 1504 | translated |
+| `tree/btree/seek.blood` | 912 | `src/tree/btree/seek.rs` | 1835 | translated |
+| `tree/bulk.blood` | 640 | `src/tree/bulk.rs` | 1140 | translated |
+| `tree/bulk/build.blood` | 986 | `src/tree/bulk/build.rs` | 1497 | translated |
 | `tree/bulk/compact.blood` | 716 | `src/tree/bulk/compact.rs` | 1114 | translated |
-| `tree/bulk/pack.blood` | 112 | `src/tree/bulk/pack.rs` | 176 | translated |
 | `tree/cursor.blood` | 338 | `src/tree/cursor.rs` | 528 | translated |
 | `tree/lists.blood` | 198 | `src/tree/lists.rs` | 375 | translated |
-| `tree/lookup.blood` | 765 | `src/tree/lookup.rs` | 1285 | translated |
-| `tree/mutate.blood` | 1103 | `src/tree/mutate.rs` | 2222 | translated |
-| `tree/node.blood` | 1105 | `src/tree/node.rs` | 1753 | translated |
-| `tree/node/edit.blood` | 1262 | `src/tree/node/edit.rs` | 2683 | translated |
-| `value.blood` | 885 | `src/value.rs` | 1288 | translated |
+| `tree/lookup.blood` | 756 | `src/tree/lookup.rs` | 1271 | translated |
+| `tree/mutate.blood` | 1095 | `src/tree/mutate.rs` | 2209 | translated |
+| `tree/node.blood` | 1105 | `src/tree/node.rs` | 1752 | translated |
+| `tree/node/edit.blood` | 1231 | `src/tree/node/edit.rs` | 2641 | translated |
+| `value.blood` | 885 | `src/value.rs` | 1286 | translated |
 | `write/autoinc.blood` | 418 | `src/write/autoinc.rs` | 587 | translated |
 | `write/drain.blood` | 161 | `src/write/drain.rs` | 321 | translated |
-| `write/fast_dml.blood` | 1326 | `src/write/fast_dml.rs` | 2408 | translated |
-| `write/fast_dml/insert_emit.blood` | 967 | `src/write/fast_dml/insert_emit.rs` | 2151 | translated |
-| `write/fast_dml/insert_stage.blood` | 1117 | `src/write/fast_dml/insert_stage.rs` | 2233 | translated |
-| `write/fast_dml/update_checked.blood` | 1083 | `src/write/fast_dml/update_checked.rs` | 2213 | translated |
+| `write/fast_dml.blood` | 1322 | `src/write/fast_dml.rs` | 2404 | translated |
+| `write/fast_dml/insert_emit.blood` | 960 | `src/write/fast_dml/insert_emit.rs` | 2141 | translated |
+| `write/fast_dml/insert_stage.blood` | 1122 | `src/write/fast_dml/insert_stage.rs` | 2240 | translated |
+| `write/fast_dml/update_checked.blood` | 1064 | `src/write/fast_dml/update_checked.rs` | 2178 | translated |
 | `write/mutation.blood` | 1160 | `src/write/mutation.rs` | 2201 | translated |
-| `write/mutation/apply.blood` | 1176 | `src/write/mutation/apply.rs` | 2358 | translated |
-| `write/mutation/exec.blood` | 1193 | `src/write/mutation/exec.rs` | 2334 | translated |
-| `write/subquery.blood` | 711 | `src/write/subquery.rs` | 1407 | translated |
-| `write/trigger/bind.blood` | 804 | `src/write/trigger/bind.rs` | 1727 | translated |
-| `write/trigger/events.blood` | 610 | `src/write/trigger/events.rs` | 1106 | translated |
-| `write/trigger/parse.blood` | 315 | `src/write/trigger/parse.rs` | 596 | translated |
-| `write/trigger/run.blood` | 623 | `src/write/trigger/run.rs` | 1200 | translated |
+| `write/mutation/apply.blood` | 1185 | `src/write/mutation/apply.rs` | 2368 | translated |
+| `write/mutation/exec.blood` | 1183 | `src/write/mutation/exec.rs` | 2338 | translated |
+| `write/subquery.blood` | 704 | `src/write/subquery.rs` | 1417 | translated |
+| `write/trigger/bind.blood` | 827 | `src/write/trigger/bind.rs` | 1794 | translated |
+| `write/trigger/events.blood` | 620 | `src/write/trigger/events.rs` | 1129 | translated |
+| `write/trigger/parse.blood` | 317 | `src/write/trigger/parse.rs` | 602 | translated |
+| `write/trigger/run.blood` | 631 | `src/write/trigger/run.rs` | 1231 | translated |
 | `write/upsert.blood` | 677 | `src/write/upsert.rs` | 1149 | translated |
 | `write/upsert/apply.blood` | 656 | `src/write/upsert/apply.rs` | 1358 | translated |
-| `write/view.blood` | 356 | `src/write/view.rs` | 814 | translated |
-| **ported files** | **101419** | | **177861** | |
+| `write/view.blood` | 393 | `src/write/view.rs` | 890 | translated |
+| **ported files** | **105500** | | **184399** | |
 <!-- port:end -->
 
 ## Test map
@@ -315,6 +315,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 - Files in memory, the simulated disk, the captured output, the clock that stands still, and the recorded choices of property tests are those of [`heme-rt`](heme-rt.md), translated from Blood. A layer of a test that defines only some calls stands in front of them through `Front` in `src/rt/layers.rs`, which hands on the others.
 - A failing property test prints its choices. Blood also shrinks them.
 - A test that takes a seed runs with seeds 0 to 3.
+- Rust does not count copies of buffers. The one test that also limits them, of the histograms of `storage/admit`, looks at the bytes that are allocated instead.
 - The two `wal_concurrency` tests with a second task use a thread.
 - `size_of::<ExprNode>()` may be at most 72. Blood asserts exactly 72, which is its own layout. The test guards against growth, and Rust packs the node into 56.
 - Tests that call `sqlite3` first ask for stock defaults (`persist_wal` 0, `auto_vacuum` 0, schema format 4), because vendor builds change them.
@@ -332,7 +333,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `concurrent_stmt_tests.blood` | 19 | T6 | `src/tests/concurrent_stmt.rs` | 16 | 3: pending |
 | `conflict_tests.blood` | 13 | T6 | `src/tests/conflict.rs` | 13 |  |
 | `connection_tests.blood` | 6 | T6 | `src/tests/connection.rs` | 6 |  |
-| `disk_full_tests.blood` | 9 | T1 | `src/tests/disk_full.rs` | 9 |  |
+| `disk_full_tests.blood` | 12 | T1 | `src/tests/disk_full.rs` | 12 |  |
 | `dml_counters_tests.blood` | 10 | T6 | `src/tests/dml_counters.rs` | 10 |  |
 | `drain_batch_tests.blood` | 12 | T6 | `src/tests/drain_batch.rs` | 0 | 12: pending |
 | `dst_cut_tests.blood` | 3 | T1 | `src/tests/dst_cut.rs` | 3 |  |
@@ -346,22 +347,28 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `ffi/ext_tests.blood` | 12 | - | - | 0 | 12: exercises the C interface, which is out of scope |
 | `ffi_calls_tests.blood` | 8 | - | - | 0 | 8: exercises the C interface, which is out of scope |
 | `ffi_tests.blood` | 18 | - | - | 0 | 18: exercises the C interface, which is out of scope |
+| `fixtures_tests.blood` | 0 | T1 | `src/tests/fixtures.rs` | 0 |  |
 | `fk_actions_tests.blood` | 21 | T5 | `src/tests/fk_actions.rs` | 21 |  |
 | `fk_schema_tests.blood` | 9 | T5 | `src/tests/fk_schema.rs` | 9 |  |
 | `frozen_compat_tests.blood` | 0 | T1 | `src/tests/frozen_compat.rs` | 0 |  |
 | `fts5/batch_tests.blood` | 7 | T8 | `src/tests/fts5_batch.rs` | 7 |  |
-| `fts5/fts5_tests.blood` | 28 | T8 | `src/tests/fts5_fts5.rs` | 28 |  |
-| `functions/datetime_tests.blood` | 19 | T3 | `src/tests/functions_datetime.rs` | 19 |  |
+| `fts5/bm25_tests.blood` | 6 | T8 | `src/tests/fts5_bm25.rs` | 6 |  |
+| `fts5/fts5_tests.blood` | 21 | T8 | `src/tests/fts5_fts5.rs` | 21 |  |
+| `fts5/match_empty_tests.blood` | 1 | T8 | `src/tests/fts5_match_empty.rs` | 1 |  |
+| `fts5/update_tests.blood` | 4 | T8 | `src/tests/fts5_update.rs` | 4 |  |
+| `functions/datetime_precision_tests.blood` | 1 | T3 | `src/tests/functions_datetime_precision.rs` | 1 |  |
+| `functions/datetime_tests.blood` | 22 | T3 | `src/tests/functions_datetime.rs` | 22 |  |
 | `functions/json1_tvf_tests.blood` | 16 | T3 | `src/tests/functions_json1_tvf.rs` | 16 |  |
 | `h08_high_tests.blood` | 2 | T1 | `src/tests/h08_high.rs` | 2 |  |
-| `index_build_tests.blood` | 9 | T2 | `src/tests/index_build.rs` | 9 |  |
+| `index_build_tests.blood` | 10 | T2 | `src/tests/index_build.rs` | 10 |  |
 | `index_scan_perf_tests.blood` | 14 | T8 | `src/tests/index_scan_perf.rs` | 13 | 1: pending |
 | `layout_size_tests.blood` | 1 | T1 | `src/tests/layout_size.rs` | 1 |  |
 | `layout_tests.blood` | 3 | T1 | `src/tests/layout.rs` | 3 |  |
 | `malformed_tests.blood` | 14 | T1 | `src/tests/malformed.rs` | 14 |  |
 | `mem_tests.blood` | 14 | T1 | `src/tests/mem.rs` | 14 |  |
 | `memory_tests.blood` | 2 | T1 | `src/tests/memory.rs` | 0 | 2: pending |
-| `node_edit_tests.blood` | 18 | T2 | `src/tests/node_edit.rs` | 18 |  |
+| `neg_zero_tests.blood` | 1 | T1 | `src/tests/neg_zero.rs` | 1 |  |
+| `node_edit_tests.blood` | 16 | T2 | `src/tests/node_edit.rs` | 16 |  |
 | `ops_b7_tests.blood` | 24 | T5 | `src/tests/ops_b7.rs` | 24 |  |
 | `orm_schema_tests.blood` | 34 | T5 | `src/tests/orm_schema.rs` | 34 |  |
 | `over_tests.blood` | 10 | T3 | `src/tests/over.rs` | 10 |  |
@@ -380,7 +387,9 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `query/group_scan_tests.blood` | 29 | T4 | `src/tests/query_group_scan.rs` | 29 |  |
 | `query/join_multicol_tests.blood` | 5 | T4 | `src/tests/query_join_multicol.rs` | 5 |  |
 | `query/join_untyped_tests.blood` | 6 | T4 | `src/tests/query_join_untyped.rs` | 6 |  |
-| `query/subquery_tests.blood` | 2 | T4 | `src/tests/query_subquery.rs` | 2 |  |
+| `query/pushdown_tests.blood` | 5 | T4 | `src/tests/query_pushdown.rs` | 5 |  |
+| `query/relation_tests.blood` | 1 | T4 | `src/tests/query_relation.rs` | 1 |  |
+| `query/subquery_tests.blood` | 7 | T4 | `src/tests/query_subquery.rs` | 7 |  |
 | `query/topk_tests.blood` | 19 | T4 | `src/tests/query_topk.rs` | 19 |  |
 | `query_pragma_tests.blood` | 2 | T3 | `src/tests/query_pragma.rs` | 2 |  |
 | `query_tests.blood` | 48 | T4 | `src/tests/query.rs` | 48 |  |
@@ -389,24 +398,28 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `resident_tests.blood` | 11 | T1 | `src/tests/resident.rs` | 4 | 7: pending |
 | `rollback_tests.blood` | 4 | T6 | `src/tests/rollback.rs` | 4 |  |
 | `round9_tests.blood` | 19 | T6 | `src/tests/round9.rs` | 19 |  |
-| `schema/alter_tests.blood` | 11 | T5 | `src/tests/schema_alter.rs` | 11 |  |
-| `schema/ddl_tests.blood` | 43 | T5 | `src/tests/schema_ddl.rs` | 43 |  |
+| `schema/alter_tests.blood` | 12 | T5 | `src/tests/schema_alter.rs` | 12 |  |
+| `schema/ddl_tests.blood` | 44 | T5 | `src/tests/schema_ddl.rs` | 44 |  |
 | `schema/default_tests.blood` | 4 | T5 | `src/tests/schema_default.rs` | 4 |  |
 | `schema/rename_tests.blood` | 5 | T5 | `src/tests/schema_rename.rs` | 5 |  |
 | `schema/views_tests.blood` | 7 | T5 | `src/tests/schema_views.rs` | 7 |  |
+| `schema_system_conflict_tests.blood` | 4 | T1 | `src/tests/schema_system_conflict.rs` | 4 |  |
 | `seek_fast_tests.blood` | 32 | T2 | `src/tests/seek_fast.rs` | 32 |  |
 | `session/pragma_tests.blood` | 5 | T6 | `src/tests/session_pragma.rs` | 5 |  |
+| `session/schema_exec_tests.blood` | 4 | T6 | `src/tests/session_schema_exec.rs` | 4 |  |
 | `session/statement_tests.blood` | 33 | T6 | `src/tests/session_statement.rs` | 31 | 2: pending |
 | `session_tests.blood` | 23 | T6 | `src/tests/session.rs` | 23 |  |
-| `sparse_writer_tests.blood` | 8 | T2 | `src/tests/sparse_writer.rs` | 8 |  |
+| `sparse_writer_tests.blood` | 7 | T2 | `src/tests/sparse_writer.rs` | 7 |  |
 | `spill_tests.blood` | 12 | T1 | `src/tests/spill.rs` | 12 |  |
+| `sql/bind_tests.blood` | 1 | T3 | `src/tests/sql_bind.rs` | 1 |  |
 | `sql/lexer_tests.blood` | 11 | T3 | `src/tests/sql_lexer.rs` | 10 | 1: pending |
-| `sql_dropin_tests.blood` | 41 | T3 | `src/tests/sql_dropin.rs` | 39 | 2: pending |
+| `sql_dropin_tests.blood` | 45 | T3 | `src/tests/sql_dropin.rs` | 43 | 2: pending |
 | `stable_frames_tests.blood` | 2 | T1 | `src/tests/stable_frames.rs` | 2 |  |
-| `storage/admit_tests.blood` | 22 | T1 | `src/tests/storage_admit.rs` | 22 |  |
+| `storage/admit_tests.blood` | 24 | T1 | `src/tests/storage_admit.rs` | 24 |  |
 | `storage/format_tests.blood` | 12 | T1 | `src/tests/storage_format.rs` | 12 |  |
+| `storage/sidecar_mode_tests.blood` | 3 | T1 | `src/tests/storage_sidecar_mode.rs` | 3 |  |
 | `storage/snapshot_guard_tests.blood` | 21 | T1 | `src/tests/storage_snapshot_guard.rs` | 21 |  |
-| `storage/undo_journal_tests.blood` | 25 | T1 | `src/tests/storage_undo_journal.rs` | 25 |  |
+| `storage/undo_journal_tests.blood` | 29 | T1 | `src/tests/storage_undo_journal.rs` | 29 |  |
 | `storage/versions_tests.blood` | 15 | T1 | `src/tests/storage_versions.rs` | 15 |  |
 | `storage/wal_tests.blood` | 16 | T1 | `src/tests/storage_wal.rs` | 16 |  |
 | `storage/wal_write_tests.blood` | 24 | T1 | `src/tests/storage_wal_write.rs` | 24 |  |
@@ -416,7 +429,6 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `tcl_parity_d_tests.blood` | 14 | T8 | `src/tests/tcl_parity_d.rs` | 14 |  |
 | `tcl_parity_tests.blood` | 9 | T8 | `src/tests/tcl_parity.rs` | 8 | 1: pending |
 | `transaction_tests.blood` | 37 | T6 | `src/tests/transaction.rs` | 36 | 1: pending |
-| `tree/bulk/pack_tests.blood` | 6 | T2 | `src/tests/tree_bulk_pack.rs` | 6 |  |
 | `tree/bulk_tests.blood` | 27 | T2 | `src/tests/tree_bulk.rs` | 27 |  |
 | `tree/node_tests.blood` | 14 | T2 | `src/tests/tree_node.rs` | 14 |  |
 | `tree_search_tests.blood` | 12 | T2 | `src/tests/tree_search.rs` | 12 |  |
@@ -428,19 +440,19 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `wal_concurrency_tests.blood` | 43 | T1 | `src/tests/wal_concurrency.rs` | 43 |  |
 | `wal_durability_tests.blood` | 8 | T1 | `src/tests/wal_durability.rs` | 8 |  |
 | `wal_index_tests.blood` | 9 | T1 | `src/tests/wal_index.rs` | 9 |  |
-| `wal_restart_tests.blood` | 13 | T1 | `src/tests/wal_restart.rs` | 13 |  |
+| `wal_restart_tests.blood` | 14 | T1 | `src/tests/wal_restart.rs` | 14 |  |
 | `wal_shm_rw_tests.blood` | 25 | T1 | `src/tests/wal_shm_rw.rs` | 24 | 1: pending |
 | `window_tests.blood` | 3 | T3 | `src/tests/window.rs` | 3 |  |
-| `write/fast_dml_tests.blood` | 87 | T7 | `src/tests/write_fast_dml.rs` | 76 | 11: pending |
+| `write/fast_dml_tests.blood` | 88 | T7 | `src/tests/write_fast_dml.rs` | 76 | 12: pending |
 | `write/mutation_tests.blood` | 61 | T7 | `src/tests/write_mutation.rs` | 61 |  |
 | `write/upsert_tests.blood` | 14 | T7 | `src/tests/write_upsert.rs` | 14 |  |
 | `write/view_tests.blood` | 5 | T7 | `src/tests/write_view.rs` | 5 |  |
-| **total** | **1683** | | | **1584** | 39 out of scope |
+| **total** | **1724** | | | **1624** | 39 out of scope |
 <!-- tests:end -->
 
 ### Tests that are not ported
 
-58 of these need the C interface of `pkg/bsqlite` (`ffi*`, `cabi/`). They stay out: `hsqlite` is a command, and exports no C functions. What the commands reach of the same code is tested through the other tests.
+59 of these need the C interface of `pkg/bsqlite` (`ffi*`, `cabi/`). They stay out: `hsqlite` is a command, and exports no C functions. What the commands reach of the same code is tested through the other tests.
 
 <!-- pending:begin -->
 | Test | Blocked by |
@@ -490,7 +502,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `tcl_parity::tcl_parity_leading_colon_named_parameters_explain_with_params_and_parenthesized_glob` | C interface: BSQLITE_OPEN_CREATE |
 | `transaction::transaction_savepoint_rollback_preserves_write_txn_state_across_memory_delete_and_wal` | uses check_savepoint_txn_state: C interface: BSQLITE_OPEN_CREATE |
 | `wal_shm_rw::wal_shm_map_another_package_can_read_a_borrowed_map_but_cannot_project_either_database_field` | runs the Blood compiler to check Blood's field visibility |
-| `write_fast_dml::fa_put_int_buf_and_mu_account_ints_guards_and_fast_append_ints_sql_parity` | C interface: ChildCall |
+| `write_fast_dml::mu_account_ints_guards_and_fast_append_ints_match_sql_semantics` | C interface: ChildCall |
 | `write_fast_dml::cached_join_cached_alt_fk_5_between_point_and_empty_range_exit` | C interface: ChildCall |
 | `write_fast_dml::drain_stored_cursor_at_overflow_guards_and_reenter_reader_child_stale_catalog_check` | C interface: BAS_FLAG_EAGER_DONE |
 | `write_fast_dml::point_pack_payload_direct_positive_and_negative_direct_call_checks` | C interface: point_pack_payload_direct |
@@ -501,6 +513,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `write_fast_dml::zero_byte_virtual_reload_on_warmed_writer_and_wal_refresh_error_lock_cleanup` | C interface: BAS_FLAG_RESET_FIRST |
 | `write_fast_dml::open_memory_inline_12_byte_page_1_header_patch_matches_encode_head_guards_rollback_and_bypasses_non_counter_edits` | uses fdt_export: C interface: export_volume |
 | `write_fast_dml::open_memory_lazy_memory_dirty_flushes_on_resize_pool_fork_frame_steal_read_run_export_volume_vacuum_and_preserves_rollba` | uses fdt_export: C interface: export_volume |
+| `write_fast_dml::fast_append_ints_encodes_8_column_rows_across_all_integer_widths_and_rejects_ncols_above_8` | C interface: ChildCall |
 | `query_fast_scan::without_rowid_fastpoint_matches_full_scan_across_asc_desc_interior_pages_coercion_and_collations` | C interface: close_handle |
 | `session_statement::fast_range_serves_bound_and_literal_rowid_ranges_with_affinity_overflow_reverse_and_limit` | C interface: abi_integer |
 | `session_statement::abi_trusted_schema_preserves_diagnostics_skips_sql_lease_and_ticks_semantics_only_on_change` | C interface: BSQLITE_OPEN_CREATE |

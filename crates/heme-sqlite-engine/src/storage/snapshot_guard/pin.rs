@@ -188,7 +188,8 @@ pub fn attach_index(p: &mut Pager) -> Result<(), Error> {
         }
         return Ok(());
     }
-    if slot_len(p.files.main)? < DB_HEADER_LEN {
+    let main_st = slot_stat(main)?;
+    if main_st.len < DB_HEADER_LEN {
         if shared_writer {
             return Err(Error::Busy);
         }
@@ -241,14 +242,16 @@ pub fn attach_index(p: &mut Pager) -> Result<(), Error> {
     } else {
         ShmCreate::Optional
     };
-    let shm_made = match guard_create_shm(&p.files.shm_name, create_mode) {
+    let file_mode = sidecar_mode_of(main_st.mode);
+    let shm_made = match guard_create_shm(&p.files.shm_name, create_mode, file_mode) {
         Ok(v) => v,
         Err(Error::Io) => {
             if shared_writer && p.files.wal.is_none() {
                 // A failed shared-writer open on a missing WAL identity leaves
                 // the empty log probe the caller's error names. Close the probe
                 // immediately and never unlink a racing creator's index.
-                let probe = match fs::open_mode_os(&p.files.wal_name, OpenHow::CreateNew, 420) {
+                let probe = match fs::open_mode_os(&p.files.wal_name, OpenHow::CreateNew, file_mode)
+                {
                     Ok(v) => v,
                     Err(e) => {
                         if matches!(e.kind, IoKind::Exists) {
@@ -354,8 +357,8 @@ pub enum ShmOpen {
 /// populated the same inode, so that case is returned as Adopted to join via
 /// the DMS lock. A reader may continue without an index only when its
 /// subsequent namespace check still finds the name absent.
-pub fn guard_create_shm(name: &str, mode: ShmCreate) -> Result<ShmOpen, Error> {
-    match fs::open(name, OpenHow::CreateNew) {
+pub fn guard_create_shm(name: &str, mode: ShmCreate, file_mode: u32) -> Result<ShmOpen, Error> {
+    match fs::open_mode_os(name, OpenHow::CreateNew, file_mode) {
         Ok(fd) => {
             return Ok(match finish_claimed_file(name, fd, LinkPolicy::Single)? {
                 ClaimedFile::Empty(file) => ShmOpen::Created(file),

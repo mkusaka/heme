@@ -854,17 +854,24 @@ pub fn fd_delete_class_slots(
         return -1;
     }
     let mask = CLASS_BUCKETS.wrapping_sub(1);
+    let committed = &facts.committed;
     let classes = active;
     let ncols = t.cols.len() as u64;
     let pslots = &primary.slots;
     let mut n = 0u64;
     for ci in 0u64..classes.len() as u64 {
         let cls = &classes[ci as usize];
-        if cls.table != table || matches!(cls.state, ClassCounts::Unavailable) {
+        if cls.table != table {
             continue;
         }
-        if !matches!(cls.state, ClassCounts::Ready(_)) || ci >= 65536 {
-            return -1;
+        match class_entry_kind(committed, &cls.state) {
+            ClassSlotKind::Unavailable => continue,
+            ClassSlotKind::Ready => {
+                if ci >= 65536 {
+                    return -1;
+                }
+            }
+            ClassSlotKind::Collecting => return -1,
         }
         let col = cls.column.raw;
         if col as u64 >= ncols {

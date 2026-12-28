@@ -1712,53 +1712,67 @@ pub fn w8_hints16_all_zero(hints: &[u16]) -> bool {
     true
 }
 
-pub fn w8_class_counts_eq(a: &[Classes], b: &[Classes]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    for i in 0u64..a.len() as u64 {
-        if a[i as usize].table != b[i as usize].table
-            || a[i as usize].column.raw != b[i as usize].column.raw
-        {
-            return false;
-        }
-        match (&a[i as usize].state, &b[i as usize].state) {
-            (ClassCounts::Unavailable, ClassCounts::Unavailable) => {}
-            (ClassCounts::Ready(ca), ClassCounts::Ready(cb)) => {
-                if ca.len() != cb.len() {
+pub fn w8_class_state_eq(a: &ClassCounts, b: &ClassCounts) -> bool {
+    match (a, b) {
+        (ClassCounts::Unavailable, ClassCounts::Unavailable)
+        | (ClassCounts::Zero, ClassCounts::Zero) => true,
+        (ClassCounts::Ready(ca), ClassCounts::Ready(cb))
+        | (ClassCounts::Collecting(ca), ClassCounts::Collecting(cb)) => {
+            if ca.len() != cb.len() {
+                return false;
+            }
+            for k in 0..ca.len() as u64 {
+                if ca[k as usize] != cb[k as usize] {
                     return false;
                 }
-                for k in 0u64..ca.len() as u64 {
-                    if ca[k as usize] != cb[k as usize] {
-                        return false;
-                    }
-                }
             }
-            (ClassCounts::Collecting(ca), ClassCounts::Collecting(cb)) => {
-                if ca.len() != cb.len() {
-                    return false;
-                }
-                for k in 0u64..ca.len() as u64 {
-                    if ca[k as usize] != cb[k as usize] {
-                        return false;
-                    }
-                }
-            }
-            _ => return false,
+            true
         }
+        _ => false,
     }
-    true
 }
 
 pub fn w8_evidence_eq(a: &Evidence, b: &Evidence) -> bool {
-    if !w8_class_counts_eq(&a.committed, &b.committed) {
+    let (ca, cb) = (&a.committed, &b.committed);
+    if ca.len() != cb.len() {
         return false;
+    }
+    for i in 0..ca.len() as u64 {
+        if ca[i as usize].table != cb[i as usize].table
+            || ca[i as usize].column.raw != cb[i as usize].column.raw
+            || !w8_class_state_eq(&ca[i as usize].state, &cb[i as usize].state)
+        {
+            return false;
+        }
     }
     match (&a.current, &b.current) {
         (ClassWork::Same, ClassWork::Same) | (ClassWork::Unavailable, ClassWork::Unavailable) => {
             true
         }
-        (ClassWork::Active(ca), ClassWork::Active(cb)) => w8_class_counts_eq(ca, cb),
+        (ClassWork::Active(wa), ClassWork::Active(wb)) => {
+            if wa.len() != wb.len() {
+                return false;
+            }
+            for i in 0..wa.len() as u64 {
+                let sa = match &wa[i as usize].state {
+                    ClassEntry::Owned(s) => s,
+                    ClassEntry::Inherited(k) if *k < ca.len() as u64 => &ca[*k as usize].state,
+                    _ => return false,
+                };
+                let sb = match &wb[i as usize].state {
+                    ClassEntry::Owned(s) => s,
+                    ClassEntry::Inherited(k) if *k < cb.len() as u64 => &cb[*k as usize].state,
+                    _ => return false,
+                };
+                if wa[i as usize].table != wb[i as usize].table
+                    || wa[i as usize].column.raw != wb[i as usize].column.raw
+                    || !w8_class_state_eq(&sa, &sb)
+                {
+                    return false;
+                }
+            }
+            true
+        }
         _ => false,
     }
 }
@@ -2077,13 +2091,16 @@ fn fast_delete_inline_class_count_decrement_matches_slow_path_across_widths_null
         }
         assert!(w8_evidence_eq(&fast.session.facts, &slow.session.facts));
         let saw_ready = match &fast.session.facts.current {
-            ClassWork::Active(cs) => 'find_6: {
-                for c in cs.iter() {
-                    if matches!(c.state, ClassCounts::Ready(_)) {
-                        break 'find_6 true;
+            ClassWork::Active(cs) => {
+                let base = &fast.session.facts.committed;
+                'find_6: {
+                    for c in cs.iter() {
+                        if matches!(class_entry_kind(base, &c.state), ClassSlotKind::Ready) {
+                            break 'find_6 true;
+                        }
                     }
+                    false
                 }
-                false
             }
             _ => false,
         };

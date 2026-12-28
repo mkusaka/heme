@@ -1037,6 +1037,11 @@ pub fn parse_limit(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
     } else {
         UnionOne::Signed
     };
+    if exprs_have_untrusted(&first.exprs)
+        || matches!(&second, Some(sec) if exprs_have_untrusted(&sec.exprs))
+    {
+        q.has_untrusted = true;
+    }
     let plan = LimitPlan {
         first,
         second,
@@ -1349,6 +1354,7 @@ pub fn empty_query() -> Query {
         has_per_row_sub: false,
         derived: false,
         has_empty_in_sub: false,
+        has_untrusted: false,
         outer_refs: Vec::new(),
         per_row_need_cols: Vec::new(),
         outer_track: Vec::new(),

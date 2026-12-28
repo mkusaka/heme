@@ -72,14 +72,28 @@ pub fn alter_column(t: &Table, d: &mut Ddl<'_>) -> Result<ColumnId, Error> {
     Ok(ColumnId { raw: i as u32 })
 }
 
+/// Slices the trailing clause of an `ALTER TABLE` statement up to the last
+/// non-comment token before `;` or EOF, so trailing comments cannot swallow
+/// the closing `)` when spliced into `CREATE TABLE (...)`.
 pub fn alter_body(d: &mut Ddl<'_>) -> Result<Str, Error> {
-    let from = d.peek().off;
-    let end = sql_extent(d.b, from)?.end;
-    if from >= end {
+    let mut t = d.peek();
+    let from = t.off;
+    let mut last_end = from;
+    loop {
+        if t.kind == TK_BAD {
+            return Err(Error::Sql(t.off));
+        }
+        if t.kind == TK_END || tok_punct(d.b, t, b';') {
+            break;
+        }
+        last_end = tok_after(t);
+        t = lex_at(d.b, last_end);
+    }
+    if last_end == from {
         return Err(Error::Sql(from));
     }
-    d.at = end;
-    ddl_slice(d.b, from, end)
+    d.at = t.off;
+    ddl_slice(d.b, from, last_end)
 }
 
 pub fn alter_op(
@@ -118,9 +132,9 @@ pub fn alter_op(
         }
         {
             let to = d.b.len() as u64;
-            ddl_conflict(d, to)
+            ddl_conflict(d, to, ConflictMode::AbortOnly)
         }?;
-        *suffix = ddl_slice(d.b, start, sql_extent(d.b, start)?.end)?;
+        *suffix = ddl_slice(d.b, start, d.at)?;
         return Ok(AlterOp::SetNotNull(col));
     }
     if d.accept("RENAME") {
@@ -305,6 +319,7 @@ pub fn add_definition(
         text.len() as u64,
         n,
         DefaultExprMode::Strict,
+        ConflictMode::AbortOnly,
         &mut cols,
         &mut keys,
         &mut checks,
@@ -435,12 +450,16 @@ pub fn plan_alter(cat: &Catalog, rows: &[SchemaLine], sql: &str) -> Result<Schem
     d.expect("ALTER")?;
     d.expect("TABLE")?;
     let name = object_name(&mut d)?;
-    if name_eq(&span_text(sql.as_bytes(), name), "sqlite_sequence") {
+    let target = span_text(sql.as_bytes(), name);
+    if is_schema_table(&target) {
         return Err(Error::Unsupported);
     }
-    let Some(ti) = cat.schema.table_index(&span_text(sql.as_bytes(), name)) else {
+    let Some(ti) = cat.schema.table_index(&target) else {
         return Err(Error::NotFound);
     };
+    if admit_prefix(&target, "sqlite_") {
+        return Err(Error::Unsupported);
+    }
     let t = &cat.schema.tables[ti as usize];
     let mut suffix = Str::new();
     let mut quoted = false;

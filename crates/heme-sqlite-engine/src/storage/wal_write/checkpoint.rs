@@ -216,10 +216,22 @@ pub fn checkpoint_run(p: &mut Pager, mode: Checkpoint) -> Result<CheckpointResul
     // NORMAL commits may have left their frames volatile.
     let mut log = log;
     if log.stable != Durability::Through(gen_.id, frames) {
-        ww_stable_wal(p)?;
+        ww_stable_wal_or_poison(p)?;
         log.stable = Durability::Through(gen_.id, frames);
     }
-    let result: Result<_, Error> = (|| {
+    let want = n * g.size;
+    let already_installed = log.installed == Install::Through(gen_.id, frames)
+        && matches!(log.restart, Restart::NextAppend);
+    if !already_installed {
+        // Never leave a restartable or installed mark live while rewriting main:
+        // if backfill fails before main drains, the next commit must keep -wal.
+        if matches!(log.restart, Restart::NextAppend) || !matches!(log.installed, Install::Unknown)
+        {
+            let mut pending = log;
+            pending.installed = Install::Unknown;
+            pending.restart = Restart::Continuing;
+            p.snap.base = Base::Wal(pending);
+        }
         // The newest committed version of every address in ascending order, with
         // the effective page 1 last and no clean gap read.
         let mut buf = Bytes::new();
@@ -259,13 +271,18 @@ pub fn checkpoint_run(p: &mut Pager, mode: Checkpoint) -> Result<CheckpointResul
             Some(f) => ww_copy_frame(wal, main.raw, g, PageId { raw: 1 }, f, &mut buf)?,
             None => {}
         }
-        let want = n * g.size;
         if slot_len(p.files.main)? != want {
             ww_resize_main(p, want)?;
         }
         ww_stable_main(p)?;
-        p.snap.main_bytes = want;
-        p.snap.main_epoch = tick(&mut p.clock)?;
+    }
+    // Until main is drained, -wal stays intact and serves every modified page;
+    // only failures while advancing snapshot metadata or retiring -wal poison.
+    let result: Result<_, Error> = (|| {
+        if !already_installed {
+            p.snap.main_bytes = want;
+            p.snap.main_epoch = tick(&mut p.clock)?;
+        }
         let mut next = log;
         next.installed = Install::Through(gen_.id, frames);
         next.restart = Restart::NextAppend;
@@ -347,6 +364,16 @@ pub fn ww_release_checkpoint_locks(
 pub fn ww_poison_wal(p: &mut Pager) {
     p.phase = Phase::Poisoned;
     p.wal_token = None;
+}
+
+/// Drain already-published WAL frames before rewriting main, poisoning the
+/// local pager on failure so a consumed writeback error is never retried.
+pub fn ww_stable_wal_or_poison(p: &mut Pager) -> Result<(), Error> {
+    if let Err(e) = ww_stable_wal(p) {
+        ww_poison_wal(p);
+        return Err(e);
+    };
+    Ok(())
 }
 
 pub fn ww_write_shm_mark(p: &Pager, slot: u64, mark: u32) -> Result<(), Error> {
@@ -498,11 +525,13 @@ pub fn checkpoint_shared_until(
         let Some(_main) = p.files.main else {
             return Err(Error::Io);
         };
-        let _ = p.files.wal;
+        if p.files.wal.is_none() {
+            return Err(Error::Io);
+        }
         // The log must be durable through this frontier before main changes:
         // NORMAL commits may have left their frames volatile.
         if log.stable != Durability::Through(gen_.id, frames) {
-            ww_stable_wal(p)?;
+            ww_stable_wal_or_poison(p)?;
         }
         if !passive {
             ww_acquire_reader_locks(p, &mut lock0_held, &mut span_held, deadline)?;
@@ -829,6 +858,10 @@ pub fn wal_close_inner(p: &mut Pager) -> Result<(), Error> {
 /// Auto-checkpoint runs a non-blocking PASSIVE (never sleeping or waiting on
 /// busy_timeout). When the only participant is this connection, the fully
 /// backfilled WAL is truncated without blocking so callers observe an empty log.
+/// The commit is already published and installed, so non-poisoning `Busy` and
+/// `Full` errors are ignored and retried later; poisoning errors (preserving
+/// their typed `Error`) and all other errors such as `Io`, `Corrupt`, or
+/// `Truncated` are propagated.
 pub fn auto_checkpoint_after_commit(p: &mut Pager, cfg: Settings) -> Result<(), Error> {
     if !matches!(p.snap.base, Base::Wal(_)) || cfg.threshold == 0 || wal_pages(p) < cfg.threshold {
         return Ok(());
@@ -845,30 +878,17 @@ pub fn auto_checkpoint_after_commit(p: &mut Pager, cfg: Settings) -> Result<(), 
     };
     match tried {
         Ok(done) => {
-            if done.log > 0 && done.log == done.installed {
-                let _ = match 'try_5: {
-                    let _ = match try_truncate_after_passive(p) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_5 Err(e),
-                    };
-                    Ok(true)
-                } {
-                    Ok(v) => v,
-                    Err(e) => {
-                        if matches!(p.phase, Phase::Poisoned) {
-                            return Err(e);
-                        }
-                        false
-                    }
-                };
+            if done.log > 0
+                && done.log == done.installed
+                && let Err(e) = try_truncate_after_passive(p)
+                && (matches!(p.phase, Phase::Poisoned) || !matches!(e, Error::Busy | Error::Full))
+            {
+                return Err(e);
             }
         }
         Err(e) => {
-            if !matches!(e, Error::Busy) {
+            if matches!(p.phase, Phase::Poisoned) || !matches!(e, Error::Busy | Error::Full) {
                 return Err(e);
-            }
-            if matches!(p.phase, Phase::Poisoned) {
-                return Err(Error::Io);
             }
         }
     }
@@ -909,7 +929,7 @@ pub fn ww_enable_wal(p: &mut Pager, cfg: Settings) -> Result<(), Error> {
     uj_ensure_main(p)?;
     ww_stable_main(p)?;
     if p.files.wal.is_none() {
-        ww_probe_wal(&name)?;
+        ww_probe_wal(&name, sidecar_mode(p.files.main)?)?;
     } else {
         ww_stable_wal(p)?;
     }
@@ -929,8 +949,8 @@ pub fn ww_enable_wal(p: &mut Pager, cfg: Settings) -> Result<(), Error> {
 
 /// Prove the log name can be drained without leaving one: create it fresh,
 /// drain it, check it is still our empty file, then remove it.
-pub fn ww_probe_wal(name: &str) -> Result<(), Error> {
-    let fd = match fs::open_mode_os(name, OpenHow::CreateNew, 420) {
+pub fn ww_probe_wal(name: &str, mode: u32) -> Result<(), Error> {
+    let fd = match fs::open_mode_os(name, OpenHow::CreateNew, mode) {
         Ok(v) => v,
         Err(e) => {
             if matches!(e.kind, IoKind::Exists) {
@@ -955,10 +975,10 @@ pub fn ww_restore_after_mode_switch(p: &mut Pager, upgraded: bool, owned_write: 
     if upgraded {
         // The exclusive upgrade may have been partial. Restore the shared WAL lease when
         // intact; otherwise release exclusive locks so no peer stays blocked behind failure.
-        let restored = 'try_6: {
+        let restored = 'try_5: {
             match downgrade_wal_writer(p) {
                 Ok(v) => v,
-                Err(e) => break 'try_6 Err(e),
+                Err(e) => break 'try_5 Err(e),
             };
             Ok(true)
         }
@@ -1015,13 +1035,13 @@ pub fn change_mode_until(
         }
         // Refresh the snapshot under the write lock before upgrading to the
         // exclusive guard and truncating the WAL.
-        let refreshed = 'try_7: {
+        let refreshed = 'try_6: {
             let _ = match refresh_writer_locked(p) {
                 Ok(v) => v,
-                Err(e) => break 'try_7 Err(e),
+                Err(e) => break 'try_6 Err(e),
             };
             if !vs_proven(p) && !vs_genesis(p) {
-                break 'try_7 Err(Error::Transaction);
+                break 'try_6 Err(Error::Transaction);
             }
             Ok(true)
         };
@@ -1031,10 +1051,10 @@ pub fn change_mode_until(
             }
             return Err(e);
         }
-        let up = 'try_8: {
+        let up = 'try_7: {
             match upgrade_shared_writer_until(p, deadline) {
                 Ok(v) => v,
-                Err(e) => break 'try_8 Err(e),
+                Err(e) => break 'try_7 Err(e),
             };
             Ok(true)
         };
@@ -1046,7 +1066,7 @@ pub fn change_mode_until(
         }
         upgraded = true;
     }
-    let switched = 'try_9: {
+    let switched = 'try_8: {
         // Resolve a hot journal before any sidecar is created or any header
         // rewritten (INTERFACE 1051); a virtual genesis retires its leftover.
         if matches!(p.snap.base, Base::Recovered(_))
@@ -1054,7 +1074,7 @@ pub fn change_mode_until(
         {
             match restore_hot(p) {
                 Ok(v) => v,
-                Err(e) => break 'try_9 Err(e),
+                Err(e) => break 'try_8 Err(e),
             };
         }
         Ok(if journal_mode(header(p)) == to {
@@ -1063,19 +1083,19 @@ pub fn change_mode_until(
             if matches!(to, MainMode::Wal) {
                 match ww_enable_wal(p, *config) {
                     Ok(v) => v,
-                    Err(e) => break 'try_9 Err(e),
+                    Err(e) => break 'try_8 Err(e),
                 };
                 // Without a shared index the writer keeps its exclusive main lock.
                 if shared_wal_supported() {
                     if config.exclusive {
                         match keep_wal_exclusive(p) {
                             Ok(v) => v,
-                            Err(e) => break 'try_9 Err(e),
+                            Err(e) => break 'try_8 Err(e),
                         };
                     } else {
                         match downgrade_wal_writer(p) {
                             Ok(v) => v,
-                            Err(e) => break 'try_9 Err(e),
+                            Err(e) => break 'try_8 Err(e),
                         };
                     }
                 }
@@ -1085,24 +1105,24 @@ pub fn change_mode_until(
                 // set 1/1. Locks stay held across the whole transition.
                 let _ = match checkpoint_until(p, Checkpoint::Truncate, deadline) {
                     Ok(v) => v,
-                    Err(e) => break 'try_9 Err(e),
+                    Err(e) => break 'try_8 Err(e),
                 };
                 // Retirement unlinks the log and rebases the snapshot before 1/1 is
                 // published: a failure anywhere in between leaves the pager close-only.
-                let retired = 'try_10: {
+                let retired = 'try_9: {
                     match adopt(p, LogUse::Retire) {
                         Ok(v) => v,
-                        Err(e) => break 'try_10 Err(e),
+                        Err(e) => break 'try_9 Err(e),
                     };
                     match ww_set_versions(p, 1, *config) {
                         Ok(v) => v,
-                        Err(e) => break 'try_10 Err(e),
+                        Err(e) => break 'try_9 Err(e),
                     };
                     Ok(true)
                 };
                 if let Err(e) = retired {
                     p.phase = Phase::Poisoned;
-                    break 'try_9 Err(e);
+                    break 'try_8 Err(e);
                 }
             }
             true

@@ -5506,6 +5506,7 @@ fn multi_table_dml_keeps_single_row_writes_in_delta_and_matches_full_admitted_hi
             let b = &fresh.committed[ci as usize];
             assert!(a.table == b.table && a.column.raw == b.column.raw);
             match (&a.state, &b.state) {
+                (ClassCounts::Zero, ClassCounts::Zero) => {}
                 (ClassCounts::Ready(ca), ClassCounts::Ready(cb)) => {
                     assert!(ca.len() as u64 == CLASS_BUCKETS && cb.len() as u64 == CLASS_BUCKETS);
                     for slot in 0u64..CLASS_BUCKETS {

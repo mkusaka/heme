@@ -79,7 +79,7 @@ pub fn default_value(c: &ColSpec) -> OwnedVal {
 }
 
 pub fn table_def_for_with_key(t: &Table, hash_key: SipKey) -> Option<WriteDef> {
-    write_table_with_key_mode(&t.sql, hash_key, DefaultExprMode::DeferUnsupported).ok()
+    read_table_with_key(&t.sql, hash_key).ok()
 }
 
 pub fn table_pk_ord(t: &Table, def: &Option<WriteDef>, ci: u64) -> i64 {

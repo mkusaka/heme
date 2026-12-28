@@ -786,6 +786,23 @@ fn length_of_an_overflowing_blob_reads_only_the_record_header() -> TestResult {
             assert!(matches!(rel.rows[4].vals[1], OwnedVal::Null));
             assert!(matches!(rel.rows[5].vals[1], OwnedVal::Int(5)));
             assert!(matches!(rel.rows[6].vals[1], OwnedVal::Int(3)));
+            let want_tails: &[Str] = &[
+                Str::lit("after-blob"),
+                Str::lit("empty"),
+                Str::lit("utf8"),
+                Str::lit("nul"),
+                Str::lit("null"),
+                Str::lit("int"),
+                Str::lit("real"),
+            ];
+            for i in 0..want_tails.len() as u64 {
+                assert!(
+                    (match &rel.rows[i as usize].vals[2] {
+                        OwnedVal::Text(xs) => xs == want_tails[i as usize].as_bytes(),
+                        _ => false,
+                    })
+                );
+            }
             // When the blob is also compared, projected non-streamed, or aliased, its bytes are still loaded.
             let cmp = db.query("SELECT length(b) FROM f WHERE b = zeroblob(200000)")?;
             assert!(cmp.rows.len() == 4 && matches!(cmp.rows[0].vals[0], OwnedVal::Int(200000)));
@@ -833,8 +850,10 @@ fn length_of_an_overflowing_blob_reads_only_the_record_header() -> TestResult {
                 )?;
                 assert_eq!(out.buf.len() as u64, 6 + 1 + 200000 + 1);
                 // WITHOUT ROWID overflowing blob.
+                let wr_b0 = db.session.pager.bytes_read;
                 let wr = db.query("SELECT sum(length(b)) FROM wr")?;
                 assert!(wr.rows.len() == 1 && matches!(wr.rows[0].vals[0], OwnedVal::Int(100000)));
+                assert!(db.session.pager.bytes_read - wr_b0 < 65536);
                 // A shared ExprId inside a SetTest argument slice disqualifies blob_len_only.
                 let Some(cat) = &db.session.catalog else {
                     return Err(Error::Corrupt.into());
@@ -871,10 +890,104 @@ fn length_of_an_overflowing_blob_reads_only_the_record_header() -> TestResult {
                 sq.exprs[orig_b.raw as usize].kind = ExprKind::Lit(Val::Null);
                 let demand = slot_demand(&sq, fref);
                 assert_eq!(demand.blob_len_only.len() as u64, 0);
+                // Out-of-range .Extension (not backed by q.operands) still disables blob_len_only.
+                let mut eq = parse_select("SELECT length(b) FROM f")?;
+                bind_query(&mut eq, fref)?;
+                assert!(!slot_demand(&eq, fref).blob_len_only.is_empty());
+                let _ = push_node(&mut eq, ExprKind::Extension(0));
+                assert_eq!(slot_demand(&eq, fref).blob_len_only.len() as u64, 0);
                 Ok(())
             })();
             out.release();
-            result
+            result?;
+        }
+        // Parameterized queries (cold + cached DirectRead and prepared SelectPlan) skip blob overflow pages.
+        {
+            let db = Database::open("/blob_len.db")?;
+            let mut db_scope = Scoped::new(db, Database::close);
+            let db = &mut *db_scope;
+            let b0 = db.session.pager.bytes_read;
+            let r1 =
+                db.query_params("SELECT length(b) FROM f WHERE id = ?1", &[OwnedVal::Int(1)])?;
+            assert!(r1.rows.len() == 1 && matches!(r1.rows[0].vals[0], OwnedVal::Int(200000)));
+            assert_eq!(db.reads.len() as u64, 1);
+            let r2 =
+                db.query_params("SELECT length(b) FROM f WHERE id = ?1", &[OwnedVal::Int(2)])?;
+            assert!(r2.rows.len() == 1 && matches!(r2.rows[0].vals[0], OwnedVal::Int(200000)));
+            let mut sp = db.prepare("SELECT length(b) FROM f WHERE id = ?1")?;
+            let sp_res = 'try_6: {
+                match sp.bind(1, &OwnedVal::Int(3)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_6 Err(e),
+                };
+                assert!(
+                    matches!(
+                        match sp.step(db) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_6 Err(e),
+                        },
+                        StepResult::Row
+                    ) && matches!(
+                        match sp.column(0) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_6 Err(e),
+                        },
+                        OwnedVal::Int(200000)
+                    )
+                );
+                assert!(matches!(
+                    match sp.step(db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_6 Err(e),
+                    },
+                    StepResult::Done
+                ));
+                Ok(())
+            };
+            checked_finish(sp, db)?;
+            if let Err(e) = sp_res {
+                return Err(e.into());
+            }
+            let mut sc = db.prepare("SELECT length(b), ?1 FROM f")?;
+            let mut seen: u64 = 0;
+            let sc_res = 'try_7: {
+                match sc.bind(1, &OwnedVal::Int(7)) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_7 Err(e),
+                };
+                while matches!(
+                    match sc.step(db) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_7 Err(e),
+                    },
+                    StepResult::Row
+                ) {
+                    assert!(
+                        matches!(
+                            match sc.column(0) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_7 Err(e),
+                            },
+                            OwnedVal::Int(200000)
+                        ) && matches!(
+                            match sc.column(1) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_7 Err(e),
+                            },
+                            OwnedVal::Int(7)
+                        )
+                    );
+                    seen += 1;
+                }
+                Ok(())
+            };
+            checked_finish(sc, db)?;
+            if let Err(e) = sc_res {
+                return Err(e.into());
+            }
+            assert_eq!(seen, 4);
+            assert!(db.session.pager.bytes_read - b0 < 65536);
+            Ok(())
         }
     }
 }

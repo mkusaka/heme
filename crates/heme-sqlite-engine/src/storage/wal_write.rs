@@ -113,7 +113,8 @@ pub fn sync_wal_parent(p: &Pager, verify: ParentVerify) -> Result<(), Error> {
 /// unlink/replace) can bind or write into another directory's `-wal`. Assigns
 /// `p.files.wal` on both paths and returns whether it was created or adopted.
 pub fn ww_create_or_adopt_wal(p: &mut Pager) -> Result<WalOrigin, Error> {
-    match create_exclusive_file(&p.files.wal_name, LinkPolicy::Single) {
+    let mode = sidecar_mode(p.files.main)?;
+    match create_exclusive_file(&p.files.wal_name, LinkPolicy::Single, mode) {
         Ok(created) => {
             let mut staged: Option<FileRef> = Some(created);
             let result: Result<_, Error> = (|| {

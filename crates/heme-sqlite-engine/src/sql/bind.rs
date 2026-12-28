@@ -242,13 +242,28 @@ pub fn bind_defaults_at(q: &mut Query, t: TableRef<'_>, now_ns: i64) -> Result<(
     Ok(())
 }
 
+/// True for an unaliased derived table (`Parser.nested` sets `sql.len > 0` for
+/// valid UTF-8 SQL), which has no qualifier name in SQLite.
+pub fn source_is_unnamed(src: &Source) -> bool {
+    src.alias.is_none() && !src.sql.is_empty()
+}
+
+/// Owned qualifier name for `OuterScope`, or `.None` for an unaliased derived table.
+pub fn source_qualifier(src: &Source) -> Option<Str> {
+    if source_is_unnamed(src) {
+        return None;
+    }
+    Some(src.alias.as_deref().unwrap_or(&src.name).to_text())
+}
+
 /// SQLite resolves a declared column before its pseudo-rowid names. An alias
 /// replaces (does not supplement) the original table name for qualification.
 pub fn qualifier_matches(src: &Source, qualifier: &str) -> bool {
-    if let Some(alias) = &src.alias {
-        return name_eq(alias, qualifier);
-    }
-    name_eq(&src.name, qualifier)
+    !source_is_unnamed(src) && name_eq(src.alias.as_deref().unwrap_or(&src.name), qualifier)
+}
+
+pub fn outer_qual_matches(outer: &OuterScope, qualifier: &str) -> bool {
+    matches!(&outer.name, Some(on) if name_eq(on, qualifier))
 }
 
 pub fn in_scope_str(q: &Query, source: u32, qualifier: &Option<Str>, require_main: bool) -> bool {
@@ -293,7 +308,9 @@ pub fn resolve_column_mode(
         allow_rowid && (name_eq(name, "rowid") || name_eq(name, "oid") || name_eq(name, "_rowid_"));
     for i in 0..t.cols.len() as u64 {
         let c = &t.cols[i as usize];
-        if !in_scope_str(q, c.source, qualifier, require_main) {
+        if matches!(c.visibility, Visibility::Internal)
+            || !in_scope_str(q, c.source, qualifier, require_main)
+        {
             continue;
         }
         if matches!(c.visibility, Visibility::Rowid) {
@@ -302,7 +319,7 @@ pub fn resolve_column_mode(
             continue;
         }
         if matches!(c.visibility, Visibility::Merged | Visibility::MergedHidden)
-            && qualifier.is_none()
+            && (qualifier.is_none() || found.is_some())
         {
             continue;
         }
@@ -392,13 +409,125 @@ pub fn resolve_name(
     resolve_name_str(q, t, name, &qual, require_main)
 }
 
-pub fn expand_stars(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
+/// ASCII case-insensitive order matching `name_eq` (unlike `NOCASE`, does not stop at NUL).
+pub fn name_cmp(a: &str, b: &str) -> Ordering {
+    for i in 0..(a.len() as u64).min(b.len() as u64) {
+        let ord = a.as_bytes()[i as usize]
+            .to_ascii_lowercase()
+            .cmp(&b.as_bytes()[i as usize].to_ascii_lowercase());
+        if !matches!(ord, Ordering::Equal) {
+            return ord;
+        }
+    }
+    (a.len() as u64).cmp(&(b.len() as u64))
+}
+
+/// SQLite expands `*`/`x.*` as `zDb.zTab.zCol` (`main` for schema objects and TVFs, `*` for
+/// CTEs and derived tables; unaliased derived tables bind by slot). Returns empty (0 allocs)
+/// unless two sources share `(zDb, zTab)`; else maps each column to its target or `u32.MAX`.
+pub fn star_dup_remap(q: &Query, t: TableRef<'_>) -> Vec<u32> {
+    let ns = q.sources.len() as u64;
+    let mut rep: Vec<u32> = Vec::new();
+    for i in 1..ns {
+        let si = &q.sources[i as usize];
+        if source_is_unnamed(si) {
+            continue;
+        }
+        let inm = si.alias.as_deref().unwrap_or(&si.name);
+        let im = si.is_main_table || !matches!(si.tvf_kind, TvfKind::None);
+        for j in 0..i {
+            let sj = &q.sources[j as usize];
+            if im == (sj.is_main_table || !matches!(sj.tvf_kind, TvfKind::None))
+                && qualifier_matches(sj, inm)
+            {
+                if rep.is_empty() {
+                    rep = vec![u32::MAX; ns as usize];
+                }
+                rep[j as usize] = j as u32;
+                rep[i as usize] = j as u32;
+                break;
+            }
+        }
+    }
+    if rep.is_empty() || t.cols.is_empty() {
+        return Vec::new();
+    }
+    let mut order: Vec<u32> = Vec::new();
+    for i in 0..t.cols.len() as u64 {
+        let c = &t.cols[i as usize];
+        if (c.source as u64) < ns
+            && rep[c.source as usize] != u32::MAX
+            && !matches!(c.visibility, Visibility::Internal | Visibility::Rowid)
+        {
+            order.push(i as u32);
+        }
+    }
+    order.sort_by(|&a, &b| {
+        let ca = &t.cols[a as usize];
+        let cb = &t.cols[b as usize];
+        let ro = rep[ca.source as usize].cmp(&rep[cb.source as usize]);
+        if !matches!(ro, Ordering::Equal) {
+            return ro;
+        }
+        let no = name_cmp(&ca.name, &cb.name);
+        if !matches!(no, Ordering::Equal) {
+            return no;
+        }
+        let so = ca.source.cmp(&cb.source);
+        if !matches!(so, Ordering::Equal) {
+            return so;
+        }
+        a.cmp(&b)
+    });
+    let mut remap = Vec::with_capacity(t.cols.len());
+    for i in 0..t.cols.len() as u64 {
+        remap.push(i as u32);
+    }
+    let mut k: u64 = 0;
+    while k < order.len() as u64 {
+        let first = order[k as usize];
+        let cf = &t.cols[first as usize];
+        let mut end: u64 = k + 1;
+        let mut ambig = false;
+        while end < order.len() as u64 {
+            let ce = &t.cols[order[end as usize] as usize];
+            if rep[ce.source as usize] != rep[cf.source as usize] || !name_eq(&ce.name, &cf.name) {
+                break;
+            }
+            if ce.source != cf.source
+                && !matches!(ce.visibility, Visibility::Merged | Visibility::MergedHidden)
+            {
+                ambig = true;
+            }
+            end += 1;
+        }
+        for m in k..end {
+            let idx = order[m as usize];
+            if ambig {
+                remap[idx as usize] = u32::MAX;
+            } else if t.cols[idx as usize].source != cf.source {
+                remap[idx as usize] = first;
+            }
+        }
+        k = end;
+    }
+    remap
+}
+
+pub fn expand_stars(q: &mut Query, t: TableRef<'_>) -> Result<Vec<(u32, u32)>, Error> {
     let mut expanded: Vec<ProjCol> = Vec::new();
+    let mut labels: Vec<(u32, u32)> = Vec::new();
+    let mut remap: Vec<u32> = Vec::new();
+    let mut remap_ready = false;
     q.cols.reverse();
     while let Some(col) = q.cols.pop().ok_or(NotFound {}).ok() {
         if !col.is_star {
             expanded.push(col);
             continue;
+        }
+        if !remap_ready {
+            remap = star_dup_remap(q, t);
+            remap_ready = true;
         }
         let qualifier = q.exprs[col.expr.raw as usize].qualifier;
         let before = expanded.len() as u64;
@@ -407,17 +536,29 @@ pub fn expand_stars(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
             if !in_scope(q, c.source, qualifier, false)
                 || matches!(
                     c.visibility,
-                    Visibility::Rowid | Visibility::Hidden | Visibility::MergedHidden
+                    Visibility::Rowid
+                        | Visibility::Hidden
+                        | Visibility::MergedHidden
+                        | Visibility::Internal
                 )
             {
                 continue;
             }
-            if matches!(c.visibility, Visibility::Merged | Visibility::MergedHidden)
-                && qualifier.is_none()
-            {
+            if matches!(c.visibility, Visibility::Merged) && qualifier.is_none() {
                 continue;
             }
-            let e = push_node(q, ExprKind::Col(i as u32));
+            let target: u32 = if !remap.is_empty() {
+                remap[i as usize]
+            } else {
+                i as u32
+            };
+            if target == u32::MAX {
+                return Err(Error::Ambiguous);
+            }
+            if target != i as u32 && c.name != t.cols[target as usize].name {
+                labels.push((expanded.len() as u64 as u32, i as u32));
+            }
+            let e = push_node(q, ExprKind::Col(target));
             // bind_query fills every bare column's label from the table column below.
             expanded.push(ProjCol {
                 expr: e,
@@ -434,7 +575,7 @@ pub fn expand_stars(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
         }
     }
     q.cols = expanded;
-    Ok(())
+    Ok(labels)
 }
 
 pub fn ordinal_target(q: &Query, n: i64, at: u32) -> Result<ExprId, Error> {
@@ -469,12 +610,12 @@ pub fn is_trigger_qual_str(q: &Query, qualifier: &Option<Str>, in_main: bool) ->
     };
     if let Some(o) = &q.outer
         && o.require_qualifier
-        && name_eq(qs, &o.name)
+        && outer_qual_matches(o, qs)
     {
         return true;
     }
     for o in q.outer_extra.iter() {
-        if o.require_qualifier && name_eq(qs, &o.name) {
+        if o.require_qualifier && outer_qual_matches(o, qs) {
             return true;
         }
     }
@@ -503,13 +644,16 @@ pub fn outer_scope_match_idx(
         return None;
     }
     if let Some(span) = qualifier
-        && !name_eq(&span_str(&q.lits, span), &outer.name)
+        && !outer_qual_matches(outer, &span_str(&q.lits, span))
     {
         return None;
     }
     let qualified = qualifier.is_some();
     for i in 0..outer.cols.len() as u64 {
         let c = &outer.cols[i as usize];
+        if matches!(c.visibility, Visibility::Internal) {
+            continue;
+        }
         if !qualified && matches!(c.visibility, Visibility::Merged | Visibility::MergedHidden) {
             continue;
         }
@@ -589,7 +733,12 @@ pub fn outer_consider(
                         *best = Some(cand);
                         *ambiguous = false;
                     }
-                } else {
+                } else if cand.implicit_rowid
+                    || !matches!(
+                        o.cols[col_idx as usize].visibility,
+                        Visibility::Merged | Visibility::MergedHidden
+                    )
+                {
                     *ambiguous = true;
                 }
             }
@@ -715,12 +864,12 @@ pub fn outer_trigger_col_slot(q: &Query, qualifier: &Option<Str>, name: &str) ->
     };
     if let Some(o) = &q.outer
         && o.require_qualifier
-        && name_eq(qs, &o.name)
+        && outer_qual_matches(o, qs)
     {
         return outer_col_slot(o, name);
     }
     for o in q.outer_extra.iter() {
-        if o.require_qualifier && name_eq(qs, &o.name) {
+        if o.require_qualifier && outer_qual_matches(o, qs) {
             return outer_col_slot(o, name);
         }
     }
@@ -1066,8 +1215,8 @@ pub fn bind_check_tvf_arg(q: &Query, e: ExprId, max_col: u64, depth: u32) -> Res
 #[derive(Clone, Copy, Debug)]
 pub enum ExprScanMode {
     FnOrAgg,
-    EpHasFunc,
     EmptyInSub,
+    AnySub,
     EpCollInclAgg,
     Reaches(ExprId),
     UnqualAlias(u64),
@@ -1089,7 +1238,10 @@ pub fn expr_matches_mode(q: &Query, e: ExprId, depth: u32, mode: ExprScanMode) -
         return true;
     }
     if e.raw as u64 >= q.exprs.len() as u64 {
-        return matches!(mode, ExprScanMode::EpHasFunc);
+        return matches!(mode, ExprScanMode::AnySub);
+    }
+    if matches!(mode, ExprScanMode::AnySub) && find_sub_by_target(q, e).is_some() {
+        return true;
     }
     if matches!(mode, ExprScanMode::EmptyInSub)
         && (q.exprs[e.raw as usize].hint & EXPR_HINT_EMPTY_IN_SUB) != 0
@@ -1098,33 +1250,6 @@ pub fn expr_matches_mode(q: &Query, e: ExprId, depth: u32, mode: ExprScanMode) -
     }
     if matches!(mode, ExprScanMode::EpCollInclAgg) && q.exprs[e.raw as usize].collate.is_some() {
         return true;
-    }
-    if matches!(mode, ExprScanMode::EpHasFunc) {
-        if q.exprs[e.raw as usize].collate.is_some() {
-            return false;
-        }
-        if !matches!(q.exprs[e.raw as usize].kind, ExprKind::SetTest(_))
-            && let Some(si) = find_sub_by_target(q, e)
-        {
-            let sub = &q.subqueries[si as usize];
-            if sub.row_count >= 2 && sub.row_pair == 0 {
-                let n = sub_arg_count(sub);
-                let base = sub.row_first as u64;
-                if !expr_args_in_bounds(q.args.len() as u64, base, n) {
-                    return true;
-                }
-                for k in 0..n {
-                    if expr_matches_mode(q, q.args[(base + k) as usize], depth + 1, mode) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            if let SubqueryKind::Membership(pe, _) = sub.kind {
-                return expr_matches_mode(q, pe, depth + 1, mode);
-            }
-            return false;
-        }
     }
     if let ExprScanMode::UnqualAlias(ci) = mode
         && let ExprKind::Name(sp) = q.exprs[e.raw as usize].kind
@@ -1137,26 +1262,25 @@ pub fn expr_matches_mode(q: &Query, e: ExprId, depth: u32, mode: ExprScanMode) -
         }
         return false;
     }
-    let is_fn = matches!(mode, ExprScanMode::FnOrAgg | ExprScanMode::EpHasFunc);
+    if matches!(mode, ExprScanMode::FnOrAgg) && expr_kind_is_fn(q.exprs[e.raw as usize].kind) {
+        return true;
+    }
     let deep = matches!(
         mode,
-        ExprScanMode::EmptyInSub | ExprScanMode::Reaches(_) | ExprScanMode::UnqualAlias(_)
+        ExprScanMode::EmptyInSub
+            | ExprScanMode::AnySub
+            | ExprScanMode::Reaches(_)
+            | ExprScanMode::UnqualAlias(_)
     );
     let next = depth + 1;
     match q.exprs[e.raw as usize].kind {
         ExprKind::Agg(i) => {
-            if is_fn {
-                return true;
-            }
             let spec = q.agg_args[i as usize];
             matches!(spec.arg, Some(a) if expr_matches_mode(q, a, next, mode))
                 || matches!(spec.separator, Some(s) if expr_matches_mode(q, s, next, mode))
                 || (deep && matches!(spec.filter, Some(fl) if expr_matches_mode(q, fl, next, mode)))
         }
         ExprKind::Win(i) => {
-            if is_fn {
-                return true;
-            }
             let w = &q.windows[i as usize];
             if matches!(w.func, WinFunc::Agg) {
                 if matches!(w.agg.arg, Some(a) if expr_matches_mode(q, a, next, mode))
@@ -1203,14 +1327,6 @@ pub fn expr_matches_mode(q: &Query, e: ExprId, depth: u32, mode: ExprScanMode) -
             false
         }
         ExprKind::Call(c) => {
-            if is_fn
-                && !matches!(
-                    c.func,
-                    Scalar::Cast(_) | Scalar::SearchedCase | Scalar::SimpleCase | Scalar::BitNot
-                )
-            {
-                return true;
-            }
             for k in 0..c.count as u64 {
                 if expr_matches_mode(q, q.args[(c.first as u64 + k) as usize], next, mode) {
                     return true;
@@ -1219,27 +1335,14 @@ pub fn expr_matches_mode(q: &Query, e: ExprId, depth: u32, mode: ExprScanMode) -
             false
         }
         ExprKind::Like(x) => {
-            if is_fn {
-                return true;
-            }
             expr_matches_mode(q, x.operand, next, mode)
                 || expr_matches_mode(q, x.pattern, next, mode)
                 || matches!(x.escape, Some(es) if expr_matches_mode(q, es, next, mode))
         }
         ExprKind::Bin(x) => {
-            if is_fn && (x.op == OP_ARROW || x.op == OP_ARROW2) {
-                return true;
-            }
             expr_matches_mode(q, x.lhs, next, mode) || expr_matches_mode(q, x.rhs, next, mode)
         }
-        ExprKind::Alias(x) => {
-            if matches!(mode, ExprScanMode::EpHasFunc) {
-                false
-            } else {
-                expr_matches_mode(q, x, next, mode)
-            }
-        }
-        ExprKind::Neg(x) | ExprKind::Not(x) | ExprKind::Positive(x) => {
+        ExprKind::Alias(x) | ExprKind::Neg(x) | ExprKind::Not(x) | ExprKind::Positive(x) => {
             expr_matches_mode(q, x, next, mode)
         }
         ExprKind::IsNull(x) => expr_matches_mode(q, x.operand, next, mode),
@@ -1273,14 +1376,7 @@ pub fn expr_matches_mode(q: &Query, e: ExprId, depth: u32, mode: ExprScanMode) -
             if visit_probe && expr_matches_mode(q, x.probe, next, mode) {
                 return true;
             }
-            let lim: u64 = if matches!(mode, ExprScanMode::EpHasFunc)
-                && matches!(x.kind, TestKind::RowListIn(..))
-            {
-                q.sets[x.id as usize].width as u64
-            } else {
-                n
-            };
-            for k in 0..lim {
+            for k in 0..n {
                 if expr_matches_mode(q, q.args[(base + k) as usize], next, mode) {
                     return true;
                 }
@@ -1296,35 +1392,13 @@ pub fn expr_has_fn_or_agg(q: &Query, e: ExprId, depth: u32) -> bool {
 }
 
 pub fn expr_has_ep_func(q: &Query, e: ExprId, depth: u32) -> bool {
-    expr_matches_mode(q, e, depth, ExprScanMode::EpHasFunc)
+    let mut memo = std::collections::BTreeMap::new();
+    ep_has_func_in(q, e, depth, EpCache::Off, &mut memo)
 }
 
 pub fn empty_in_has_ep_func(q: &Query, e: ExprId) -> bool {
-    if e.raw as u64 >= q.exprs.len() as u64 {
-        return true;
-    }
-    match q.exprs[e.raw as usize].kind {
-        ExprKind::InList(x) => expr_has_ep_func(q, x.operand, 0),
-        ExprKind::SetTest(x) => {
-            let Some((base, n, visit_probe)) = set_test_children(q, x) else {
-                return if x.id == u32::MAX {
-                    expr_has_ep_func(q, x.probe, 0)
-                } else {
-                    true
-                };
-            };
-            if visit_probe && expr_has_ep_func(q, x.probe, 0) {
-                return true;
-            }
-            for k in 0..n {
-                if expr_has_ep_func(q, q.args[(base + k) as usize], 0) {
-                    return true;
-                }
-            }
-            false
-        }
-        _ => expr_has_ep_func(q, e, 0),
-    }
+    let mut memo = std::collections::BTreeMap::new();
+    empty_in_has_ep_func_in(q, e, EpCache::Off, &mut memo)
 }
 
 pub fn expr_has_empty_in_sub(q: &Query, e: ExprId, depth: u32) -> bool {
@@ -1333,6 +1407,204 @@ pub fn expr_has_empty_in_sub(q: &Query, e: ExprId, depth: u32) -> bool {
 
 pub fn expr_has_ep_coll_incl_agg(q: &Query, e: ExprId, depth: u32) -> bool {
     expr_matches_mode(q, e, depth, ExprScanMode::EpCollInclAgg)
+}
+
+pub fn merge_scope_ref(a: ScopeRef, b: ScopeRef) -> ScopeRef {
+    match (a, b) {
+        (ScopeRef::Empty, x) | (x, ScopeRef::Empty) => x,
+        (ScopeRef::Local, ScopeRef::Local) => ScopeRef::Local,
+        (ScopeRef::Outer, ScopeRef::Outer) => ScopeRef::Outer,
+        (ScopeRef::Local, ScopeRef::Outer)
+        | (ScopeRef::Outer, ScopeRef::Local)
+        | (ScopeRef::Mixed, _)
+        | (_, ScopeRef::Mixed) => ScopeRef::Mixed,
+    }
+}
+
+pub fn sub_row_scope_ref(
+    q: &Query,
+    sub: &Subquery,
+    extra_probe: Option<ExprId>,
+    depth: u32,
+) -> Result<ScopeRef, Error> {
+    let mut s = ScopeRef::Empty;
+    let mut saw_extra = false;
+    if sub.row_pair == 2 {
+        let lhs = sub.row_first as u64;
+        if lhs >= q.exprs.len() as u64 {
+            return Err(Error::Corrupt);
+        }
+        s = expr_scope_ref(q, expr_id(lhs), depth)?;
+        saw_extra = matches!(extra_probe, Some(pe) if pe.raw == sub.row_first);
+    } else if sub.row_count >= 2 && sub.row_pair == 0 {
+        let n = sub_arg_count(sub);
+        let base = sub.row_first as u64;
+        if !expr_args_in_bounds(q.args.len() as u64, base, n) {
+            return Err(Error::Corrupt);
+        }
+        for k in 0..n {
+            let arg = q.args[(base + k) as usize];
+            if let Some(pe) = extra_probe
+                && pe.raw == arg.raw
+            {
+                saw_extra = true;
+            }
+            s = merge_scope_ref(s, expr_scope_ref(q, arg, depth)?);
+        }
+    }
+    if !saw_extra && let Some(pe) = extra_probe {
+        s = merge_scope_ref(s, expr_scope_ref(q, pe, depth)?);
+    }
+    Ok(s)
+}
+
+/// Classify whether `e` reaches local columns, non-trigger outer columns, both,
+/// or neither. Trigger `NEW`/`OLD` slots stay `.Empty` because they do not lift;
+/// folded `.CmpCol` nodes collapse `.Mixed` to `.Local` because callers only
+/// test `is .Outer`.
+pub fn expr_scope_ref(q: &Query, e: ExprId, depth: u32) -> Result<ScopeRef, Error> {
+    if depth >= MAX_EXPR_DEPTH {
+        return Err(Error::Unsupported);
+    }
+    if e.raw as u64 >= q.exprs.len() as u64 {
+        return Err(Error::Corrupt);
+    }
+    let node = q.exprs[e.raw as usize];
+    let next = depth + 1;
+    let sub_hint = EXPR_HINT_SCALAR_SUB | EXPR_HINT_LIFTED_IN;
+    let sub_idx = if (node.hint & sub_hint) != 0
+        || matches!(node.kind, ExprKind::SetTest(_) | ExprKind::Lit(_))
+    {
+        find_sub_by_target(q, e)
+    } else {
+        None
+    };
+    let acc = if node.from_outer && node.outer_col == NO_TRIGGER_OUTER_COL {
+        ScopeRef::Outer
+    } else if let Some(si) = sub_idx {
+        let sub = &q.subqueries[si as usize];
+        if sub.per_row {
+            return Err(Error::Unsupported);
+        }
+        let mut s = sub.scope_ref;
+        if matches!(node.kind, ExprKind::Lit(_)) {
+            s = merge_scope_ref(s, expr_scope_ref(q, sub.probe, next)?);
+            let extra = if let SubqueryKind::Membership(pe, _) = sub.kind {
+                Some(pe)
+            } else {
+                None
+            };
+            s = merge_scope_ref(s, sub_row_scope_ref(q, sub, extra, next)?);
+        }
+        s
+    } else {
+        ScopeRef::Empty
+    };
+    let child = match node.kind {
+        ExprKind::Col(_) | ExprKind::Rowid | ExprKind::CmpCol(_) => ScopeRef::Local,
+        ExprKind::Alias(x) | ExprKind::Neg(x) | ExprKind::Not(x) | ExprKind::Positive(x) => {
+            expr_scope_ref(q, x, next)?
+        }
+        ExprKind::IsNull(x) => expr_scope_ref(q, x.operand, next)?,
+        ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+            merge_scope_ref(expr_scope_ref(q, a, next)?, expr_scope_ref(q, b, next)?)
+        }
+        ExprKind::Bin(x) => merge_scope_ref(
+            expr_scope_ref(q, x.lhs, next)?,
+            expr_scope_ref(q, x.rhs, next)?,
+        ),
+        ExprKind::Between(x) => {
+            let s = merge_scope_ref(
+                expr_scope_ref(q, x.operand, next)?,
+                expr_scope_ref(q, x.lo, next)?,
+            );
+            merge_scope_ref(s, expr_scope_ref(q, x.hi, next)?)
+        }
+        ExprKind::Like(x) => {
+            let s = merge_scope_ref(
+                expr_scope_ref(q, x.operand, next)?,
+                expr_scope_ref(q, x.pattern, next)?,
+            );
+            if let Some(es) = x.escape {
+                merge_scope_ref(s, expr_scope_ref(q, es, next)?)
+            } else {
+                s
+            }
+        }
+        ExprKind::InList(x) => {
+            // SQLite folds empty `IN ()` to 0 without attributing operand refs to an aggregate.
+            if x.count == 0 {
+                return Ok(acc);
+            }
+            let mut s = expr_scope_ref(q, x.operand, next)?;
+            for k in 0..x.count as u64 {
+                s = merge_scope_ref(
+                    s,
+                    expr_scope_ref(q, q.args[(x.first as u64 + k) as usize], next)?,
+                );
+            }
+            s
+        }
+        ExprKind::Call(c) => {
+            let mut s = ScopeRef::Empty;
+            for k in 0..c.count as u64 {
+                s = merge_scope_ref(
+                    s,
+                    expr_scope_ref(q, q.args[(c.first as u64 + k) as usize], next)?,
+                );
+            }
+            s
+        }
+        ExprKind::SetTest(x) => {
+            if matches!(x.kind, TestKind::RowListIn(_, 0)) {
+                return Ok(acc);
+            }
+            let Some((base, n, visit_probe)) = set_test_children(q, x) else {
+                if x.id == u32::MAX {
+                    let probe_ref = if let Some(si) = sub_idx {
+                        sub_row_scope_ref(q, &q.subqueries[si as usize], Some(x.probe), next)?
+                    } else {
+                        expr_scope_ref(q, x.probe, next)?
+                    };
+                    return Ok(merge_scope_ref(acc, probe_ref));
+                }
+                return Err(Error::Corrupt);
+            };
+            let mut s = if visit_probe {
+                expr_scope_ref(q, x.probe, next)?
+            } else {
+                ScopeRef::Empty
+            };
+            for k in 0..n {
+                s = merge_scope_ref(s, expr_scope_ref(q, q.args[(base + k) as usize], next)?);
+            }
+            s
+        }
+        ExprKind::Lit(_)
+        | ExprKind::Truth(_)
+        | ExprKind::Star
+        | ExprKind::Extension(_)
+        | ExprKind::Name(_)
+        | ExprKind::Agg(_)
+        | ExprKind::Win(_) => ScopeRef::Empty,
+    };
+    Ok(merge_scope_ref(acc, child))
+}
+
+/// True when an aggregate names at least one non-trigger outer column and no
+/// column of `q` itself. In SQL that aggregate belongs to an enclosing query.
+pub fn agg_uses_only_outer(q: &Query, spec: AggArg) -> Result<bool, Error> {
+    let mut s = ScopeRef::Empty;
+    if let Some(e) = spec.arg {
+        s = merge_scope_ref(s, expr_scope_ref(q, e, 0)?);
+    }
+    if let Some(e) = spec.separator {
+        s = merge_scope_ref(s, expr_scope_ref(q, e, 0)?);
+    }
+    if let Some(e) = spec.filter {
+        s = merge_scope_ref(s, expr_scope_ref(q, e, 0)?);
+    }
+    Ok(matches!(s, ScopeRef::Outer))
 }
 
 /// Combine facts in source order: the leftmost explicit COLLATE wins.
@@ -1551,6 +1823,9 @@ pub fn expression_facts(q: &Query, t: TableRef<'_>, node: ExprNode) -> Result<Ex
             {
                 return Err(Error::Unsupported);
             }
+            if q.uses_outer && agg_uses_only_outer(q, spec)? {
+                return Err(Error::Unsupported);
+            }
             f.aggregate = true;
         }
         ExprKind::Win(wi) => {
@@ -1612,6 +1887,35 @@ pub fn comparison_coll(q: &Query, a: ExprId, b: ExprId) -> Collation {
         .unwrap_or_else(|| y.declared.unwrap_or(Collation::Binary))
 }
 
+/// Return the index-safe left-side affinity `eff` such that
+/// `compare(a, eff, b, .None, ...)` equals `compare(a, col_aff, b, lit_aff, ...)`
+/// without widening a non-numeric column to numeric or a `.None` column to `.Text`.
+pub fn folded_comparison_affinity(col_aff: Affinity, lit_aff: Affinity) -> Option<Affinity> {
+    match coercion(col_aff, lit_aff) {
+        KeyCoercion::Number => {
+            if numeric_affinity(col_aff) {
+                Some(col_aff)
+            } else {
+                None
+            }
+        }
+        KeyCoercion::Text => {
+            if matches!(col_aff, Affinity::Text) {
+                Some(Affinity::Text)
+            } else {
+                None
+            }
+        }
+        KeyCoercion::Direct => {
+            if matches!(col_aff, Affinity::Text) {
+                Some(Affinity::Blob)
+            } else {
+                Some(col_aff)
+            }
+        }
+    }
+}
+
 pub fn fold_comparison(q: &Query, t: TableRef<'_>, bn: ExprBin) -> Option<ExprKind> {
     if bn.op < CMP_EQ || bn.op > CMP_GE {
         return None;
@@ -1630,9 +1934,6 @@ pub fn fold_comparison(q: &Query, t: TableRef<'_>, bn: ExprBin) -> Option<ExprKi
     let ExprKind::Lit(lit) = lit_node.kind else {
         return None;
     };
-    if !matches!(q.facts[lit_id.raw as usize].aff, Affinity::None) {
-        return None;
-    }
     // Keep subquery targets unfolded so provenance checks retain the target link and hint.
     if (lit_node.hint & EXPR_HINT_SCALAR_SUB) != 0 || find_sub_by_target(q, lit_id).is_some() {
         return None;
@@ -1642,12 +1943,17 @@ pub fn fold_comparison(q: &Query, t: TableRef<'_>, bn: ExprBin) -> Option<ExprKi
         ExprKind::Rowid => ROWID_COL,
         _ => return None,
     };
+    let col_aff = column_affinity(t, ci);
+    let Some(aff) = folded_comparison_affinity(col_aff, q.facts[lit_id.raw as usize].aff) else {
+        return None;
+    };
+    let coll = comparison_coll(q, bn.lhs, bn.rhs);
     Some(ExprKind::CmpCol(CmpCol {
         col: ci,
         op,
         lit,
-        aff: column_affinity(t, ci),
-        coll: comparison_coll(q, bn.lhs, bn.rhs),
+        aff,
+        coll,
     }))
 }
 
@@ -1667,7 +1973,7 @@ pub fn bind_query(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
     if !q.facts.is_empty() {
         return Err(Error::Usage);
     }
-    expand_stars(q, t)?;
+    let star_labels = expand_stars(q, t)?;
     let mut derived_names: Vec<Option<StrSpan>> = Vec::new();
     if q.derived {
         derived_names.reserve(q.cols.len());
@@ -1707,16 +2013,14 @@ pub fn bind_query(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
         if f.need > q.need {
             q.need = f.need;
         }
-        if !q.has_per_row_sub {
-            if let ExprKind::Bin(bn) = node.kind {
-                if let Some(k) = fold_comparison(q, t, bn) {
-                    q.exprs[i as usize].kind = k;
-                }
-            } else if let ExprKind::Like(la) = node.kind
-                && let Some(next) = fold_like(q, la)
-            {
-                q.exprs[i as usize].kind = ExprKind::Like(next);
+        if let ExprKind::Bin(bn) = node.kind {
+            if let Some(k) = fold_comparison(q, t, bn) {
+                q.exprs[i as usize].kind = k;
             }
+        } else if let ExprKind::Like(la) = node.kind
+            && let Some(next) = fold_like(q, la)
+        {
+            q.exprs[i as usize].kind = ExprKind::Like(next);
         }
         q.facts.push(f);
     }
@@ -1915,6 +2219,9 @@ pub fn bind_query(q: &mut Query, t: TableRef<'_>) -> Result<(), Error> {
             }
         }
     }
+    for &(pi, ci) in star_labels.iter() {
+        q.cols[pi as usize].label = t.cols[ci as usize].name.to_text();
+    }
     if let Some(e) = q.having {
         record_need(q, e, true);
     }
@@ -2000,7 +2307,12 @@ pub fn direct_length_args(
     }
     for &node in q.exprs.iter() {
         match node.kind {
-            ExprKind::Extension(_) => return None,
+            // In-range .Extension is a leaf parameter slot (matching expression_facts); reject out-of-range IDs.
+            ExprKind::Extension(id) => {
+                if id as u64 >= q.operands.len() as u64 {
+                    return None;
+                }
+            }
             ExprKind::Alias(a) | ExprKind::Neg(a) | ExprKind::Not(a) | ExprKind::Positive(a) => {
                 len_arg[a.raw as usize] = false;
             }

@@ -256,6 +256,7 @@ pub fn view_targets(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -264,6 +265,10 @@ pub fn view_targets(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut source = relation();
     let mut sink = Output::memory();
@@ -275,11 +280,12 @@ pub fn view_targets(
         Run {
             destination: Destination::Typed,
             header: false,
-            depth: 0,
             pull: false,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut source,
         &mut sink,
@@ -612,6 +618,27 @@ pub fn virtual_image(bytes: &[u8]) -> Result<WriteRow, Error> {
     })
 }
 
+pub fn virtual_load_row(
+    p: &mut Pager,
+    cat: &Catalog,
+    id: ObjectRef,
+    rid: i64,
+    d: &mut Decode,
+) -> Result<Option<WriteRow>, Error> {
+    let ft = &cat.schema.fts[fts_slot(cat, id)? as usize];
+    let sh = fts_open_shadows_cat(cat, ft)?;
+    let Some(cs) = &sh.content else {
+        return Err(Error::Corrupt);
+    };
+    let Some(mut vals) = fts_get_content_row(p, cs, rid, ft.cols.len() as u64, d)? else {
+        return Ok(None);
+    };
+    while vals.len() < ft.shape.cols.len() {
+        vals.push(OwnedVal::Null);
+    }
+    Ok(Some(WriteRow { id: rid, vals }))
+}
+
 pub fn modify_virtual(
     p: &mut Pager,
     cat: &Catalog,
@@ -625,20 +652,22 @@ pub fn modify_virtual(
     header: bool,
     out: &mut Output,
 ) -> Result<(), Error> {
-    if !m.targets.is_empty()
-        || m.returning.is_some()
-        || matches!(m.policy, Some(pol) if pol != ConflictPolicy::Abort)
-    {
+    if m.returning.is_some() || matches!(m.policy, Some(pol) if pol != ConflictPolicy::Abort) {
         return Err(Error::Unsupported);
     }
+    let updating = !m.targets.is_empty();
     let fi = fts_slot(cat, id)?;
     let ft = &cat.schema.fts[fi as usize];
-    if matches!(
+    if updating {
+        fts_require_updatable(cat, id)?;
+    } else if matches!(
         ft.content,
         FtsContent::External(_) | FtsContent::Contentless
     ) {
         return Err(Error::Sql(0));
     }
+    let mut cache: Vec<SubCacheEntry> = Vec::new();
+    let mut in_filter: Vec<bool> = Vec::new();
     let resolved;
     let filter_q = if m.deferred {
         let flags = if !m.validated || m.correlated.len() != m.query.subqueries.len() {
@@ -651,8 +680,8 @@ pub fn modify_virtual(
                 return Err(Error::Unsupported);
             }
         }
-        let mut cache = init_sub_cache(&flags);
-        let in_filter = filter_mask(&m.query);
+        cache = init_sub_cache(&flags);
+        in_filter = filter_mask(&m.query);
         let dummy = WriteRow {
             id: 0,
             vals: vec![OwnedVal::Null; ft.shape.cols.len()],
@@ -666,14 +695,61 @@ pub fn modify_virtual(
         &m.query
     };
     virtual_targets(p, cat, id, filter_q, &mut work.targets)?;
+    // SQLite 3.55.0 reads the statement-start last_insert_rowid() across all
+    // rows of a multi-row FTS5 UPDATE, even though each row updates it.
+    let stmt_sql = live_sql(p);
+    let mut set_q: Option<Query> = None;
     while spool_take(
         &mut p.work,
         &mut work.targets,
         &mut e.row,
         MAX_BUFFERED_RECORD,
     )? {
-        let old = virtual_image(&e.row)?;
-        let event = mutation_event(cat, m, RowChange::Delete(old))?;
+        let img = virtual_image(&e.row)?;
+        let change = if updating {
+            let Some(old) = virtual_load_row(p, cat, id, img.id, &mut e.decode)? else {
+                continue;
+            };
+            let next = if m.deferred {
+                if set_q.is_none() {
+                    set_q = Some({
+                        let hash_key = state.cache.hash_key;
+                        resolve_dml_subset_with_key(
+                            p, cat, &ft.shape, &m.alias, &m.query, &old, &mut cache, false,
+                            &in_filter, hash_key,
+                        )
+                    }?);
+                }
+                let Some(sq) = &set_q else {
+                    return Err(Error::Corrupt);
+                };
+                assign_terms(
+                    &ft.shape,
+                    sq,
+                    &m.targets,
+                    &old,
+                    p.stepped,
+                    RowidMode::StrictInt,
+                    &mut e.result,
+                    stmt_sql,
+                )?
+            } else {
+                assign_terms(
+                    &ft.shape,
+                    &m.query,
+                    &m.targets,
+                    &old,
+                    p.stepped,
+                    RowidMode::StrictInt,
+                    &mut e.result,
+                    stmt_sql,
+                )?
+            };
+            RowChange::Update(old, next)
+        } else {
+            RowChange::Delete(img)
+        };
+        let event = mutation_event(cat, m, change)?;
         run_event(
             p,
             cat,

@@ -34,7 +34,7 @@ pub fn strict_admits(c: StrictClass, ty: u64) -> bool {
 }
 
 /// Everything a CREATE TABLE statement defines for the writer.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct WriteDef {
     /// The table as it will be stored: root page 0, canonical SQL, parsed columns.
     pub table: Table,
@@ -349,6 +349,28 @@ pub fn ddl_reserved(name: &str, at: u64) -> Result<(), Error> {
     Ok(())
 }
 
+/// True for SQLite's built-in schema catalog table names.
+pub fn is_schema_table(name: &str) -> bool {
+    name_eq(name, "sqlite_schema") || name_eq(name, "sqlite_master")
+}
+
+pub const STAT_TABLES: [&str; 4] = [
+    "sqlite_stat1",
+    "sqlite_stat2",
+    "sqlite_stat3",
+    "sqlite_stat4",
+];
+
+/// True for SQLite's ANALYZE statistics tables (sqlite_stat1 through sqlite_stat4).
+pub fn is_stat_table(name: &str) -> bool {
+    for stat_name in STAT_TABLES.iter() {
+        if name_eq(name, stat_name) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn ddl_col_constraint_start(b: &[u8], t: Token) -> bool {
     tok_is(b, t, "CONSTRAINT")
         || tok_is(b, t, "PRIMARY")
@@ -413,18 +435,32 @@ pub fn ddl_end_segment(b: &[u8], at: u64, to: u64) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn ddl_conflict(d: &mut Ddl<'_>, to: u64) -> Result<(), Error> {
-    if !d.is_word("ON") {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConflictMode {
+    AbortOnly,
+    AnyValid,
+}
+
+pub fn ddl_conflict(d: &mut Ddl<'_>, to: u64, conflicts: ConflictMode) -> Result<(), Error> {
+    if d.peek().off >= to || !d.is_word("ON") {
         return Ok(());
     }
     d.take();
     d.expect("CONFLICT")?;
     let t = d.peek();
-    if !tok_is(d.b, t, "ABORT") {
-        return Err(Error::Unsupported);
-    }
-    if tok_after(t) > to {
+    if t.kind == TK_END || tok_after(t) > to {
         return Err(Error::Sql(t.off));
+    }
+    let is_valid = tok_is(d.b, t, "ROLLBACK")
+        || tok_is(d.b, t, "ABORT")
+        || tok_is(d.b, t, "FAIL")
+        || tok_is(d.b, t, "IGNORE")
+        || tok_is(d.b, t, "REPLACE");
+    if !is_valid {
+        return Err(Error::Sql(t.off));
+    }
+    if !tok_is(d.b, t, "ABORT") && matches!(conflicts, ConflictMode::AbortOnly) {
+        return Err(Error::Unsupported);
     }
     let _ = d.take();
     Ok(())
@@ -606,6 +642,7 @@ pub fn ddl_column(
     to: u64,
     column: u64,
     mode: DefaultExprMode,
+    conflicts: ConflictMode,
     cols: &mut Vec<ColDdl>,
     keys: &mut Vec<KeyDef>,
     checks: &mut Vec<Str>,
@@ -669,7 +706,7 @@ pub fn ddl_column(
             } else if d.is_word("ASC") {
                 d.take();
             }
-            ddl_conflict(&mut d, to)?;
+            ddl_conflict(&mut d, to, conflicts)?;
             if d.is_word("AUTOINCREMENT") {
                 if desc {
                     return Err(Error::Sql(d.peek().off));
@@ -690,12 +727,12 @@ pub fn ddl_column(
             });
         } else if tok_is(b, t, "NOT") {
             d.expect("NULL")?;
-            ddl_conflict(&mut d, to)?;
+            ddl_conflict(&mut d, to, conflicts)?;
             col.not_null = true;
         } else if tok_is(b, t, "NULL") {
-            ddl_conflict(&mut d, to)?;
+            ddl_conflict(&mut d, to, conflicts)?;
         } else if tok_is(b, t, "UNIQUE") {
-            ddl_conflict(&mut d, to)?;
+            ddl_conflict(&mut d, to, conflicts)?;
             let part = KeyPart {
                 column,
                 coll: None,
@@ -822,6 +859,7 @@ pub fn ddl_table_key_in(
     to: u64,
     at: u64,
     primary: bool,
+    conflicts: ConflictMode,
 ) -> Result<KeyDef, Error> {
     let open = d.peek();
     if !tok_punct(b, open, b'(') || tok_after(open) > to {
@@ -836,7 +874,7 @@ pub fn ddl_table_key_in(
     }
     let parts = ddl_key_parts_in(b, open.off, close, cols, col_idx, primary)?;
     d.at = close + 1;
-    ddl_conflict(d, to)?;
+    ddl_conflict(d, to, conflicts)?;
     if primary && d.is_word("AUTOINCREMENT") {
         return Err(Error::Sql(d.peek().off));
     }
@@ -860,7 +898,17 @@ pub fn ddl_table_constraint(
     sites: &mut DefinitionSites,
 ) -> Result<(), Error> {
     let empty = SecureMap::with_key(default_hash_key());
-    ddl_table_constraint_in(b, from, to, cols, &empty, keys, checks, sites)
+    ddl_table_constraint_in(
+        b,
+        from,
+        to,
+        cols,
+        &empty,
+        ConflictMode::AbortOnly,
+        keys,
+        checks,
+        sites,
+    )
 }
 
 pub fn ddl_table_constraint_in(
@@ -869,6 +917,7 @@ pub fn ddl_table_constraint_in(
     to: u64,
     cols: &[ColDdl],
     col_idx: &SecureMap<Str, u64>,
+    conflicts: ConflictMode,
     keys: &mut Vec<KeyDef>,
     checks: &mut Vec<Str>,
     sites: &mut DefinitionSites,
@@ -888,12 +937,12 @@ pub fn ddl_table_constraint_in(
         d.take();
         d.expect("KEY")?;
         keys.push(ddl_table_key_in(
-            b, &mut d, cols, col_idx, to, kw.off, true,
+            b, &mut d, cols, col_idx, to, kw.off, true, conflicts,
         )?);
     } else if tok_is(b, kw, "UNIQUE") {
         d.take();
         keys.push(ddl_table_key_in(
-            b, &mut d, cols, col_idx, to, kw.off, false,
+            b, &mut d, cols, col_idx, to, kw.off, false, conflicts,
         )?);
     } else if tok_is(b, kw, "CHECK") {
         d.take();
@@ -904,7 +953,7 @@ pub fn ddl_table_constraint_in(
         let (text, next) = ddl_check(b, open, to)?;
         checks.push(text);
         d.at = next;
-        ddl_conflict(&mut d, to)?;
+        ddl_conflict(&mut d, to, conflicts)?;
         ddl_end_segment(b, d.at, to)?;
     } else if tok_is(b, kw, "FOREIGN") {
         d.take();
@@ -1162,11 +1211,41 @@ pub fn write_table_with_key_mode(
     table_definition_with_key_mode(sql, &mut sites, key, mode)
 }
 
+/// Parses a stored CREATE TABLE for read-only metadata, allowing valid non-ABORT
+/// ON CONFLICT clauses alongside deferred DEFAULT expressions.
+pub fn read_table_with_key(sql: &str, key: SipKey) -> Result<WriteDef, Error> {
+    let mut sites = DefinitionSites {
+        references: Vec::new(),
+        collect: false,
+        table: None,
+        close: 0,
+        segments: Vec::new(),
+        rules: Vec::new(),
+    };
+    table_definition_with_key_in(
+        sql,
+        &mut sites,
+        key,
+        DefaultExprMode::DeferUnsupported,
+        ConflictMode::AnyValid,
+    )
+}
+
 pub fn table_definition_with_key_mode(
     sql: &str,
     sites: &mut DefinitionSites,
     hash_key: SipKey,
     mode: DefaultExprMode,
+) -> Result<WriteDef, Error> {
+    table_definition_with_key_in(sql, sites, hash_key, mode, ConflictMode::AbortOnly)
+}
+
+pub fn table_definition_with_key_in(
+    sql: &str,
+    sites: &mut DefinitionSites,
+    hash_key: SipKey,
+    mode: DefaultExprMode,
+    conflicts: ConflictMode,
 ) -> Result<WriteDef, Error> {
     let b = sql.as_bytes();
     if sql.is_empty() {
@@ -1189,7 +1268,11 @@ pub fn table_definition_with_key_mode(
         return Err(Error::Unsupported);
     }
     let name = span_text(b, q.name);
-    if !name_eq(&name, "sqlite_sequence") {
+    // .DeferUnsupported is restricted to parsing already-stored schema rows;
+    // new CREATE TABLE DDL runs under .Strict and still rejects sqlite_stat*.
+    let allow_internal = name_eq(&name, "sqlite_sequence")
+        || (matches!(mode, DefaultExprMode::DeferUnsupported) && is_stat_table(&name));
+    if !allow_internal {
         ddl_reserved(&name, q.name.off)?;
     }
     let after_name = tok_after(q.name);
@@ -1201,19 +1284,13 @@ pub fn table_definition_with_key_mode(
         return Err(Error::Sql(open_t.off));
     }
     let open = open_t.off;
-    let close = find_close_paren(b, open);
-    if close >= b.len() as u64 {
-        return Err(Error::Sql(open));
-    }
-    if !tok_punct(b, lex_at(b, close), b')') {
-        return Err(Error::Sql(open));
-    }
-    let segs = split_items(b, open + 1, close);
+    let (close, segs) = match split_paren_items(b, open, 16_384) {
+        ParenScan::Items { close, items } => (close, items),
+        ParenScan::TooMany(_) => return Err(Error::Unsupported),
+        ParenScan::Unclosed => return Err(Error::Sql(open)),
+    };
     if segs.is_empty() {
         return Err(Error::Sql(open));
-    }
-    if segs.len() > 16_384 {
-        return Err(Error::Unsupported);
     }
     let mut cols: Vec<ColDdl> = Vec::new();
     let mut keys: Vec<KeyDef> = Vec::new();
@@ -1244,7 +1321,17 @@ pub fn table_definition_with_key_mode(
                 }
             }
             seen_table = true;
-            ddl_table_constraint_in(b, from, to, &cols, &col_idx, &mut keys, &mut checks, sites)?;
+            ddl_table_constraint_in(
+                b,
+                from,
+                to,
+                &cols,
+                &col_idx,
+                conflicts,
+                &mut keys,
+                &mut checks,
+                sites,
+            )?;
         } else {
             if seen_table {
                 return Err(Error::Sql(start.off));
@@ -1257,6 +1344,7 @@ pub fn table_definition_with_key_mode(
                     to,
                     column,
                     mode,
+                    conflicts,
                     &mut cols,
                     &mut keys,
                     &mut checks,
@@ -1550,15 +1638,12 @@ pub fn write_index(sql: &str, table: &Table) -> Result<DbIndex, Error> {
     if !tok_punct(b, open, b'(') {
         return Err(Error::Sql(open.off));
     }
-    let close = find_close_paren(b, open.off);
-    if close >= b.len() as u64 {
-        return Err(Error::Sql(open.off));
-    }
-    if !tok_punct(b, lex_at(b, close), b')') {
-        return Err(Error::Sql(open.off));
-    }
-    let items = split_items(b, open.off + 1, close);
-    if items.is_empty() || items.len() > 2_000 {
+    let (close, items) = match split_paren_items(b, open.off, 2_000) {
+        ParenScan::Items { close, items } => (close, items),
+        ParenScan::TooMany(_) => return Err(Error::Unsupported),
+        ParenScan::Unclosed => return Err(Error::Sql(open.off)),
+    };
+    if items.is_empty() {
         return Err(Error::Unsupported);
     }
     let mut keys: Vec<IndexKey> = Vec::new();

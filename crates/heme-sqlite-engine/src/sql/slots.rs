@@ -644,10 +644,30 @@ pub enum ReadPass<'a> {
 }
 
 pub fn child_query(env: &mut Scope<'_>, sql: &str, base: Option<u64>) -> Result<Query, Error> {
+    let defer_untrusted = matches!(env.schema_trust, SchemaTrust::Untrusted)
+        && view_trust_gated(env.trust_check, env.view_stack.len() as u64);
     match env.pass {
         ReadPass::Direct => {
             if !env.view_stack.is_empty() {
-                parse_bound(sql, &[])
+                if defer_untrusted {
+                    // Defer untrusted LIMIT/OFFSET evaluation until run_query checks
+                    // q.has_untrusted and sets env.trust_rejected.
+                    let mut q = parse_read(
+                        sql.as_bytes(),
+                        &[],
+                        Some(SlotSource {
+                            uses: &[],
+                            base: None,
+                        }),
+                    )?;
+                    if !q.bounds.is_empty() && !q.has_untrusted {
+                        let bounds = std::mem::take(&mut q.bounds);
+                        apply_limit_plan(&mut q, &bounds[0], &[])?;
+                    }
+                    Ok(q)
+                } else {
+                    parse_bound(sql, &[])
+                }
             } else {
                 parse_bound(sql, env.params)
             }
@@ -680,7 +700,9 @@ pub fn child_query(env: &mut Scope<'_>, sql: &str, base: Option<u64>) -> Result<
             for fragment in fragments.iter() {
                 if fragment.base == base && fragment.sql == *sql {
                     let mut q = fragment.query.clone();
-                    resolve_operands(&mut q, env.params)?;
+                    if !(defer_untrusted && q.has_untrusted) {
+                        resolve_operands(&mut q, env.params)?;
+                    }
                     return Ok(q);
                 }
             }
@@ -718,6 +740,7 @@ pub fn describe_bound_read(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -726,6 +749,10 @@ pub fn describe_bound_read(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut rel = relation();
     let mut sink = Output::memory();
@@ -738,10 +765,11 @@ pub fn describe_bound_read(
             destination: Destination::Typed,
             pull,
             header: false,
-            depth: 0,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut rel,
         &mut sink,
@@ -838,6 +866,7 @@ pub fn compile_read(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -846,6 +875,10 @@ pub fn compile_read(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut rel = relation();
     let mut sink = Output::memory();
@@ -858,10 +891,11 @@ pub fn compile_read(
             destination: Destination::Typed,
             pull: true,
             header: false,
-            depth: 0,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut rel,
         &mut sink,

@@ -10,9 +10,62 @@ pub fn quoted_name(name: &str) -> Str {
 /// Describe and trigger binding have no executor side effects.
 pub fn check_dependents(p: &mut Pager, cat: &Catalog, hash_key: SipKey) -> Result<(), Error> {
     for v in cat.schema.views.iter() {
-        let q = parse_select(&heme_rt::text(&[&"SELECT * FROM ", &quoted_name(&v.name)]))?;
-        let mut fragments: Vec<ReadFragment> = Vec::new();
-        let _ = describe_read(p, &cat.schema, &q, &[], &mut fragments)?;
+        let mut q = parse_select(&format!("SELECT * FROM {}", quoted_name(&v.name)))?;
+        let mut env = Scope {
+            tables: Vec::new(),
+            retained: 0,
+            statements: 0,
+            params: &[],
+            pass: ReadPass::Describe(&[]),
+            trust_check: TrustCheck::InspectDirectView,
+            hash_key: cat.schema.hash_key,
+            bindings: Vec::new(),
+            visible: None,
+            view_stack: Vec::new(),
+            describe_only: false,
+            no_values_merge: false,
+            no_cte_cache: false,
+            cte_cache_floor: 0,
+            temp_desc: Vec::new(),
+            outer: None,
+            outer_extra: Vec::new(),
+            used_outer: false,
+            used_nondet: false,
+            spec_work: 0,
+            total_spec_work: 0,
+            push_work: 0,
+            correlated_execs: 0,
+            min_non_trig_depth: u32::MAX,
+            min_outer_depth: u32::MAX,
+            outer_refs: Vec::new(),
+            fragments: Vec::new(),
+            tracking: false,
+            resolved: Vec::new(),
+            fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            saw_untrusted: false,
+            trust_rejected: false,
+        };
+        let mut rel = relation();
+        let mut sink = Output::memory();
+        let _ = run_query(
+            p,
+            &mut q,
+            &cat.schema,
+            &mut env,
+            Run {
+                destination: Destination::Typed,
+                header: false,
+                pull: false,
+                exists_only: false,
+                trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
+            },
+            &mut rel,
+            &mut sink,
+        )?;
     }
     let Some(objects) = &cat.objects else {
         return Err(Error::Corrupt);

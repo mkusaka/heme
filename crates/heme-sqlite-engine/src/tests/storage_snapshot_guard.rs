@@ -2025,6 +2025,80 @@ pub fn sg_range_is_excl_locked(fd: Fd, start: u64, len: u64) -> bool {
     true
 }
 
+pub fn shm_race_after_create_new(path: &str, fd: Fd) -> Result<Fd, IoError> {
+    let result: Result<_, IoError> = (|| match {
+        let got = service(&SG_SHM_RACE_CONTROL).mode_for(path);
+        got
+    } {
+        SgShmRaceMode::Off | SgShmRaceMode::FailTruncateCheckLockedRemove => Ok(fd),
+        SgShmRaceMode::PopulateLive => {
+            sg_populate_live_peer(path)?;
+            Ok(fd)
+        }
+        SgShmRaceMode::PopulateOnReopen => {
+            {
+                let got = service(&SG_SHM_RACE_CONTROL).arm_pending_rw();
+                got
+            };
+            Ok(fd)
+        }
+        SgShmRaceMode::PopulateBeforeRecoverLock => {
+            {
+                let got = service(&SG_SHM_RACE_CONTROL).arm_pending_recover();
+                got
+            };
+            Ok(fd)
+        }
+        SgShmRaceMode::PopulateShortExclusive => {
+            let peer = fs::open(path, OpenHow::ReadWrite)?;
+            let result: Result<_, IoError> = (|| {
+                let id = fs::stat_fd(peer)?.file_id();
+                fs::lock(
+                    peer,
+                    FlockMode::RangeExclusive {
+                        start: GUARD_SQLITE_SHM_DMS,
+                        len: 1,
+                    },
+                )?;
+                fs::write_all(peer, &[1, 2, 3, 4])?;
+                sg_save_race_peer(peer, id);
+                Ok(fd)
+            })();
+            if result.is_err() {
+                close_quiet(peer);
+            }
+            result
+        }
+        SgShmRaceMode::FailReopen => {
+            let peer = fs::open(path, OpenHow::ReadWrite)?;
+            let result: Result<_, IoError> = (|| {
+                let id = fs::stat_fd(peer)?.file_id();
+                fs::lock(
+                    peer,
+                    FlockMode::RangeShared {
+                        start: GUARD_SQLITE_SHM_DMS,
+                        len: 1,
+                    },
+                )?;
+                sg_save_race_peer(peer, id);
+                {
+                    let got = service(&SG_SHM_RACE_CONTROL).arm_pending_rw();
+                    got
+                };
+                Ok(fd)
+            })();
+            if result.is_err() {
+                close_quiet(peer);
+            }
+            result
+        }
+    })();
+    if result.is_err() {
+        close_quiet(fd);
+    }
+    result
+}
+
 pub struct SgShmRaceFs {}
 impl SgShmRaceFs {
     pub fn provide() -> Rc<Self> {
@@ -2057,77 +2131,14 @@ impl FsLayer for SgShmRaceFs {
         if !matches!(how, OpenHow::CreateNew) {
             return Ok(fd);
         }
-        let result: Result<_, IoError> = (|| match {
-            let got = service(&SG_SHM_RACE_CONTROL).mode_for(path);
-            got
-        } {
-            SgShmRaceMode::Off | SgShmRaceMode::FailTruncateCheckLockedRemove => Ok(fd),
-            SgShmRaceMode::PopulateLive => {
-                sg_populate_live_peer(path)?;
-                Ok(fd)
-            }
-            SgShmRaceMode::PopulateOnReopen => {
-                {
-                    let got = service(&SG_SHM_RACE_CONTROL).arm_pending_rw();
-                    got
-                };
-                Ok(fd)
-            }
-            SgShmRaceMode::PopulateBeforeRecoverLock => {
-                {
-                    let got = service(&SG_SHM_RACE_CONTROL).arm_pending_recover();
-                    got
-                };
-                Ok(fd)
-            }
-            SgShmRaceMode::PopulateShortExclusive => {
-                let peer = fs::open(path, OpenHow::ReadWrite)?;
-                let result: Result<_, IoError> = (|| {
-                    let id = fs::stat_fd(peer)?.file_id();
-                    fs::lock(
-                        peer,
-                        FlockMode::RangeExclusive {
-                            start: GUARD_SQLITE_SHM_DMS,
-                            len: 1,
-                        },
-                    )?;
-                    fs::write_all(peer, &[1, 2, 3, 4])?;
-                    sg_save_race_peer(peer, id);
-                    Ok(fd)
-                })();
-                if result.is_err() {
-                    close_quiet(peer);
-                }
-                result
-            }
-            SgShmRaceMode::FailReopen => {
-                let peer = fs::open(path, OpenHow::ReadWrite)?;
-                let result: Result<_, IoError> = (|| {
-                    let id = fs::stat_fd(peer)?.file_id();
-                    fs::lock(
-                        peer,
-                        FlockMode::RangeShared {
-                            start: GUARD_SQLITE_SHM_DMS,
-                            len: 1,
-                        },
-                    )?;
-                    sg_save_race_peer(peer, id);
-                    {
-                        let got = service(&SG_SHM_RACE_CONTROL).arm_pending_rw();
-                        got
-                    };
-                    Ok(fd)
-                })();
-                if result.is_err() {
-                    close_quiet(peer);
-                }
-                result
-            }
-        })();
-        if result.is_err() {
-            close_quiet(fd);
+        shm_race_after_create_new(path, fd)
+    }
+    fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        let fd = fs::open_mode_os(path, how, mode)?;
+        if !matches!(how, OpenHow::CreateNew) {
+            return Ok(fd);
         }
-        result
+        shm_race_after_create_new(path, fd)
     }
     fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
         if let FlockMode::RangeExclusive { start, len } = how
@@ -2216,7 +2227,7 @@ pub fn sg_classify_create_shm(shm: &str, mode: SgShmRaceMode) -> Result<SgShmOpe
     let result: Result<_, Error> = (|| {
         let _layer_0 = provide_fs(SgShmRaceFs::provide());
 
-        match guard_create_shm(shm, ShmCreate::Required)? {
+        match guard_create_shm(shm, ShmCreate::Required, DEFAULT_FILE_MODE)? {
             ShmOpen::Created(file) => {
                 let mut slot: Option<FileRef> = Some(file);
                 close_slot(&mut slot);

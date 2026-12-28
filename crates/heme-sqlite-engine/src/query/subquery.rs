@@ -70,12 +70,15 @@ pub enum ExprCollate {
 }
 
 /// Natural storage category used to combine compound/VALUES column affinities.
+/// `CastNum` marks an uncollated numeric `CAST`, which SQLite lowers to `NUMERIC`
+/// when it appears on the leftmost arm of a compound or multi-row `VALUES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColAffKind {
     Unknown,
     AnyNull,
     Text,
     Num,
+    CastNum,
     Blob,
 }
 
@@ -236,10 +239,6 @@ pub fn int_probe_key(v: Val, numeric: bool, buf: Buf<'_>) -> Option<i64> {
             }
         }
     }
-}
-
-pub fn try_build_int_set(keys: &[Val], has_null: &mut bool, retained: &mut u64) -> Option<IntSet> {
-    try_build_int_set_with_key(keys, default_hash_key(), has_null, retained)
 }
 
 pub fn try_build_int_set_with_key(
@@ -983,7 +982,7 @@ pub fn trigger_outer_covers_parent_refs(parent: &Query, child: &Query, outer: &O
                 if in_parent {
                     let name = span_str(&child.lits, nspan);
                     if node.in_main
-                        || !name_eq(&qname, &outer.name)
+                        || !outer_qual_matches(outer, &qname)
                         || !outer_has_name(outer, &name)
                     {
                         return false;
@@ -1286,15 +1285,14 @@ pub fn resolve_single_source_col(
     in_main: bool,
 ) -> Result<bool, Error> {
     if let Some(cidx) = table_idx {
-        let ctbl = &s.tables[cidx as usize];
-        let ct = TableRef {
-            cols: &ctbl.cols,
-            without_rowid: ctbl.without_rowid,
-            root: ctbl.root,
-            rowid_alias: ctbl.rowid_alias,
-            generated: Some(&ctbl.generated),
-        };
-        return Ok(resolve_column(child, ct, name, qualifier, in_main)?.is_some());
+        return Ok(resolve_column(
+            child,
+            table_ref_of(&s.tables[cidx as usize]),
+            name,
+            qualifier,
+            in_main,
+        )?
+        .is_some());
     }
     let ct = TableRef {
         cols: derived,
@@ -1420,6 +1418,9 @@ pub fn charge_clone_outer_pair(
 pub fn outer_has_name_mode(outer: &OuterScope, name: &str, qualified: bool) -> bool {
     for oi in 0..outer.cols.len() as u64 {
         let c = &outer.cols[oi as usize];
+        if matches!(c.visibility, Visibility::Internal) {
+            continue;
+        }
         if !qualified && matches!(c.visibility, Visibility::Merged | Visibility::MergedHidden) {
             continue;
         }
@@ -1456,7 +1457,10 @@ pub fn parent_aliases_shadow_scope(parent: &Query, probe: ExprId, outer: &OuterS
     }
     for oi in 0..outer.cols.len() as u64 {
         let c = &outer.cols[oi as usize];
-        if matches!(c.visibility, Visibility::Merged | Visibility::MergedHidden) {
+        if matches!(
+            c.visibility,
+            Visibility::Merged | Visibility::MergedHidden | Visibility::Internal
+        ) {
             continue;
         }
         if parent_has_alias(parent, probe, &c.name) {
@@ -1993,14 +1997,14 @@ pub fn query_uses_outer_truth(
 pub fn env_outer_has_qual(env: &Scope<'_>, qname: &str, name: &str, in_main: bool) -> bool {
     if let Some(o) = &env.outer
         && !(in_main && (o.require_qualifier || !o.from_main))
-        && name_eq(&o.name, qname)
+        && outer_qual_matches(o, qname)
         && outer_has_name_mode(o, name, true)
     {
         return true;
     }
     for o in env.outer_extra.iter() {
         if !(in_main && (o.require_qualifier || !o.from_main))
-            && name_eq(&o.name, qname)
+            && outer_qual_matches(o, qname)
             && outer_has_name_mode(o, name, true)
         {
             return true;
@@ -2222,6 +2226,8 @@ pub fn order_term_is_const(q: &Query, e: ExprId, depth: u32) -> bool {
                         | CoreFn::Changes
                         | CoreFn::TotalChanges
                         | CoreFn::LastInsertRowid
+                        | CoreFn::Bm25
+                        | CoreFn::FtsBm25
                 )
             ) {
                 return false;
@@ -2415,10 +2421,7 @@ pub fn build_row_outer_scopes(
     let mut first: Option<OuterScope> = None;
     let mut extra: Vec<OuterScope> = Vec::new();
     for si in 0..q.sources.len() as u64 {
-        let src_name = q.sources[si as usize]
-            .alias
-            .as_deref()
-            .unwrap_or(&q.sources[si as usize].name);
+        let src_name = source_qualifier(&q.sources[si as usize]);
         let from_main = q.sources[si as usize].is_main_table;
         let track_table = if track && from_main {
             match s.table_index(&q.sources[si as usize].name) {
@@ -2438,7 +2441,7 @@ pub fn build_row_outer_scopes(
         let mut rowid_null = false;
         for ci in 0..t.cols.len() as u64 {
             let c = &t.cols[ci as usize];
-            if c.source as u64 != si {
+            if c.source as u64 != si || matches!(c.visibility, Visibility::Internal) {
                 continue;
             }
             if matches!(c.visibility, Visibility::Rowid) {
@@ -2479,7 +2482,7 @@ pub fn build_row_outer_scopes(
             }
         }
         let scope = OuterScope {
-            name: src_name.to_text(),
+            name: src_name,
             cols: scols,
             vals: svals,
             rowid: srowid,
@@ -2604,8 +2607,9 @@ pub fn validate_per_row_subs(
                             exists_only: matches!(kind, SubqueryKind::Exists),
                             header: false,
                             pull: false,
-                            key_proj: KeyProj::None,
                             trusted_indexes: false,
+                            key_proj: KeyProj::None,
+                            pushed: PushedRef::Absent,
                         },
                         &mut srel,
                         &mut ssink,
@@ -2761,7 +2765,10 @@ pub fn expr_has_nondet(q: &Query, e: ExprId, depth: u32) -> bool {
             false
         }
         ExprKind::Call(c) => {
-            if matches!(c.func, Scalar::Core(CoreFn::Random | CoreFn::RandomBlob)) {
+            if matches!(
+                c.func,
+                Scalar::Core(CoreFn::Random | CoreFn::RandomBlob | CoreFn::Bm25)
+            ) {
                 return true;
             }
             if !expr_args_in_bounds(q.args.len() as u64, c.first as u64, c.count as u64) {
@@ -3318,32 +3325,13 @@ pub fn is_const_true(c: ExprEvalClass) -> bool {
 }
 
 pub fn is_syntax_int(q: &Query, raw: u32) -> bool {
-    let mut lo: u64 = 0;
-    let mut hi = q.syntax_ints.len() as u64;
-    while lo < hi {
-        let mid: u64 = lo + ((hi - lo) >> 1u64);
-        let v = q.syntax_ints[mid as usize];
-        if v < raw {
-            lo = mid + 1;
-        } else if v > raw {
-            hi = mid;
-        } else {
-            return true;
-        }
-    }
-    false
+    q.syntax_ints.binary_search(&raw).is_ok()
 }
 
-pub fn plain_const_class(q: &Query, e: ExprId) -> Option<ExprEvalClass> {
-    if e.raw as u64 >= q.exprs.len() as u64 {
-        return None;
-    }
-    let node = q.exprs[e.raw as usize];
-    if node.from_outer
-        || node.collate.is_some()
-        || (node.hint & (EXPR_HINT_SCALAR_SUB | EXPR_HINT_LIFTED_IN)) != 0
-        || find_sub_by_target(q, e).is_some()
-    {
+/// Caller must already have excluded subquery targets (`EXPR_HINT_SCALAR_SUB`,
+/// `EXPR_HINT_LIFTED_IN`, and `find_sub_by_target`).
+pub fn plain_const_class(q: &Query, e: ExprId, node: ExprNode) -> Option<ExprEvalClass> {
+    if node.from_outer || node.collate.is_some() {
         return None;
     }
     match node.kind {
@@ -3448,41 +3436,37 @@ pub fn apply_coll_class(
     }
 }
 
-pub fn expr_empty_in_has_sub(q: &Query, e: ExprId, coll_drops_sub: bool, depth: u32) -> bool {
-    if depth >= MAX_EXPR_DEPTH || e.raw as u64 >= q.exprs.len() as u64 {
+pub fn expr_empty_in_has_sub_in(
+    q: &Query,
+    e: ExprId,
+    coll_drops_sub: bool,
+    depth: u32,
+    memo: &mut EvalMemo,
+) -> bool {
+    if depth >= MAX_EXPR_DEPTH {
+        memo.hit_cap = true;
+        return true;
+    }
+    if depth > memo.max_depth {
+        memo.max_depth = depth;
+    }
+    if e.raw as u64 >= q.exprs.len() as u64 {
         return true;
     }
     match q.exprs[e.raw as usize].kind {
-        ExprKind::InList(x) => {
-            is_sub_bearing(expr_eval_class(q, x.operand, false, coll_drops_sub, depth))
-        }
+        ExprKind::InList(x) => eval_slice_has_sub(q, &[x.operand], coll_drops_sub, depth, memo),
         ExprKind::SetTest(x) => {
             let Some((base, n, visit_probe)) = set_test_children(q, x) else {
                 return true;
             };
-            if visit_probe
-                && is_sub_bearing(expr_eval_class(q, x.probe, false, coll_drops_sub, depth))
-            {
-                return true;
-            }
-            for k in 0..n {
-                if is_sub_bearing(expr_eval_class(
-                    q,
-                    q.args[(base + k) as usize],
-                    false,
-                    coll_drops_sub,
-                    depth,
-                )) {
-                    return true;
-                }
-            }
-            false
+            (visit_probe && eval_slice_has_sub(q, &[x.probe], coll_drops_sub, depth, memo))
+                || eval_args_has_sub(q, base, n, coll_drops_sub, depth, memo)
         }
         _ => false,
     }
 }
 
-pub fn empty_in_class(
+pub fn empty_in_class_in(
     q: &Query,
     e: ExprId,
     neg: bool,
@@ -3490,15 +3474,20 @@ pub fn empty_in_class(
     allow_root_coll: bool,
     coll_drops_sub: bool,
     depth: u32,
+    memo: &mut EvalMemo,
 ) -> ExprEvalClass {
-    let raw = if !empty_in_has_ep_func(q, e) {
+    if has_coll && coll_drops_sub && !allow_root_coll {
+        return ExprEvalClass::Pure;
+    }
+    let cache = eval_ep_cache(memo);
+    let raw = if !empty_in_has_ep_func_in(q, e, cache, &mut memo.ep) {
         if neg {
             ExprEvalClass::ConstTrue
         } else {
             ExprEvalClass::LitZero
         }
     } else {
-        let has_s = expr_empty_in_has_sub(q, e, coll_drops_sub, depth);
+        let has_s = expr_empty_in_has_sub_in(q, e, coll_drops_sub, depth, memo);
         if neg {
             if has_s {
                 ExprEvalClass::ConstTrueSub
@@ -3516,44 +3505,105 @@ pub fn empty_in_class(
     apply_coll_class(raw, has_coll, allow_root_coll, coll_drops_sub)
 }
 
-pub fn expr_eval_class(
+pub fn empty_in_class(
+    q: &Query,
+    e: ExprId,
+    neg: bool,
+    has_coll: bool,
+    allow_root_coll: bool,
+    coll_drops_sub: bool,
+    depth: u32,
+) -> ExprEvalClass {
+    let mut memo = eval_memo_new();
+    empty_in_class_in(
+        q,
+        e,
+        neg,
+        has_coll,
+        allow_root_coll,
+        coll_drops_sub,
+        depth,
+        &mut memo,
+    )
+}
+
+pub fn expr_eval_class_in(
     q: &Query,
     e: ExprId,
     allow_root_coll: bool,
     coll_drops_sub: bool,
     depth: u32,
+    memo: &mut EvalMemo,
 ) -> ExprEvalClass {
-    if depth >= MAX_EXPR_DEPTH || e.raw as u64 >= q.exprs.len() as u64 {
+    if depth >= MAX_EXPR_DEPTH {
+        memo.hit_cap = true;
+        return ExprEvalClass::HasSub;
+    }
+    if depth > memo.max_depth {
+        memo.max_depth = depth;
+    }
+    if e.raw as u64 >= q.exprs.len() as u64 {
         return ExprEvalClass::HasSub;
     }
     let node = q.exprs[e.raw as usize];
     let has_coll = node.collate.is_some();
-    let sub_idx = find_sub_by_target(q, e);
-    if (node.hint & (EXPR_HINT_SCALAR_SUB | EXPR_HINT_LIFTED_IN)) != 0 || sub_idx.is_some() {
+    if (node.hint & (EXPR_HINT_SCALAR_SUB | EXPR_HINT_LIFTED_IN)) != 0
+        || find_sub_by_target(q, e).is_some()
+    {
         return if has_coll && coll_drops_sub {
             ExprEvalClass::Pure
         } else {
             ExprEvalClass::HasSub
         };
     }
-    if let Some(c) = plain_const_class(q, e) {
+    if let Some(c) = plain_const_class(q, e, node) {
         return c;
     }
+    if has_coll && coll_drops_sub && !allow_root_coll && !matches!(node.kind, ExprKind::SetTest(_))
+    {
+        return ExprEvalClass::Pure;
+    }
+    if expr_kind_is_eval_leaf(node.kind) {
+        return ExprEvalClass::Pure;
+    }
+    if memo.alias_depth > 0 && !allow_root_coll {
+        return eval_cached(q, e, node, coll_drops_sub, depth, memo);
+    }
+    expr_eval_class_body(q, e, node, allow_root_coll, coll_drops_sub, depth, memo)
+}
+
+pub fn expr_eval_class_body(
+    q: &Query,
+    e: ExprId,
+    node: ExprNode,
+    allow_root_coll: bool,
+    coll_drops_sub: bool,
+    depth: u32,
+    memo: &mut EvalMemo,
+) -> ExprEvalClass {
+    let has_coll = node.collate.is_some();
     let next: u32 = depth + 1;
     match node.kind {
         ExprKind::Alias(x) => apply_coll_class(
-            expr_eval_class(q, x, false, coll_drops_sub, next),
+            eval_alias(q, x, coll_drops_sub, next, memo),
             has_coll,
             allow_root_coll,
             coll_drops_sub,
         ),
         ExprKind::And(a, b) => {
-            let ca = expr_eval_class(q, a, false, coll_drops_sub, next);
-            let cb = expr_eval_class(q, b, false, coll_drops_sub, next);
+            let ca = expr_eval_class_in(q, a, false, coll_drops_sub, next, memo);
+            let cb = expr_eval_class_in(q, b, false, coll_drops_sub, next, memo);
             let drop_ok = if matches!(ca, ExprEvalClass::LitZero) {
-                matches!(cb, ExprEvalClass::LitZero) || !expr_has_ep_func(q, b, 0)
+                matches!(cb, ExprEvalClass::LitZero)
+                    || !{
+                        let cache = eval_ep_cache(memo);
+                        ep_has_func_in(q, b, 0, cache, &mut memo.ep)
+                    }
             } else if matches!(cb, ExprEvalClass::LitZero) {
-                !expr_has_ep_func(q, a, 0)
+                !{
+                    let cache = eval_ep_cache(memo);
+                    ep_has_func_in(q, a, 0, cache, &mut memo.ep)
+                }
             } else {
                 false
             };
@@ -3566,14 +3616,14 @@ pub fn expr_eval_class(
         }
         ExprKind::Or(a, b) => apply_coll_class(
             combine_or_class(
-                expr_eval_class(q, a, false, coll_drops_sub, next),
-                expr_eval_class(q, b, false, coll_drops_sub, next),
+                expr_eval_class_in(q, a, false, coll_drops_sub, next, memo),
+                expr_eval_class_in(q, b, false, coll_drops_sub, next, memo),
             ),
             has_coll,
             allow_root_coll,
             coll_drops_sub,
         ),
-        ExprKind::InList(x) if x.count == 0 => empty_in_class(
+        ExprKind::InList(x) if x.count == 0 => empty_in_class_in(
             q,
             e,
             x.negated,
@@ -3581,61 +3631,39 @@ pub fn expr_eval_class(
             allow_root_coll,
             coll_drops_sub,
             next,
+            memo,
         ),
-        ExprKind::SetTest(x) => {
-            if let TestKind::RowListIn(neg, 0) = x.kind {
-                return empty_in_class(q, e, neg, has_coll, allow_root_coll, coll_drops_sub, next);
-            }
-            if !is_pure_row_list_kind(x.kind) {
-                return if has_coll && coll_drops_sub {
-                    ExprEvalClass::Pure
-                } else {
-                    ExprEvalClass::HasSub
-                };
-            }
-            let Some((base, n, visit_probe)) = set_test_children(q, x) else {
-                return ExprEvalClass::HasSub;
-            };
-            let mut has_s = visit_probe
-                && is_sub_bearing(expr_eval_class(q, x.probe, false, coll_drops_sub, next));
-            if !has_s {
-                for k in 0..n {
-                    if is_sub_bearing(expr_eval_class(
-                        q,
-                        q.args[(base + k) as usize],
-                        false,
-                        coll_drops_sub,
-                        next,
-                    )) {
-                        has_s = true;
-                        break;
-                    }
-                }
-            }
-            if has_s && !(has_coll && coll_drops_sub) {
-                ExprEvalClass::HasSub
-            } else {
-                ExprEvalClass::Pure
-            }
-        }
+        ExprKind::SetTest(x) => eval_set_test_class(
+            q,
+            e,
+            x,
+            has_coll,
+            allow_root_coll,
+            coll_drops_sub,
+            next,
+            memo,
+        ),
         _ => {
-            let wm = if coll_drops_sub {
-                ExprWalk::HasSub
-            } else {
-                ExprWalk::HasSubRaw
-            };
-            if expr_any_std_child(q, node.kind, wm, next, &[], &[]) && !(has_coll && coll_drops_sub)
+            if (has_coll && coll_drops_sub)
+                || !eval_std_child_has_sub(q, node.kind, coll_drops_sub, next, memo)
             {
-                ExprEvalClass::HasSub
-            } else {
                 ExprEvalClass::Pure
+            } else {
+                ExprEvalClass::HasSub
             }
         }
     }
 }
 
-pub fn expr_has_sub(q: &Query, e: ExprId, depth: u32) -> bool {
-    is_sub_bearing(expr_eval_class(q, e, false, true, depth))
+pub fn expr_eval_class(
+    q: &Query,
+    e: ExprId,
+    allow_root_coll: bool,
+    coll_drops_sub: bool,
+    depth: u32,
+) -> ExprEvalClass {
+    let mut memo = eval_memo_new();
+    expr_eval_class_in(q, e, allow_root_coll, coll_drops_sub, depth, &mut memo)
 }
 
 /// Pin syntactically absorbed `.And`/`.Or` subtrees to `Val.Int(0|1)` in one bottom-up pass
@@ -3672,7 +3700,7 @@ pub fn pin_absorbed_consts(
             };
         }
     }
-    if let Some(c) = plain_const_class(q, e) {
+    if !is_sub_target && let Some(c) = plain_const_class(q, e, node) {
         return c;
     }
     let next: u32 = depth + 1;
@@ -4675,7 +4703,7 @@ pub fn run_correlated_rows(
     env: &mut Scope<'_>,
     ids: &[u64],
     index: Option<IndexPlan>,
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
@@ -4842,6 +4870,7 @@ pub fn run_correlated_rows(
             exists_only: false,
             trusted_indexes: mode.trusted_indexes,
             key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         };
         run_plan(
             p,
@@ -5044,6 +5073,7 @@ pub fn run_correlated_rows(
                                         header: false,
                                         pull: false,
                                         key_proj: KeyProj::None,
+                                        pushed: PushedRef::Absent,
                                     },
                                     &mut srel,
                                     &mut ssink,

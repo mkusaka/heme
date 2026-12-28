@@ -166,7 +166,7 @@ pub fn b7_order_query(desc: bool, nulls: NullPlacement, coll: Collation, key_cou
 pub fn b7_check_sort(q: &Query, input: &[OutRow]) {
     let mut fast = b7_clone_rows(input);
     let mut ref_rows = b7_clone_rows(input);
-    sort_results(q, &mut fast);
+    assert!(matches!(sort_results(q, &mut fast), Ok(_)));
     ref_rows.sort_by(|a: &OutRow, b: &OutRow| order_cmp(q, a, b));
     let a = b7_ids(&fast);
     let b = b7_ids(&ref_rows);
@@ -451,7 +451,7 @@ fn b7_budget_sparse_join_and_duplicate_in_keys_fall_back_to_generic_lookups() ->
     let mut has_null = false;
     let mut budget: u64 = MAX_RETAINED - 1000;
     assert!(matches!(
-        try_build_int_set(&keys, &mut has_null, &mut budget),
+        try_build_int_set_with_key(&keys, default_hash_key(), &mut has_null, &mut budget),
         None
     ));
     assert_eq!(budget, MAX_RETAINED - 1000);
@@ -754,6 +754,7 @@ pub fn b7_route(sql: &str) -> Result<Str, Error> {
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -762,20 +763,25 @@ pub fn b7_route(sql: &str) -> Result<Str, Error> {
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     q.sql = live_sql(p);
-    prepare_nested(p, &mut q, &s, &mut env, 1)?;
+    prepare_nested_mode(p, &mut q, &s, &mut env, 1, false)?;
     bind_query(&mut q, t)?;
     let mut rel = relation();
     let mut out = Output::memory();
     let mode = Run {
         destination: Destination::Typed,
         header: false,
-        depth: 0,
         pull: false,
         exists_only: false,
-        key_proj: KeyProj::None,
         trusted_indexes: false,
+        depth: 0,
+        key_proj: KeyProj::None,
+        pushed: PushedRef::Absent,
     };
     if matches!(fast_topk(p, &q, t, mode, &mut rel, &mut out)?, Some(_)) {
         return Ok(Str::lit("topk"));
@@ -870,10 +876,13 @@ fn b7_results_flat_int_sort_matches_order_cmp_on_nulls_extremes_ties_and_fallbac
         b7_row(104, OwnedVal::Int(5), 7),
         b7_row(105, OwnedVal::Int(1), 7),
     ];
-    sort_results(
-        &b7_order_query(false, NullPlacement::Native, Collation::Binary, 1),
-        &mut dup_ord,
-    );
+    assert!(matches!(
+        sort_results(
+            &b7_order_query(false, NullPlacement::Native, Collation::Binary, 1),
+            &mut dup_ord
+        ),
+        Ok(_)
+    ));
     let dup_ids = b7_ids(&dup_ord);
     assert!(
         dup_ids.len() == 5
@@ -1343,7 +1352,9 @@ fn b7b_in_a_dense_integer_set_is_an_8_kib_bitset_that_wraps_exactly_at_the_extre
     }
     let mut has_null = false;
     let mut retained = 0u64;
-    let Some(bits) = try_build_int_set(&dense, &mut has_null, &mut retained) else {
+    let Some(bits) =
+        try_build_int_set_with_key(&dense, default_hash_key(), &mut has_null, &mut retained)
+    else {
         return Err(Error::Corrupt.into());
     };
     assert!(has_null && bits.bits.len() == 1024 && bits.len == 1025 && retained == 8192);
@@ -1354,7 +1365,9 @@ fn b7b_in_a_dense_integer_set_is_an_8_kib_bitset_that_wraps_exactly_at_the_extre
             && !int_set_has(&bits, -1)
     );
     dense.push(Val::Int(65536));
-    let Some(hash) = try_build_int_set(&dense, &mut has_null, &mut retained) else {
+    let Some(hash) =
+        try_build_int_set_with_key(&dense, default_hash_key(), &mut has_null, &mut retained)
+    else {
         return Err(Error::Corrupt.into());
     };
     assert!(
@@ -1364,7 +1377,9 @@ fn b7b_in_a_dense_integer_set_is_an_8_kib_bitset_that_wraps_exactly_at_the_extre
             && !int_set_has(&hash, 65537)
     );
     let top: Vec<Val> = vec![Val::Int(i64::MAX - 1), Val::Int(i64::MAX)];
-    let Some(wrap) = try_build_int_set(&top, &mut has_null, &mut retained) else {
+    let Some(wrap) =
+        try_build_int_set_with_key(&top, default_hash_key(), &mut has_null, &mut retained)
+    else {
         return Err(Error::Corrupt.into());
     };
     assert!(
@@ -1377,11 +1392,13 @@ fn b7b_in_a_dense_integer_set_is_an_8_kib_bitset_that_wraps_exactly_at_the_extre
     let pair: Vec<Val> = vec![Val::Int(0), Val::Int(100)];
     let mut full = MAX_RETAINED - 8;
     assert!(matches!(
-        try_build_int_set(&pair, &mut has_null, &mut full),
+        try_build_int_set_with_key(&pair, default_hash_key(), &mut has_null, &mut full),
         None
     ));
     let mut room = 0u64;
-    let Some(small) = try_build_int_set(&pair, &mut has_null, &mut room) else {
+    let Some(small) =
+        try_build_int_set_with_key(&pair, default_hash_key(), &mut has_null, &mut room)
+    else {
         return Err(Error::Corrupt.into());
     };
     assert!(small.bits.len() == 2 && room == 16);
@@ -1956,44 +1973,30 @@ fn b7_join_expression_index_virtual_generated_column_indexed_by_and_text_bound_n
             keys: Vec::new(),
         };
         let mut defs: Vec<CachedDef> = Vec::new();
-        assert_eq!(
-            index_layout(
-                &s,
-                &DbIndex {
-                    name: Str::lit("ix_low"),
-                    table: Str::lit("ei_r"),
-                    root: 99,
-                    unique: false,
-                    layout: empty_lay.clone(),
-                    sql: Str::lit("CREATE INDEX ix_low ON ei_r(lower(c))"),
-                    predicate: Str::new()
-                },
-                4,
-                &mut defs
-            )
-            .keys
-            .len() as u64,
-            0
-        );
-        assert_eq!(
-            index_layout(
-                &s,
-                &DbIndex {
-                    name: Str::lit("ix_add"),
-                    table: Str::lit("ei_r"),
-                    root: 99,
-                    unique: false,
-                    layout: empty_lay,
-                    sql: Str::lit("CREATE INDEX ix_add ON ei_r(a + 1)"),
-                    predicate: Str::new()
-                },
-                4,
-                &mut defs
-            )
-            .keys
-            .len() as u64,
-            0
-        );
+        let ix_low = DbIndex {
+            name: Str::lit("ix_low"),
+            table: Str::lit("ei_r"),
+            root: 99,
+            unique: false,
+            layout: empty_lay.clone(),
+            sql: Str::lit("CREATE INDEX ix_low ON ei_r(lower(c))"),
+            predicate: Str::new(),
+        };
+        let ix_add = DbIndex {
+            name: Str::lit("ix_add"),
+            table: Str::lit("ei_r"),
+            root: 99,
+            unique: false,
+            layout: empty_lay,
+            sql: Str::lit("CREATE INDEX ix_add ON ei_r(a + 1)"),
+            predicate: Str::new(),
+        };
+        let lay_low = &index_layout(&s, &ix_low, 4, &mut defs).0;
+        let lay_add = &index_layout(&s, &ix_add, 4, &mut defs).0;
+        assert_eq!(lay_low.arity, 1);
+        assert_eq!(lay_low.keys.len() as u64, 0);
+        assert_eq!(lay_add.arity, 1);
+        assert_eq!(lay_add.keys.len() as u64, 0);
         let mut expr_s = s.clone();
         for i in 0..expr_s.indexes.len() as u64 {
             if name_eq(&expr_s.indexes[i as usize].name, "ix_c")
@@ -2309,6 +2312,7 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -2317,6 +2321,10 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q1 =
             parse_select("SELECT mr_s.id FROM mr_s JOIN mr_b NOT INDEXED ON mr_s.k = mr_b.k")?;
@@ -2331,11 +2339,12 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
                 Run {
                     destination: Destination::Tsv,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut r1,
                 &mut o1
@@ -2365,6 +2374,7 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -2373,6 +2383,10 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q2 = parse_select(
             "SELECT mr_s.id FROM mr_s JOIN mr_m NOT INDEXED ON mr_s.k = mr_m.k JOIN mr_b NOT INDEXED ON mr_m.k = mr_b.k",
@@ -2388,11 +2402,12 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
                 Run {
                     destination: Destination::Tsv,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut r2,
                 &mut o2
@@ -2422,6 +2437,7 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -2430,6 +2446,10 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q3 = parse_select(
             "SELECT count(*) FROM mr_s JOIN mr_m NOT INDEXED ON mr_s.k = mr_m.k JOIN mr_b NOT INDEXED ON mr_m.k = mr_b.k",
@@ -2444,11 +2464,12 @@ fn b7_join_max_retained_rollback_cleanup_during_lazy_ensure_materialized() -> Te
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut r3,
             &mut o3,
@@ -2498,6 +2519,7 @@ pub fn b7_inner_plan_probe(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -2506,10 +2528,24 @@ pub fn b7_inner_plan_probe(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut cols: Vec<ColSpec> = Vec::new();
     let mut ids: Vec<u64> = Vec::new();
-    prepare_sources(p, &mut q, s, &mut env, 0, false, &mut cols, &mut ids)?;
+    prepare_sources(
+        p,
+        &mut q,
+        s,
+        &mut env,
+        0,
+        false,
+        PushedRef::Absent,
+        &mut cols,
+        &mut ids,
+    )?;
     let t = TableRef {
         cols: &cols,
         rowid_alias: None,
@@ -2561,9 +2597,16 @@ pub fn b7_inner_plan_probe(
         }
     }
     let mut ests = Vec::with_capacity(n as usize);
-    collect_estimates(
+    collect_estimates_in(
         p,
         &q,
+        TableRef {
+            cols: &[],
+            rowid_alias: None,
+            root: 0,
+            without_rowid: false,
+            generated: None,
+        },
         s,
         &env,
         &ids,
@@ -2790,12 +2833,12 @@ fn b7_join_cross_join_ordering_fences_and_streaming_unindexed_outer() -> TestRes
         assert!(matches!(f_ic2, Some(0)) && o_ic2.len() == 3 && o_ic2[0] == 0 && o_ic2[2] == 2);
         // Tight MAX_RETAINED headroom (smaller than 120-row ca or 84-row cc) stays streaming for both CROSS and unindexed INNER.
         for &sql in ["SELECT 1 FROM ca CROSS JOIN cb CROSS JOIN cc WHERE cb.rowid=1 AND ca.k=cb.k AND cb.k=cc.rowid LIMIT 1", "SELECT 1 FROM ca INNER JOIN cb INNER JOIN cc WHERE cb.rowid=1 AND ca.k=cb.k AND cb.k=cc.rowid LIMIT 1", "SELECT 1 FROM cai INNER JOIN cb INNER JOIN cc WHERE cb.rowid=1 AND cai.k=cb.k AND cb.k=cc.rowid LIMIT 1"].iter() {
-let mut env = Scope { tables: Vec::new(), retained: MAX_RETAINED - 2048, statements: 0, params: &[], hash_key: default_hash_key(), bindings: Vec::new(), visible: None, view_stack: Vec::new(), pass: ReadPass::Direct, describe_only: false, no_values_merge: false, no_cte_cache: false, cte_cache_floor: 0, temp_desc: Vec::new(), outer: None, outer_extra: Vec::new(), used_outer: false, used_nondet: false, spec_work: 0, total_spec_work: 0, correlated_execs: 0, min_non_trig_depth: u32::MAX, min_outer_depth: u32::MAX, outer_refs: Vec::new(), fragments: Vec::new(), tracking: false, resolved: Vec::new(), fts_plans: Vec::new() };
+let mut env = Scope { tables: Vec::new(), retained: MAX_RETAINED - 2048, statements: 0, params: &[], hash_key: default_hash_key(), bindings: Vec::new(), visible: None, view_stack: Vec::new(), pass: ReadPass::Direct, describe_only: false, no_values_merge: false, no_cte_cache: false, cte_cache_floor: 0, temp_desc: Vec::new(), outer: None, outer_extra: Vec::new(), used_outer: false, used_nondet: false, spec_work: 0, total_spec_work: 0, push_work: 0, correlated_execs: 0, min_non_trig_depth: u32::MAX, min_outer_depth: u32::MAX, outer_refs: Vec::new(), fragments: Vec::new(), tracking: false, resolved: Vec::new(), fts_plans: Vec::new(), schema_trust: SchemaTrust::Trusted, trust_check: TrustCheck::Enforce, saw_untrusted: false, trust_rejected: false };
 let mut q = parse_select(sql)?;
 let mut rel = relation();
 let mut out = Output::memory();
-let _ = run_query(p, &mut q, &s, &mut env, Run { destination: Destination::Tsv, header: false, depth: 0, pull: false, exists_only: false, key_proj: KeyProj::None, trusted_indexes: false }, &mut rel, &mut out)?;
-assert!(bytes_to_str(&out.buf).unwrap_or_default() == "1\n" && env.retained == MAX_RETAINED - 2048 && env.tables.is_empty());
+let _ = run_query(p, &mut q, &s, &mut env, Run { destination: Destination::Tsv, header: false, pull: false, exists_only: false, trusted_indexes: false, depth: 0, key_proj: KeyProj::None, pushed: PushedRef::Absent }, &mut rel, &mut out)?;
+assert!(str_from_utf8(&out.buf).unwrap_or_default() == "1\n" && env.retained == MAX_RETAINED - 2048 && env.tables.is_empty());
 }
         Ok(())
     }
@@ -2887,6 +2930,7 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -2895,6 +2939,10 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_lim = parse_select(sql_lim)?;
         let mut rel_lim = relation();
@@ -2907,11 +2955,12 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_lim,
             &mut out_lim,
@@ -2956,6 +3005,7 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -2964,6 +3014,10 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_pr = parse_select(sql_pr)?;
         let mut rel_pr = relation();
@@ -2976,11 +3030,12 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_pr,
             &mut out_pr,
@@ -3028,6 +3083,7 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -3036,6 +3092,10 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_nl = parse_select(sql_nolim)?;
         let mut rel_nl = relation();
@@ -3048,11 +3108,12 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_nl,
             &mut out_nl,
@@ -3084,6 +3145,7 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -3092,6 +3154,10 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_ex = parse_select(sql_ex)?;
         let mut rel_ex = relation();
@@ -3104,11 +3170,12 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_ex,
             &mut out_ex,
@@ -3147,6 +3214,7 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -3155,6 +3223,10 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_rt = parse_select(sql_rt)?;
         let mut rel_rt = relation();
@@ -3167,11 +3239,12 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_rt,
             &mut out_rt,
@@ -3204,6 +3277,7 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -3212,6 +3286,10 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_cte = parse_select(sql_cte)?;
         let mut rel_cte = relation();
@@ -3224,11 +3302,12 @@ fn b7_join_four_way_reordering_streams_source_0_unless_actually_probed() -> Test
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_cte,
             &mut out_cte,
@@ -3499,6 +3578,7 @@ fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResu
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -3507,6 +3587,10 @@ fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResu
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut out_rel = relation();
         let mut out_buf = Output::memory();
@@ -3518,11 +3602,12 @@ fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResu
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut out_rel,
             &mut out_buf,

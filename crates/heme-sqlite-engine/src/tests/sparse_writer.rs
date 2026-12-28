@@ -95,39 +95,6 @@ fn sparse_writer_failure_after_commit_discards_output_but_not_the_commit() -> Te
 }
 
 #[test]
-fn sparse_validation_charges_the_same_logical_bytes_for_inline_overflow_and_primary_keys()
--> TestResult {
-    {
-        let _fs = MemRoot::new();
-
-        let mut big = Str::lit("a");
-        for i in 0..10u64 {
-            big = Str::from(format!("{big}{big}"));
-        }
-        let _ = write_test_script(&Str::from(format!(
-            "PRAGMA page_size=512; CREATE TABLE t(k INTEGER PRIMARY KEY, r REAL, s TEXT, b BLOB); INSERT INTO t VALUES(1,2.5,'hello',x'00ff'),(2,3,'{big}',NULL),(3,NULL,NULL,x'')"
-        )))?;
-        let p = Pager::open("/db")?;
-        let mut p_scope = Scoped::new(p, Pager::close);
-        let p = &mut *p_scope;
-        let schema = load_schema(p)?;
-        let mut holding: Vec<WriteRow> = Vec::new();
-        let mut checking: Vec<WriteRow> = Vec::new();
-        let resident = read_storage(p, &schema.tables[0], false, RowLoad::Resident, &mut holding)?;
-        let validated = read_storage(
-            p,
-            &schema.tables[0],
-            false,
-            RowLoad::Validate,
-            &mut checking,
-        )?;
-        assert!(holding.len() == 3 && checking.is_empty());
-        assert!(validated == resident && resident == 3 * (80 + 4 * 32) + 5 + 2 + big.len() as u64);
-        Ok(())
-    }
-}
-
-#[test]
 fn a_pending_sparse_edit_reaches_a_filtered_aggregate_exactly_once_before_commit() -> TestResult {
     {
         let _fs = MemRoot::new();

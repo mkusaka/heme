@@ -1,16 +1,6 @@
 use crate::*;
 
 #[cold]
-pub fn verify_seek_page_slow(
-    page: &[u8],
-    id: PageId,
-    g: Geometry,
-    tmp: &mut LayoutScratch,
-) -> Result<SeekLayout, Error> {
-    Ok(verify_seek_page_slow_local(page, id, g, tmp)?.0)
-}
-
-#[cold]
 pub fn verify_seek_page_slow_local(
     page: &[u8],
     id: PageId,
@@ -90,15 +80,6 @@ pub fn verify_seek_page_slow_local(
         content: n.content as u64,
     };
     Ok((SeekLayout { header, low, high }, all_local))
-}
-
-pub fn verify_seek_page(
-    page: &[u8],
-    id: PageId,
-    g: Geometry,
-    tmp: &mut LayoutScratch,
-) -> Result<SeekLayout, Error> {
-    Ok(verify_seek_page_local(page, id, g, tmp)?.0)
 }
 
 pub fn verify_seek_page_local(
@@ -270,7 +251,7 @@ pub fn cache_seek_layout(pool: &mut BufferPool, t: Ticket) -> Result<SeekLayout,
 }
 
 /// Cached table seek layout for `t` when already verified for its current
-/// contents; returns `.None` without running `verify_seek_page`.
+/// contents; returns `.None` without running `verify_seek_page_local`.
 #[inline(always)]
 pub fn cached_seek_layout(pool: &BufferPool, t: Ticket) -> Option<SeekLayout> {
     if t.slot.raw as u64 >= pool.frames.len() as u64 {

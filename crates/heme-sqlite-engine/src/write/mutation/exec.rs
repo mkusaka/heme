@@ -255,6 +255,7 @@ pub fn mu_source(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -263,6 +264,10 @@ pub fn mu_source(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     // hand: clone until the SELECT runner separates binding from execution.
     let mut q = query.clone();
@@ -275,10 +280,11 @@ pub fn mu_source(
         destination: Destination::Typed,
         pull: matches!(input, DmlInput::Prepared(..)),
         header: false,
-        depth: 0,
         exists_only: false,
-        key_proj: KeyProj::None,
         trusted_indexes: false,
+        depth: 0,
+        key_proj: KeyProj::None,
+        pushed: PushedRef::Absent,
     };
     let _ = run_query(
         p,
@@ -1306,31 +1312,6 @@ pub fn fa_class(
     }
 }
 
-/// Write big-endian bytes of `v` (SQLite integer width `w` in `{1, 2, 3, 4, 6, 8}`)
-/// into `buf` at `at`, returning `at` unchanged on invalid width or out-of-bounds
-/// writes. When `at <= 88`, uses one 8-byte store and zeroes `buf[at + w..at + 8]`.
-#[inline(always)]
-pub fn fa_put_int_buf(buf: &mut [u8; 96], at: u64, v: i64, w: u64) -> u64 {
-    if w > 8 || (0x15eu64.wrapping_shr(w as u32) & 1) == 0 || at > 96 || w > 96u64.wrapping_sub(at)
-    {
-        return at;
-    }
-    let b = v as u64;
-    if at <= 88 {
-        store_u64_be(
-            &mut buf[..96],
-            at,
-            b.wrapping_shl(64u64.wrapping_sub(w << 3) as u32),
-        );
-    } else {
-        for k in 0..w {
-            buf[at.wrapping_add(k) as usize] =
-                (b.wrapping_shr((w.wrapping_sub(1).wrapping_sub(k) << 3) as u32) & 0xff) as u8;
-        }
-    }
-    at.wrapping_add(w)
-}
-
 /// Update tracked integer class histograms for an inserted all-integer row
 /// of `ncols` (1..=8) values without rebuilding a `Vec<OwnedVal>`.
 #[inline(always)]
@@ -1399,6 +1380,7 @@ pub fn mu_account_ints_active(facts: &mut Evidence, table: TableId, vals: [i64; 
     let held = std::mem::replace(&mut facts.current, ClassWork::Unavailable);
     match held {
         ClassWork::Active(mut classes) => {
+            let committed = &facts.committed;
             let mask = CLASS_BUCKETS.wrapping_sub(1);
             for class in classes.iter_mut() {
                 if class.table != table {
@@ -1406,9 +1388,14 @@ pub fn mu_account_ints_active(facts: &mut Evidence, table: TableId, vals: [i64; 
                 }
                 let col = class.column.raw as u64;
                 if col >= ncols {
-                    class.state = ClassCounts::Unavailable;
+                    class.state = ClassEntry::Owned(ClassCounts::Unavailable);
                 } else {
-                    class_counts_bump(&mut class.state, vals[col as usize] as u64 & mask);
+                    class_entry_apply(
+                        committed,
+                        &mut class.state,
+                        vals[col as usize] as u64 & mask,
+                        ClassDeltaDir::Add,
+                    );
                 }
             }
             facts.current = ClassWork::Active(classes);
@@ -1428,12 +1415,18 @@ pub fn mu_unaccount_slots(facts: &mut Evidence, slots: [u32; 8], n: u64) {
     let held = std::mem::replace(&mut facts.current, ClassWork::Unavailable);
     match held {
         ClassWork::Active(mut classes) => {
+            let committed = &facts.committed;
             for k in 0u64..n {
                 let entry = slots[k as usize];
                 let ci = (entry >> 16u32) as u64;
                 let slot = (entry & 0xFFFF) as u64;
                 if ci < classes.len() as u64 {
-                    class_counts_dec(&mut classes[ci as usize].state, slot);
+                    class_entry_apply(
+                        committed,
+                        &mut classes[ci as usize].state,
+                        slot,
+                        ClassDeltaDir::Sub,
+                    );
                 }
             }
             facts.current = ClassWork::Active(classes);
@@ -1457,7 +1450,7 @@ pub enum FastPlaceResult {
 }
 
 /// Publish the single-row change counters and advance evidence for a fast insert.
-#[inline]
+#[inline(always)]
 pub fn fast_publish_counters(s: &mut Session, epoch: Epoch, before: Epoch, id: i64) {
     {
         let current = s.pager.mutation;
@@ -1539,6 +1532,9 @@ pub fn fast_append_ints(
         return Ok(FastIntResult::Fallback);
     };
     let ncols = shape.ncols as u64;
+    if ncols > 8 {
+        return Ok(FastIntResult::Fallback);
+    }
     let vlen = values.len() as u64;
     let id = if let Some(ac) = shape.alias_col {
         let aidx = shape.slot_of_col[ac as usize] as u64;
@@ -1577,15 +1573,19 @@ pub fn fast_append_ints(
         };
         vals[i as usize] = *iv;
         let bit = 1u8.wrapping_shl(i as u8 as u32);
-        if (null_mask & bit) != 0 {
-            rec[1u64.wrapping_add(i) as usize] = 0;
-        } else {
+        if (null_mask & bit) == 0 {
             let ev = if (rowid_mask & bit) != 0 { id } else { *iv };
             let sc = serial_int(ev) as u8;
             rec[1u64.wrapping_add(i) as usize] = sc;
             let w = serial_width_1b(sc);
             if w != 0 {
-                pos = fa_put_int_buf(&mut rec, pos, ev, w);
+                // ncols <= 8 and w in {1, 2, 3, 4, 6, 8}, so pos <= 9 + 7 * 8 = 65 and pos + 8 <= 73 <= 96.
+                store_u64_be(
+                    &mut rec[..96],
+                    pos,
+                    (ev as u64).wrapping_shl(64u64.wrapping_sub(w << 3) as u32),
+                );
+                pos = pos.wrapping_add(w);
             }
         }
     }
@@ -2214,6 +2214,8 @@ pub fn execute_dml(
                 if state.foreign_keys {
                     validate_references(cat, prog, sql)?;
                 }
+                prepare_triggers(p, cat, state, prog)?;
+            } else if !p.trusted_schema {
                 prepare_triggers(p, cat, state, prog)?;
             }
             let (returning, single_insert) = match &prog.body {

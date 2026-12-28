@@ -470,6 +470,13 @@ pub fn validate_index_clear(
     max_pages: u64,
     ov_cap: u64,
 ) -> Result<(), Error> {
+    let trunk = header(p).freelist_trunk;
+    if trunk != 0 {
+        {
+            let page = sp_ref(p, trunk)?;
+            claim_index_clear_page(&mut p.work, claims, max_pages, page)
+        }?;
+    }
     claim_index_clear_page(&mut p.work, claims, max_pages, spec.root)?;
     let mut frames: Vec<IndexClearFrame> = Vec::new();
     let mut chains: Vec<(PageId, u64)> = Vec::new();
@@ -622,6 +629,10 @@ pub fn clear_index_cells(p: &mut Pager, spec: &TreeSpec) -> Result<(), Error> {
         return Err(Error::Corrupt);
     }
     let _ = sp_ref(p, spec.root.raw)?;
+    let trunk = header(p).freelist_trunk;
+    if trunk != 0 && sp_ref(p, trunk)? == spec.root {
+        return Err(Error::Corrupt);
+    }
     let root_node = tr_node(p, spec, VisibilityAt::Current, spec.root)?;
     if matches!(root_node.kind, NodeKind::IndexLeaf) && root_node.count == 0 {
         return Ok(());
@@ -716,13 +727,13 @@ pub fn pragma_control(
         }
         PragmaOp::TrustedSchema => pragma_output(
             op,
-            vec![OwnedVal::Int(if s.trusted_schema { 1 } else { 0 })],
+            vec![OwnedVal::Int(if s.pager.trusted_schema { 1 } else { 0 })],
             labels,
             out,
         ),
         PragmaOp::SetTrustedSchema(on) => {
             tick_semantics(s)?;
-            s.trusted_schema = *on;
+            s.pager.trusted_schema = *on;
             Ok(())
         }
         PragmaOp::ForeignKeyCheck
@@ -1160,7 +1171,8 @@ pub fn ss_text(s: &str) -> OwnedVal {
     OwnedVal::Text(v)
 }
 
-/// Append one sqlite_schema row after the current largest rowid.
+/// Append one sqlite_schema row after the current largest rowid and return its
+/// rowid and buffered-record byte charge.
 pub fn ss_schema_row(
     p: &mut Pager,
     cat: &Catalog,
@@ -1171,7 +1183,7 @@ pub fn ss_schema_row(
     sql: &str,
     work: &mut StatementWork,
     tmp: &mut TreeWork,
-) -> Result<(), Error> {
+) -> Result<SchemaRowPos, Error> {
     let spec = &cat.trees[0];
     let mut c = open_cursor(p, spec, VisibilityAt::Current, Direction::Desc);
     let last: i64 = match first(p, spec, &mut c)? {
@@ -1181,6 +1193,7 @@ pub fn ss_schema_row(
     if last == i64::MAX {
         return Err(Error::ResourceLimit);
     }
+    let rowid = last + 1;
     let text = if sql.is_empty() {
         OwnedVal::Null
     } else {
@@ -1193,13 +1206,15 @@ pub fn ss_schema_row(
         OwnedVal::Int(root.raw as i64),
         text,
     ];
-    put_record(&vals, last + 1, &[], &mut work.val_buf.bytes)?;
+    put_record(&vals, rowid, &[], &mut work.val_buf.bytes)?;
+    let bytes = work.val_buf.bytes.len() as u64 + 128;
     change_cell(
         p,
         spec,
-        Change::Add(Key::Rowid(last + 1), &work.val_buf.bytes),
+        Change::Add(Key::Rowid(rowid), &work.val_buf.bytes),
         tmp,
-    )
+    )?;
+    Ok(SchemaRowPos { rowid, bytes })
 }
 
 /// Remove every sqlite_schema row naming one of names (by name, field 1).
@@ -1689,7 +1704,10 @@ pub fn eval_col_default(
 #[derive(Debug)]
 pub enum SchemaEdit {
     NoChange,
-    CreateTable(WriteDef),
+    CreateTable {
+        def: WriteDef,
+        untrusted_check: bool,
+    },
     CreateIndex(DbIndex),
     CreateFts(FtsTable),
     Delta(SchemaDelta),

@@ -5,10 +5,7 @@ use crate::*;
 
 pub fn computed(bytes: &[u8], text: bool, tmp: &mut Bytes) -> Result<Val, Error> {
     let at = tmp.len() as u64;
-    if at + bytes.len() as u64 > MAX_BUFFERED_RECORD {
-        return Err(Error::ResourceLimit);
-    }
-    tmp.push_bytes(bytes);
+    push_bounded(tmp, bytes)?;
     Ok(byte_value(
         text,
         at as u32,
@@ -19,10 +16,7 @@ pub fn computed(bytes: &[u8], text: bool, tmp: &mut Bytes) -> Result<Val, Error>
 
 pub fn computed_json(bytes: &[u8], tmp: &mut Bytes) -> Result<Val, Error> {
     let at = tmp.len() as u64;
-    if at + bytes.len() as u64 > MAX_BUFFERED_RECORD {
-        return Err(Error::ResourceLimit);
-    }
-    tmp.push_bytes(bytes);
+    push_bounded(tmp, bytes)?;
     Ok(Val::JsonText {
         off: at as u32,
         len: bytes.len() as u64 as u32,
@@ -1110,11 +1104,7 @@ pub fn wrap_sub_i64(a: i64, b: i64) -> i64 {
 
 #[inline]
 pub fn push_bounded(out: &mut Bytes, chunk: &[u8]) -> Result<(), Error> {
-    if chunk.len() as u64 > MAX_BUFFERED_RECORD
-        || out.len() as u64 > MAX_BUFFERED_RECORD - chunk.len() as u64
-    {
-        return Err(Error::ResourceLimit);
-    }
+    check_tmp_fit(out.len() as u64, chunk.len() as u64)?;
     out.push_bytes(chunk);
     Ok(())
 }

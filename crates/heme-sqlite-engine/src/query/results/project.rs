@@ -4,9 +4,25 @@ use crate::*;
 /// shared by `sort_results` (`OutRow` slices) and `topk` (flat `OrderRows`).
 pub trait RadixSortOrder {
     fn chunk40_0(&self, idx: u64, coll: Collation, depth: u64) -> (u64, u64);
-    fn cmp_term0_body(&self, ai: u64, bi: u64, pa: u64, pb: u64) -> Ordering;
-    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering;
+    fn cmp_term0_body(&self, ai: u64, bi: u64, pa: u64, pb: u64) -> Result<Ordering, Error>;
+    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Result<Ordering, Error>;
     fn cmp_tie(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering;
+}
+
+/// Sorts with a comparison that may fail, and gives back its first error.
+fn sort_unstable_or<T>(
+    v: &mut [T],
+    mut cmp: impl FnMut(&T, &T) -> Result<Ordering, Error>,
+) -> Result<(), Error> {
+    let mut failed = None;
+    v.sort_unstable_by(|a, b| match cmp(a, b) {
+        Ok(ord) => ord,
+        Err(e) => {
+            failed.get_or_insert(e);
+            Ordering::Equal
+        }
+    });
+    failed.map_or(Ok(()), Err)
 }
 
 #[inline]
@@ -16,12 +32,12 @@ pub fn compare_radix_slots<C: RadixSortOrder>(
     single: bool,
     a: IntSortSlot,
     b: IntSortSlot,
-) -> Ordering {
+) -> Result<Ordering, Error> {
     if a.null_rank != b.null_rank {
-        return a.null_rank.cmp(&b.null_rank);
+        return Ok(a.null_rank.cmp(&b.null_rank));
     }
     if a.sort_key != b.sort_key {
-        return a.sort_key.cmp(&b.sort_key);
+        return Ok(a.sort_key.cmp(&b.sort_key));
     }
     if a.null_rank != 0 && a.null_rank != 4 {
         let pa = if desc0 {
@@ -34,15 +50,15 @@ pub fn compare_radix_slots<C: RadixSortOrder>(
         } else {
             b.sort_key
         };
-        let ord = ctx.cmp_term0_body(a.idx as u64, b.idx as u64, pa, pb);
+        let ord = ctx.cmp_term0_body(a.idx as u64, b.idx as u64, pa, pb)?;
         if !matches!(ord, Ordering::Equal) {
-            return ord;
+            return Ok(ord);
         }
     }
     if !single {
         return ctx.cmp_tail(a, b);
     }
-    ctx.cmp_tie(a, b)
+    Ok(ctx.cmp_tie(a, b))
 }
 
 /// Whether every entry in `packed[lo..hi]` equals `packed[lo]` on term 0.
@@ -53,15 +69,15 @@ pub fn run_all_eq_term0<C: RadixSortOrder>(
     packed: &[u64],
     lo: u64,
     hi: u64,
-) -> bool {
+) -> Result<bool, Error> {
     let i0 = packed[lo as usize] & PACK_IDX_MASK;
     let s0 = meta[i0 as usize];
     let ilast = packed[(hi - 1) as usize] & PACK_IDX_MASK;
     if meta[ilast as usize].sort_key != s0.sort_key {
-        return false;
+        return Ok(false);
     }
     if s0.null_rank == 0 || s0.null_rank == 4 {
-        return true;
+        return Ok(true);
     }
     let p_raw = if desc0 {
         s0.sort_key ^ u64::MAX
@@ -71,13 +87,13 @@ pub fn run_all_eq_term0<C: RadixSortOrder>(
     for i in (lo + 1)..hi {
         let ii = packed[i as usize] & PACK_IDX_MASK;
         if meta[ii as usize].sort_key != s0.sort_key {
-            return false;
+            return Ok(false);
         }
-        if !matches!(ctx.cmp_term0_body(i0, ii, p_raw, p_raw), Ordering::Equal) {
-            return false;
+        if !matches!(ctx.cmp_term0_body(i0, ii, p_raw, p_raw)?, Ordering::Equal) {
+            return Ok(false);
         }
     }
-    true
+    Ok(true)
 }
 
 pub fn sort_packed_run<C: RadixSortOrder>(
@@ -89,26 +105,26 @@ pub fn sort_packed_run<C: RadixSortOrder>(
     packed: &mut Vec<u64>,
     lo: u64,
     hi: u64,
-) {
+) -> Result<(), Error> {
     let len = hi - lo;
     if len <= 1 {
-        return;
+        return Ok(());
     }
     if len == 2 {
         let sa = meta[(packed[lo as usize] & PACK_IDX_MASK) as usize];
         let sb = meta[(packed[(lo + 1) as usize] & PACK_IDX_MASK) as usize];
         if matches!(
-            compare_radix_slots(ctx, desc0, single, sb, sa),
+            compare_radix_slots(ctx, desc0, single, sb, sa)?,
             Ordering::Less
         ) {
             packed.swap(lo as usize, (lo + 1) as usize);
         }
-        return;
+        return Ok(());
     }
-    if run_all_eq_term0(ctx, desc0, meta, packed, lo, hi) {
+    if run_all_eq_term0(ctx, desc0, meta, packed, lo, hi)? {
         // Equal-bucket runs already have strictly ascending `idx` from radix sort.
         if single && ords_nd {
-            return;
+            return Ok(());
         }
         let run = &mut packed[lo as usize..hi as usize];
         if single {
@@ -128,7 +144,7 @@ pub fn sort_packed_run<C: RadixSortOrder>(
                     }
                     run[j as usize] = cur;
                 }
-                return;
+                return Ok(());
             }
             run.sort_unstable_by(|&pa, &pb| {
                 ctx.cmp_tie(
@@ -136,7 +152,7 @@ pub fn sort_packed_run<C: RadixSortOrder>(
                     meta[(pb & PACK_IDX_MASK) as usize],
                 )
             });
-            return;
+            return Ok(());
         }
         if len <= RUN_INSERT_MAX {
             for i in 1..len {
@@ -145,7 +161,7 @@ pub fn sort_packed_run<C: RadixSortOrder>(
                 let mut j = i;
                 while j > 0
                     && matches!(
-                        ctx.cmp_tail(sc, meta[(run[(j - 1) as usize] & PACK_IDX_MASK) as usize]),
+                        ctx.cmp_tail(sc, meta[(run[(j - 1) as usize] & PACK_IDX_MASK) as usize])?,
                         Ordering::Less
                     )
                 {
@@ -154,15 +170,14 @@ pub fn sort_packed_run<C: RadixSortOrder>(
                 }
                 run[j as usize] = cur;
             }
-            return;
+            return Ok(());
         }
-        run.sort_unstable_by(|&pa, &pb| {
+        return sort_unstable_or(run, |&pa, &pb| {
             ctx.cmp_tail(
                 meta[(pa & PACK_IDX_MASK) as usize],
                 meta[(pb & PACK_IDX_MASK) as usize],
             )
         });
-        return;
     }
     let run = &mut packed[lo as usize..hi as usize];
     if len <= RUN_INSERT_MAX {
@@ -178,7 +193,7 @@ pub fn sort_packed_run<C: RadixSortOrder>(
                         single,
                         sc,
                         meta[(run[(j - 1) as usize] & PACK_IDX_MASK) as usize]
-                    ),
+                    )?,
                     Ordering::Less
                 )
             {
@@ -187,9 +202,9 @@ pub fn sort_packed_run<C: RadixSortOrder>(
             }
             run[j as usize] = cur;
         }
-        return;
+        return Ok(());
     }
-    run.sort_unstable_by(|&pa, &pb| {
+    sort_unstable_or(run, |&pa, &pb| {
         compare_radix_slots(
             ctx,
             desc0,
@@ -197,7 +212,7 @@ pub fn sort_packed_run<C: RadixSortOrder>(
             meta[(pa & PACK_IDX_MASK) as usize],
             meta[(pb & PACK_IDX_MASK) as usize],
         )
-    });
+    })
 }
 
 pub fn refine_bytes_run<C: RadixSortOrder>(
@@ -211,7 +226,7 @@ pub fn refine_bytes_run<C: RadixSortOrder>(
     packed: &mut Vec<u64>,
     lo0: u64,
     hi0: u64,
-) {
+) -> Result<(), Error> {
     let mut s_lo = [0; 128];
     let mut s_hi = [0; 128];
     let mut s_depth = [0; 128];
@@ -274,7 +289,7 @@ pub fn refine_bytes_run<C: RadixSortOrder>(
                         s_depth[sp as usize] = depth + 5;
                         sp += 1;
                     } else {
-                        sort_packed_run(ctx, desc0, single, ords_nd, meta, packed, rlo, rhi);
+                        sort_packed_run(ctx, desc0, single, ords_nd, meta, packed, rlo, rhi)?;
                     }
                 }
                 rlo = rhi;
@@ -283,9 +298,10 @@ pub fn refine_bytes_run<C: RadixSortOrder>(
             break;
         }
         if !did_split {
-            sort_packed_run(ctx, desc0, single, ords_nd, meta, packed, lo, hi);
+            sort_packed_run(ctx, desc0, single, ords_nd, meta, packed, lo, hi)?;
         }
     }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -302,7 +318,7 @@ pub fn sort_radix_entries<C: RadixSortOrder>(
     ctx: &C,
     opts: RadixSortOptions,
     entries: &mut Vec<IntSortSlot>,
-) -> bool {
+) -> Result<bool, Error> {
     let desc0 = opts.desc0;
     let coll0 = opts.coll0;
     let single = opts.single;
@@ -317,7 +333,7 @@ pub fn sort_radix_entries<C: RadixSortOrder>(
                     single,
                     entries[i as usize],
                     entries[(i - 1) as usize]
-                ),
+                )?,
                 Ordering::Less
             ) {
                 break 'find_1 false;
@@ -326,7 +342,7 @@ pub fn sort_radix_entries<C: RadixSortOrder>(
         true
     };
     if sorted {
-        return false;
+        return Ok(false);
     }
     if n <= 1 << PACK_IDX_BITS {
         let mut packed = pack_radix_slots(entries);
@@ -361,9 +377,9 @@ pub fn sort_radix_entries<C: RadixSortOrder>(
                             &mut packed,
                             lo,
                             hi,
-                        );
+                        )?;
                     } else {
-                        sort_packed_run(ctx, desc0, single, ords_nd, meta, &mut packed, lo, hi);
+                        sort_packed_run(ctx, desc0, single, ords_nd, meta, &mut packed, lo, hi)?;
                     }
                 }
             }
@@ -371,9 +387,11 @@ pub fn sort_radix_entries<C: RadixSortOrder>(
         }
         scatter_packed_slots(&packed, &mut *entries);
     } else {
-        entries.sort_unstable_by(|&a, &b| compare_radix_slots(ctx, desc0, single, a, b));
+        sort_unstable_or(entries, |&a, &b| {
+            compare_radix_slots(ctx, desc0, single, a, b)
+        })?;
     }
-    true
+    Ok(true)
 }
 
 #[derive(Debug)]
@@ -393,8 +411,8 @@ impl RadixSortOrder for RowSortOrder<'_> {
         row_chunk40_0(&self.view[idx as usize], self.alias0, coll, depth)
     }
     #[inline]
-    fn cmp_term0_body(&self, ai: u64, bi: u64, pa: u64, pb: u64) -> Ordering {
-        compare_out_prefix_0(
+    fn cmp_term0_body(&self, ai: u64, bi: u64, pa: u64, pb: u64) -> Result<Ordering, Error> {
+        Ok(compare_out_prefix_0(
             self.o0,
             self.coll0,
             &self.view[ai as usize],
@@ -402,10 +420,10 @@ impl RadixSortOrder for RowSortOrder<'_> {
             self.alias0,
             pa,
             pb,
-        )
+        ))
     }
     #[inline]
-    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering {
+    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Result<Ordering, Error> {
         let ai = a.idx as u64;
         let bi = b.idx as u64;
         for ti in 1..self.order.len() as u64 {
@@ -418,13 +436,13 @@ impl RadixSortOrder for RowSortOrder<'_> {
                 self.aliases[ti as usize],
             );
             if !matches!(ord, Ordering::Equal) {
-                return ord;
+                return Ok(ord);
             }
         }
         if a.ord != b.ord {
-            return a.ord.cmp(&b.ord);
+            return Ok(a.ord.cmp(&b.ord));
         }
-        a.idx.cmp(&b.idx)
+        Ok(a.idx.cmp(&b.idx))
     }
     #[inline]
     fn cmp_tie(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering {
@@ -467,10 +485,10 @@ pub fn sort_by_slots(rows: &mut Vec<OutRow>, slots: &mut Vec<IntSortSlot>) {
 /// Single-column BINARY `ORDER BY` whose keys are all `INTEGER` or `NULL`
 /// uses `sort_by_slots`; other orders up to `u32::MAX` rows use inline-prefix
 /// radix sorting over term 0 before permuting `rows` in place.
-pub fn sort_results(q: &Query, rows: &mut Vec<OutRow>) {
+pub fn sort_results(q: &Query, rows: &mut Vec<OutRow>) -> Result<(), Error> {
     let n = rows.len() as u64;
     if n < 2 || q.order.is_empty() {
-        return;
+        return Ok(());
     }
     let o0 = q.order[0];
     let coll0 = expr_coll(q, o0.expr);
@@ -489,7 +507,7 @@ pub fn sort_results(q: &Query, rows: &mut Vec<OutRow>) {
             }
             if entries.len() as u64 == n {
                 sort_by_slots(rows, &mut entries);
-                return;
+                return Ok(());
             }
         }
         let single = q.order.len() == 1;
@@ -521,11 +539,11 @@ pub fn sort_results(q: &Query, rows: &mut Vec<OutRow>) {
             single,
             ords_nd,
         };
-        let moved = sort_radix_entries(&ctx, opts, &mut entries);
+        let moved = sort_radix_entries(&ctx, opts, &mut entries)?;
         if moved {
             permute_rows(rows, &mut entries);
         }
-        return;
+        return Ok(());
     }
     let mut aliases: Vec<i64> = Vec::new();
     let mut colls: Vec<Collation> = Vec::new();
@@ -536,6 +554,7 @@ pub fn sort_results(q: &Query, rows: &mut Vec<OutRow>) {
     sort_rows_by(rows, |a: &OutRow, b: &OutRow| {
         order_cmp_cached(order_v, aliases_v, colls_v, a, b)
     });
+    Ok(())
 }
 
 pub fn topk_cap(q: &Query) -> u64 {

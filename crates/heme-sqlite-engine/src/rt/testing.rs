@@ -191,7 +191,7 @@ pub fn real_name(path: &str) -> Result<Str, IoError> {
     heme_rt::sys::fs::resolve(path).map(|p| p.to_text())
 }
 
-pub use heme_rt::testing::{AllocBudget, Counting, heap_allocs};
+pub use heme_rt::testing::{AllocBudget, Counting, heap_allocs, heap_bytes};
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;

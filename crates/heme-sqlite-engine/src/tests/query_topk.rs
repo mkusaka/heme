@@ -520,8 +520,8 @@ fn mixed_storage_classes_and_exact_2_53_2_63_int_real_ordering_preserve_tags() -
                 (24, OwnedVal::Blob(own_bytes(b"\xff"))),
                 (25, OwnedVal::Null),
             ];
-            for (id, v) in vals.iter() {
-                run_done_params(db, ins, &[OwnedVal::Int(*id), v.clone()])?;
+            for (id, v) in vals {
+                run_done_params(db, ins, &[OwnedVal::Int(id), v])?;
             }
             // Insert a second scrambled table so rows are not already sorted.
             assert!(

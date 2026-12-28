@@ -68,9 +68,9 @@ pub fn index_takes_general_fast_path(dir: &str, db: &str, mem_cap: u64) -> Resul
     };
     let tree = cat.tables[ti as usize].secondaries[0];
     Ok(matches!(
-        collect_index_keys(p, &cat, ti, tree, mem_cap)?,
-        Some(_)
-    ))
+        scan_int_keys(p, &cat, ti, tree, mem_cap)?,
+        IntKeyScan::TryGeneral
+    ) && collect_index_keys(p, &cat, ti, tree, mem_cap)?.is_some())
 }
 
 pub fn index_takes_int_fast_path(dir: &str, db: &str, mem_cap: u64) -> Result<bool, Error> {
@@ -308,6 +308,11 @@ fn in_memory_index_build_normalizes_stored_nan_and_non_canonical_integer_serials
         &slow_db,
         "PRAGMA bsqlite_fast_paths = 0; CREATE INDEX ix ON t(x DESC);",
     )?;
+    assert!(index_takes_general_fast_path(
+        dir,
+        &fast_db,
+        BK_INT_KEY_MEM
+    )?);
     let fast_recs = read_index_records(dir, &fast_db, "t")?;
     let slow_recs = read_index_records(dir, &slow_db, "t")?;
     assert!(fast_recs.len() == 5 && slow_recs.len() == 5);
@@ -856,6 +861,72 @@ fn clear_index_cells_rejects_cyclic_duplicate_and_out_of_bounds_links_without_mu
         }
         store_u32_be(&mut shared, 1024, 0);
         assert_clear_rejects("ov-shared", &shared)?;
+        // Header freelist_trunk aliasing root, overflow, or invalid pages fails in phase 1 without poisoning.
+        store_u32_be(&mut img, 1024, 4);
+        store_u32_be(&mut img, 1536, 0);
+        store_u32_be(&mut img, 36, 1);
+        for (name, trunk) in [
+            (Str::lit("trunk-root-ov"), 2u32),
+            (Str::lit("trunk-ov-head"), 3u32),
+            (Str::lit("trunk-ov-tail"), 4u32),
+            (Str::lit("trunk-p1"), 1u32),
+            (Str::lit("trunk-oob"), 99u32),
+        ]
+        .iter()
+        {
+            store_u32_be(&mut img, 32, *trunk);
+            assert_clear_rejects(name, &img)?;
+        }
+        // Single-page empty and non-empty leaves (no free_page call) must reject aliased or invalid freelist_trunk.
+        let mut leaf_only = tt_image(512, 0, &[PAGE_LEAF_INDEX, PAGE_LEAF_INDEX], 0)?;
+        store_u32_be(&mut leaf_only, 36, 1);
+        store_u32_be(&mut leaf_only, 1024, 0);
+        store_u32_be(&mut leaf_only, 1028, 0);
+        for (name, trunk) in [
+            (Str::lit("trunk-root-empty"), 2u32),
+            (Str::lit("trunk-p1-empty"), 1u32),
+            (Str::lit("trunk-oob-empty"), 99u32),
+        ]
+        .iter()
+        {
+            store_u32_be(&mut leaf_only, 32, *trunk);
+            assert_clear_rejects(name, &leaf_only)?;
+        }
+        // Disjoint freelist_trunk (page 3, 0 leaves) remains accepted for both empty and non-empty leaves.
+        for (tag, fill) in [
+            (Str::lit("trunk-disjoint-empty"), false),
+            (Str::lit("trunk-disjoint"), true),
+        ]
+        .iter()
+        {
+            if *fill {
+                write_one_cell_leaf(&mut leaf_only, 512);
+                store_u32_be(&mut leaf_only, 32, 2);
+                assert_clear_rejects("trunk-root-leaf", &leaf_only)?;
+            }
+            store_u32_be(&mut leaf_only, 32, 3);
+            let ok_p = tt_open("", tag, &leaf_only, 4)?;
+            let mut ok_p_scope = Scoped::new(ok_p, Pager::close);
+            let ok_p = &mut *ok_p_scope;
+            begin(ok_p, Transaction::Explicit)?;
+            clear_index_cells(ok_p, &tt_index(2))?;
+            assert_eq!(header(ok_p).freelist_trunk, 3);
+            assert_eq!(header(ok_p).freelist_pages, 1);
+            abort(ok_p)?;
+        }
+        // Valid branch 2 -> (3, 4) rejects freelist_trunk aliasing child leaf 3.
+        let mut br = tt_image(
+            512,
+            0,
+            &[PAGE_INTERIOR_INDEX, PAGE_LEAF_INDEX, PAGE_LEAF_INDEX],
+            0,
+        )?;
+        write_one_cell_branch(&mut br, 512, 3, 4);
+        write_one_cell_leaf(&mut br, 1024);
+        write_one_cell_leaf(&mut br, 1536);
+        store_u32_be(&mut br, 32, 3);
+        store_u32_be(&mut br, 36, 1);
+        assert_clear_rejects("trunk-child", &br)?;
         Ok(())
     }
 }
@@ -1043,5 +1114,99 @@ fn compare_split_matches_slow_reference_for_3_to_8_terms_real_edge_values_and_ma
         w9_assert_cmp_parity(&spec3, bad, &good, 3);
         w9_assert_cmp_parity(&spec3, &good, bad, 3);
     }
+    Ok(())
+}
+
+#[test]
+fn indexkeyorder_propagates_compare_split_errors_instead_of_returning_equal() -> TestResult {
+    let trees = [tt_index(2)];
+    // Three 3-byte records: valid (0, 0), truncated term 0 (serial 1, 0 body bytes -> Corrupt), reserved serial 10 (-> Unsupported).
+    let arena: [u8; 9] = [3, 8, 8, 3, 1, 8, 3, 8, 10];
+    let spans = [
+        Span { off: 0, len: 3 },
+        Span { off: 3, len: 3 },
+        Span { off: 6, len: 3 },
+    ];
+    let ctx = IndexKeyOrder {
+        arena: &arena[..9],
+        spans: &spans[..3],
+        trees: &trees[..1],
+        tree_idx: 0,
+        key_terms: 2,
+    };
+    // cmp_term0_body on the already-sorted probe and inside sort_packed_run.
+    let opts1 = RadixSortOptions {
+        desc0: false,
+        coll0: Collation::Binary,
+        single: true,
+        ords_nd: true,
+    };
+    let mut s1: Vec<IntSortSlot> = vec![
+        IntSortSlot {
+            sort_key: 1,
+            ord: 0,
+            idx: 0,
+            null_rank: 1,
+        },
+        IntSortSlot {
+            sort_key: 1,
+            ord: 1,
+            idx: 1,
+            null_rank: 1,
+        },
+    ];
+    assert!(matches!(
+        sort_radix_entries(&ctx, opts1, &mut s1),
+        Err(Error::Corrupt)
+    ));
+    let mut s2: Vec<IntSortSlot> = vec![
+        IntSortSlot {
+            sort_key: 2,
+            ord: 0,
+            idx: 0,
+            null_rank: 1,
+        },
+        IntSortSlot {
+            sort_key: 1,
+            ord: 1,
+            idx: 0,
+            null_rank: 1,
+        },
+        IntSortSlot {
+            sort_key: 1,
+            ord: 2,
+            idx: 1,
+            null_rank: 1,
+        },
+    ];
+    assert!(matches!(
+        sort_radix_entries(&ctx, opts1, &mut s2),
+        Err(Error::Corrupt)
+    ));
+    // cmp_tail (null_rank 0 skips cmp_term0_body and enters cmp_tail directly).
+    let opts2 = RadixSortOptions {
+        desc0: false,
+        coll0: Collation::Binary,
+        single: false,
+        ords_nd: true,
+    };
+    let mut s3: Vec<IntSortSlot> = vec![
+        IntSortSlot {
+            sort_key: 0,
+            ord: 0,
+            idx: 0,
+            null_rank: 0,
+        },
+        IntSortSlot {
+            sort_key: 0,
+            ord: 1,
+            idx: 2,
+            null_rank: 0,
+        },
+    ];
+    assert!(matches!(
+        sort_radix_entries(&ctx, opts2, &mut s3),
+        Err(Error::Unsupported)
+    ));
     Ok(())
 }

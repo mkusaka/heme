@@ -120,7 +120,10 @@ pub fn resolve_sites(
             TokenRole::Field(e) | TokenRole::Qualifier(e) => match q.exprs[e.raw as usize].kind {
                 ExprKind::Col(slot) => {
                     if matches!(site.role, TokenRole::Field(_))
-                        && !matches!(t.cols[slot as usize].visibility, Visibility::Rowid)
+                        && !matches!(
+                            t.cols[slot as usize].visibility,
+                            Visibility::Rowid | Visibility::Internal
+                        )
                     {
                         column = Some(slot);
                     }
@@ -198,6 +201,7 @@ pub fn view_uses(p: &mut Pager, schema: &Schema, i: u64) -> Result<Vec<BoundUse>
         pass: ReadPass::Describe(&[]),
         view_stack: vec![i],
         tracking: true,
+        trust_check: TrustCheck::Inspect,
         hash_key: schema.hash_key,
         bindings: Vec::new(),
         visible: None,
@@ -212,6 +216,7 @@ pub fn view_uses(p: &mut Pager, schema: &Schema, i: u64) -> Result<Vec<BoundUse>
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -219,6 +224,9 @@ pub fn view_uses(p: &mut Pager, schema: &Schema, i: u64) -> Result<Vec<BoundUse>
         fragments: Vec::new(),
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut rel = relation();
     let mut out = Output::memory();
@@ -230,11 +238,12 @@ pub fn view_uses(p: &mut Pager, schema: &Schema, i: u64) -> Result<Vec<BoundUse>
         Run {
             destination: Destination::Typed,
             header: false,
-            depth: 0,
             pull: false,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut rel,
         &mut out,
@@ -323,6 +332,7 @@ pub fn prepare_names(s: &mut Session, sql: &str) -> Result<(), Error> {
     let mut resolved = SqlObjects {
         order: old.order.clone(),
         state: BindingState::Resolved,
+        bytes: old.bytes,
         triggers: Vec::new(),
         references: Vec::new(),
         names: Vec::new(),

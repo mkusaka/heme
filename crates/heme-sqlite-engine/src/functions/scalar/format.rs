@@ -382,6 +382,8 @@ pub fn eval_core(
         CoreFn::Glob => eval_glob(q, row, args, tmp),
         CoreFn::FtsMatch => Err(Error::Unsupported),
         CoreFn::FtsCheck => fts_check_missing(q, row, args, tmp),
+        CoreFn::Bm25 => eval_unlowered_bm25(q, row, args, tmp),
+        CoreFn::FtsBm25 => eval_fts_bm25(q, row, args, tmp),
         CoreFn::Like => eval_like_fn(q, row, args, tmp),
         CoreFn::Unicode => eval_unicode(q, row, args, tmp),
         CoreFn::Changes => Ok(Val::Int(row.sql.changes)),
@@ -817,9 +819,7 @@ pub fn emit_field(
 ) -> Result<(), Error> {
     let total: u64 = prefix.len() as u64 + body.len() as u64;
     let needed: u64 = if total >= width { total } else { width };
-    if needed > MAX_BUFFERED_RECORD || out.len() as u64 > MAX_BUFFERED_RECORD - needed {
-        return Err(Error::ResourceLimit);
-    }
+    check_tmp_fit(out.len() as u64, needed)?;
     if total >= width {
         out.push_bytes(prefix);
         out.push_bytes(body);
@@ -856,12 +856,7 @@ pub fn emit_field_measured(
     } else {
         0
     };
-    if body.len() as u64 > MAX_BUFFERED_RECORD
-        || pad > MAX_BUFFERED_RECORD - body.len() as u64
-        || out.len() as u64 > MAX_BUFFERED_RECORD - (body.len() as u64 + pad)
-    {
-        return Err(Error::ResourceLimit);
-    }
+    check_tmp_fit(out.len() as u64, (body.len() as u64).saturating_add(pad))?;
     if !left {
         push_repeat_byte(out, b' ', pad);
     }
@@ -877,6 +872,7 @@ pub fn push_grouped_digits(
     raw: &[u8],
     min_digits: u64,
     comma: bool,
+    reserved: u64,
 ) -> Result<(), Error> {
     let dlen: u64 = if (raw.len() as u64) < min_digits {
         min_digits
@@ -884,12 +880,10 @@ pub fn push_grouped_digits(
         raw.len() as u64
     };
     let commas: u64 = if comma && dlen > 3 { (dlen - 1) / 3 } else { 0 };
-    if dlen > MAX_BUFFERED_RECORD
-        || commas > MAX_BUFFERED_RECORD - dlen
-        || out.len() as u64 > MAX_BUFFERED_RECORD - (dlen + commas)
-    {
-        return Err(Error::ResourceLimit);
-    }
+    check_tmp_fit(
+        reserved.saturating_add(out.len() as u64),
+        dlen.saturating_add(commas),
+    )?;
     let lead: u64 = dlen - raw.len() as u64;
     for k in 0..dlen {
         if comma && k > 0 && (dlen - k) % 3 == 0 {
@@ -904,53 +898,7 @@ pub fn push_grouped_digits(
     Ok(())
 }
 
-/// Applies SQLite's `!` (`flag_altform2`) trimming to a finite formatted float body:
-/// strips trailing fractional zeros while keeping `.0` when no fractional digit remains.
-pub fn apply_float_alt2(body: &[u8]) -> Result<Option<Bytes>, Error> {
-    let mut exp_at = body.len() as u64;
-    let mut dot_at: Option<u64> = None;
-    for k in 0..body.len() as u64 {
-        let ch = body[k as usize];
-        if ch == b'e' || ch == b'E' {
-            exp_at = k;
-            break;
-        }
-        if ch == b'.' && dot_at.is_none() {
-            dot_at = Some(k);
-        }
-    }
-    let mut mant_end = exp_at;
-    let mut add_dot = true;
-    let mut add_zero = true;
-    if let Some(d) = dot_at {
-        add_dot = false;
-        while mant_end > d + 1 && body[(mant_end - 1) as usize] == b'0' {
-            mant_end -= 1;
-        }
-        add_zero = mant_end == d + 1;
-    }
-    if !add_dot && !add_zero && mant_end == exp_at {
-        return Ok(None);
-    }
-    let extra: u64 = (if add_dot { 1 } else { 0 }) + (if add_zero { 1 } else { 0 });
-    let exp_len: u64 = body.len() as u64 - exp_at;
-    let kept: u64 = mant_end + exp_len;
-    if kept > MAX_BUFFERED_RECORD || extra > MAX_BUFFERED_RECORD - kept {
-        return Err(Error::ResourceLimit);
-    }
-    let mut out = Bytes::with_capacity((kept + extra) as usize);
-    out.push_bytes(&body[..mant_end as usize]);
-    if add_dot {
-        out.push_byte(b'.');
-    }
-    if add_zero {
-        out.push_byte(b'0');
-    }
-    out.push_bytes(&body[exp_at as usize..body.len()]);
-    Ok(Some(out))
-}
-
-pub fn group_float_int(body: &[u8]) -> Result<Option<Bytes>, Error> {
+pub fn group_float_int(body: &[u8], reserved: u64) -> Result<Option<Bytes>, Error> {
     let mut int_len = body.len() as u64;
     for k in 0..body.len() as u64 {
         let ch = body[k as usize];
@@ -966,11 +914,9 @@ pub fn group_float_int(body: &[u8]) -> Result<Option<Bytes>, Error> {
         return Ok(None);
     }
     let commas: u64 = (int_len - 1) / 3;
-    if body.len() as u64 > MAX_BUFFERED_RECORD || commas > MAX_BUFFERED_RECORD - body.len() as u64 {
-        return Err(Error::ResourceLimit);
-    }
+    check_tmp_fit(reserved.saturating_add(body.len() as u64), commas)?;
     let mut grouped = Bytes::with_capacity((body.len() as u64 + commas) as usize);
-    push_grouped_digits(&mut grouped, &body[..int_len as usize], int_len, true)?;
+    push_grouped_digits(&mut grouped, &body[..int_len as usize], int_len, true, 0)?;
     grouped.push_bytes(&body[int_len as usize..body.len()]);
     Ok(Some(grouped))
 }
@@ -1056,168 +1002,121 @@ pub fn push_exp_suffix(out: &mut Bytes, exp: i64, upper: bool) {
     push_u64_text(out, ae as u64);
 }
 
-pub fn exp_body(mag: f64, prec: u64, upper: bool, out: &mut Bytes) {
-    let p: u64 = if prec > 18 { 18 } else { prec };
-    if mag == 0.0 {
-        out.push_byte(b'0');
-        if p > 0 {
-            out.push_byte(b'.');
-            push_repeat_byte(out, b'0', p);
-        }
-        push_exp_suffix(out, 0, upper);
-        return;
-    }
-    let mut scaled = mag;
-    let mut exp: i64 = 0;
-    while scaled >= 10.0 {
-        scaled /= 10.0;
-        exp += 1;
-    }
-    while scaled < 1.0 {
-        scaled *= 10.0;
-        exp -= 1;
-    }
-    let s0 = fmt_f64_fixed(scaled, p);
-    let b0 = s0.as_bytes();
-    let s = if b0.len() >= 2 && b0[0] == b'1' && b0[1] == b'0' {
-        scaled /= 10.0;
-        exp += 1;
-        fmt_f64_fixed(scaled, p)
-    } else {
-        s0
-    };
-    out.push_bytes(s.as_bytes());
-    push_exp_suffix(out, exp, upper);
-}
-
-pub fn sci_digits(mag: f64, sig: u64) -> (Bytes, i64) {
-    let mut digits = Bytes::new();
-    let p: u64 = if sig > 18 {
-        18
-    } else if sig == 0 {
-        1
-    } else {
-        sig
-    };
-    if mag == 0.0 {
-        push_repeat_byte(&mut digits, b'0', p);
-        return (digits, 0);
-    }
-    let mut scaled = mag;
-    let mut exp: i64 = 0;
-    while scaled >= 10.0 {
-        scaled /= 10.0;
-        exp += 1;
-    }
-    while scaled < 1.0 {
-        scaled *= 10.0;
-        exp -= 1;
-    }
-    let s0 = fmt_f64_fixed(scaled, p - 1);
-    let b0 = s0.as_bytes();
-    let s = if b0.len() >= 2 && b0[0] == b'1' && b0[1] == b'0' {
-        scaled /= 10.0;
-        exp += 1;
-        fmt_f64_fixed(scaled, p - 1)
-    } else {
-        s0
-    };
-    let sb = s.as_bytes();
-    for &c in sb.iter() {
-        if c != b'.' && (digits.len() as u64) < p {
-            digits.push_byte(c);
-        }
-    }
-    while (digits.len() as u64) < p {
-        digits.push_byte(b'0');
-    }
-    (digits, exp)
-}
-
-pub fn trim_float_zeros(b: &mut Bytes) {
-    let dot = 'find_1: {
-        for &c in b.iter() {
-            if c == b'.' {
-                break 'find_1 true;
-            }
-        }
-        false
-    };
-    if !dot {
-        return;
-    }
-    while !b.is_empty() && b[b.len() - 1] == b'0' {
-        b.truncate(b.len() - 1);
-    }
-    if !b.is_empty() && b[b.len() - 1] == b'.' {
-        b.truncate(b.len() - 1);
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct FloatFormat {
+    pub conv: u8,
+    pub precision: u64,
+    pub alt: bool,
+    pub alt2: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NumAlt {
-    Plain,
-    Alt,
+pub enum FloatSign {
+    Absent,
+    Always,
+    NonZero,
 }
 
-pub fn general_body(mag: f64, prec: u64, upper: bool, alt: NumAlt, out: &mut Bytes) {
-    let sig: u64 = if prec == 0 {
-        1
-    } else if prec > 18 {
-        18
+/// Returns whether the magnitude rounded to zero. The significant digit
+/// limit does not limit the requested fractional padding.
+pub fn render_float(spec: FloatFormat, mag: f64, out: &mut Bytes) -> Result<bool, Error> {
+    render_float_reserved(spec, mag, 0, FloatSign::Absent, out)
+}
+
+pub fn render_float_reserved(
+    spec: FloatFormat,
+    mag: f64,
+    reserved: u64,
+    sign: FloatSign,
+    out: &mut Bytes,
+) -> Result<bool, Error> {
+    let general = spec.conv == b'g' || spec.conv == b'G';
+    let precision = if general {
+        spec.precision.max(1)
     } else {
-        prec
+        spec.precision
     };
-    let (digits, exp) = sci_digits(mag, sig);
-    let sci = exp < -4 || exp >= sig as i64;
-    let mut body = Bytes::new();
-    if sci {
-        body.push_byte(digits[0]);
-        if sig > 1 || matches!(alt, NumAlt::Alt) {
-            body.push_byte(b'.');
-            for i in 1..sig {
-                body.push_byte(digits[i as usize]);
-            }
-        }
-        if !matches!(alt, NumAlt::Alt) {
-            trim_float_zeros(&mut body);
-        }
-        push_exp_suffix(&mut body, exp, upper);
+    let round = if general {
+        precision as i64
+    } else if spec.conv == b'f' {
+        0 - precision as i64
     } else {
-        if exp >= 0 {
-            let int_digits = (exp + 1) as u64;
-            if int_digits >= sig {
-                for i in 0..sig {
-                    body.push_byte(digits[i as usize]);
-                }
-                for _ in sig..int_digits {
-                    body.push_byte(b'0');
-                }
-                if matches!(alt, NumAlt::Alt) {
-                    body.push_byte(b'.');
-                }
-            } else {
-                for i in 0..int_digits {
-                    body.push_byte(digits[i as usize]);
-                }
-                body.push_byte(b'.');
-                for i in int_digits..sig {
-                    body.push_byte(digits[i as usize]);
-                }
-            }
-        } else {
-            body.push_byte(b'0');
-            body.push_byte(b'.');
-            push_repeat_byte(&mut body, b'0', (0 - exp - 1) as u64);
-            for i in 0..sig {
-                body.push_byte(digits[i as usize]);
-            }
+        precision as i64 + 1
+    };
+    // With zero padding SQLite spells infinity as the numeric literal 9e999.
+    let (m, e) = if mag.is_infinite() {
+        (9u64, 999i64)
+    } else {
+        decimal_parts(mag, round, if spec.alt2 { 20 } else { 16 })
+    };
+    let mut digits = [0; 20];
+    let n = heme_rt::text::write_decimal(&mut digits, 0, m);
+    let exp = e + n as i64 - 1;
+    let scientific = if general {
+        exp < -4 || exp >= round
+    } else {
+        spec.conv != b'f'
+    };
+    let point = if scientific { 1 } else { exp + 1 };
+    let mut fraction = if general {
+        (round - point) as u64
+    } else {
+        precision
+    };
+    let trim = if general { !spec.alt } else { spec.alt2 };
+    if trim {
+        let mut end = n;
+        while end > 0 && digits[(end - 1) as usize] == b'0' {
+            end -= 1;
         }
-        if !matches!(alt, NumAlt::Alt) {
-            trim_float_zeros(&mut body);
+        let needed = (end as i64 - point).max(0) as u64;
+        fraction = fraction.min(needed);
+        if fraction == 0 && spec.alt2 {
+            fraction = 1;
         }
     }
-    out.push_bytes(&body);
+    let whole = point.max(1) as u64;
+    let dot = fraction > 0 || spec.alt;
+    let suffix: u64 = if !scientific {
+        0
+    } else if exp <= -100 || exp >= 100 {
+        5
+    } else {
+        4
+    };
+    let fixed = whole + (if dot { 1 } else { 0 }) + suffix;
+    let sign_len: u64 = match sign {
+        FloatSign::Absent => 0,
+        FloatSign::Always => 1,
+        FloatSign::NonZero => {
+            if m != 0 {
+                1
+            } else {
+                0
+            }
+        }
+    };
+    check_tmp_fit(
+        reserved
+            .saturating_add(sign_len)
+            .saturating_add(out.len() as u64),
+        fixed.saturating_add(fraction),
+    )?;
+    let split = n.min(point.max(0) as u64);
+    out.push_bytes(&digits[..split as usize]);
+    push_repeat_byte(out, b'0', whole - split);
+    if dot {
+        out.push(b'.');
+    }
+    let leading = fraction.min((0 - point).max(0) as u64);
+    push_repeat_byte(out, b'0', leading);
+    let count = (n - split).min(fraction - leading);
+    out.push_bytes(&digits[split as usize..(split + count) as usize]);
+    push_repeat_byte(out, b'0', fraction - leading - count);
+    if scientific {
+        push_exp_suffix(out, exp, spec.conv == b'E' || spec.conv == b'G');
+    }
+    Ok(m == 0)
 }
 
 pub fn printf_real(v: Val, buf: Buf<'_>) -> f64 {
@@ -1259,8 +1158,7 @@ pub fn eval_printf(
         }
         i += 1;
         let mut left = false;
-        let mut plus = false;
-        let mut space = false;
+        let mut sign: Option<u8> = None;
         let mut zero = false;
         let mut alt = false;
         let mut alt2 = false;
@@ -1273,11 +1171,8 @@ pub fn eval_printf(
             if fc == b'-' {
                 left = true;
                 i += 1;
-            } else if fc == b'+' {
-                plus = true;
-                i += 1;
-            } else if fc == b' ' {
-                space = true;
+            } else if fc == b'+' || fc == b' ' {
+                sign = Some(fc);
                 i += 1;
             } else if fc == b'0' {
                 zero = true;
@@ -1383,7 +1278,6 @@ pub fn eval_printf(
         let buf = row.buf(q, tmp);
         let mut body = Bytes::new();
         let mut prefix = Bytes::new();
-        let mut_zero = zero;
         if conv == b'd' || conv == b'i' || conv == b'u' {
             let n = integer_value(v, buf);
             let neg = (conv == b'd' || conv == b'i') && n < 0;
@@ -1399,22 +1293,28 @@ pub fn eval_printf(
                 }
             };
             if neg {
-                prefix.push_byte(b'-');
-            } else if conv != b'u' && plus {
-                prefix.push_byte(b'+');
-            } else if conv != b'u' && space {
-                prefix.push_byte(b' ');
+                prefix.push(b'-');
+            } else if conv != b'u'
+                && let Some(ch) = sign
+            {
+                prefix.push(ch);
             }
             let mut raw = Bytes::new();
             push_u64_digits(&mut raw, mag);
             let mut min_digits: u64 = if has_prec { prec } else { 1 };
-            if mut_zero && width > prefix.len() as u64 {
+            if zero && width > prefix.len() as u64 {
                 let zw: u64 = width - prefix.len() as u64;
                 if zw > min_digits {
                     min_digits = zw;
                 }
             }
-            push_grouped_digits(&mut body, &raw, min_digits, comma)?;
+            push_grouped_digits(
+                &mut body,
+                &raw,
+                min_digits,
+                comma,
+                (out.len() as u64).saturating_add(prefix.len() as u64),
+            )?;
             emit_field(
                 &mut out,
                 &prefix,
@@ -1431,28 +1331,25 @@ pub fn eval_printf(
             let mag = n as u64;
             let base: u64 = if conv == b'o' { 8 } else { 16 };
             let upper_hex = conv == b'X' || conv == b'p';
+            if alt && mag != 0 {
+                prefix.push(b'0');
+                if conv != b'o' {
+                    prefix.push(if conv == b'X' { b'X' } else { b'x' });
+                }
+            }
             if has_prec {
                 let mut raw = Bytes::new();
                 push_u64_base(&mut raw, mag, base, upper_hex);
                 if (raw.len() as u64) < prec {
-                    if prec > MAX_BUFFERED_RECORD {
-                        return Err(Error::ResourceLimit);
-                    }
-                    for _ in raw.len() as u64..prec {
-                        body.push_byte(b'0');
-                    }
+                    check_tmp_fit((out.len() as u64).saturating_add(prefix.len() as u64), prec)?;
+                    body.reserve(prec as usize);
+                    push_repeat_byte(&mut body, b'0', prec - raw.len() as u64);
                 }
                 body.push_bytes(&raw);
             } else {
                 push_u64_base(&mut body, mag, base, upper_hex);
             }
-            if alt && mag != 0 {
-                prefix.push_byte(b'0');
-                if conv != b'o' {
-                    prefix.push_byte(if conv == b'X' { b'X' } else { b'x' });
-                }
-            }
-            let pad_mode = if mut_zero {
+            let pad_mode = if zero {
                 FieldPad::Zero
             } else if left {
                 FieldPad::Left
@@ -1462,58 +1359,55 @@ pub fn eval_printf(
             emit_field(&mut out, &prefix, &body, width, pad_mode)?;
         } else if conv == b'f' || conv == b'e' || conv == b'E' || conv == b'g' || conv == b'G' {
             let x = printf_real(v, buf);
-            let neg = x < 0.0;
-            let mag = x.abs();
+            let mut neg = x < 0.0;
             if x.is_nan() {
-                body.push_bytes("NaN".as_bytes());
-            } else if x.is_infinite() {
-                body.push_bytes("Inf".as_bytes());
-            } else if conv == b'f' {
-                let dec: u64 = if has_prec {
-                    if prec > 18 { 18 } else { prec }
+                let text = if zero {
+                    Str::lit("null")
                 } else {
-                    6
+                    Str::lit("NaN")
                 };
-                let s = fmt_f64_fixed(mag, dec);
-                body.push_bytes(s.as_bytes());
-            } else if conv == b'e' || conv == b'E' {
-                let dec: u64 = if has_prec { prec } else { 6 };
-                exp_body(mag, dec, conv == b'E', &mut body);
+                emit_field_measured(&mut out, text.as_bytes(), width, text.len() as u64, left)?;
+                continue;
+            } else if x.is_infinite() && !zero {
+                body.push_bytes("Inf".as_bytes());
             } else {
-                let gp: u64 = if has_prec { prec } else { 6 };
-                general_body(
-                    mag,
-                    gp,
-                    conv == b'G',
-                    if alt { NumAlt::Alt } else { NumAlt::Plain },
-                    &mut body,
-                );
-            }
-            let finite = !x.is_nan() && !x.is_infinite();
-            if alt2
-                && finite
-                && (conv == b'f' || conv == b'e' || conv == b'E' || !alt)
-                && let Some(trimmed) = apply_float_alt2(&body)?
-            {
-                body = trimmed;
-            }
-            if comma
-                && finite
-                && (conv == b'f' || conv == b'g' || conv == b'G')
-                && let Some(grouped) = group_float_int(&body)?
-            {
-                body = grouped;
+                let precision = if has_prec { prec } else { 6 };
+                let spec = FloatFormat {
+                    conv,
+                    precision,
+                    alt,
+                    alt2,
+                };
+                let drop_zero_neg = conv == b'f' && alt && sign.is_none();
+                let sign_res = if sign.is_some() || (neg && !drop_zero_neg) {
+                    FloatSign::Always
+                } else if neg {
+                    FloatSign::NonZero
+                } else {
+                    FloatSign::Absent
+                };
+                let rounded_zero =
+                    render_float_reserved(spec, x.abs(), out.len() as u64, sign_res, &mut body)?;
+                if rounded_zero && drop_zero_neg {
+                    neg = false;
+                }
+                if comma && (conv == b'f' || conv == b'g' || conv == b'G') {
+                    let sign_len: u64 = if neg || sign.is_some() { 1 } else { 0 };
+                    if let Some(grouped) =
+                        group_float_int(&body, (out.len() as u64).saturating_add(sign_len))?
+                    {
+                        body = grouped;
+                    }
+                }
             }
             if neg {
-                prefix.push_byte(b'-');
-            } else if plus {
-                prefix.push_byte(b'+');
-            } else if space {
-                prefix.push_byte(b' ');
+                prefix.push(b'-');
+            } else if let Some(ch) = sign {
+                prefix.push(ch);
             }
             let pad_mode = if left {
                 FieldPad::Left
-            } else if mut_zero {
+            } else if zero {
                 FieldPad::Zero
             } else {
                 FieldPad::Right
@@ -1539,18 +1433,14 @@ pub fn eval_printf(
             let mut rv = Bytes::new();
             let s = until_nul(arg_text(v, buf, &mut rv));
             if s.is_empty() {
-                if repeat > MAX_BUFFERED_RECORD {
-                    return Err(Error::ResourceLimit);
-                }
+                check_tmp_fit(out.len() as u64, repeat)?;
                 push_repeat_byte(&mut body, 0, repeat);
             } else {
                 let mut w = sqlite_utf8_step(s, 0);
                 if w > 4 {
                     w = 4;
                 }
-                if w > MAX_BUFFERED_RECORD / repeat {
-                    return Err(Error::ResourceLimit);
-                }
+                check_tmp_fit(out.len() as u64, w.saturating_mul(repeat))?;
                 let ch = &s[..w as usize];
                 for _ in 0..repeat {
                     body.push_bytes(ch);
@@ -1583,10 +1473,16 @@ pub fn eval_printf(
                 let s0 = until_nul(arg_text(v, buf, &mut rv));
                 let cut = printf_slice_end(s0, if has_prec { Some(prec) } else { None }, alt2);
                 let s = &s0[..cut as usize];
-                if s.len() as u64 > (MAX_BUFFERED_RECORD - 2) / 2 {
-                    return Err(Error::ResourceLimit);
-                }
                 let quote_char: u8 = if conv == b'w' { b'"' } else { b'\'' };
+                let mut extra: u64 = if conv == b'Q' { 2 } else { 0 };
+                check_tmp_fit(out.len() as u64, (s.len() as u64).saturating_add(extra))?;
+                for &c in s.iter() {
+                    if c == quote_char {
+                        extra += 1;
+                    }
+                }
+                check_tmp_fit(out.len() as u64, (s.len() as u64).saturating_add(extra))?;
+                body.reserve((s.len() as u64 + extra) as usize);
                 if conv == b'Q' {
                     body.push_byte(b'\'');
                 }

@@ -394,7 +394,11 @@ fn an_index_hint_forces_a_real_walk_and_cannot_override_the_available_columns() 
         assert!(a.outcome.rows == 3 && b.outcome.rows == 3);
         for i in 0..3u64 {
             assert!(matches!(
-                owned_cmp(&a.rows[i as usize].vals[0], &b.rows[i as usize].vals[0]),
+                compare_owned(
+                    &a.rows[i as usize].vals[0],
+                    &b.rows[i as usize].vals[0],
+                    Collation::Binary
+                ),
                 Ordering::Equal
             ));
         }

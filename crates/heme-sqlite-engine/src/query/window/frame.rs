@@ -83,6 +83,7 @@ pub fn is_const_frame_offset(q: &Query, e: ExprId, depth: u32) -> bool {
     let node = q.exprs[e.raw as usize];
     if node.from_outer
         || (node.hint & (EXPR_HINT_SCALAR_SUB | EXPR_HINT_LIFTED_IN | EXPR_HINT_EMPTY_IN_SUB)) != 0
+        || expr_kind_is_fn(node.kind)
         || find_sub_by_target(q, e).is_some()
     {
         return false;
@@ -98,10 +99,7 @@ pub fn is_const_frame_offset(q: &Query, e: ExprId, depth: u32) -> bool {
             is_const_frame_offset(q, a, next) && is_const_frame_offset(q, b, next)
         }
         ExprKind::Bin(x) => {
-            x.op != OP_ARROW
-                && x.op != OP_ARROW2
-                && is_const_frame_offset(q, x.lhs, next)
-                && is_const_frame_offset(q, x.rhs, next)
+            is_const_frame_offset(q, x.lhs, next) && is_const_frame_offset(q, x.rhs, next)
         }
         ExprKind::Between(x) => {
             is_const_frame_offset(q, x.operand, next)
@@ -144,12 +142,6 @@ pub fn is_const_frame_offset(q: &Query, e: ExprId, depth: u32) -> bool {
             true
         }
         ExprKind::Call(c) => {
-            if !matches!(
-                c.func,
-                Scalar::Cast(_) | Scalar::SearchedCase | Scalar::SimpleCase | Scalar::BitNot
-            ) {
-                return false;
-            }
             for k in 0..c.count as u64 {
                 if !is_const_frame_offset(q, q.args[(c.first as u64 + k) as usize], next) {
                     return false;

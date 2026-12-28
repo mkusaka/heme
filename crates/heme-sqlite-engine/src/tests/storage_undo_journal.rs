@@ -1718,9 +1718,9 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
     {
         let _fs = MemRoot::new();
 
-        // .Stock armed genesis: original 0, count EOF, one 64 KiB sector.
+        // .Stock armed genesis beside a torn non-empty main: original 0, count EOF, one 64 KiB sector.
         let eof_genesis = uj_header(0xffff_ffff, 5, 0, 65536, 4096);
-        lp_seed("/sdb", b"")?;
+        lp_seed("/sdb", b"\xde\xad\xbe\xef")?;
         lp_seed("/sdb-journal", &eof_genesis)?;
         let s = lp_open("/sdb", "/", 4)?;
         let mut s_scope = Scoped::new(s, Pager::close);
@@ -1729,7 +1729,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         uj_commit_version(s, 9)?;
         assert!(!lp_exists("/sdb-journal")? && header(s).user_version == 9);
         // The same stock genesis retires on PRAGMA journal_mode=WAL.
-        lp_seed("/swal", b"")?;
+        lp_seed("/swal", b"\xde\xad\xbe\xef")?;
         lp_seed("/swal-journal", &eof_genesis)?;
         let sw = lp_open("/swal", "/", 4)?;
         let mut sw_scope = Scoped::new(sw, Pager::close);
@@ -1749,7 +1749,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         );
         // .PriorFull armed genesis: original 0, count 0, 4096-byte sector.
         let full_genesis = uj_tagged(0x4253_5101, 0, 0, 0, 4096, 4096);
-        lp_seed("/fdb", b"")?;
+        lp_seed("/fdb", b"\xde\xad\xbe\xef")?;
         lp_seed("/fdb-journal", &full_genesis)?;
         let f = lp_open("/fdb", "/", 4)?;
         let mut f_scope = Scoped::new(f, Pager::close);
@@ -1757,7 +1757,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         assert!(matches!(f.snap.base, Base::Virtual) && header(f).user_version == 0);
         uj_commit_version(f, 7)?;
         assert!(!lp_exists("/fdb-journal")? && header(f).user_version == 7);
-        lp_seed("/fwal", b"")?;
+        lp_seed("/fwal", b"\xde\xad\xbe\xef")?;
         lp_seed("/fwal-journal", &full_genesis)?;
         let fw = lp_open("/fwal", "/", 4)?;
         let mut fw_scope = Scoped::new(fw, Pager::close);
@@ -1788,7 +1788,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         n.files.journal = Some(test_slot("/ndb-journal")?);
         assert!(
             (match 'try_9: {
-                match restore_hot(n) {
+                let _ = match uj_replay_genesis(n) {
                     Ok(v) => v,
                     Err(e) => break 'try_9 Err(e),
                 };
@@ -1809,7 +1809,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         l.files.journal = Some(test_slot("/ldb-journal")?);
         assert!(
             (match 'try_10: {
-                match restore_hot(l) {
+                let _ = match uj_replay_genesis(l) {
                     Ok(v) => v,
                     Err(e) => break 'try_10 Err(e),
                 };
@@ -1832,7 +1832,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         b.files.journal = Some(test_slot("/bdb-journal")?);
         assert!(
             (match 'try_11: {
-                match restore_hot(b) {
+                let _ = match uj_replay_genesis(b) {
                     Ok(v) => v,
                     Err(e) => break 'try_11 Err(e),
                 };
@@ -1843,14 +1843,14 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
             })
         );
         assert!(lp_exists("/bdb-journal")? && lp_read("/bdb")?.is_empty());
-        // UJ_COUNT_EOF refuses unaligned trailing bytes as truncated.
+        // UJ_COUNT_EOF refuses unaligned trailing bytes as truncated on a torn non-empty main.
         let mut unaligned = uj_header(0xffff_ffff, 5, 0, 65536, 4096);
         unaligned.push(0);
-        lp_seed("/udb", b"")?;
+        lp_seed("/udb", b"\xde\xad\xbe\xef")?;
         lp_seed("/udb-journal", &unaligned)?;
         assert!(uj_refused("/udb", "Truncated"));
         assert!(lp_exists("/udb-journal")? && uj_same("/udb-journal", &unaligned)?);
-        // A direct restore_hot on the same unaligned EOF tail fails Truncated
+        // A direct uj_replay_genesis on the same unaligned EOF tail fails Truncated
         // and leaves the journal untouched.
         lp_seed("/tdb", b"")?;
         let ut = lp_open("/tdb", "/", 4)?;
@@ -1860,7 +1860,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         ut.files.journal = Some(test_slot("/tdb-journal")?);
         assert!(
             (match 'try_12: {
-                match restore_hot(ut) {
+                let _ = match uj_replay_genesis(ut) {
                     Ok(v) => v,
                     Err(e) => break 'try_12 Err(e),
                 };
@@ -1885,7 +1885,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         let m = &mut *m_scope;
         lp_seed("/mdb-journal", &multi)?;
         m.files.journal = Some(test_slot("/mdb-journal")?);
-        restore_hot(m)?;
+        assert!(uj_replay_genesis(m)?);
         assert!(!lp_exists("/mdb-journal")? && lp_read("/mdb")?.is_empty());
         // A multi-segment .Stock genesis whose second segment is UJ_COUNT_EOF
         // with zero records also retires.
@@ -1898,7 +1898,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         let em = &mut *em_scope;
         lp_seed("/edb-journal", &eof_multi)?;
         em.files.journal = Some(test_slot("/edb-journal")?);
-        restore_hot(em)?;
+        assert!(uj_replay_genesis(em)?);
         assert!(!lp_exists("/edb-journal")? && lp_read("/edb")?.is_empty());
         // A second segment that disagrees on original is not genesis.
         let mut wrong_orig = uj_header(0, 5, 0, 512, 4096);
@@ -1912,7 +1912,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         mo.files.journal = Some(test_slot("/odb-journal")?);
         assert!(
             (match 'try_13: {
-                match restore_hot(mo) {
+                let _ = match uj_replay_genesis(mo) {
                     Ok(v) => v,
                     Err(e) => break 'try_13 Err(e),
                 };
@@ -1939,7 +1939,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         ng.files.journal = Some(test_slot("/gdb-journal")?);
         assert!(
             (match 'try_14: {
-                match restore_hot(ng) {
+                let _ = match uj_replay_genesis(ng) {
                     Ok(v) => v,
                     Err(e) => break 'try_14 Err(e),
                 };
@@ -1969,7 +1969,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         rn.files.journal = Some(test_slot("/rdb-journal")?);
         assert!(
             (match 'try_15: {
-                match restore_hot(rn) {
+                let _ = match uj_replay_genesis(rn) {
                     Ok(v) => v,
                     Err(e) => break 'try_15 Err(e),
                 };
@@ -1984,7 +1984,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
                 && uj_same("/rdb-journal", &nonempty)?
                 && lp_read("/rdb")?.is_empty()
         );
-        // A super-journal footer refuses Unsupported directly on restore_hot.
+        // A super-journal footer refuses Unsupported directly on uj_replay_genesis.
         let mut sup = uj_header(0, 5, 0, 512, 4096);
         sup.extend_from_slice(&UJ_MAGIC[..8]);
         lp_seed("/pdb", b"")?;
@@ -1995,7 +1995,7 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
         sp.files.journal = Some(test_slot("/pdb-journal")?);
         assert!(
             (match 'try_16: {
-                match restore_hot(sp) {
+                let _ = match uj_replay_genesis(sp) {
                     Ok(v) => v,
                     Err(e) => break 'try_16 Err(e),
                 };
@@ -2010,6 +2010,357 @@ fn undo_journal_uj_replay_genesis_retires_uj_count_eof_and_priorfull_zero_record
                 && uj_same("/pdb-journal", &sup)?
                 && lp_read("/pdb")?.is_empty()
         );
+        Ok(())
+    }
+}
+
+pub struct FsDenyRemove {
+    kind: IoKind,
+}
+impl FsDenyRemove {
+    pub fn provide(kind: IoKind) -> Rc<Self> {
+        Rc::new(Self { kind })
+    }
+}
+impl FsLayer for FsDenyRemove {
+    fn remove(&self, path: &str) -> Result<(), IoError> {
+        Err(io_error(self.kind, path))
+    }
+}
+
+pub fn open_table_count(path: &str, access: Access) -> Result<i64, Error> {
+    let db = if matches!(access, Access::Reader) {
+        Database::open(path)?
+    } else {
+        Database::open_writer(path, "/")?
+    };
+    let mut db_scope = Scoped::new(db, Database::close);
+    let db = &mut *db_scope;
+    wr_int(db, "SELECT count(*) FROM sqlite_master")
+}
+
+pub fn make_ghost_journal(path: &str, scratch: &str) -> Result<Bytes, Error> {
+    {
+        let src = Database::open_writer(path, scratch)?;
+        let mut src_scope = Scoped::new(src, Database::close);
+        let src = &mut *src_scope;
+        let _ = src.exec("CREATE TABLE ghost(x INT); INSERT INTO ghost VALUES (42)")?;
+    }
+    let image = lp_read(path)?;
+    let pages = image.len() as u64 / 4096;
+    let mut listed: Vec<u64> = Vec::new();
+    for n in 1..(pages + 1) {
+        listed.push(n);
+    }
+    let mut journal = uj_header(pages as u32, 77, pages as u32, 512, 4096);
+    let recs = uj_records(&image, 4096, &listed, 77);
+    journal.push_bytes(&recs);
+    Ok(journal)
+}
+
+#[test]
+fn empty_database_drains_unsynced_truncate_before_removing_stale_journal() -> TestResult {
+    for seed in 0u64..4 {
+        {
+            let _layer_0 = provide_disk(TraceDisk::provide());
+
+            {
+                let _layer_0 = heme_rt::sys::SimFs::provide();
+
+                let mut torn = Bytes::new();
+                for _ in 0u64..625 {
+                    torn.push_bytes(b"\xde\xad\xbe\xef");
+                }
+                let j = uj_genesis_journal();
+                lp_seed("/db", &torn)?;
+                uj_durable("/db")?;
+                lp_seed("/db-journal", &j)?;
+                uj_durable("/db-journal")?;
+                // Simulate uj_replay_genesis truncating main to 0 and stopping before sync.
+                ww_cut_volatile("/db")?;
+                let start = trace_lines()?.len() as u64;
+                assert_eq!(open_table_count("/db", Access::Exclusive)?, 0);
+                let ev = lp_events(
+                    start,
+                    &[Str::lit("/db"), Str::lit("/db-journal"), Str::lit("/")],
+                )?;
+                assert!(lp_first(&ev, "sync /db") < lp_first(&ev, "remove /db-journal"));
+                // Deferred path through restore_hot / retire_virtual_journal also drains main first.
+                lp_seed("/db2", &torn)?;
+                uj_durable("/db2")?;
+                ww_cut_volatile("/db2")?;
+                {
+                    let p = lp_open("/db2", "/", 4)?;
+                    let mut p_scope = Scoped::new(p, Pager::close);
+                    let p = &mut *p_scope;
+                    lp_seed("/db2-journal", &j)?;
+                    uj_durable("/db2-journal")?;
+                    p.files.journal = Some(test_slot("/db2-journal")?);
+                    let start2 = trace_lines()?.len() as u64;
+                    restore_hot(p)?;
+                    let ev2 = lp_events(
+                        start2,
+                        &[Str::lit("/db2"), Str::lit("/db2-journal"), Str::lit("/")],
+                    )?;
+                    assert!(lp_first(&ev2, "sync /db2") < lp_first(&ev2, "remove /db2-journal"));
+                }
+                {
+                    let got = disk::crash(seed);
+                    got
+                };
+                assert!(!lp_exists("/db-journal")?);
+                assert_eq!(lp_read("/db")?.len() as u64, 0);
+                assert!(!lp_exists("/db2-journal")?);
+                assert_eq!(lp_read("/db2")?.len() as u64, 0);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_database_writer_defers_stale_journal_unlink_while_a_reader_holds_a_shared_lock()
+-> TestResult {
+    if !rollback_dynamic_supported() {
+        return Ok(());
+    }
+    {
+        let tmp = TempDir::with_prefix("bsq-empty-sc")?;
+        let mut tmp_scope = Scoped::new(tmp, TempDir::close_quiet);
+        let tmp = &mut *tmp_scope;
+        let dir = tmp.path();
+        let hot = make_ghost_journal(&format!("{dir}/src.db"), dir)?;
+        let path = format!("{dir}/j.db");
+        lp_seed(&path, b"")?;
+        lp_seed(&format!("{path}-journal"), &hot)?;
+        let rw = {
+            let ro = Database::open(&path)?;
+            let mut ro_scope = Scoped::new(ro, Database::close);
+            let ro = &mut *ro_scope;
+            let _ = ro.exec("BEGIN")?;
+            assert_eq!(wr_int(ro, "SELECT count(*) FROM sqlite_master")?, 0);
+            let mut w = Database::open_writer(&path, dir)?;
+            let mut w = Scoped::new(w, Database::close);
+            assert!(lp_exists(&format!("{path}-journal"))?);
+            assert_eq!(wr_int(ro, "SELECT count(*) FROM sqlite_master")?, 0);
+            let _ = w.exec("BEGIN")?;
+            assert_eq!(wr_int(&mut w, "SELECT count(*) FROM sqlite_master")?, 0);
+            w.release()
+        };
+        let mut rw_scope = Scoped::new(rw, Database::close);
+        let rw = &mut *rw_scope;
+        let _ = rw.exec("CREATE TABLE fresh(a INT); COMMIT")?;
+        assert!(!lp_exists(&format!("{path}-journal"))?);
+        assert_eq!(wr_int(rw, "SELECT count(*) FROM sqlite_master")?, 1);
+        let wpath = format!("{dir}/w.db");
+        lp_seed(&wpath, b"")?;
+        lp_seed(&format!("{wpath}-wal"), b"stale-wal")?;
+        let holder = fs::open(&wpath, OpenHow::ReadWrite)?;
+        let _holder_guard = Scoped::new(holder, close_quiet);
+        assert!(matches!(
+            guard_try_main_lock(holder.raw, false)?,
+            MainLockTry::Acquired
+        ));
+        assert!(matches!(
+            open_table_count(&wpath, Access::Reader),
+            Err(Error::Busy)
+        ));
+        assert!(lp_exists(&format!("{wpath}-wal"))?);
+        Ok(())
+    }
+}
+
+#[test]
+fn stale_sidecar_guards_reject_unlocked_main_read_only_main_handle_and_grown_main() -> TestResult {
+    {
+        let _layer_0 = provide_disk(TraceDisk::provide());
+        let _layer_1 = heme_rt::sys::SimFs::provide();
+
+        // Newly created main files record main_rw = true in uj_ensure_main.
+        {
+            let created = Database::open_writer("/new.db", "/")?;
+            let mut created_scope = Scoped::new(created, Database::close);
+            let created = &mut *created_scope;
+            let _ = created.exec("CREATE TABLE t(a INT)")?;
+            assert!(created.session.pager.files.main_rw);
+        }
+        // discard_stale_sidecars rejects MainLock.None with Busy and !main_rw with Io
+        // before syncing main or unlinking a stale -wal.
+        lp_seed("/g.db", b"")?;
+        let gdb = Database::open_writer("/g.db", "/")?;
+        let mut gdb_scope = Scoped::new(gdb, Database::close);
+        let gdb = &mut *gdb_scope;
+        assert!(gdb.session.pager.files.main_rw);
+        lp_seed("/g.db-wal", b"stale-wal")?;
+        gdb.session.pager.files.wal = Some(test_slot("/g.db-wal")?);
+        let saved_lock = gdb.session.pager.main_lock;
+        let t0 = trace_lines()?.len() as u64;
+        gdb.session.pager.main_lock = MainLock::None;
+        assert!(matches!(
+            discard_stale_sidecars(&mut gdb.session.pager, 9),
+            Err(Error::Busy)
+        ));
+        gdb.session.pager.main_lock = MainLock::Exclusive;
+        gdb.session.pager.files.main_rw = false;
+        assert!(matches!(
+            discard_stale_sidecars(&mut gdb.session.pager, 9),
+            Err(Error::Io)
+        ));
+        gdb.session.pager.files.main_rw = true;
+        let ev = lp_events(t0, &[Str::lit("/g.db"), Str::lit("/g.db-wal")])?;
+        assert_eq!(lp_first(&ev, "sync /g.db"), ev.len() as u64);
+        assert!(lp_exists("/g.db-wal")?);
+        discard_stale_sidecars(&mut gdb.session.pager, 9)?;
+        gdb.session.pager.main_lock = saved_lock;
+        assert!(!lp_exists("/g.db-wal")?);
+        // retire_virtual_journal fails Busy (without truncating) when main grew past a 0-byte snapshot.
+        let j = uj_genesis_journal();
+        lp_seed("/g.db-journal", &j)?;
+        gdb.session.pager.files.journal = Some(test_slot("/g.db-journal")?);
+        assert_eq!(gdb.session.pager.snap.main_bytes, 0);
+        let Some(gmain) = gdb.session.pager.files.main else {
+            return Err(Error::Corrupt.into());
+        };
+        uj_write_ref(gmain, 0, b"grown-bytes")?;
+        assert!(matches!(
+            retire_virtual_journal(&mut gdb.session.pager),
+            Err(Error::Busy)
+        ));
+        assert_eq!(lp_read("/g.db")?.len() as u64, 11);
+        assert!(lp_exists("/g.db-journal")?);
+        Ok(())
+    }
+}
+
+#[test]
+fn empty_database_ignores_stale_journal_and_discards_stale_wal() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let hot = make_ghost_journal("/src.db", "/")?;
+        let (wal, shm) = {
+            let wsrc = Database::open_writer("/wsrc.db", "/")?;
+            let mut wsrc_scope = Scoped::new(wsrc, Database::close);
+            let wsrc = &mut *wsrc_scope;
+            let _ = wsrc.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE ghost(x INT); INSERT INTO ghost VALUES (42)")?;
+            let w = lp_read("/wsrc.db-wal")?;
+            let s = if lp_exists("/wsrc.db-shm")? {
+                lp_read("/wsrc.db-shm")?
+            } else {
+                Vec::new()
+            };
+            (w, s)
+        };
+        // Hot journal: reader stays empty and keeps it; writer stays empty, unlinks it, and writes cleanly.
+        lp_seed("/j.db", b"")?;
+        lp_seed("/j.db-journal", &hot)?;
+        assert_eq!(open_table_count("/j.db", Access::Reader)?, 0);
+        assert!(lp_exists("/j.db-journal")?);
+        {
+            let jrw = Database::open_writer("/j.db", "/")?;
+            let mut jrw_scope = Scoped::new(jrw, Database::close);
+            let jrw = &mut *jrw_scope;
+            assert_eq!(wr_int(jrw, "SELECT count(*) FROM sqlite_master")?, 0);
+            assert!(!lp_exists("/j.db-journal")?);
+            let _ = jrw.exec("CREATE TABLE fresh(a INT); INSERT INTO fresh VALUES (7)")?;
+        }
+        {
+            let jcheck = Database::open("/j.db")?;
+            let mut jcheck_scope = Scoped::new(jcheck, Database::close);
+            let jcheck = &mut *jcheck_scope;
+            assert_eq!(wr_int(jcheck, "SELECT count(*) FROM sqlite_master")?, 1);
+            assert_eq!(wr_int(jcheck, "SELECT a FROM fresh")?, 7);
+        }
+        // Garbage journal and WAL together; zero-byte sidecars stay on a writer open without writes.
+        lp_seed("/g.db", b"")?;
+        lp_seed("/g.db-journal", b"not-a-journal")?;
+        lp_seed("/g.db-wal", b"not-a-wal")?;
+        assert_eq!(open_table_count("/g.db", Access::Reader)?, 0);
+        assert!(lp_exists("/g.db-journal")?);
+        assert!(!lp_exists("/g.db-wal")?);
+        assert_eq!(open_table_count("/g.db", Access::Exclusive)?, 0);
+        assert!(!lp_exists("/g.db-journal")?);
+        lp_seed("/z.db", b"")?;
+        lp_seed("/z.db-journal", b"")?;
+        lp_seed("/z.db-wal", b"")?;
+        assert_eq!(open_table_count("/z.db", Access::Exclusive)?, 0);
+        assert!(lp_exists("/z.db-journal")?);
+        assert!(lp_exists("/z.db-wal")?);
+        // Committed WAL: reader removes it; writer with idle -shm removes WAL, keeps -shm, and re-enters WAL.
+        lp_seed("/w.db", b"")?;
+        lp_seed("/w.db-wal", &wal)?;
+        assert_eq!(open_table_count("/w.db", Access::Reader)?, 0);
+        assert!(!lp_exists("/w.db-wal")?);
+        lp_seed("/ws.db", b"")?;
+        lp_seed("/ws.db-wal", &wal)?;
+        if shared_wal_supported() {
+            assert!(!shm.is_empty());
+        }
+        if !shm.is_empty() {
+            lp_seed("/ws.db-shm", &shm)?;
+        }
+        {
+            let wsrw = Database::open_writer("/ws.db", "/")?;
+            let mut wsrw_scope = Scoped::new(wsrw, Database::close);
+            let wsrw = &mut *wsrw_scope;
+            assert_eq!(wr_int(wsrw, "SELECT count(*) FROM sqlite_master")?, 0);
+            assert!(!lp_exists("/ws.db-wal")?);
+            if !shm.is_empty() {
+                assert!(lp_exists("/ws.db-shm")?);
+            }
+            let _ = wsrw.exec(
+                "PRAGMA journal_mode=WAL; CREATE TABLE fresh(a INT); INSERT INTO fresh VALUES (9)",
+            )?;
+            assert_eq!(wr_int(wsrw, "SELECT count(*) FROM sqlite_master")?, 1);
+            assert_eq!(wr_int(wsrw, "SELECT a FROM fresh")?, 9);
+        }
+        // Unlink-denied directory: stale WAL fails Io; stale journal opens empty and fails Io on write.
+        for &kind in [IoKind::Denied, IoKind::Other(libc::EROFS)].iter() {
+            lp_seed("/dw.db", b"")?;
+            lp_seed("/dw.db-wal", &wal)?;
+            lp_seed("/dj.db", b"")?;
+            lp_seed("/dj.db-journal", &hot)?;
+            {
+                let _layer_0 = provide_fs(FsDenyRemove::provide(kind.clone()));
+
+                assert!(matches!(
+                    open_table_count("/dw.db", Access::Reader),
+                    Err(Error::Io)
+                ));
+                assert!(matches!(
+                    open_table_count("/dw.db", Access::Exclusive),
+                    Err(Error::Io)
+                ));
+                let dj = Database::open_writer("/dj.db", "/")?;
+                let mut dj_scope = Scoped::new(dj, Database::close);
+                let dj = &mut *dj_scope;
+                assert_eq!(wr_int(dj, "SELECT count(*) FROM sqlite_master")?, 0);
+                assert!(matches!(dj.exec("PRAGMA journal_mode=WAL"), Err(Error::Io)));
+                assert!(matches!(
+                    dj.exec("CREATE TABLE fresh(a INT)"),
+                    Err(Error::Io)
+                ));
+            }
+            assert!(lp_exists("/dw.db-wal")?);
+            assert!(lp_exists("/dj.db-journal")?);
+        }
+        // Deferred stale journal under locking_mode=EXCLUSIVE retires on WAL switch once unlink succeeds.
+        lp_seed("/ex.db", b"")?;
+        lp_seed("/ex.db-journal", &hot)?;
+        let ex = {
+            let _layer_0 = provide_fs(FsDenyRemove::provide(IoKind::Denied));
+            let d = Database::open_writer("/ex.db", "/")?;
+            let mut d = Scoped::new(d, Database::close);
+            let _ = d.exec("PRAGMA locking_mode=EXCLUSIVE")?;
+            assert!(matches!(d.exec("PRAGMA journal_mode=WAL"), Err(Error::Io)));
+            d.release()
+        };
+        let mut ex_scope = Scoped::new(ex, Database::close);
+        let ex = &mut *ex_scope;
+        assert!(lp_exists("/ex.db-journal")?);
+        let _ = ex.exec("PRAGMA journal_mode=WAL; CREATE TABLE fresh(a INT)")?;
+        assert!(!lp_exists("/ex.db-journal")?);
+        assert_eq!(wr_int(ex, "SELECT count(*) FROM sqlite_master")?, 1);
         Ok(())
     }
 }

@@ -1082,34 +1082,29 @@ pub fn build_sorted_int_keys(p: &mut Pager, spec: &TreeSpec, k: &IntKeys) -> Res
     result
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct IndexKeySpan {
-    pub off: u32,
-    pub len: u32,
-}
-
 /// Canonical encoded index records stored in one flat arena, ordered by
 /// `order[i].idx` after `sort_radix_entries`.
 #[derive(Debug)]
 pub struct IndexKeys {
     pub arena: Bytes,
-    pub spans: Vec<IndexKeySpan>,
+    pub spans: Vec<Span>,
     pub order: Vec<IntSortSlot>,
 }
 
 impl IndexKeys {
     #[inline]
     pub fn record(&self, at: u64) -> &[u8] {
-        let sp = self.spans[self.order[at as usize].idx as u64 as usize];
-        let off = sp.off as u64;
-        &self.arena[off as usize..(off + sp.len as u64) as usize]
+        view_span(
+            &self.arena,
+            self.spans[self.order[at as usize].idx as u64 as usize],
+        )
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct IndexKeyOrder<'a> {
     pub arena: &'a [u8],
-    pub spans: &'a [IndexKeySpan],
+    pub spans: &'a [Span],
     pub trees: &'a [TreeSpec],
     pub tree_idx: u64,
     pub key_terms: u32,
@@ -1142,7 +1137,7 @@ impl RadixSortOrder for IndexKeyOrder<'_> {
         bytes_chunk40(&rec[hlen as usize..(hlen + w) as usize], coll, depth)
     }
     #[inline]
-    fn cmp_term0_body(&self, ai: u64, bi: u64, _pa: u64, _pb: u64) -> Ordering {
+    fn cmp_term0_body(&self, ai: u64, bi: u64, _pa: u64, _pb: u64) -> Result<Ordering, Error> {
         let mut l = rec_new();
         let mut r = rec_new();
         compare_split(
@@ -1153,11 +1148,9 @@ impl RadixSortOrder for IndexKeyOrder<'_> {
             &mut l,
             &mut r,
         )
-        .ok()
-        .unwrap_or(Ordering::Equal)
     }
     #[inline]
-    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering {
+    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Result<Ordering, Error> {
         let mut l = rec_new();
         let mut r = rec_new();
         let ord = compare_split(
@@ -1167,13 +1160,11 @@ impl RadixSortOrder for IndexKeyOrder<'_> {
             self.key_terms,
             &mut l,
             &mut r,
-        )
-        .ok()
-        .unwrap_or(Ordering::Equal);
+        )?;
         if !matches!(ord, Ordering::Equal) {
-            return ord;
+            return Ok(ord);
         }
-        a.idx.cmp(&b.idx)
+        Ok(a.idx.cmp(&b.idx))
     }
     #[inline]
     fn cmp_tie(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering {
@@ -1235,7 +1226,7 @@ pub fn append_local_index_key(
     mem_cap: u64,
     used: &mut u64,
     arena: &mut Bytes,
-    spans: &mut Vec<IndexKeySpan>,
+    spans: &mut Vec<Span>,
 ) -> Option<IntSortSlot> {
     let nkeys = cols.len() as u64;
     let nslots = nkeys + 1;
@@ -1328,7 +1319,7 @@ pub fn append_local_index_key(
             arena.push_bytes(&payload[off as usize..(off + w) as usize]);
         }
     }
-    spans.push(IndexKeySpan {
+    spans.push(Span {
         off: start as u32,
         len: rec_len as u32,
     });
@@ -1398,7 +1389,7 @@ pub fn collect_index_keys(
     }
     let term0 = spec.order[0];
     let mut arena = Bytes::new();
-    let mut spans: Vec<IndexKeySpan> = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
     let mut order: Vec<IntSortSlot> = Vec::new();
     let mut used = 0u64;
     let mut f = LocalFields::empty();
@@ -1436,7 +1427,7 @@ pub fn collect_index_keys(
             single: nkeys == 1,
             ords_nd: true,
         };
-        let _ = sort_radix_entries(&ctx, opts, &mut order);
+        let _ = sort_radix_entries(&ctx, opts, &mut order)?;
     }
     Ok(Some(IndexKeys {
         arena,

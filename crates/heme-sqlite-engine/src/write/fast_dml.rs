@@ -816,30 +816,19 @@ pub fn fd_integer(k: FastValue, values: &[OwnedVal]) -> Option<Option<i64>> {
 /// a SET column, or (`all`, a DELETE) any column of the table.
 #[inline(always)]
 pub fn fd_tracked(facts: &Evidence, table: TableId, sets: &[FastSet], all: bool) -> bool {
-    if matches!(facts.current, ClassWork::Unavailable) {
-        return false;
-    }
-    let classes = match &facts.current {
-        ClassWork::Active(c) => c,
-        _ => &facts.committed,
-    };
-    for c in classes.iter() {
-        if c.table != table || matches!(c.state, ClassCounts::Unavailable) {
-            continue;
-        }
-        if all {
-            return true;
-        }
-        for &set in sets.iter() {
-            if set.col == c.column.raw {
-                return true;
+    evidence_has_tracked(facts, table, |col| {
+        all || 'find_2: {
+            for &set in sets.iter() {
+                if set.col == col {
+                    break 'find_2 true;
+                }
             }
+            false
         }
-    }
-    false
+    })
 }
 
-/// A value as a class histogram reads it. mu_adjust counts an integer, skips
+/// A value as a class histogram reads it. `mu_delta` counts an integer, skips
 /// NULL and retires the histogram on any other class, so every other class
 /// stands in as REAL without copying text or blob bytes.
 pub fn fd_class_cell(c: FastCell) -> OwnedVal {
@@ -868,13 +857,21 @@ pub fn fd_class_row(
     for _ in 0..t.cols.len() as u64 {
         row.vals.push(OwnedVal::Null);
     }
-    let classes = match &facts.current {
-        ClassWork::Active(c) => c,
-        _ => &facts.committed,
+    let count = match &facts.current {
+        ClassWork::Active(c) => c.len() as u64,
+        ClassWork::Same | ClassWork::Delta(_) | ClassWork::Unavailable => {
+            facts.committed.len() as u64
+        }
     };
-    for c in classes.iter() {
-        let col = c.column.raw;
-        if c.table != table || col as u64 >= t.cols.len() as u64 {
+    for i in 0..count {
+        let (ct, col) = match &facts.current {
+            ClassWork::Active(c) => (c[i as usize].table, c[i as usize].column.raw),
+            ClassWork::Same | ClassWork::Delta(_) | ClassWork::Unavailable => (
+                facts.committed[i as usize].table,
+                facts.committed[i as usize].column.raw,
+            ),
+        };
+        if ct != table || col as u64 >= t.cols.len() as u64 {
             continue;
         }
         if t.rowid_alias == Some(col) {
@@ -1178,10 +1175,10 @@ pub fn fd_splice(
         }
         cells.push(c);
         new_tys[j as usize] = ty;
-        let dup_j = 'find_2: {
+        let dup_j = 'find_3: {
             for prev in 0..j {
                 if sets[prev as usize].field == set.field {
-                    break 'find_2 true;
+                    break 'find_3 true;
                 }
             }
             false
@@ -1465,8 +1462,7 @@ pub fn fd_int_be(page: &[u8], at: u64, ty: u64) -> i64 {
 }
 
 /// Overwrite exactly `w` big-endian bytes of `v` at `dst[at..at + w]` for
-/// SQLite integer widths `{0, 1, 2, 3, 4, 6, 8}` without touching trailing bytes
-/// (unlike `fa_put_int_buf`, which zeroes `buf[at + w..at + 8]` when `at <= 88`).
+/// SQLite integer widths `{0, 1, 2, 3, 4, 6, 8}` without touching trailing bytes.
 /// Returns `false` for unsupported widths without writing.
 #[inline(always)]
 pub fn put_int_be_slice(dst: &mut [u8], at: u64, v: i64, w: u64) -> bool {
@@ -1843,11 +1839,11 @@ pub fn fd_update_row(
                     };
                     let (mut body, mut col, mut f_ty, mut f_off, mut f_hdr, mut sf_ty, mut sf_off) =
                         (hdr_len, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
-                    let all_small = 'find_3: {
+                    let all_small = 'find_4: {
                         for k in 1..hdr_len {
                             let b = page[off.wrapping_add(k) as usize] as u64;
                             if b >= 0x80 {
-                                break 'find_3 false;
+                                break 'find_4 false;
                             }
                             if b == 10 || b == 11 {
                                 return Err(Error::Unsupported);

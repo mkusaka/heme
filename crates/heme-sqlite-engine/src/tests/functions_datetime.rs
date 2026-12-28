@@ -86,6 +86,73 @@ fn dt_civil_helpers_round_trip_a_400_year_cycle_and_i64_extremes() -> TestResult
 }
 
 #[test]
+fn date_modifiers_preserve_whitespace_outside_the_unit_separator() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        assert_eq!(
+            &*drop_sql(
+                "SELECT quote(date('2024-01-01',' +1 day')), quote(date('2024-01-01','+1 day ')), date('2024-01-01','+1  day')"
+            )?,
+            "NULL\tNULL\t2024-01-02\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT date('2024-01-01','+1'||char(11)||'day'), date('2024-01-01','weekday 1'||char(11)), quote(date('2024-01-01','weekday'||char(9)||'1'))"
+            )?,
+            "2024-01-02\t2024-01-01\tNULL\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT date('2024-01-01','weekday  2.0'), quote(date('2024-01-01','weekday 2.5'))"
+            )?,
+            "2024-01-02\tNULL\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT date('2024-01-01','weekday  -0'), date('2024-01-01','weekday -2'), date('2024-01-01','weekday -1')"
+            )?,
+            "2023-12-31\t2023-12-26\t2024-01-01\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday 2e-0')")?,
+            "2023-12-26\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday 20e-1')")?,
+            "2023-12-26\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday +2e-0')")?,
+            "2023-12-26\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday 0e-1')")?,
+            "2023-12-31\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday -0e-1')")?,
+            "2023-12-31\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday 2e+0')")?,
+            "2024-01-02\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT date('2024-01-01','weekday 1e-0')")?,
+            "2024-01-01\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT quote(date(0,' auto')), quote(date(0,'unixepoch ')), quote(date('2024-01-01','start of year '))"
+            )?,
+            "NULL\tNULL\tNULL\n"
+        );
+        Ok(())
+    }
+}
+
+#[test]
 fn julianday_modifier_accepts_numbers_and_numeric_text_before_other_modifiers() -> TestResult {
     {
         let _fs = MemRoot::new();
@@ -317,6 +384,16 @@ fn schema_datetime_determinism_rejects_blob_now_literals_and_runtime_values() ->
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE base(a INT)")?;
+        let _ = db.exec("CREATE TABLE padded(a TEXT, b AS (date(a)) STORED, c AS (date(' now')), d AS (date('2024-01-01','utc ')))")?;
+        let _ = db.exec("INSERT INTO padded(a) VALUES(' now')")?;
+        assert_eq!(
+            integer_cell(
+                &db.query("SELECT b IS NULL AND c IS NULL AND d IS NULL FROM padded")?
+                    .rows[0]
+                    .vals[0]
+            )?,
+            1
+        );
         // Positive DDL controls confirm the exact BLOB datetime shapes are accepted when deterministic.
         let _ = db.exec("CREATE TABLE g_ok(a INT, b INT GENERATED ALWAYS AS (unixepoch(x'323032342d30312d3031')) VIRTUAL)")?;
         let _ = db.exec("CREATE TABLE g_ok2(a INT, b TEXT GENERATED ALWAYS AS (datetime(x'323032342d30312d3031')) STORED)")?;
@@ -1287,5 +1364,377 @@ fn datetime_range_guards_cached_ymd_zone_tracking_and_utc_floor_clearing_match_s
         "SELECT quote(datetime('2100-02-28 23:00', 'localtime', '+1 month'))",
         &[b"'2100-04-01 08:00:00'"],
     )?;
+    Ok(())
+}
+
+#[test]
+fn subsecond_modifier_and_subsec_subsecond_time_values_match_sqlite() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/dt-subsec", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        db.set_clock_wall_ns(1_700_000_000_123_000_000);
+        db.set_zone_offset_s(3600);
+        let cases: &[(Str, &[u8])] = &[
+            (
+                Str::lit("SELECT date('2020-01-01 12:34:56.789','subsecond')"),
+                b"2020-01-01",
+            ),
+            (
+                Str::lit("SELECT time('2020-01-01 12:34:56.789','SUBSECOND')"),
+                b"12:34:56.789",
+            ),
+            (
+                Str::lit("SELECT datetime('2020-01-01 12:34:56.789','SubSecond')"),
+                b"2020-01-01 12:34:56.789",
+            ),
+            (
+                Str::lit("SELECT quote(julianday('2020-01-01','subsecond'))"),
+                b"2458849.5",
+            ),
+            (
+                Str::lit("SELECT typeof(unixepoch('2020-01-01','subsecond'))"),
+                b"real",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch('2020-01-01','subsecond'))"),
+                b"1577836800.0",
+            ),
+            (
+                Str::lit(
+                    "SELECT strftime('%Y-%m-%d %H:%M:%f','2020-01-01 12:34:56.789','subsecond')",
+                ),
+                b"2020-01-01 12:34:56.789",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','2020-01-01 12:34:56.789')"),
+                b"1577882096",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','2020-01-01 12:34:56.789','subsec')"),
+                b"1577882096.789",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','2020-01-01 12:34:56.789','subsecond')"),
+                b"1577882096.789",
+            ),
+            (
+                Str::lit("SELECT strftime('%S','2020-01-01 12:34:56.789','subsecond')"),
+                b"56",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','2020-01-01','subsecond')"),
+                b"1577836800.000",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','1970-01-01 00:00:00.000','subsecond')"),
+                b"0.000",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','1969-12-31 23:59:59.5','subsecond')"),
+                b"-0.500",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','1969-12-31 23:59:59.999','subsecond')"),
+                b"-0.001",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','1969-12-31 23:59:59.0','subsecond')"),
+                b"-1.000",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','0000-01-01 00:00:00.000','subsecond')"),
+                b"-62167219200.000",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','9999-12-31 23:59:59.999','subsecond')"),
+                b"253402300799.999",
+            ),
+            (
+                Str::lit("SELECT typeof(unixepoch(0,'unixepoch','subsecond'))"),
+                b"real",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch(0,'unixepoch','subsecond'))"),
+                b"0.0",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch(0,'subsecond','unixepoch'))"),
+                b"NULL",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch(1700000000,'auto','subsecond'))"),
+                b"1700000000.0",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch(1700000000,'subsecond','auto'))"),
+                b"NULL",
+            ),
+            (Str::lit("SELECT date('subsec')"), b"2023-11-14"),
+            (Str::lit("SELECT time('subsecond')"), b"22:13:20.123"),
+            (
+                Str::lit("SELECT datetime('SUBSEC')"),
+                b"2023-11-14 22:13:20.123",
+            ),
+            (
+                Str::lit("SELECT quote(julianday('subsec'))"),
+                b"2460263.4259273494",
+            ),
+            (Str::lit("SELECT typeof(unixepoch('subsec'))"), b"real"),
+            (
+                Str::lit("SELECT quote(unixepoch('subsec'))"),
+                b"1700000000.123",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch('subsecond'))"),
+                b"1700000000.123",
+            ),
+            (
+                Str::lit("SELECT strftime('%Y-%m-%d %H:%M:%f','subsec')"),
+                b"2023-11-14 22:13:20.123",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','subsec')"),
+                b"1700000000.123",
+            ),
+            (
+                Str::lit("SELECT strftime('%s','subsecond')"),
+                b"1700000000.123",
+            ),
+            (
+                Str::lit("SELECT timediff('subsec','2023-11-14 22:13:20.000')"),
+                b"+0000-00-00 00:00:00.123",
+            ),
+            (
+                Str::lit("SELECT timediff('2023-11-14 22:13:20.000','subsecond')"),
+                b"-0000-00-00 00:00:00.123",
+            ),
+            (
+                Str::lit("SELECT datetime('subsec','+1 hour')"),
+                b"2023-11-14 23:13:20.123",
+            ),
+            (
+                Str::lit("SELECT datetime('subsec','utc')"),
+                b"2023-11-14 22:13:20.123",
+            ),
+            (
+                Str::lit("SELECT datetime('subsec','localtime')"),
+                b"2023-11-14 23:13:20.123",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch('subsec','auto'))"),
+                b"1700000000.123",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch('subsec','unixepoch'))"),
+                b"NULL",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch('subsec','julianday'))"),
+                b"NULL",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch(x'737562736563'))"),
+                b"1700000000.123",
+            ),
+            (
+                Str::lit("SELECT quote(unixepoch('subsec' || char(0) || 'x'))"),
+                b"1700000000.123",
+            ),
+        ];
+        for (sql, want) in cases.iter() {
+            let v = &db.query(sql)?.rows[0].vals[0];
+            assert!(matches!(v, OwnedVal::Text(got) if dropin_text_is(got, want)));
+        }
+        let _ = db.exec("CREATE TABLE bad(s TEXT)")?;
+        let _ = db.exec("INSERT INTO bad VALUES(' subsec'),('subsec '),(' subsecond ')")?;
+        let _ = db.exec("INSERT INTO bad VALUES('subseconds'),('subse')")?;
+        let q = "SELECT count(unixepoch(s)) + count(unixepoch('2020-01-01',s)) FROM bad";
+        assert_eq!(integer_cell(&db.query(q)?.rows[0].vals[0])?, 0);
+        for &ddl in [
+            "CREATE TABLE g1(a INT, g AS (unixepoch('subsec')))",
+            "CREATE TABLE g2(a INT, g AS (datetime('subsecond')))",
+            "CREATE TABLE g3(a INT, g AS (timediff('subsec','2020-01-01')))",
+            "CREATE TABLE g4(a INT, g AS (timediff('2020-01-01','subsecond')))",
+        ]
+        .iter()
+        {
+            dt_assert_nondet_sql(db, ddl)?;
+        }
+        let _ = db.exec("CREATE TABLE rt(a TEXT, g AS (unixepoch(a)) STORED)")?;
+        dt_assert_nondet_sql(db, "INSERT INTO rt(a) VALUES('subsec')")?;
+        dt_assert_nondet_sql(db, "INSERT INTO rt(a) VALUES('subsecond')")?;
+        assert_eq!(
+            integer_cell(&db.query("SELECT count(*) FROM rt")?.rows[0].vals[0])?,
+            0
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn dt_strftime_and_printf_helpers_enforce_max_buffered_record_before_growing() -> TestResult {
+    let mut out = Bytes::with_capacity(MAX_BUFFERED_RECORD as usize);
+    push_repeat_byte(&mut out, b'a', MAX_BUFFERED_RECORD - 9);
+    let cap0 = out.capacity() as u64;
+    assert!(matches!(
+        dt_strftime(0, false, b"%F", &mut out),
+        Err(Error::ResourceLimit)
+    ));
+    assert_eq!(out.len() as u64, MAX_BUFFERED_RECORD - 9);
+    assert_eq!(out.capacity() as u64, cap0);
+    assert!(dt_strftime(0, false, b"%T", &mut out)?);
+    assert_eq!(out.len() as u64, MAX_BUFFERED_RECORD - 1);
+    assert!(matches!(
+        dt_strftime(-500, true, b"%s", &mut out),
+        Err(Error::ResourceLimit)
+    ));
+    assert!(dt_strftime(0, false, b"%s", &mut out)?);
+    assert_eq!(out.len() as u64, MAX_BUFFERED_RECORD);
+    for &spec in [&b"x"[..], &b"%Y"[..], &b"%f"[..], &b"%J"[..]].iter() {
+        assert!(matches!(
+            dt_strftime(0, false, spec, &mut out),
+            Err(Error::ResourceLimit)
+        ));
+        assert_eq!(out.len() as u64, MAX_BUFFERED_RECORD);
+    }
+    assert!(!dt_strftime(0, false, b"%q", &mut out)?);
+    assert!(out.len() as u64 == MAX_BUFFERED_RECORD && out.capacity() as u64 == cap0);
+    let mut gb = Bytes::new();
+    assert!(matches!(
+        push_grouped_digits(&mut gb, b"1234", 4, true, MAX_BUFFERED_RECORD - 4),
+        Err(Error::ResourceLimit)
+    ));
+    assert_eq!(gb.len() as u64, 0);
+    push_grouped_digits(&mut gb, b"1234", 4, true, MAX_BUFFERED_RECORD - 5)?;
+    assert!(gb == b"1,234");
+    assert!(matches!(
+        group_float_int(b"1234.5", MAX_BUFFERED_RECORD - 6),
+        Err(Error::ResourceLimit)
+    ));
+    let Some(gf) = group_float_int(b"1234.5", MAX_BUFFERED_RECORD - 7)? else {
+        return Err(Error::Corrupt.into());
+    };
+    assert!(gf == b"1,234.5");
+    let mut fb = Bytes::new();
+    let mut tb = Bytes::new();
+    let f2 = FloatFormat {
+        conv: b'f',
+        precision: 2,
+        alt: false,
+        alt2: false,
+    };
+    assert!(matches!(
+        render_float_reserved(f2, 1.0, MAX_BUFFERED_RECORD - 3, FloatSign::Absent, &mut fb),
+        Err(Error::ResourceLimit)
+    ));
+    assert_eq!(fb.len() as u64, 0);
+    let _ = render_float_reserved(f2, 1.0, MAX_BUFFERED_RECORD - 4, FloatSign::Absent, &mut fb)?;
+    assert!(fb == b"1.00");
+    let gmax = FloatFormat {
+        conv: b'g',
+        precision: MAX_BUFFERED_RECORD,
+        alt: false,
+        alt2: false,
+    };
+    let _ = render_float_reserved(
+        gmax,
+        1.0,
+        MAX_BUFFERED_RECORD - 1,
+        FloatSign::Absent,
+        &mut tb,
+    )?;
+    assert!(tb == b"1");
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/fmt-cap", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let m1 = 1_048_576u64;
+        let m100 = 100_000_000u64;
+        for (sql, lim) in [
+            (Str::lit("SELECT printf('x%.*d', 67108864, 1)"), m1),
+            (Str::lit("SELECT printf('%+.*d', 67108864, 1)"), m1),
+            (Str::lit("SELECT printf('x%.*x', 67108864, 1)"), m1),
+            (Str::lit("SELECT printf('%#.*x', 67108863, 1)"), m1),
+            (Str::lit("SELECT printf('x%.*f', 67108862, 1.0)"), m1),
+            (Str::lit("SELECT printf('%.*f', 67108862, -1.0)"), m1),
+            (Str::lit("SELECT printf('%+.*f', 67108862, 1.0)"), m1),
+            (Str::lit("SELECT printf('%#.*f', 67108862, -1.0)"), m1),
+            (Str::lit("SELECT printf('x%.*c', 67108864, 'a')"), m1),
+            (Str::lit("SELECT printf('x%.*c', 67108864, '')"), m1),
+            (Str::lit("SELECT printf('x%.*c', 33554432, char(233))"), m1),
+            (Str::lit("SELECT printf('%67108860s%Q', '', 'a''')"), m100),
+            (Str::lit("SELECT printf('%,.*f', 67108858, -1000.0)"), m100),
+            (Str::lit("SELECT printf('x%,.*f', 67108858, 1000.0)"), m100),
+        ]
+        .iter()
+        {
+            let h0 = heap_bytes();
+            assert!(matches!(db.exec(sql), Err(Error::ResourceLimit)));
+            assert!(heap_bytes().saturating_sub(h0) < *lim);
+        }
+        let hx = heap_bytes();
+        assert!(matches!(
+            db.query("SELECT length(printf('%.*x', 1000000, 1))")?.rows[0].vals[0],
+            OwnedVal::Int(1_000_000)
+        ));
+        assert!(heap_bytes().saturating_sub(hx) < 4_000_000);
+        for &sql in [
+            "SELECT length(printf('%67108860s%Q', '', 'ab'))",
+            "SELECT length(printf('%67108862s%#.0f', '', -0.1))",
+        ]
+        .iter()
+        {
+            assert!(matches!(
+                db.query(sql)?.rows[0].vals[0],
+                OwnedVal::Int(67108864)
+            ));
+        }
+        let mut sq = db.prepare("SELECT length(printf('%q', ?1))")?;
+        let rq = 'try_3: {
+            match sq.bind(1, &OwnedVal::Text(vec![b'a'; 33_554_432])) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+            if (match sq.step(db) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            }) != StepResult::Row
+            {
+                break 'try_3 Err(Error::Corrupt);
+            }
+            Ok((match sq.column(0) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            })
+            .clone())
+        };
+        checked_finish(sq, db)?;
+        assert!(matches!(rq, Ok(OwnedVal::Int(33_554_432))));
+        let mut s2 = db.prepare("SELECT printf('%59108864s%Q', '', ?1)")?;
+        let r2 = 'try_4: {
+            match s2.bind(1, &OwnedVal::Text(vec![b'\''; 6_000_000])) {
+                Ok(v) => v,
+                Err(e) => break 'try_4 Err(e),
+            };
+            let hq = heap_bytes();
+            let er = s2.step(db);
+            Ok((
+                matches!(er, Err(Error::ResourceLimit)),
+                heap_bytes().saturating_sub(hq),
+            ))
+        };
+        assert!(matches!(checked_finish(s2, db), Err(Error::ResourceLimit)));
+        let Ok((q_err, q_hb)) = r2 else {
+            return Err(Error::Corrupt.into());
+        };
+        assert!(q_err);
+        assert!(q_hb < 68_000_000);
+    }
+    assert_dt_row_at_zone(0, "SELECT printf('x%.*g', 67108864, 1.0)", &[b"x1"])?;
     Ok(())
 }

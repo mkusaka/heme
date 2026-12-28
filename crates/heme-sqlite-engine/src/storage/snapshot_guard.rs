@@ -62,8 +62,9 @@ pub fn pin_files_in(
     } else {
         OpenHow::ReadWrite
     };
-    let main = guard_open_main(path, access, pre)?;
+    let (main, main_rw) = guard_open_main(path, access, pre)?;
     f.main = Some(main);
+    f.main_rw = main_rw;
     let lock_exclusive = matches!(access, Access::Exclusive) && !shared_open;
     match guard_try_main_lock(main.raw, lock_exclusive)? {
         MainLockTry::Acquired => {}
@@ -496,9 +497,12 @@ pub fn guard_verify_slot(raw: i32, name: &str, links: LinkPolicy) -> Result<Stat
 /// A reader opens the main file read-write when the filesystem allows it so
 /// its shared main lock can be upgraded to exclusive for the alone probe; a
 /// read-only or full filesystem falls back to a read descriptor.
-pub fn guard_open_main(name: &str, access: Access, pre: Stat) -> Result<FileRef, Error> {
+pub fn guard_open_main(name: &str, access: Access, pre: Stat) -> Result<(FileRef, bool), Error> {
     if !matches!(access, Access::Reader) {
-        return guard_open_existing(name, OpenHow::ReadWrite, pre, LinkPolicy::AllowAliases);
+        return Ok((
+            guard_open_existing(name, OpenHow::ReadWrite, pre, LinkPolicy::AllowAliases)?,
+            true,
+        ));
     }
     let writable = match 'try_1: {
         Ok(Some(
@@ -513,9 +517,12 @@ pub fn guard_open_main(name: &str, access: Access, pre: Stat) -> Result<FileRef,
         Err(e) => return Err(e),
     };
     if let Some(held) = writable {
-        return Ok(held);
+        return Ok((held, true));
     }
-    guard_open_existing(name, OpenHow::Read, pre, LinkPolicy::AllowAliases)
+    Ok((
+        guard_open_existing(name, OpenHow::Read, pre, LinkPolicy::AllowAliases)?,
+        false,
+    ))
 }
 
 /// Open a sampled name, prove the pre-open, pinned and post-open identities

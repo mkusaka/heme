@@ -21,6 +21,7 @@ pub struct TriggerUnit {
     pub line: ObjectRef,
     pub condition: Option<BoundTerms>,
     pub steps: Vec<TriggerStep>,
+    pub uses_untrusted: bool,
 }
 
 #[derive(Debug)]
@@ -96,6 +97,7 @@ pub fn raise_source_cols(
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -104,12 +106,24 @@ pub fn raise_source_cols(
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut probe = q.clone();
         let mut cols: Vec<ColSpec> = Vec::new();
         let mut ids: Vec<u64> = Vec::new();
         prepare_sources(
-            p, &mut probe, schema, &mut env, 0, false, &mut cols, &mut ids,
+            p,
+            &mut probe,
+            schema,
+            &mut env,
+            0,
+            false,
+            PushedRef::Absent,
+            &mut cols,
+            &mut ids,
         )?;
         return Ok(cols);
     }
@@ -725,6 +739,7 @@ pub fn trigger_sub_outer_side(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -733,6 +748,10 @@ pub fn trigger_sub_outer_side(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut statements: u64 = 0;
     let mut root_sh: Option<ArmShadow> = None;
@@ -819,7 +838,7 @@ pub fn trigger_outer_scope(
         None => (vec![OwnedVal::Null; owner.cols.len()], 0),
     };
     Ok(Some(OuterScope {
-        name: label.to_text(),
+        name: Some(label.to_text()),
         cols,
         vals,
         rowid,
@@ -842,7 +861,7 @@ pub fn trigger_validate_one(
     owner: &Table,
     side: u8,
     sub: &Subquery,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let outer = trigger_outer_scope(owner, side, &None, &[])?;
     let mut child = parse_deferred_child(sub)?;
     child.outer = outer.clone();
@@ -867,6 +886,7 @@ pub fn trigger_validate_one(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -875,6 +895,10 @@ pub fn trigger_validate_one(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut rel = relation();
     let mut sink = Output::memory();
@@ -886,19 +910,20 @@ pub fn trigger_validate_one(
         Run {
             destination: Destination::Typed,
             header: false,
-            depth: 0,
             pull: false,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut rel,
         &mut sink,
     )?;
     if !matches!(sub.kind, SubqueryKind::Exists) && rel.cols.len() != 1 {
         return Err(Error::Unsupported);
-    };
-    Ok(())
+    }
+    Ok(env.saw_untrusted || query_has_untrusted(&child))
 }
 
 pub fn trigger_sub_matches_target(
@@ -938,6 +963,7 @@ pub fn trigger_sub_matches_target(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -946,6 +972,10 @@ pub fn trigger_sub_matches_target(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut rel = relation();
     let mut sink = Output::memory();
@@ -957,11 +987,12 @@ pub fn trigger_sub_matches_target(
         Run {
             destination: Destination::Typed,
             header: false,
-            depth: 0,
             pull: false,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut rel,
         &mut sink,
@@ -980,15 +1011,18 @@ pub fn trigger_validate_subqueries(
     owner: &Table,
     verb: RowVerb,
     subs: &[Subquery],
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
+    let mut untrusted = false;
     for sub in subs.iter() {
         if sub.row_count >= 2 || sub.row_pair != 0 {
             return Err(Error::Unsupported);
         }
         let (side, _) = trigger_sub_outer_side(p, &cat.schema, owner, &sub.sql, verb)?;
-        trigger_validate_one(p, cat, owner, side, sub)?;
+        if trigger_validate_one(p, cat, owner, side, sub)? {
+            untrusted = true;
+        }
     }
-    Ok(())
+    Ok(untrusted)
 }
 
 pub fn trigger_validate_target_subqueries(
@@ -998,14 +1032,19 @@ pub fn trigger_validate_target_subqueries(
     verb: RowVerb,
     target: &Table,
     subs: &[Subquery],
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
+    let mut untrusted = false;
     for sub in subs.iter() {
         if sub.row_count >= 2 || sub.row_pair != 0 {
             return Err(Error::Unsupported);
         }
         let (side, _) = trigger_sub_outer_side(p, &cat.schema, owner, &sub.sql, verb)?;
         match trigger_validate_one(p, cat, owner, side, sub) {
-            Ok(_) => {}
+            Ok(saw) => {
+                if saw {
+                    untrusted = true;
+                }
+            }
             // Report target-correlated DELETE subqueries as Unsupported rather than NotFound.
             Err(Error::NotFound) => {
                 if trigger_sub_matches_target(p, cat, owner, side, target, sub)? {
@@ -1017,7 +1056,7 @@ pub fn trigger_validate_target_subqueries(
             Err(e) => return Err(e),
         }
     }
-    Ok(())
+    Ok(untrusted)
 }
 
 /// Preserve the unbound template when a firing must supply subquery
@@ -1040,7 +1079,9 @@ pub fn bind_trigger_terms(
         bind_query(q, tab)?;
         return Ok(());
     }
-    trigger_validate_subqueries(p, cat, owner, verb, &q.subqueries)?;
+    if trigger_validate_subqueries(p, cat, owner, verb, &q.subqueries)? {
+        q.has_untrusted = true;
+    }
     let mut chk = q.clone();
     bind_query(&mut chk, tab)
 }
@@ -1156,11 +1197,10 @@ pub fn compile_trigger_step(
     let mut width = 0u64;
     if verb == TriggerVerb::Insert || verb == TriggerVerb::Update || verb == TriggerVerb::Delete {
         let dest = resolve_target(cat, &syntax.table)?;
-        if matches!(dest, ChangeTarget::Virtual(_))
-            && verb != TriggerVerb::Insert
-            && verb != TriggerVerb::Delete
+        if let ChangeTarget::Virtual(vid) = dest
+            && verb == TriggerVerb::Update
         {
-            return Err(Error::Unsupported);
+            fts_require_updatable(cat, vid)?;
         }
         let t = target_meta(cat, &cache.views, dest)?;
         let vis = if let ChangeTarget::Virtual(vid) = dest {
@@ -1172,7 +1212,9 @@ pub fn compile_trigger_step(
         target = Some(dest);
         if verb != TriggerVerb::Insert {
             if !q.subqueries.is_empty() {
-                trigger_validate_target_subqueries(p, cat, owner, rule.verb, t, &q.subqueries)?;
+                if trigger_validate_target_subqueries(p, cat, owner, rule.verb, t, &q.subqueries)? {
+                    q.has_untrusted = true;
+                }
                 let mut chk = q.clone();
                 bind_write_resolved(&mut chk, t, &None)?;
             } else {
@@ -1251,10 +1293,22 @@ pub fn bind_trigger(
     };
     idx_map.insert(ukey, uidx);
     cache.unit_idx = Some(idx_map);
+    let mut uses_untrusted = matches!(&condition, Some(c) if query_has_untrusted(&c.arena));
+    for step in steps.iter() {
+        if query_has_untrusted(&step.arena) {
+            uses_untrusted = true;
+        }
+        for frag in step.fragments.iter() {
+            if query_has_untrusted(&frag.query) {
+                uses_untrusted = true;
+            }
+        }
+    }
     cache.units.push(TriggerUnit {
         line: rule.line,
         condition,
         steps,
+        uses_untrusted,
     });
     Ok(())
 }
@@ -1607,6 +1661,9 @@ pub fn visit_programs(
                 if fires_for(rule, target, visit.verb, &visit.mentioned) {
                     matched = true;
                     expand_trigger(p, cat, rule, visit.mode, state, visits, &mut sets)?;
+                    if !p.trusted_schema && trigger_unit(&state.cache, rule.line)?.uses_untrusted {
+                        return Err(Error::Sql(0));
+                    }
                 }
             }
         }
@@ -1614,10 +1671,25 @@ pub fn visit_programs(
             if !matched {
                 return Err(Error::Sql(0));
             }
+            if !p.trusted_schema {
+                for vs in state.cache.views.iter() {
+                    if vs.line == target {
+                        for frag in vs.fragments.iter() {
+                            reject_untrusted_query(&frag.query)?;
+                        }
+                    }
+                }
+            }
             continue;
         }
         if matches!(visit.target, ChangeTarget::Virtual(_)) {
             continue;
+        }
+        if !p.trusted_schema
+            && let ChangeTarget::Table(ti) = visit.target
+            && !matches!(visit.verb, RowVerb::Delete)
+        {
+            reject_untrusted_checks(&cat.tables[ti.raw as usize].checks)?;
         }
         if state.foreign_keys {
             visit_actions(cat, objects, &visit, visits, &mut sets)?;
@@ -1652,7 +1724,7 @@ pub fn prepare_triggers(
     let Some(objects) = &cat.objects else {
         return Ok(());
     };
-    if objects.triggers.is_empty() {
+    if objects.triggers.is_empty() && p.trusted_schema {
         let view_write = match &prog.body {
             ProgramBody::Select(_) => false,
             ProgramBody::Insert(i) => matches!(i.target, ChangeTarget::View(_)),

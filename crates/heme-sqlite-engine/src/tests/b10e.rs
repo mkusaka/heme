@@ -206,7 +206,7 @@ fn b10e_pragma_trusted_schema_off_allows_innocuous_schema_expressions_and_reject
         ));
         assert!(matches!(
             db.exec("SELECT bm25(a) FROM t"),
-            Err(Error::Unsupported)
+            Err(Error::Sql(_))
         ));
         assert!(matches!(
             db.exec("SELECT sqlite_log(1, 'x')"),

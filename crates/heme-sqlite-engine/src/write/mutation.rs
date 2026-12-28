@@ -1556,7 +1556,7 @@ pub fn mu_expr_only_prefix_ints(
 
 /// Tight upper bound from `class_bound` across all `vals.len` leading integer
 /// `BINARY` equality columns of `ix` when `expr` has no residual predicates and
-/// every leading column's `ClassCounts` is `.Ready` (no non-integer serial types).
+/// every leading column's `ClassCounts` is `.Zero` or `.Ready` (no non-integer serial types).
 pub fn mu_exact_prefix_bound(
     tref: TableRef<'_>,
     q: &Query,

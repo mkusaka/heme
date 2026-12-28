@@ -99,7 +99,7 @@ pub fn read_program(
     cat: &Catalog,
     prog: &Program,
     e: &mut ExecScratch,
-    run: Run,
+    run: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
@@ -131,6 +131,7 @@ pub fn read_program(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -139,6 +140,10 @@ pub fn read_program(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     run_query(p, &mut q, &cat.schema, &mut env, run, rel, out)
 }
@@ -178,7 +183,6 @@ pub fn session_of_with_key(
         draining: Vec::new(),
         boundary: ErrorBoundary::Statement,
         layout: Epoch { raw: 1 },
-        trusted_schema: true,
         trusted: false,
     }
 }
@@ -278,28 +282,38 @@ pub fn write_session_trusted(path: &str, scratch: &str) -> Result<Session, Error
     write_session_trusted_with_key(path, scratch, default_hash_key())
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum WriterAdmit {
+    Full,
+    Trusted,
+}
+
+/// Admit a non-empty, non-virtual writer snapshot and return its catalog,
+/// reusing the catalog already built by full admission instead of reloading.
+pub fn admit_writer_catalog(
+    p: &mut Pager,
+    facts: &mut Evidence,
+    mode: WriterAdmit,
+    hash_key: SipKey,
+) -> Result<Catalog, Error> {
+    if page_count(p) != 0 && !is_virtual(p) {
+        match mode {
+            WriterAdmit::Full => return admit_writer_with_key(p, facts, hash_key),
+            WriterAdmit::Trusted => admit_writer_trusted(p, facts)?,
+        }
+    }
+    ss_writer_catalog_with_key(p, hash_key)
+}
+
 /// Prove (or trusted-admit) an acquired writer's snapshot and load its writer catalog.
 pub fn writer_session_in(mut p: Pager, trusted: bool, hash_key: SipKey) -> Result<Session, Error> {
     let mut facts = empty_evidence();
-    let cat = match 'try_1: {
-        if page_count(&p) != 0 && !is_virtual(&p) {
-            if trusted {
-                match admit_writer_trusted(&mut p, &mut facts) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-            } else {
-                let _ = match admit_writer_with_key(&mut p, &mut facts, hash_key) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_1 Err(e),
-                };
-            }
-        }
-        Ok(match ss_writer_catalog_with_key(&mut p, hash_key) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        })
-    } {
+    let mode = if trusted {
+        WriterAdmit::Trusted
+    } else {
+        WriterAdmit::Full
+    };
+    let cat = match admit_writer_catalog(&mut p, &mut facts, mode, hash_key) {
         Ok(v) => v,
         Err(e) => {
             Pager::close(p);
@@ -330,11 +344,15 @@ pub fn writer_session(p: Pager) -> Result<Session, Error> {
 pub fn ss_writer_catalog_with_key(p: &mut Pager, hash_key: SipKey) -> Result<Catalog, Error> {
     let mut rows: Vec<Vec<OwnedVal>> = Vec::new();
     let mut ids: Vec<i64> = Vec::new();
-    if page_count(p) != 0 {
-        collect_physical(p, 1, true, &mut ids, &mut rows)?;
-    }
+    let schema_bytes = if page_count(p) != 0 {
+        collect_physical(p, 1, true, &mut ids, &mut rows)?
+    } else {
+        0
+    };
     p.observed.catalogs += 1;
-    physical_catalog_with_key(p, &rows, &ids, hash_key)
+    let mut cat = physical_catalog_with_key(p, &rows, &ids, hash_key)?;
+    set_catalog_schema_bytes(&mut cat, schema_bytes)?;
+    Ok(cat)
 }
 
 #[inline]
@@ -384,26 +402,28 @@ pub fn refresh_session_state(s: &mut Session, access: Access, changed: bool) -> 
     s.rules.cache = trigger_cache_with_key(s.hash_key);
     cache_clear(&mut s.programs);
     if is_writer {
-        if matches!(access, Access::SharedWriter) || matches!(s.pager.proof, Proof::Needed) {
-            let mut facts = empty_evidence();
-            if page_count(&s.pager) != 0 && !is_virtual(&s.pager) {
-                if s.trusted {
-                    admit_writer_trusted(&mut s.pager, &mut facts)?;
+        let cat =
+            if matches!(access, Access::SharedWriter) || matches!(s.pager.proof, Proof::Needed) {
+                let mut facts = empty_evidence();
+                let mode = if s.trusted {
+                    WriterAdmit::Trusted
                 } else {
-                    let _ = {
-                        let hash_key = s.hash_key;
-                        admit_writer_with_key(&mut s.pager, &mut facts, hash_key)
-                    }?;
-                }
-            }
-            facts.trusted = s.trusted;
-            s.facts = facts;
-        }
-        let hash_key = s.hash_key;
-        s.catalog = Some(Arc::new(ss_writer_catalog_with_key(
-            &mut s.pager,
-            hash_key,
-        )?));
+                    WriterAdmit::Full
+                };
+                let admitted = {
+                    let hash_key = s.hash_key;
+                    admit_writer_catalog(&mut s.pager, &mut facts, mode, hash_key)
+                }?;
+                facts.trusted = s.trusted;
+                s.facts = facts;
+                admitted
+            } else {
+                {
+                    let hash_key = s.hash_key;
+                    ss_writer_catalog_with_key(&mut s.pager, hash_key)
+                }?
+            };
+        s.catalog = Some(Arc::new(cat));
         Ok(())
     } else {
         s.facts = empty_evidence();
@@ -1004,17 +1024,7 @@ pub fn commit_session_after(s: &mut Session, proof: NameProof) -> Result<(), Err
             // Committed counts follow the published state: adopt proved working
             // counts, drop everything when the working evidence was unproved
             // (ROLLBACK TO, DDL, an unaccounted change). Same keeps them.
-            let held = std::mem::replace(&mut s.facts.current, ClassWork::Same);
-            match held {
-                ClassWork::Active(classes) => {
-                    s.facts.committed = classes;
-                }
-                ClassWork::Unavailable => {
-                    s.facts.committed = Vec::new();
-                }
-                ClassWork::Same => {}
-                ClassWork::Delta(d) => apply_class_deltas(&mut s.facts.committed, d),
-            }
+            commit_class_work(&mut s.facts);
             // Publication ticks the epoch even when no schema changed. The live
             // catalog is the committed one then: keep it and its programs.
             let same_cookie = mark.current && schema_cookie_of(&s.pager) == mark.cookie;

@@ -166,6 +166,7 @@ pub fn eval_derived_with_outer(
     env: &mut Scope<'_>,
     child: Query,
     depth: u64,
+    pushed: PushedRef<'_>,
 ) -> Result<Relation, Error> {
     let mut c = child;
     c.derived = true;
@@ -178,7 +179,7 @@ pub fn eval_derived_with_outer(
             c.outer_extra = ce;
             outer_charge = ob;
         }
-        child_result(p, s, env, depth, c)
+        child_result(p, s, env, depth, c, pushed)
     })();
     env.retained -= outer_charge;
     result
@@ -204,7 +205,7 @@ pub fn eval_cte_body(
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };
-        let mut rel = match eval_derived_with_outer(p, s, env, child, depth) {
+        let mut rel = match eval_derived_with_outer(p, s, env, child, depth, PushedRef::Absent) {
             Ok(v) => v,
             Err(e) => break 'try_1 Err(e),
         };

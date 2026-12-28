@@ -679,3 +679,85 @@ fn alter_table_add_column_with_expression_defaults_matches_sqlite_empty_table_ru
         Ok(())
     }
 }
+
+#[test]
+fn alter_table_accepts_trailing_line_and_block_comments_and_rejects_unclosed_comments() -> TestResult
+{
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/db-alter-comment", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("CREATE TABLE t(a INT); INSERT INTO t VALUES (1)")?;
+        for &stmt in [
+            "ALTER TABLE t ADD COLUMN b INT -- line",
+            "ALTER TABLE t ADD COLUMN c INT -- line\n",
+            "ALTER TABLE t ADD COLUMN d INT -- line\n;",
+            "ALTER TABLE t ADD COLUMN e INT; -- after semi",
+            "ALTER TABLE t ADD COLUMN f INT /* block */",
+            "ALTER TABLE t ADD COLUMN g INT /* a */ -- b",
+            "ALTER TABLE t ADD COLUMN h TEXT DEFAULT '--x' -- trailing",
+            "ALTER TABLE t ADD COLUMN i TEXT DEFAULT '/*x' /* trailing */",
+            "ALTER TABLE t ADD COLUMN j INT -- mid\n DEFAULT 2 -- end",
+            "ALTER TABLE t ADD CHECK(a > 0) -- check",
+            "ALTER TABLE t ADD CONSTRAINT ck CHECK(a < 9) -- named",
+            "ALTER TABLE t ALTER COLUMN a SET NOT NULL -- nn",
+            "ALTER TABLE t ALTER COLUMN a SET NOT NULL ON CONFLICT ABORT -- abort",
+            "ALTER TABLE t RENAME COLUMN b TO b2 -- rename col",
+            "ALTER TABLE t DROP COLUMN c -- drop col",
+            "ALTER TABLE t DROP CONSTRAINT ck -- drop ck",
+            "ALTER TABLE t ALTER COLUMN a DROP NOT NULL -- drop nn",
+            "ALTER TABLE t RENAME TO t2 -- rename tbl",
+        ]
+        .iter()
+        {
+            let _ = db.exec(stmt)?;
+        }
+        assert!(
+            statement_run(db, "ALTER TABLE t2 ADD COLUMN k INT -- prepared")? == StepResult::Done
+        );
+        let mut want = Str::lit("CREATE TABLE \"t2\"(a INT, b2 INT, d INT, e INT, f INT, g INT, ");
+        want.push_str("h TEXT DEFAULT '--x', i TEXT DEFAULT '/*x', j INT -- mid\n DEFAULT 2, ");
+        want.push_str("k INT, CHECK(a > 0))");
+        let mut st = db.prepare("SELECT sql FROM sqlite_schema WHERE name='t2'")?;
+        let check = 'try_3: {
+            assert!(
+                (match st.step(db) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                }) == StepResult::Row
+            );
+            assert!(text_is(
+                match st.column(0) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                },
+                want.as_bytes()
+            ));
+            Ok(())
+        };
+        checked_finish(st, db)?;
+        if let Err(e) = check {
+            return Err(e.into());
+        }
+        for &bad in [
+            "ALTER TABLE t2 ADD COLUMN bad INT /* unclosed",
+            "ALTER TABLE t2 ADD COLUMN -- missing",
+            "ALTER TABLE t2 ALTER COLUMN a SET NOT NULL bogus",
+        ]
+        .iter()
+        {
+            assert!(matches!(db.exec(bad), Err(Error::Sql(_))));
+        }
+        assert!(matches!(
+            run_alter_direct(db, "ALTER TABLE t2 ADD COLUMN bad INT /*"),
+            Err(Error::Sql(_))
+        ));
+        assert!(matches!(
+            run_alter_direct(db, "ALTER TABLE t2 ADD CHECK(a > 0) /*"),
+            Err(Error::Sql(_))
+        ));
+        Ok(())
+    }
+}

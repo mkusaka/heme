@@ -58,10 +58,13 @@ pub struct Scope<'a> {
     pub used_outer: bool,
     pub used_nondet: bool,
     /// Speculative describe/probe work counter for the current execution (reset at most once
-    /// per outer correlated row while `total_spec_work` remains strictly monotonic).
+    /// per outer correlated row; optional pushdown probes rewind and move their delta to `push_work`).
     pub spec_work: u64,
-    /// Strictly monotonic query-wide speculative describe/probe work counter.
+    /// Query-wide speculative describe/probe work counter (monotonic except when
+    /// `leave_push_probe` moves an optional pushdown probe's delta into `push_work`).
     pub total_spec_work: u64,
+    /// Strictly monotonic query-wide optional pushdown probe work counter.
+    pub push_work: u64,
     /// Strictly monotonic query-wide correlated per-row subquery execution counter.
     pub correlated_execs: u64,
     pub min_non_trig_depth: u32,
@@ -71,6 +74,10 @@ pub struct Scope<'a> {
     pub tracking: bool,
     pub resolved: Vec<BoundUse>,
     pub fts_plans: Vec<FtsSourcePlan>,
+    pub schema_trust: SchemaTrust,
+    pub trust_check: TrustCheck,
+    pub saw_untrusted: bool,
+    pub trust_rejected: bool,
     pub hash_key: SipKey,
 }
 
@@ -130,12 +137,40 @@ pub fn store_table(env: &mut Scope<'_>, rel: Relation) -> Result<u64, Error> {
     Ok(id)
 }
 
+/// Promote integral values to `REAL` in materialized derived, CTE, and view
+/// columns carrying `REAL` affinity, matching SQLite's `OP_RealAffinity` when
+/// reading a subquery or view without altering top-level or scalar compounds.
+pub fn apply_relation_real_affinity(rel: &mut Relation) {
+    let has_real = 'find_1: {
+        for c in rel.cols.iter() {
+            if matches!(c.affinity, Affinity::Real) {
+                break 'find_1 true;
+            }
+        }
+        false
+    };
+    if !has_real {
+        return;
+    }
+    for row in rel.rows.iter_mut() {
+        let n = (row.vals.len() as u64).min(rel.cols.len() as u64);
+        for k in 0..n {
+            if matches!(rel.cols[k as usize].affinity, Affinity::Real)
+                && let OwnedVal::Int(v) = &row.vals[k as usize]
+            {
+                row.vals[k as usize] = OwnedVal::Real(*v as f64);
+            }
+        }
+    }
+}
+
 pub fn child_result(
     p: &mut Pager,
     s: &Schema,
     env: &mut Scope<'_>,
     depth: u64,
     mut q: Query,
+    pushed: PushedRef<'_>,
 ) -> Result<Relation, Error> {
     let mut rel = relation();
     let mut sink = Output::memory();
@@ -147,15 +182,17 @@ pub fn child_result(
         Run {
             destination: Destination::Typed,
             depth,
+            pushed,
             header: false,
             pull: false,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            key_proj: KeyProj::None,
         },
         &mut rel,
         &mut sink,
     )?;
+    apply_relation_real_affinity(&mut rel);
     Ok(rel)
 }
 
@@ -190,6 +227,7 @@ pub struct SpecScopeSnapshot {
     pub view_stack_len: u64,
     pub retained: u64,
     pub statements: u64,
+    pub trust_rejected: bool,
 }
 
 pub fn save_spec_scope(env: &Scope<'_>) -> SpecScopeSnapshot {
@@ -211,6 +249,7 @@ pub fn save_spec_scope(env: &Scope<'_>) -> SpecScopeSnapshot {
         view_stack_len: env.view_stack.len() as u64,
         retained: env.retained,
         statements: env.statements,
+        trust_rejected: env.trust_rejected,
     }
 }
 
@@ -238,6 +277,7 @@ pub fn restore_spec_scope(env: &mut Scope<'_>, snap: &SpecScopeSnapshot) {
     charge_spec_work(env, used_stmts);
     env.retained = snap.retained;
     env.statements = snap.statements;
+    env.trust_rejected = snap.trust_rejected;
 }
 
 pub fn charge_spec_work(env: &mut Scope<'_>, delta: u64) {
@@ -345,6 +385,28 @@ pub fn defer_nested_sub(
     Ok(())
 }
 
+/// Saved state for a speculative `describe_only` bracket that rolls back
+/// `Scope` mutations, temporary CTE descriptions, and dependency tracking.
+#[derive(Debug)]
+pub struct SpecDescribeGuard {
+    pub snap: SpecScopeSnapshot,
+    pub temp_desc: Vec<TempDescEntry>,
+}
+
+pub fn enter_spec_describe(env: &mut Scope<'_>) -> SpecDescribeGuard {
+    let snap = save_spec_scope(env);
+    env.describe_only = true;
+    let temp_desc = enter_temp_desc(env);
+    env.cte_cache_floor = snap.cte_cache_floor.max(env.bindings.len() as u64);
+    env.tracking = false;
+    SpecDescribeGuard { snap, temp_desc }
+}
+
+pub fn leave_spec_describe(env: &mut Scope<'_>, guard: SpecDescribeGuard) {
+    restore_temp_desc(env, guard.temp_desc);
+    restore_spec_scope(env, &guard.snap);
+}
+
 /// Describe a derived, CTE, or view source's output columns without executing
 /// rows, committing pending CTEs, or recording prepared fragments/token sites.
 pub fn describe_source_cols(
@@ -358,13 +420,9 @@ pub fn describe_source_cols(
         return None;
     }
     charge_spec_work(env, 1);
-    let snap = save_spec_scope(env);
-    env.describe_only = true;
-    let saved_temp_desc = enter_temp_desc(env);
-    env.cte_cache_floor = snap.cte_cache_floor.max(env.bindings.len() as u64);
-    env.tracking = false;
+    let guard = enter_spec_describe(env);
     let result = (|| {
-        let res = source_data(p, s, env, src, u64::MAX, depth);
+        let res = source_data(p, s, env, src, u64::MAX, depth, &[]);
         let Ok((sid, is_main)) = res else {
             return None;
         };
@@ -374,10 +432,7 @@ pub fn describe_source_cols(
         }
         Some((out, is_main))
     })();
-    {
-        restore_temp_desc(env, saved_temp_desc);
-        restore_spec_scope(env, &snap);
-    }
+    leave_spec_describe(env, guard);
     result
 }
 
@@ -561,14 +616,452 @@ pub fn restore_temp_desc(env: &mut Scope<'_>, saved: Vec<TempDescEntry>) {
     }
 }
 
-pub fn prepare_nested(
-    p: &mut Pager,
-    q: &mut Query,
+/// Propagate a nested subquery's outer-column usage onto `q` and its `Subquery` slot.
+pub fn record_sub_outer(q: &mut Query, i: u64, min_non_trig: u32, min_outer: u32) {
+    if min_non_trig != u32::MAX {
+        if min_non_trig < q.min_non_trig_depth {
+            q.min_non_trig_depth = min_non_trig;
+        }
+        q.subqueries[i as usize].scope_ref = ScopeRef::Outer;
+    }
+    q.uses_outer = true;
+    if min_outer < q.min_outer_depth {
+        q.min_outer_depth = min_outer;
+    }
+}
+
+/// Maximum outer `LIMIT` for which an indexed correlated projection subquery
+/// skips eager full-table decorrelation for per-row seeks (keeps total seeks
+/// well below `MAX_CORRELATED_EXECS` even with up to 128 subqueries per row).
+pub const MAX_PER_ROW_SEEK_LIMIT: u64 = 4_096;
+
+pub const MAX_POINT_JOIN_SOURCES: u64 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyMatch {
+    Leading,
+    Unique,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EqSide {
+    Lhs,
+    Rhs,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BaseCol {
+    pub src: u64,
+    pub tbl: u64,
+    pub col: Option<u32>,
+    pub aff: Affinity,
+    pub coll: Collation,
+}
+
+pub fn base_col_meta(
+    q: &Query,
+    tbl: &Table,
+    name: &str,
+) -> Option<(Option<u32>, Affinity, Collation)> {
+    match resolve_column_str(q, table_ref_of(tbl), name, &None, false) {
+        Ok(Some(ExprKind::Rowid)) => Some((None, Affinity::Integer, Collation::Binary)),
+        Ok(Some(ExprKind::Col(ci))) if (ci as u64) < tbl.cols.len() as u64 => {
+            let col = &tbl.cols[ci as usize];
+            Some((Some(ci), col.affinity, col.coll))
+        }
+        _ => None,
+    }
+}
+
+pub fn resolve_outer_base_col(
+    q: &Query,
     s: &Schema,
-    env: &mut Scope<'_>,
-    depth: u64,
-) -> Result<(), Error> {
-    prepare_nested_mode(p, q, s, env, depth, false)
+    env: &Scope<'_>,
+    e: ExprId,
+) -> Option<BaseCol> {
+    let node = q.exprs[e.raw as usize];
+    if node.collate.is_some() || node.in_main {
+        return None;
+    }
+    let ExprKind::Name(sp) = node.kind else {
+        return None;
+    };
+    let si: u64 = match node.qualifier {
+        Some(qsp) => {
+            let qual = span_str(&q.lits, qsp);
+            let mut found: Option<u64> = None;
+            for k in 0..q.sources.len() as u64 {
+                if qualifier_matches(&q.sources[k as usize], &qual) {
+                    if found.is_some() {
+                        return None;
+                    }
+                    found = Some(k);
+                }
+            }
+            let Some(k) = found else {
+                return None;
+            };
+            k
+        }
+        None => {
+            if q.sources.len() == 1 {
+                0
+            } else {
+                return None;
+            }
+        }
+    };
+    let src = &q.sources[si as usize];
+    if !is_base_table_source(src, env) {
+        return None;
+    }
+    let Some(ti) = s.table_index(&src.name) else {
+        return None;
+    };
+    let tbl = &s.tables[ti as usize];
+    if tbl.root < 2 {
+        return None;
+    }
+    let Some((col, aff, coll)) = base_col_meta(q, tbl, &span_str(&q.lits, sp)) else {
+        return None;
+    };
+    Some(BaseCol {
+        src: si,
+        tbl: ti,
+        col,
+        aff,
+        coll,
+    })
+}
+
+pub fn col_matches_key(
+    s: &Schema,
+    tbl: &Table,
+    hint: &IndexHint,
+    ci: Option<u32>,
+    cmp_coll: Collation,
+    need: KeyMatch,
+) -> bool {
+    if matches!(hint, IndexHint::Table) {
+        return false;
+    }
+    let forced = matches!(hint, IndexHint::Force(_));
+    let Some(c) = ci else {
+        return !forced;
+    };
+    if !tbl.without_rowid && tbl.rowid_alias == Some(c) && !forced {
+        return true;
+    }
+    if tbl.without_rowid && !matches!(&tbl.cluster, Some(cl0) if cl0.ordered) {
+        return false;
+    }
+    let col = &tbl.cols[c as usize];
+    if col.generated_virtual || col.slot < 0 || matches!(cmp_coll, Collation::Unknown) {
+        return false;
+    }
+    let uniq = matches!(need, KeyMatch::Unique);
+    if tbl.without_rowid
+        && !forced
+        && let Some(cl) = &tbl.cluster
+        && !cl.terms.is_empty()
+        && (!uniq || cl.terms.len() == 1)
+        && cl.terms[0].column == c
+        && cl.terms[0].coll == cmp_coll
+    {
+        return true;
+    }
+    for ix in s.indexes.iter() {
+        if !usable_table_index(ix, tbl) {
+            continue;
+        }
+        if uniq && (!ix.unique || ix.layout.keys.len() != 1) {
+            continue;
+        }
+        if let IndexHint::Force(nm) = hint
+            && !name_eq(&ix.name, nm)
+        {
+            continue;
+        }
+        if ix.layout.keys[0].column == c && ix.layout.keys[0].coll == cmp_coll {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn is_point_const(q: &Query, e: ExprId) -> bool {
+    let n = q.exprs[e.raw as usize];
+    if n.collate.is_some() || !matches!(n.affinity, Affinity::None) {
+        return false;
+    }
+    if (n.hint & (EXPR_HINT_SCALAR_SUB | EXPR_HINT_LIFTED_IN)) != 0
+        || find_sub_by_target(q, e).is_some()
+    {
+        return false;
+    }
+    matches!(n.kind, ExprKind::Lit(_) | ExprKind::Extension(_))
+}
+
+pub fn try_bound_side(
+    q: &Query,
+    s: &Schema,
+    env: &Scope<'_>,
+    key_e: ExprId,
+    val_e: ExprId,
+    side: EqSide,
+    only_src: Option<u64>,
+    bounded: u64,
+) -> Option<u64> {
+    let Some(k) = resolve_outer_base_col(q, s, env, key_e) else {
+        return None;
+    };
+    if (bounded & (1 << k.src)) != 0 {
+        return None;
+    }
+    if let Some(want) = only_src
+        && k.src != want
+    {
+        return None;
+    }
+    let (val_aff, cmp_coll) = if is_point_const(q, val_e) {
+        (Affinity::None, k.coll)
+    } else if let Some(v) = resolve_outer_base_col(q, s, env, val_e) {
+        if (bounded & (1 << v.src)) == 0 {
+            return None;
+        }
+        if let Some(want) = only_src
+            && v.src >= want
+        {
+            return None;
+        }
+        (
+            v.aff,
+            if matches!(side, EqSide::Lhs) {
+                k.coll
+            } else {
+                v.coll
+            },
+        )
+    } else {
+        return None;
+    };
+    if folded_comparison_affinity(k.aff, val_aff).is_none() {
+        return None;
+    }
+    if col_matches_key(
+        s,
+        &s.tables[k.tbl as usize],
+        &IndexHint::Auto,
+        k.col,
+        cmp_coll,
+        KeyMatch::Unique,
+    ) {
+        Some(k.src)
+    } else {
+        None
+    }
+}
+
+pub fn mark_point_eq(
+    q: &Query,
+    s: &Schema,
+    env: &Scope<'_>,
+    e: ExprId,
+    only_src: Option<u64>,
+    depth: u32,
+    bounded: &mut u64,
+) {
+    if depth >= MAX_EXPR_DEPTH {
+        return;
+    }
+    match q.exprs[e.raw as usize].kind {
+        ExprKind::And(a, b) => {
+            mark_point_eq(q, s, env, a, only_src, depth + 1, bounded);
+            mark_point_eq(q, s, env, b, only_src, depth + 1, bounded);
+        }
+        ExprKind::Bin(bn) if bn.op == CMP_EQ => {
+            if let Some(si) =
+                try_bound_side(q, s, env, bn.lhs, bn.rhs, EqSide::Lhs, only_src, *bounded)
+            {
+                *bounded |= 1 << si;
+            } else if let Some(si) =
+                try_bound_side(q, s, env, bn.rhs, bn.lhs, EqSide::Rhs, only_src, *bounded)
+            {
+                *bounded |= 1 << si;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// True when `WHERE` and join `ON` equalities on unique keys prove the outer
+/// query yields at most one row (a `LEFT JOIN` `ON` may bound only its own RHS
+/// from constants or earlier bounded sources, keeping at most one matched or
+/// NULL-padded row).
+pub fn outer_is_point_lookup(q: &Query, s: &Schema, env: &Scope<'_>) -> bool {
+    let n = q.sources.len() as u64;
+    if n == 0 || n > MAX_POINT_JOIN_SOURCES {
+        return false;
+    }
+    let all_mask = (1u64 << n) - 1;
+    let mut bounded = 0u64;
+    loop {
+        let prev = bounded;
+        if let Some(fe) = q.filter {
+            mark_point_eq(q, s, env, fe, None, 0, &mut bounded);
+        }
+        for si in 0..n {
+            let src = &q.sources[si as usize];
+            if let Some(oe) = src.on {
+                let only = if matches!(src.join, JoinKind::Left) {
+                    Some(si)
+                } else {
+                    None
+                };
+                mark_point_eq(q, s, env, oe, only, 0, &mut bounded);
+            }
+        }
+        if bounded == all_mask {
+            return true;
+        }
+        if bounded == prev {
+            return false;
+        }
+    }
+}
+
+/// True when `ORDER BY` contains any subquery (covering unprepared `IN`/row-sub
+/// operands) or may reference any projection item containing a subquery by
+/// ordinal or alias, in which case `run_correlated_rows` may drop `LIMIT`.
+pub fn order_may_use_sub(q: &Query) -> bool {
+    if q.order.is_empty() {
+        return false;
+    }
+    if q.subqueries.len() > 128 {
+        return true;
+    }
+    for &ok in q.order.iter() {
+        if expr_matches_mode(q, ok.expr, 0, ExprScanMode::AnySub) {
+            return true;
+        }
+    }
+    let mut saw_star = false;
+    for ci in 0..q.cols.len() as u64 {
+        let c = &q.cols[ci as usize];
+        if c.is_star {
+            saw_star = true;
+            continue;
+        }
+        if !expr_matches_mode(q, c.expr, 0, ExprScanMode::AnySub) {
+            continue;
+        }
+        for &ok in q.order.iter() {
+            if ok.is_ord && (saw_star || ok.ord == (ci + 1) as i64) {
+                return true;
+            }
+            if c.alias.is_some() && expr_matches_mode(q, ok.expr, 0, ExprScanMode::UnqualAlias(ci))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// True when `child`'s residual `WHERE` (after `decorrelate` replaced the lifted
+/// equality with `1`) may fail at runtime, including via a `SELECT`-list alias.
+pub fn child_filter_may_fail(child: &Query, cols: &[ColSpec]) -> bool {
+    let Some(fe) = child.filter else {
+        return false;
+    };
+    if expr_may_fail_mode(child, fe, cols, 0, false) {
+        return true;
+    }
+    if child.cols.len() > 64 {
+        return true;
+    }
+    for ci in 0..child.cols.len() as u64 {
+        if child.cols[ci as usize].alias.is_some()
+            && expr_matches_mode(child, fe, 0, ExprScanMode::UnqualAlias(ci))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when a decorrelated `Scalar`/`Exists` subquery can seek its inner base
+/// table by rowid, clustered primary key, or a full leading-column index, and
+/// the outer query is provably bounded (at-most-one-row point lookup or a
+/// pushed-down `LIMIT <= MAX_PER_ROW_SEEK_LIMIT`). Non-rowid seeks stay
+/// decorrelated when the residual `WHERE` may fail, avoiding `probe_budget`
+/// fallback or alternate-index evaluation on unrelated rows.
+pub fn prefer_per_row_seek(
+    q: &Query,
+    probe: ExprId,
+    child: &Query,
+    c: Correlation,
+    s: &Schema,
+    env: &Scope<'_>,
+    outer_bounded: &mut Option<bool>,
+) -> bool {
+    if !matches!(c.kind, TestKind::Scalar(_, _) | TestKind::Exists(_)) {
+        return false;
+    }
+    if child.sources.len() != 1 || !child.subqueries.is_empty() {
+        return false;
+    }
+    let ok_outer = match *outer_bounded {
+        Some(b) => b,
+        None => {
+            let lim_ok = !q.distinct
+                && matches!(q.limit, Some(lim) if lim <= MAX_PER_ROW_SEEK_LIMIT && !order_may_use_sub(q));
+            let b = lim_ok || outer_is_point_lookup(q, s, env);
+            *outer_bounded = Some(b);
+            b
+        }
+    };
+    if !ok_outer {
+        return false;
+    }
+    let src = &child.sources[0];
+    if matches!(src.hint, IndexHint::Table)
+        || !is_base_table_source(src, env)
+        || is_child_cte(&[], &child.ctes, src)
+    {
+        return false;
+    }
+    let Some(ti) = s.table_index(&src.name) else {
+        return false;
+    };
+    let tbl = &s.tables[ti as usize];
+    if tbl.root < 2 {
+        return false;
+    }
+    let ExprKind::Name(in_sp) = child.exprs[c.inner.raw as usize].kind else {
+        return false;
+    };
+    let Some((in_ci, in_aff, in_coll)) = base_col_meta(child, tbl, &span_str(&child.lits, in_sp))
+    else {
+        return false;
+    };
+    // `decorrelate` replaced `child.exprs[c.outer.raw]` with NULL and copied the outer ref to `probe`.
+    if q.exprs[probe.raw as usize].qualifier.is_none() {
+        return false;
+    }
+    let Some(out_col) = resolve_outer_base_col(q, s, env, probe) else {
+        return false;
+    };
+    if folded_comparison_affinity(in_aff, out_col.aff).is_none() {
+        return false;
+    }
+    let is_rowid = !matches!(src.hint, IndexHint::Force(_))
+        && (in_ci.is_none() || (!tbl.without_rowid && tbl.rowid_alias == in_ci));
+    if !is_rowid && child_filter_may_fail(child, &tbl.cols) {
+        return false;
+    }
+    let cmp_coll = if c.inner_first { in_coll } else { out_col.coll };
+    col_matches_key(s, tbl, &src.hint, in_ci, cmp_coll, KeyMatch::Leading)
 }
 
 pub fn prepare_nested_mode(
@@ -579,6 +1072,7 @@ pub fn prepare_nested_mode(
     depth: u64,
     parent_exists: bool,
 ) -> Result<(), Error> {
+    let mut outer_bounded: Option<bool> = None;
     for i in 0..q.subqueries.len() as u64 {
         let pre_snap = save_nested_scope(env);
         let target = q.subqueries[i as usize].target;
@@ -627,14 +1121,13 @@ pub fn prepare_nested_mode(
             decorrelate(p, q, probe, kind, s, env, depth, &mut child)
         };
         let mut per_row_proj_ok = false;
-        let checked_proj = matches!(lifted, Some(c) if child.exprs[c.inner.raw as usize].qualifier.is_none() && can_per_row_base);
-        let unqual_proj =
-            checked_proj && sub_only_in_projection(p, q, target, false, s, env, depth);
-        let extra_outer = !unqual_proj
+        let checked_proj = matches!(lifted, Some(c) if can_per_row_base && (child.exprs[c.inner.raw as usize].qualifier.is_none() || (!parent_exists && env.outer.is_none() && env.outer_extra.is_empty() && saved_child_d.is_some() && prefer_per_row_seek(q, probe, &child, c, s, env, &mut outer_bounded))));
+        let defer_proj = checked_proj && sub_only_in_projection(p, q, target, false, s, env, depth);
+        let extra_outer = !defer_proj
             && lifted.is_some()
             && has_unqualified_outer_ref_mode(p, q, probe, &mut child, s, env, depth, &None, true)?;
-        if unqual_proj || extra_outer {
-            if unqual_proj
+        if defer_proj || extra_outer {
+            if defer_proj
                 || (can_per_row_base
                     && !checked_proj
                     && sub_only_in_projection(p, q, target, false, s, env, depth))
@@ -659,10 +1152,10 @@ pub fn prepare_nested_mode(
         let can_per_row_shape = lifted.is_none()
             && can_per_row_base
             && (per_row_proj_ok || sub_only_in_projection(p, q, target, false, s, env, depth));
-        let child_has_tvf = 'find_1: {
+        let child_has_tvf = 'find_2: {
             for cs in child.sources.iter() {
                 if !matches!(cs.tvf_kind, TvfKind::None) {
-                    break 'find_1 true;
+                    break 'find_2 true;
                 }
             }
             false
@@ -693,11 +1186,11 @@ pub fn prepare_nested_mode(
                 {
                     true
                 } else {
-                    'find_2: {
+                    'find_3: {
                         for o in env.outer_extra.iter() {
                             if o.require_qualifier && trigger_outer_covers_parent_refs(q, &child, o)
                             {
-                                break 'find_2 true;
+                                break 'find_3 true;
                             }
                         }
                         false
@@ -816,6 +1309,12 @@ pub fn prepare_nested_mode(
             if after_with {
                 env.no_values_merge = true;
             }
+            let saved_used = env.used_outer;
+            let saved_min_nt = env.min_non_trig_depth;
+            let saved_min_d = env.min_outer_depth;
+            env.used_outer = false;
+            env.min_non_trig_depth = u32::MAX;
+            env.min_outer_depth = u32::MAX;
             let mut rel = relation();
             let mut sink = Output::memory();
             let run_res = run_query(
@@ -831,10 +1330,17 @@ pub fn prepare_nested_mode(
                     header: false,
                     pull: false,
                     trusted_indexes: false,
+                    pushed: PushedRef::Absent,
                 },
                 &mut rel,
                 &mut sink,
             );
+            let run_used_outer = child.uses_outer || env.used_outer;
+            let run_min_nt = child.min_non_trig_depth.min(env.min_non_trig_depth);
+            let run_min_d = child.min_outer_depth.min(env.min_outer_depth);
+            env.used_outer = saved_used || env.used_outer;
+            env.min_non_trig_depth = saved_min_nt.min(env.min_non_trig_depth);
+            env.min_outer_depth = saved_min_d.min(env.min_outer_depth);
             child.outer = None;
             child.outer_extra = Vec::new();
             env.retained -= outer_charge;
@@ -848,23 +1354,17 @@ pub fn prepare_nested_mode(
             match run_res {
                 Ok(sub_out) => {
                     if sub_out.used_outer {
-                        if sub_out.used_non_trig_outer {
-                            if outer_shadowed_by_parent(p, q, probe, s, env, depth) {
-                                restore_spec_pending(env, &spec_pending);
-                                if allow_per_row {
-                                    defer_nested_sub(env, q, i, target, pre_snap, false)?;
-                                    return Ok(ControlFlow::<()>::Continue(()));
-                                }
-                                return Err(Error::Unsupported);
+                        if sub_out.used_non_trig_outer
+                            && outer_shadowed_by_parent(p, q, probe, s, env, depth)
+                        {
+                            restore_spec_pending(env, &spec_pending);
+                            if allow_per_row {
+                                defer_nested_sub(env, q, i, target, pre_snap, false)?;
+                                return Ok(ControlFlow::<()>::Continue(()));
                             }
-                            if child.min_non_trig_depth < q.min_non_trig_depth {
-                                q.min_non_trig_depth = child.min_non_trig_depth;
-                            }
+                            return Err(Error::Unsupported);
                         }
-                        q.uses_outer = true;
-                        if child.min_outer_depth < q.min_outer_depth {
-                            q.min_outer_depth = child.min_outer_depth;
-                        }
+                        record_sub_outer(q, i, child.min_non_trig_depth, child.min_outer_depth);
                     }
                 }
                 Err(Error::NotFound) => {
@@ -880,7 +1380,8 @@ pub fn prepare_nested_mode(
                 }
                 Err(err) => {
                     restore_spec_pending(env, &spec_pending);
-                    if outer
+                    if !env.trust_rejected
+                        && outer
                         && matches!(kind, SubqueryKind::Membership(..))
                         && !saved_desc
                         && !matches!(env.pass, ReadPass::Describe(_))
@@ -899,7 +1400,11 @@ pub fn prepare_nested_mode(
                     let need_defer_desc = can_defer_err
                         && (rel.cols.is_empty()
                             || (had_ctes && !matches!(env.pass, ReadPass::Execute(_))));
-                    if !saved_desc
+                    let mut defer_used_outer = run_used_outer;
+                    let mut defer_min_nt = run_min_nt;
+                    let mut defer_min_d = run_min_d;
+                    if !env.trust_rejected
+                        && !saved_desc
                         && is_deferrable_sub_err(err)
                         && (need_defer_desc || try_per_row_desc)
                     {
@@ -929,10 +1434,10 @@ pub fn prepare_nested_mode(
                         }
                         let mut drel = relation();
                         let mut dsink = Output::memory();
-                        let dres = 'try_3: {
+                        let dres = 'try_4: {
                             let mut dchild = match parse_subquery(&q.subqueries[i as usize], env) {
                                 Ok(v) => v,
-                                Err(e) => break 'try_3 Err(e),
+                                Err(e) => break 'try_4 Err(e),
                             };
                             let mut d_charge: u64 = 0;
                             let result: Result<_, Error> = (|| {
@@ -947,7 +1452,7 @@ pub fn prepare_nested_mode(
                                     dchild.outer_extra = ce;
                                     d_charge = ob;
                                 }
-                                run_query(
+                                let dout = run_query(
                                     p,
                                     &mut dchild,
                                     s,
@@ -958,12 +1463,14 @@ pub fn prepare_nested_mode(
                                         exists_only,
                                         header: false,
                                         pull: false,
-                                        key_proj: KeyProj::None,
                                         trusted_indexes: false,
+                                        key_proj: KeyProj::None,
+                                        pushed: PushedRef::Absent,
                                     },
                                     &mut drel,
                                     &mut dsink,
-                                )
+                                )?;
+                                Ok((dout, dchild.min_non_trig_depth, dchild.min_outer_depth))
                             })();
                             env.retained -= d_charge;
                             result
@@ -977,7 +1484,7 @@ pub fn prepare_nested_mode(
                         env.tracking = saved_track;
                         let retry_shadowed = try_per_row_desc
                             && (match dres {
-                                Ok(sub_out) => {
+                                Ok((sub_out, _, _)) => {
                                     sub_out.used_outer
                                         && sub_out.used_non_trig_outer
                                         && outer_shadowed_by_parent(p, q, probe, s, env, depth)
@@ -1004,19 +1511,33 @@ pub fn prepare_nested_mode(
                         env.used_nondet = saved_nondet_d;
                         env.min_non_trig_depth = saved_min_nt_d;
                         env.min_outer_depth = saved_min_d_d;
-                        if need_defer_desc {
-                            if dres.is_ok() {
-                                rel = drel;
-                            } else if let Err(derr) = dres {
-                                return Err(derr);
+                        if let Ok((dout, d_min_nt, d_min_d)) = dres {
+                            if dout.used_outer {
+                                defer_used_outer = true;
+                                defer_min_nt = defer_min_nt.min(d_min_nt);
+                                defer_min_d = defer_min_d.min(d_min_d);
                             }
+                            if need_defer_desc {
+                                rel = drel;
+                            }
+                        } else if need_defer_desc && let Err(derr) = dres {
+                            return Err(derr);
                         }
                     }
-                    if can_defer_err
+                    if !env.trust_rejected
+                        && can_defer_err
                         && !saved_desc
                         && is_deferrable_sub_err(err)
                         && !rel.cols.is_empty()
                     {
+                        if defer_used_outer {
+                            if defer_min_nt != u32::MAX
+                                && outer_shadowed_by_parent(p, q, probe, s, env, depth)
+                            {
+                                return Err(Error::Unsupported);
+                            }
+                            record_sub_outer(q, i, defer_min_nt, defer_min_d);
+                        }
                         let sub_meta = &q.subqueries[i as usize];
                         if sub_meta.row_pair == 1 {
                             let sid = q.sets.len() as u64 as u32;
@@ -1148,149 +1669,9 @@ pub fn raw_source(name: &str, rowid: bool) -> Query {
     q
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowLoad {
-    Resident,
-    Validate,
-}
-
 pub const STORED_ROW_BYTES: u64 = 80;
 
 pub const STORED_SLOT_BYTES: u64 = 32;
-
-// The charge and the requested slot's offset depend only on a record's
-// serial header and total length. Retain one exact header per table scan.
-// Never reuse the field value: even adjacent rows have different keys.
-#[derive(Clone, Copy, Debug)]
-pub struct InlineShape {
-    pub mask: u64,
-    pub header: u64,
-    pub total: u64,
-    pub bytes: u64,
-}
-
-// In a complete inline record each physical slot occurs exactly once.
-// Short records may need defaults; defer those and overflow to read_col.
-#[inline]
-pub fn tally_inline(
-    page: &[u8],
-    cell: TableCell,
-    slots: u64,
-    alias: u64,
-    retained: &mut u64,
-    shape: &mut InlineShape,
-) -> Result<bool, Error> {
-    if cell.total != cell.local {
-        return Ok(false);
-    }
-    let payload = &page[cell.payload_off as usize..(cell.payload_off + cell.total) as usize];
-    if payload.len() >= 8
-        && shape.total == payload.len() as u64
-        && (load_u64_le(payload, 0) & shape.mask) == shape.header
-    {
-        charge(retained, shape.bytes)?;
-        return Ok(true);
-    }
-    parse_inline(payload, slots, alias, retained, shape)
-}
-
-pub fn parse_inline(
-    payload: &[u8],
-    slots: u64,
-    alias: u64,
-    retained: &mut u64,
-    shape: &mut InlineShape,
-) -> Result<bool, Error> {
-    let mut c = SerialCursor::open(payload, payload.len() as u64)?;
-    let hdr = &payload[..c.len as usize];
-    let mut size = STORED_ROW_BYTES + STORED_SLOT_BYTES * slots;
-    for i in 0..slots {
-        if c.at == c.len {
-            return Ok(false);
-        }
-        let (serial, width) = c.field(hdr)?;
-        if serial >= SERIAL_BLOB && i != alias {
-            size += width;
-        }
-    }
-    c.finish()?;
-    if c.at == c.len && c.len <= 8 && payload.len() >= 8 {
-        let mask = u64::MAX >> ((8 - c.len) * 8);
-        *shape = InlineShape {
-            mask,
-            header: load_u64_le(payload, 0) & mask,
-            total: payload.len() as u64,
-            bytes: size,
-        };
-    }
-    charge(retained, size)?;
-    Ok(true)
-}
-
-pub fn decode_table_row(
-    scan: &Query,
-    src: TableRef<'_>,
-    payload: &[u8],
-    cell: TableCell,
-    rec: &Rec,
-    rowid: bool,
-    load: RowLoad,
-    tmp: &mut Bytes,
-) -> Result<OutRow, Error> {
-    let row = RowView {
-        table: src,
-        payload,
-        rowid: cell.rowid,
-        types: &rec.types,
-        offsets: &rec.offs,
-        aggs: &[],
-        values: &[],
-        sql: scan.sql,
-        wins: None,
-        missing: false,
-    };
-    let buf = Buf {
-        row: payload,
-        lits: &scan.lits,
-        agg: b"",
-    };
-    let width = src.cols.len() as u64 + (if rowid { 1 } else { 0 });
-    let mut out = OutRow {
-        vals: if load == RowLoad::Resident {
-            Vec::with_capacity(width as usize)
-        } else {
-            Vec::new()
-        },
-        keys: Vec::new(),
-        ord: 0,
-        bytes: STORED_ROW_BYTES,
-        col0_json: false,
-    };
-    if rowid {
-        out.vals.push(OwnedVal::Int(cell.rowid));
-    }
-    for ci in 0..src.cols.len() as u64 {
-        tmp.clear();
-        let v = read_col(scan, &row, ci as u32, tmp)?;
-        let vbuf = if src.cols[ci as usize].generated_virtual {
-            Buf {
-                row: payload,
-                lits: &scan.lits,
-                agg: tmp,
-            }
-        } else {
-            buf
-        };
-        charge(
-            &mut out.bytes,
-            STORED_SLOT_BYTES + val_bytes(v, vbuf).len() as u64,
-        )?;
-        if load == RowLoad::Resident {
-            out.vals.push(owned_of(v, vbuf));
-        }
-    }
-    Ok(out)
-}
 
 pub fn table_description(table: &Table, rowid: bool) -> Relation {
     let mut rel = relation();
@@ -1330,137 +1711,6 @@ pub fn table_description(table: &Table, rowid: bool) -> Relation {
     rel
 }
 
-// The writer already stores the rowid beside the values. Avoid constructing
-// a second relation, prepending a synthetic column and removing it again.
-pub trait StorageRows {
-    fn take_row(&mut self, id: i64, row: OutRow);
-}
-
-impl StorageRows for Vec<OutRow> {
-    fn take_row(&mut self, _id: i64, row: OutRow) {
-        self.push(row);
-    }
-}
-
-impl StorageRows for Vec<WriteRow> {
-    fn take_row(&mut self, id: i64, row: OutRow) {
-        let OutRow { vals, .. } = row;
-        self.push(WriteRow { id, vals });
-    }
-}
-
-pub fn storage_scan(src: TableRef<'_>) -> Result<Query, Error> {
-    let mut scan = empty_query();
-    bind_defaults(&mut scan, src)?;
-    for c in src.cols.iter() {
-        if c.slot >= 0 && c.slot as u64 + 1 > scan.need {
-            scan.need = c.slot as u64 + 1;
-        }
-    }
-    scan.need_cmp = scan.need;
-    for _ in 0..scan.need {
-        scan.resident.push(true);
-    }
-    Ok(scan)
-}
-
-pub fn read_storage<D: StorageRows>(
-    p: &mut Pager,
-    table: &Table,
-    rowid: bool,
-    load: RowLoad,
-    dest: &mut D,
-) -> Result<u64, Error> {
-    if table.cols.is_empty() {
-        return Err(Error::Unsupported);
-    }
-    if table.root < 2 || table.root as u64 > page_count(p) {
-        return Err(Error::Corrupt);
-    }
-    let mut retained: u64 = 0;
-    let src = TableRef {
-        cols: &table.cols,
-        without_rowid: table.without_rowid,
-        rowid_alias: table.rowid_alias,
-        root: table.root,
-        generated: Some(&table.generated),
-    };
-    let scan = storage_scan(src)?;
-    let tally = load == RowLoad::Validate && scan.need == src.cols.len() as u64;
-    let mut shape = InlineShape {
-        mask: 0,
-        header: 0,
-        total: 0,
-        bytes: 0,
-    };
-    let alias = if let Some(ci) = src.rowid_alias {
-        src.cols[ci as usize].slot as u64
-    } else {
-        scan.need
-    };
-    let mut b = scan_buffers(p);
-    let mut vtmp = Bytes::new();
-    if table.without_rowid {
-        let mut ic = IndexCursor::open(p, table.root, None);
-        while let Some(i) = ic.next(p, b"")? {
-            let frame = &ic.frames[ic.frames.len() - 1];
-            let page = &frame.bytes[..usable(p) as usize];
-            let icell = index_cell(page, frame.layout, i)?;
-            let cell = TableCell {
-                rowid: 0,
-                payload_off: icell.payload_off,
-                total: icell.total,
-                local: icell.local,
-            };
-            if tally && tally_inline(page, cell, scan.need, alias, &mut retained, &mut shape)? {
-                continue;
-            }
-            let tail = load_row(p, page, cell, &scan, &mut b.rec, &mut b.bytes)?;
-            let out_row = decode_table_row(
-                &scan,
-                src,
-                row_payload(page, cell, tail, &b.bytes),
-                cell,
-                &b.rec,
-                false,
-                load,
-                &mut vtmp,
-            )?;
-            charge(&mut retained, out_row.bytes)?;
-            if load == RowLoad::Resident {
-                dest.take_row(cell.rowid, out_row);
-            }
-        }
-    } else {
-        let mut tc = TableCursor::open(p, table.root, false);
-        while let Some(h) = tc.next(p, &mut b.page)? {
-            let page = &b.page[..usable(p) as usize];
-            for i in 0..h.count {
-                let cell = tc.cell(page, h, i)?;
-                if tally && tally_inline(page, cell, scan.need, alias, &mut retained, &mut shape)? {
-                    continue;
-                }
-                let tail = load_row(p, page, cell, &scan, &mut b.rec, &mut b.bytes)?;
-                let out_row = decode_table_row(
-                    &scan,
-                    src,
-                    row_payload(page, cell, tail, &b.bytes),
-                    cell,
-                    &b.rec,
-                    rowid,
-                    load,
-                    &mut vtmp,
-                )?;
-                charge(&mut retained, out_row.bytes)?;
-                if load == RowLoad::Resident {
-                    dest.take_row(cell.rowid, out_row);
-                }
-            }
-        }
-    }
-    Ok(retained)
-}
-
 pub fn source_data(
     p: &mut Pager,
     s: &Schema,
@@ -1468,6 +1718,7 @@ pub fn source_data(
     src: &Source,
     src_idx: u64,
     depth: u64,
+    items: &[PushItem],
 ) -> Result<(u64, bool), Error> {
     if !matches!(src.tvf_kind, TvfKind::None) {
         return Ok((store_table(env, j_tvf_describe_rel())?, false));
@@ -1475,7 +1726,7 @@ pub fn source_data(
     let saved_nvm = env.no_values_merge;
     let result: Result<_, Error> = (|| {
         if !src.sql.is_empty() {
-            let child = if !src.values.is_empty() {
+            let mut child = if !src.values.is_empty() {
                 let mut c = parse_read(
                     src.sql.as_bytes(),
                     &[],
@@ -1493,7 +1744,22 @@ pub fn source_data(
             if src.after_with {
                 env.no_values_merge = true;
             }
-            let mut rel = eval_derived_with_outer(p, s, env, child, depth)?;
+            let forward = prepare_source_pushdown(
+                p,
+                s,
+                env,
+                &mut child,
+                &[],
+                items,
+                PushSourceKind::Derived,
+                depth,
+            );
+            let pushed = if forward {
+                PushedRef::Derived(items)
+            } else {
+                PushedRef::Absent
+            };
+            let mut rel = eval_derived_with_outer(p, s, env, child, depth, pushed)?;
             relation_names(&mut rel.cols, env.hash_key);
             return Ok((store_table(env, rel)?, false));
         }
@@ -1543,14 +1809,30 @@ pub fn source_data(
             env.visible = None;
             env.no_values_merge = true;
             env.view_stack.push(vi);
-            let res = 'try_4: {
-                let child = match child_query(env, &view.sql, view.base) {
+            let res = 'try_5: {
+                let mut child = match child_query(env, &view.sql, view.base) {
                     Ok(v) => v,
-                    Err(e) => break 'try_4 Err(e),
+                    Err(e) => break 'try_5 Err(e),
                 };
-                Ok(match child_result(p, s, env, depth, child) {
+                let view_cols = &view.columns;
+                let forward = prepare_source_pushdown(
+                    p,
+                    s,
+                    env,
+                    &mut child,
+                    view_cols,
+                    items,
+                    PushSourceKind::MainView,
+                    depth,
+                );
+                let pushed = if forward {
+                    PushedRef::View(items, view_cols)
+                } else {
+                    PushedRef::Absent
+                };
+                Ok(match child_result(p, s, env, depth, child, pushed) {
                     Ok(v) => v,
-                    Err(e) => break 'try_4 Err(e),
+                    Err(e) => break 'try_5 Err(e),
                 })
             };
             env.view_stack.truncate(saved_views as usize);
@@ -1568,7 +1850,7 @@ pub fn source_data(
         }
         if name_eq(&src.name, "sqlite_schema") || name_eq(&src.name, "sqlite_master") {
             let child = raw_source(&src.name, true);
-            let mut rel = child_result(p, s, env, depth, child)?;
+            let mut rel = child_result(p, s, env, depth, child, PushedRef::Absent)?;
             rel.cols[0].visibility = Visibility::Rowid;
             return Ok((store_table(env, rel)?, true));
         }
@@ -1609,10 +1891,10 @@ pub fn lower_using(
 ) -> Result<(), Error> {
     for k in 0..q.sources[i as usize].using_cols.len() as u64 {
         let name = &q.sources[i as usize].using_cols[k as usize];
-        let dup = 'find_5: {
+        let dup = 'find_6: {
             for j in 0..k {
                 if name_eq(&q.sources[i as usize].using_cols[j as usize], name) {
-                    break 'find_5 true;
+                    break 'find_6 true;
                 }
             }
             false
@@ -1720,10 +2002,10 @@ pub fn eval_eager_tvfs(
     if !q.arms.is_empty() || q.sources.is_empty() {
         return Ok(true);
     }
-    let has_any_tvf = 'find_6: {
+    let has_any_tvf = 'find_7: {
         for src in q.sources.iter() {
             if !matches!(src.tvf_kind, TvfKind::None) {
-                break 'find_6 true;
+                break 'find_7 true;
             }
         }
         false
@@ -1853,12 +2135,13 @@ pub fn prepare_sources(
     env: &mut Scope<'_>,
     depth: u64,
     exists_only: bool,
+    pushed: PushedRef<'_>,
     cols: &mut Vec<ColSpec>,
     ids: &mut Vec<u64>,
 ) -> Result<(), Error> {
     for i in 0..q.sources.len() as u64 {
         let id: u64 = if !q.arms.is_empty() {
-            compound_source(p, q, s, env, depth, exists_only)?
+            compound_source(p, q, s, env, depth, exists_only, pushed)?
         } else if !matches!(q.sources[i as usize].tvf_kind, TvfKind::None) {
             let (need_j, need_r) = tvf_hidden_needs(q, &env.bindings);
             q.sources[i as usize].tvf_need_json = need_j;
@@ -1867,7 +2150,8 @@ pub fn prepare_sources(
             q.sources[i as usize].is_main_table = false;
             store_table(env, j_tvf_describe_rel())?
         } else {
-            let (sid, is_main) = source_data(p, s, env, &q.sources[i as usize], i, depth)?;
+            let items = collect_source_pushdown(q, s, env, i, depth);
+            let (sid, is_main) = source_data(p, s, env, &q.sources[i as usize], i, depth, &items)?;
             q.sources[i as usize].is_main_table = is_main;
             sid
         };

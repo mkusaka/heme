@@ -249,6 +249,11 @@ pub fn resolve_objects(cat: &Catalog, rows: &[SchemaLine]) -> Result<SqlObjects,
         names: input.names.clone(),
         joins: input.joins.clone(),
         state: input.state,
+        bytes: CatalogBytes {
+            schema: 0,
+            exprs: 0,
+            refs: 0,
+        },
     };
     for i in 0..rows.len() as u64 {
         let entry = input.order[i as usize];

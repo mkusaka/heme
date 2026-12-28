@@ -904,7 +904,7 @@ pub fn dispatch_with_key(
     s: &Schema,
     sql: &str,
     params: &[OwnedVal],
-    mode: Run,
+    mode: Run<'_>,
     hash_key: SipKey,
     rel: &mut Relation,
     out: &mut Output,
@@ -931,6 +931,7 @@ pub fn dispatch_with_key(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -939,6 +940,10 @@ pub fn dispatch_with_key(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     run_query(p, &mut q, s, &mut env, mode, rel, out)
 }
@@ -1187,6 +1192,7 @@ pub fn typed_query(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -1195,16 +1201,21 @@ pub fn typed_query(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let result = {
         let mode = Run {
             destination: Destination::Typed,
             trusted_indexes: db.session.trusted,
             header: false,
-            depth: 0,
             pull: false,
             exists_only: false,
+            depth: 0,
             key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         };
         run_query(
             &mut db.session.pager,
@@ -1370,10 +1381,11 @@ impl Database {
                     destination: Destination::Tsv,
                     header,
                     trusted_indexes: self.session.trusted,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
+                    pushed: PushedRef::Absent,
                 };
                 let result = {
                     let hash_key = self.session.hash_key;

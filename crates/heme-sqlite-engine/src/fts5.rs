@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod bm25;
 pub mod dml_match;
 pub mod fts5;
 pub mod porter;
@@ -6,6 +7,7 @@ pub mod query;
 pub mod segment;
 pub mod tombstone;
 pub use batch::*;
+pub use bm25::*;
 pub use dml_match::*;
 pub use fts5::*;
 pub use porter::*;

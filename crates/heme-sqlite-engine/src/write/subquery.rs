@@ -180,6 +180,7 @@ pub fn exec_child_query(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -188,6 +189,10 @@ pub fn exec_child_query(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut sink = Output::memory();
     let exists_only = matches!(kind, SubqueryKind::Exists);
@@ -202,8 +207,9 @@ pub fn exec_child_query(
             exists_only,
             header: false,
             pull: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         rel,
         &mut sink,
@@ -700,14 +706,17 @@ pub fn filter_mask(q: &Query) -> Vec<bool> {
             if !mask[i as usize] {
                 continue;
             }
-            if q.subqueries[i as usize].row_pair == 2 {
-                let lt = q.subqueries[i as usize].row_first;
-                for j in 0..q.subqueries.len() as u64 {
-                    if !mask[j as usize] && q.subqueries[j as usize].target.raw == lt {
-                        mask[j as usize] = true;
-                        progress = true;
-                    }
-                }
+            if q.subqueries[i as usize].row_pair == 2
+                && let Some(j) = find_sub_by_target(
+                    q,
+                    ExprId {
+                        raw: q.subqueries[i as usize].row_first,
+                    },
+                )
+                && !mask[j as usize]
+            {
+                mask[j as usize] = true;
+                progress = true;
             }
             let SubqueryKind::Membership(operand, _) = q.subqueries[i as usize].kind else {
                 continue;
@@ -751,7 +760,7 @@ pub fn outer_target_name(t: &Table, alias: &Option<Str>) -> Str {
 
 pub fn make_outer(t: &Table, alias: &Option<Str>, row: &WriteRow) -> OuterScope {
     OuterScope {
-        name: outer_target_name(t, alias),
+        name: Some(outer_target_name(t, alias)),
         cols: t.cols.clone(),
         vals: row.vals.clone(),
         rowid: row.id,
@@ -770,7 +779,7 @@ pub fn make_outer(t: &Table, alias: &Option<Str>, row: &WriteRow) -> OuterScope 
 
 pub fn validation_outer(t: &Table, alias: &Option<Str>) -> OuterScope {
     OuterScope {
-        name: outer_target_name(t, alias),
+        name: Some(outer_target_name(t, alias)),
         cols: t.cols.clone(),
         vals: vec![OwnedVal::Null; t.cols.len()],
         rowid: 0,
@@ -868,6 +877,7 @@ pub fn validate_deferred_query(
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -876,6 +886,10 @@ pub fn validate_deferred_query(
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel = relation();
         let mut sink = Output::memory();
@@ -887,11 +901,12 @@ pub fn validate_deferred_query(
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel,
             &mut sink,
@@ -906,21 +921,16 @@ pub fn validate_deferred_query(
             raw_cols
         };
         if sub.row_pair == 2 {
-            let found = 'find_1: {
-                for j in 0..widths.len() as u64 {
-                    if q.subqueries[j as usize].target.raw == sub.row_first {
-                        if (is_row_cmp && raw_w != raw_widths[j as usize])
-                            || rel.cols.len() as u64 != widths[j as usize]
-                        {
-                            return Err(Error::Sql(sub.row_at as u64));
-                        }
-                        break 'find_1 true;
-                    }
-                }
-                false
-            };
-            if !found {
+            let Some(j) = find_sub_by_target(q, ExprId { raw: sub.row_first }) else {
                 return Err(Error::Corrupt);
+            };
+            if j >= widths.len() as u64 {
+                return Err(Error::Corrupt);
+            }
+            if (is_row_cmp && raw_w != raw_widths[j as usize])
+                || rel.cols.len() as u64 != widths[j as usize]
+            {
+                return Err(Error::Sql(sub.row_at as u64));
             }
         } else if sub.row_pair == 0 {
             if sub.row_count >= 2 {

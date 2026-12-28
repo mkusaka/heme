@@ -216,6 +216,94 @@ fn wal_restart_an_adopted_writer_drains_a_foreign_backfill_before_retiring_the_l
 }
 
 #[test]
+fn wal_restart_exclusive_checkpoint_re_copies_volatile_peer_backfill_after_sync_eio() -> TestResult
+{
+    if !shared_wal_supported() {
+        return Ok(());
+    }
+    let mut saw_eio = false;
+    let mut saw_main_sync_eio = false;
+    let mut saw_ok = false;
+    for k in 1u64..12 {
+        {
+            let _layer_0 = provide_disk(TraceDisk::provide());
+            let _layer_1 = heme_rt::sys::SimFs::provide();
+
+            wc_seed("/db", "/")?;
+            {
+                let db = Database::open_writer("/db", "/")?;
+                let mut db_scope = Scoped::new(db, Database::close);
+                let db = &mut *db_scope;
+                let _ = db.exec("PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA wal_autocheckpoint=0; PRAGMA wal_checkpoint(TRUNCATE); UPDATE t SET v=7 WHERE k=1")?;
+                let _ = publish_volatile_backfill(&mut db.session.pager)?;
+                // Shared FULL records installed=.Through with restart=.Continuing without draining main.
+                let _ = db.exec("PRAGMA wal_checkpoint(FULL); PRAGMA locking_mode=EXCLUSIVE")?;
+                let Base::Wal(before) = db.session.pager.snap.base else {
+                    return Err(Error::Corrupt.into());
+                };
+                assert!(
+                    matches!(before.installed, Install::Through(..))
+                        && matches!(before.restart, Restart::Continuing)
+                );
+                let t0 = trace_lines()?.len() as u64;
+                {
+                    let got = disk::faults(SimFsFaults {
+                        eio_at: k,
+                        space: 0,
+                        drop_dirty_on_sync_eio: true,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let res = db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+                {
+                    let got = disk::faults(SimFsFaults {
+                        eio_at: 0,
+                        space: 0,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let lines = trace_lines()?;
+                let tail = &(&lines)[t0 as usize..lines.len()];
+                if matches!(res, Err(Error::Io)) {
+                    saw_eio = true;
+                    if lp_first(tail, "EIO sync /db") < tail.len() as u64 {
+                        assert!(!db.is_poisoned());
+                        saw_main_sync_eio = true;
+                    }
+                    if !db.is_poisoned() {
+                        let _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
+                    }
+                } else {
+                    assert!(matches!(res, Ok(_)));
+                    saw_ok = true;
+                }
+            }
+            dr_crash_drop_all();
+            let reopened = Database::open("/db")?;
+            let mut reopened_scope = Scoped::new(reopened, Database::close);
+            let reopened = &mut *reopened_scope;
+            assert_eq!(wc_int(reopened, "SELECT v FROM t WHERE k=1")?, 7);
+            assert!(wc_integrity_ok(reopened)?);
+        }
+    }
+    assert!(saw_eio && saw_main_sync_eio && saw_ok);
+    Ok(())
+}
+
+#[test]
 fn wal_restart_power_loss_after_a_full_commit_preserves_main_and_the_new_generation() -> TestResult
 {
     for seed in 0u64..6 {
@@ -256,7 +344,7 @@ fn wal_restart_stock_sqlite_can_checkpoint_before_a_restart_and_read_the_new_fra
         return Ok(());
     }
     {
-        if !wr_has_stock_sqlite3() {
+        if !b8_has_stock() {
             return Ok(());
         }
         let tmp = TempDir::with_prefix("bsq-wal-restart")?;
@@ -271,13 +359,13 @@ fn wal_restart_stock_sqlite_can_checkpoint_before_a_restart_and_read_the_new_fra
         let _ = db.exec("PRAGMA wal_autocheckpoint=0; UPDATE t SET v=7 WHERE k=1")?;
         let frames = wal_pages(&db.session.pager);
         assert_eq!(
-            &*wr_run_stock_sqlite3(&path, "PRAGMA wal_checkpoint(PASSIVE)")?,
-            &*Str::from(format!("0\t{frames}\t{frames}\n"))
+            &*b8_stock(&path, "PRAGMA wal_checkpoint(PASSIVE)")?,
+            &*format!("0\t{frames}\t{frames}\n")
         );
         let _ = db.exec("UPDATE t SET v=9 WHERE k=2")?;
         assert!(wal_pages(&db.session.pager) < frames);
         assert_eq!(
-            &*wr_run_stock_sqlite3(&path, "SELECT sum(v) FROM t; PRAGMA integrity_check;")?,
+            &*b8_stock(&path, "SELECT sum(v) FROM t; PRAGMA integrity_check;")?,
             "16\nok\n"
         );
         Ok(())
@@ -399,15 +487,10 @@ fn wal_close_last_writable_close_checkpoints_into_main_and_removes_wal_and_shm()
                 )?,
                 "pear\n"
             );
-            assert!(!fs::exists(&Str::from(format!("{copy}-wal")))?);
-            if wr_has_stock_sqlite3() {
-                assert_eq!(
-                    &*wr_run_stock_sqlite3(
-                        &copy,
-                        "SELECT name FROM fruit; PRAGMA integrity_check;"
-                    )?,
-                    "pear\nok\n"
-                );
+            assert!(!fs::exists(&format!("{copy}-wal"))?);
+            if b8_has_stock() {
+                let sql = "SELECT name FROM fruit; PRAGMA integrity_check;";
+                assert_eq!(&*b8_stock(&copy, sql)?, "pear\nok\n");
             }
         }
     };

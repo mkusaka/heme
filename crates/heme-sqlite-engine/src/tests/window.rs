@@ -5,7 +5,7 @@ use super::*;
 // Physical order: odd pages descending, with unrelated pages between.
 // Store the logical ordinal in the first four bytes of each payload.
 pub fn descending_chain(n: u64) -> Vec<u8> {
-    let mut img = header_image(512, 2 * n + 1);
+    let mut img = bk_header_image(512, 2 * n + 1);
     for i in 0..n {
         let at = (n - i) * 1024;
         let next = if i + 1 < n {

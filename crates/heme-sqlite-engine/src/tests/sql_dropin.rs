@@ -1463,6 +1463,73 @@ fn dropin_json_malformed_input_and_flags_fail_as_sql_errors() -> TestResult {
     }
 }
 
+#[test]
+fn json_accepts_json_text_in_blobs_and_rejects_malformed_blobs() -> TestResult {
+    // Avoid 8-byte `{...}` objects: SQLite 3.45+ treats them as JSONB headers,
+    // and bsqlite parses BLOBs as JSON text only.
+    let ddl = "CREATE TABLE docs(raw BLOB);";
+    let ins = "INSERT INTO docs VALUES(CAST('  { \"name\" : \"x\" , \"n\" : 42 }  ' AS BLOB));";
+    let cases: [(Str, Str, Str); 5] = [
+        (
+            Str::lit("cast object"),
+            Str::lit("SELECT json(CAST('{\"name\": \"x\"}' AS BLOB))"),
+            Str::lit("{\"name\":\"x\"}\n"),
+        ),
+        (
+            Str::lit("two computed blobs preserve subtype"),
+            Str::lit("SELECT json_array(json(unhex('5B312C325D')), json(unhex('5B332C345D')))"),
+            Str::lit("[[1,2],[3,4]]\n"),
+        ),
+        (
+            Str::lit("json5 blob"),
+            Str::lit("SELECT json(CAST('{unquoted: 1, items: [2, 3,]}' AS BLOB))"),
+            Str::lit("{\"unquoted\":1,\"items\":[2,3]}\n"),
+        ),
+        (
+            Str::lit("raw high byte literal"),
+            Str::lit("SELECT hex(json(X'22FF22')), typeof(json(X'22FF22'))"),
+            Str::lit("22FF22\ttext\n"),
+        ),
+        (
+            Str::lit("inline table blob row"),
+            Str::from(format!("{ddl} {ins} SELECT json(raw) FROM docs;")),
+            Str::lit("{\"name\":\"x\",\"n\":42}\n"),
+        ),
+    ];
+    check_dropin(&cases)?;
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_memory_rw()?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let rows = db.query_params(
+            "SELECT json(?1)",
+            &[OwnedVal::blob(b"{\"bound\": [1, 2, 3]}")],
+        )?;
+        assert_eq!(rows.rows.len() as u64, 1);
+        let Some(cell) = rows.cell(0, 0) else {
+            assert!(false);
+            return Ok(());
+        };
+        match cell.clone() {
+            OwnedVal::Text(b) => {
+                assert_eq!(&*str_from_utf8(&b)?, "{\"bound\":[1,2,3]}");
+            }
+            _ => {
+                assert!(false);
+            }
+        }
+        assert!(matches!(
+            drop_script("SELECT json(X'')"),
+            Err(Error::Sql(..))
+        ));
+        let trailing = "SELECT json(CAST('{\"name\": \"x\"} extra' AS BLOB))";
+        assert!(matches!(drop_script(trailing), Err(Error::Sql(..))));
+        Ok(())
+    }
+}
+
 /// Additional SQL drop-in regression scripts.
 pub static DROPIN_EXTRA: std::sync::LazyLock<[(Str, Str, Str); 10]> = std::sync::LazyLock::new(
     || {
@@ -1984,6 +2051,75 @@ fn dropin_audit_c13_clock_zone_defaults_and_zero_arg_date_funcs() -> TestResult 
 }
 
 #[test]
+fn empty_blob_substrings_and_two_argument_logarithms_match_sqlite_3_55() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        assert_eq!(
+            &*drop_sql("SELECT quote(substr(x'', 1)), log(0.5, 8), quote(log(2, '8x'))")?,
+            "X''\t-3.0\tNULL\n"
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn printf_counts_radix_prefixes_in_the_width_and_uses_the_last_sign_flag() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        assert_eq!(
+            &*drop_sql("SELECT printf('%#05x|%#05X|%#05o|%#-08x|%#05x',1,15,1,15,0)")?,
+            "0x001|0X00F|00001|0x00000f|00000\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT printf('%#05.5x|%#05.6o|%#05.2X|%#05.0o|%-05.2d|%-05.2f',1,1,1,0,1,1)"
+            )?,
+            "0x00001|0000001|0X001|00000|00001|1.00 \n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT printf('%+ d|% +i|%+ u|%+ 05d|% +05.2i|%05.2d',5,5,5,5,-5,3)")?,
+            " 5|+5|5| 0005|-0005|00003\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT format('%+ .0f|% +.0e|%+ .3g|%#.0e|%#.0f|%#.0f|%#+.0f',1,1,1,1,1,-0.1,-0.1)"
+            )?,
+            " 1|+1e+00| 1|1.e+00|1.|0.|-0.\n"
+        );
+        Ok(())
+    }
+}
+
+#[test]
+fn printf_separates_significant_digits_from_fractional_padding() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        assert_eq!(
+            &*drop_sql("SELECT format('%.20f|%.20e|%#.20g|%.20g',1.5,1.1,1.5,1.2345678901234567)")?,
+            "1.50000000000000000000|1.10000000000000000000e+00|1.5000000000000000000|1.234567890123457\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT printf('%#.2f|%.2e|%.2g|%.2f',-0.0001,9.999,99.99,1.005)")?,
+            "0.00|1.00e+01|1e+02|1.00\n"
+        );
+        assert_eq!(
+            &*drop_sql("SELECT printf('%0e|%0g',1e999,-1e999), length(printf('%0f',1e999))")?,
+            "9.000000e+999|-9e+999\t1007\n"
+        );
+        assert_eq!(
+            &*drop_sql(
+                "SELECT length(printf('%.1000f',1.5)), printf('%!.17g',49.47), printf('%.20f',1e-20)"
+            )?,
+            "1002\t49.47\t0.00000000000000000001\n"
+        );
+        Ok(())
+    }
+}
+
+#[test]
 fn dropin_audit_d14_printf_bounds_and_specials() -> TestResult {
     {
         let _fs = MemRoot::new();
@@ -2000,6 +2136,10 @@ fn dropin_audit_d14_printf_bounds_and_specials() -> TestResult {
             Err(Error::ResourceLimit)
         ));
         assert!(matches!(
+            db.exec("SELECT printf('%.*f', 67108864, 1.0)"),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(matches!(
             db.exec("SELECT printf('%.*f', 67108865, 1.0)"),
             Err(Error::ResourceLimit)
         ));
@@ -2007,6 +2147,39 @@ fn dropin_audit_d14_printf_bounds_and_specials() -> TestResult {
             db.exec("SELECT printf('%9999999999d', 1)"),
             Err(Error::ResourceLimit)
         ));
+        let mut buf = Bytes::new();
+        let e4 = FloatFormat {
+            conv: b'e',
+            precision: MAX_BUFFERED_RECORD - 5,
+            alt: false,
+            alt2: false,
+        };
+        assert!(matches!(
+            render_float(e4, 1.0, &mut buf),
+            Err(Error::ResourceLimit)
+        ));
+        let e5 = FloatFormat {
+            conv: b'e',
+            precision: MAX_BUFFERED_RECORD - 6,
+            alt: false,
+            alt2: false,
+        };
+        assert!(matches!(
+            render_float(e5, 1.0e100, &mut buf),
+            Err(Error::ResourceLimit)
+        ));
+        assert!(matches!(
+            render_float(e5, 1.0e-100, &mut buf),
+            Err(Error::ResourceLimit)
+        ));
+        assert_eq!(buf.len() as u64, 0);
+        // Non-empty output buffers count toward MAX_BUFFERED_RECORD (e5 + 1.0 is exact cap).
+        buf.push(b'x');
+        assert!(matches!(
+            render_float(e5, 1.0, &mut buf),
+            Err(Error::ResourceLimit)
+        ));
+        assert_eq!(buf.len() as u64, 1);
         Ok(())
     }
 }
@@ -2643,6 +2816,16 @@ fn dropin_json5_line_terminators_null_arg_evaluation_unicode_and_soundex_parity(
         assert!(matches!(
             drop_sql("SELECT json_array_length(NULL, json('{bad}'))"),
             Err(Error::Sql(..))
+        ));
+        assert_eq!(
+            &*drop_sql(
+                "SELECT quote(json_remove('[1,2]', NULL)), quote(json_remove('[1,2]', '$[0]', NULL, 'badpath'))"
+            )?,
+            "NULL\tNULL\n"
+        );
+        assert!(matches!(
+            drop_sql("SELECT json_remove('[1,2]', NULL, json('bad'))"),
+            Err(Error::Sql(_))
         ));
         assert!(matches!(
             drop_sql("SELECT json_remove(NULL, json('{bad}'))"),

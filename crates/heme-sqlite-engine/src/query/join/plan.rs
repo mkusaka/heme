@@ -500,39 +500,6 @@ pub enum EstScope {
     All,
 }
 
-pub fn collect_estimates(
-    p: &mut Pager,
-    q: &Query,
-    schema: &Schema,
-    env: &Scope<'_>,
-    ids: &[u64],
-    starts: &[u64],
-    widths: &[u64],
-    src_conj: &[Conjunct],
-    scope: EstScope,
-    ests: &mut Vec<SourceEstimate>,
-) -> Result<(), Error> {
-    collect_estimates_in(
-        p,
-        q,
-        TableRef {
-            cols: &[],
-            rowid_alias: None,
-            root: 0,
-            without_rowid: false,
-            generated: None,
-        },
-        schema,
-        env,
-        ids,
-        starts,
-        widths,
-        src_conj,
-        scope,
-        ests,
-    )
-}
-
 pub fn collect_estimates_in(
     p: &mut Pager,
     q: &Query,
@@ -1455,6 +1422,7 @@ pub fn run_cached_steps(
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1463,6 +1431,10 @@ pub fn run_cached_steps(
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         if cs.filter_done && p.fast_paths {
             jp.tuple.skip_filter = true;
@@ -1654,6 +1626,7 @@ pub fn run_cached_join(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -1662,6 +1635,10 @@ pub fn run_cached_join(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut ids = Vec::with_capacity(n as usize);
     for i in 0..n {

@@ -84,6 +84,7 @@ pub enum Coverage {
 #[derive(Debug)]
 pub enum ClassCounts {
     Collecting(Vec<u16>),
+    Zero,
     Ready(Vec<u16>),
     Unavailable,
 }
@@ -108,11 +109,12 @@ pub enum ClassDeltaDir {
 }
 
 /// Packed inline signed histogram deltas `(class_idx << 16) | sign_bit | slot` recorded
-/// against `Evidence.committed` before materializing a cloned `Vec<Classes>`.
+/// against `Evidence.committed` before materializing a copy-on-write `Vec<WorkClass>`.
 /// Bit 14 (`CLASS_DELTA_SUB`) encodes `-1` when set and `+1` when clear; bits 0..13 hold
 /// the 14-bit bucket slot (`CLASS_BUCKETS == 16_384`).
 /// Invariants:
-/// - Every entry points at a `ClassCounts.Ready` class of length `CLASS_BUCKETS` whose
+/// - Every entry points at a `ClassCounts.Zero` or `ClassCounts.Ready` class of length
+///   `CLASS_BUCKETS` whose
 ///   index fits in `u16`.
 /// - Opposite-sign entries for the same `(class_idx, slot)` cancel on record, so all
 ///   pending entries for a bucket share one sign.
@@ -124,11 +126,42 @@ pub struct ClassDelta {
     pub len: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassSlotKind {
+    Collecting,
+    Ready,
+    Unavailable,
+}
+
+/// Per-slot working histogram inside `ClassWork.Active`.
+/// `Inherited(index)` borrows `Evidence.committed[index]` without cloning its 32 KiB
+/// bucket vector until a write edits the slot or `commit_class_work` moves it out.
+/// Invariant: every `Inherited(index)` in an `Active` vector is `< committed.len()`
+/// and appears at most once across that vector.
+#[derive(Debug)]
+pub enum ClassEntry {
+    Inherited(u64),
+    Owned(ClassCounts),
+}
+
+#[derive(Debug)]
+pub struct WorkClass {
+    pub table: TableId,
+    pub column: ColumnId,
+    pub state: ClassEntry,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum PreserveSource {
+    Committed(ClassDelta),
+    Active,
+}
+
 #[derive(Debug)]
 pub enum ClassWork {
     Same,
     Delta(ClassDelta),
-    Active(Vec<Classes>),
+    Active(Vec<WorkClass>),
     Unavailable,
 }
 
@@ -953,8 +986,8 @@ pub fn packed_rows_multi(
         || first > u
         || total_count > (u.wrapping_sub(first) >> 1)
         || start_next >= total_count
-        || (active0 && (slot0 >= 5 || c0.len() as u64 != CLASS_BUCKETS))
-        || (active1 && (slot1 >= 5 || c1.len() as u64 != CLASS_BUCKETS))
+        || (active0 && (slot0 >= 5 || (!c0.is_empty() && c0.len() as u64 != CLASS_BUCKETS)))
+        || (active1 && (slot1 >= 5 || (!c1.is_empty() && c1.len() as u64 != CLASS_BUCKETS)))
     {
         return PackedRun {
             idx: start_next,
@@ -1044,7 +1077,7 @@ pub fn packed_rows_multi(
         if active0 {
             let t0 = (word.wrapping_shr(sh0 as u32) & 0xff) as u8;
             if t0 != 0 {
-                if t0 == 7 || t0 > 9 {
+                if t0 == 7 || t0 > 9 || c0.len() as u64 != CLASS_BUCKETS {
                     break;
                 }
                 if t0 < 8 && body.wrapping_add(o0) > u.wrapping_sub(8) {
@@ -1063,7 +1096,7 @@ pub fn packed_rows_multi(
         if active1 {
             let t1 = (word.wrapping_shr(sh1 as u32) & 0xff) as u8;
             if t1 != 0 {
-                if t1 == 7 || t1 > 9 {
+                if t1 == 7 || t1 > 9 || c1.len() as u64 != CLASS_BUCKETS {
                     break;
                 }
                 if t1 < 8 && body.wrapping_add(o1) > u.wrapping_sub(8) {
@@ -1102,7 +1135,7 @@ pub fn packed_rows_multi(
 /// Continue a checked, tightly packed table leaf across cached short-row
 /// shapes on strictly contiguous packed cells, with up to SHORT_CACHE_PLANS (2)
 /// tracked integer plans. Stop untouched before any uncached, non-contiguous,
-/// non-integer, near-end-of-page, or saturating cell so layout_local/layout_next
+/// non-integer, near-end-of-page, unallocated, or saturating cell so layout_local/layout_next
 /// and small_row own it.
 pub fn packed_rows(
     page: &[u8],
@@ -1529,6 +1562,36 @@ pub fn missing_value(d: &Dflt) -> MissingValue {
     }
 }
 
+#[inline]
+pub fn tracks_class_column(c: &ColSpec, slot: u64) -> bool {
+    matches!(c.affinity, Affinity::Integer) && c.slot == slot as i64
+}
+
+/// Collect the up to `CLASS_LIMIT` tracked integer columns of `spec` without
+/// allocating `AdmitSink` vectors or 32 KiB histogram buffers. Scans every slot so
+/// a trailing `.Rowid` fails `Corrupt`, matching `primary_sink`.
+pub fn primary_class_columns(
+    spec: &TreeSpec,
+    t: &Table,
+    out: &mut Vec<ColumnId>,
+) -> Result<(), Error> {
+    out.clear();
+    for i in 0..spec.slots.len() as u64 {
+        match spec.slots[i as usize] {
+            Field::Column(col) => {
+                if (out.len() as u64) < CLASS_LIMIT
+                    && tracks_class_column(&t.cols[col.raw as usize], i)
+                {
+                    out.push(col);
+                }
+            }
+            Field::NullAlias => {}
+            Field::Rowid => return Err(Error::Corrupt),
+        }
+    }
+    Ok(())
+}
+
 /// Compile all decisions that depend on the table once, not per row.
 /// An INTEGER PRIMARY KEY alias is a NULL storage slot, never an empty
 /// integer histogram. Its real key is available by ordinary rowid seek.
@@ -1550,16 +1613,13 @@ pub fn primary_sink(spec: &TreeSpec, t: &Table, rules: &Rules) -> Result<AdmitSi
                 if rules.required[col.raw as usize] {
                     require_slot(&mut sink, i);
                 }
-                if (sink.plans.len() as u64) < CLASS_LIMIT
-                    && matches!(c.affinity, Affinity::Integer)
-                    && c.slot == i as i64
-                {
+                if (sink.plans.len() as u64) < CLASS_LIMIT && tracks_class_column(c, i) {
                     sink.plans.push(AdmitPlan {
                         column: col,
                         slot: i,
                         missing,
                         active: true,
-                        counts: vec![0; CLASS_BUCKETS as usize],
+                        counts: Vec::new(),
                         value: empty_sample(),
                         body_offset: 0,
                     });
@@ -1634,6 +1694,9 @@ pub fn secondary_sink(spec: &TreeSpec, t: &Table, rules: &Rules) -> AdmitSink {
 
 #[inline]
 pub fn bump_class(plan: &mut AdmitPlan, value: i64) -> bool {
+    if plan.counts.is_empty() {
+        plan.counts = vec![0; CLASS_BUCKETS as usize];
+    }
     let at = value as u64 & (CLASS_BUCKETS - 1);
     let old = plan.counts[at as usize];
     if old == u16::MAX {
@@ -1699,10 +1762,12 @@ pub fn admit_observe(
 pub fn finish_classes(table: TableId, sink: AdmitSink, out: &mut Vec<Classes>) {
     let plans = sink.plans;
     for item in plans {
-        let state = if item.active {
-            ClassCounts::Ready(item.counts)
-        } else {
+        let state = if !item.active {
             ClassCounts::Unavailable
+        } else if item.counts.is_empty() {
+            ClassCounts::Zero
+        } else {
+            ClassCounts::Ready(item.counts)
         };
         out.push(Classes {
             table,
@@ -1712,17 +1777,65 @@ pub fn finish_classes(table: TableId, sink: AdmitSink, out: &mut Vec<Classes>) {
     }
 }
 
+/// Read bucket `slot` from a ready histogram (`.Zero` reads as 0 without a buffer).
+/// Returns `.None` for out-of-range slots, wrong-length `.Ready`, or non-ready states.
+#[inline]
+pub fn class_counts_bucket(state: &ClassCounts, slot: u64) -> Option<u16> {
+    if slot >= CLASS_BUCKETS {
+        return None;
+    }
+    match state {
+        ClassCounts::Zero => Some(0),
+        ClassCounts::Ready(counts) => {
+            if counts.len() as u64 == CLASS_BUCKETS {
+                Some(counts[slot as usize])
+            } else {
+                None
+            }
+        }
+        ClassCounts::Collecting(_) | ClassCounts::Unavailable => None,
+    }
+}
+
+#[inline]
+pub fn state_ready_bound(state: &ClassCounts, x: i64) -> Option<u64> {
+    let Some(n) = class_counts_bucket(state, x as u64 & (CLASS_BUCKETS - 1)) else {
+        return None;
+    };
+    Some(n as u64)
+}
+
 pub fn ready_bound(classes: &[Classes], table: TableId, column: ColumnId, x: i64) -> Option<u64> {
     for c in classes.iter() {
         if c.table != table || c.column != column {
             continue;
         }
-        if let ClassCounts::Ready(counts) = &c.state
-            && counts.len() as u64 == CLASS_BUCKETS
-        {
-            return Some(counts[(x as u64 & (CLASS_BUCKETS - 1)) as usize] as u64);
+        return state_ready_bound(&c.state, x);
+    }
+    None
+}
+
+pub fn work_ready_bound(
+    committed: &[Classes],
+    classes: &[WorkClass],
+    table: TableId,
+    column: ColumnId,
+    x: i64,
+) -> Option<u64> {
+    for c in classes.iter() {
+        if c.table != table || c.column != column {
+            continue;
         }
-        return None;
+        return match &c.state {
+            ClassEntry::Owned(st) => state_ready_bound(st, x),
+            ClassEntry::Inherited(bi) => {
+                if *bi < committed.len() as u64 {
+                    state_ready_bound(&committed[*bi as usize].state, x)
+                } else {
+                    None
+                }
+            }
+        };
     }
     None
 }
@@ -1766,7 +1879,7 @@ pub fn class_delta_net(d: ClassDelta, ci: u64, slot: u64) -> i64 {
 
 /// Record one `+1` (`.Add`) or `-1` (`.Sub`) delta for `(idx, slot)` into `next`,
 /// cancelling an opposite-sign pending entry when present. Returns `false` if `state` is
-/// not `.Ready` of length `CLASS_BUCKETS`, the bucket would saturate/underflow, `idx`
+/// not `.Zero` or `.Ready` of length `CLASS_BUCKETS`, the bucket would saturate/underflow, `idx`
 /// exceeds `u16`, or `next` is full with no matching opposite-sign entry.
 #[inline]
 pub fn class_delta_record(
@@ -1783,13 +1896,10 @@ pub fn class_delta_record(
     if n > CLASS_DELTA_CAP {
         return false;
     }
-    let ClassCounts::Ready(counts) = state else {
+    let Some(base) = class_counts_bucket(state, slot) else {
         return false;
     };
-    if counts.len() as u64 != CLASS_BUCKETS {
-        return false;
-    }
-    let cur = counts[slot as usize] as i64 + class_delta_net(*next, idx, slot);
+    let cur = base as i64 + class_delta_net(*next, idx, slot);
     match dir {
         ClassDeltaDir::Add => {
             if cur >= 65535 {
@@ -1821,12 +1931,20 @@ pub fn class_delta_record(
     true
 }
 
-/// Increment `slot` while `state` is `.Ready` and below `u16.MAX`, retiring `state`
-/// to `.Unavailable` on saturation or unexpected shape.
+/// Increment `slot` while `state` is `.Zero` or `.Ready` below `u16.MAX`, allocating
+/// the bucket vector on the first bump from `.Zero` and retiring to `.Unavailable`
+/// on saturation or unexpected shape.
 #[inline]
 pub fn class_counts_bump(state: &mut ClassCounts, slot: u64) {
     let held = std::mem::replace(state, ClassCounts::Unavailable);
     match held {
+        ClassCounts::Zero => {
+            if slot < CLASS_BUCKETS {
+                let mut counts = vec![0u16; CLASS_BUCKETS as usize];
+                counts[slot as usize] = 1;
+                *state = ClassCounts::Ready(counts);
+            }
+        }
         ClassCounts::Ready(mut counts) => {
             if counts.len() as u64 == CLASS_BUCKETS
                 && slot < CLASS_BUCKETS
@@ -1836,7 +1954,7 @@ pub fn class_counts_bump(state: &mut ClassCounts, slot: u64) {
                 *state = ClassCounts::Ready(counts);
             }
         }
-        _ => {}
+        ClassCounts::Collecting(_) | ClassCounts::Unavailable => {}
     }
 }
 
@@ -1854,17 +1972,121 @@ pub fn class_counts_dec(state: &mut ClassCounts, slot: u64) {
                 *state = ClassCounts::Ready(counts);
             }
         }
-        _ => {}
+        ClassCounts::Zero | ClassCounts::Collecting(_) | ClassCounts::Unavailable => {}
+    }
+}
+
+#[inline]
+pub fn class_delta_slot(entry: u32) -> u64 {
+    (entry & CLASS_DELTA_SLOT_MASK) as u64
+}
+
+#[inline]
+pub fn class_delta_dir(entry: u32) -> ClassDeltaDir {
+    if (entry & CLASS_DELTA_SUB) != 0 {
+        ClassDeltaDir::Sub
+    } else {
+        ClassDeltaDir::Add
+    }
+}
+
+#[inline]
+pub fn class_delta_touches(d: ClassDelta, ci: u64) -> bool {
+    let n = class_delta_len(d);
+    if ci >= 65536 || n == 0 {
+        return false;
+    }
+    let ci32 = ci as u32;
+    for k in 0..n {
+        if (d.entries[k as usize] >> 16) == ci32 {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
+pub fn class_counts_kind(state: &ClassCounts) -> ClassSlotKind {
+    match state {
+        ClassCounts::Collecting(_) => ClassSlotKind::Collecting,
+        ClassCounts::Zero | ClassCounts::Ready(_) => ClassSlotKind::Ready,
+        ClassCounts::Unavailable => ClassSlotKind::Unavailable,
+    }
+}
+
+#[inline]
+pub fn class_entry_kind(committed: &[Classes], entry: &ClassEntry) -> ClassSlotKind {
+    match entry {
+        ClassEntry::Owned(st) => class_counts_kind(st),
+        ClassEntry::Inherited(bi) => {
+            if *bi < committed.len() as u64 {
+                class_counts_kind(&committed[*bi as usize].state)
+            } else {
+                ClassSlotKind::Unavailable
+            }
+        }
+    }
+}
+
+/// Return whether `facts` has any non-`.Unavailable` class on `table` accepted by `matches`.
+#[inline(always)]
+pub fn evidence_has_tracked(
+    facts: &Evidence,
+    table: TableId,
+    mut matches: impl FnMut(u32) -> bool,
+) -> bool {
+    let count = match &facts.current {
+        ClassWork::Unavailable => return false,
+        ClassWork::Active(w) => w.len() as u64,
+        ClassWork::Same | ClassWork::Delta(_) => facts.committed.len() as u64,
+    };
+    let committed = &facts.committed;
+    for i in 0..count {
+        let (ct, col, live) = match &facts.current {
+            ClassWork::Active(w) => {
+                let c = &w[i as usize];
+                (
+                    c.table,
+                    c.column.raw,
+                    !matches!(
+                        class_entry_kind(committed, &c.state),
+                        ClassSlotKind::Unavailable
+                    ),
+                )
+            }
+            ClassWork::Same | ClassWork::Delta(_) => {
+                let c = &committed[i as usize];
+                (
+                    c.table,
+                    c.column.raw,
+                    !matches!(c.state, ClassCounts::Unavailable),
+                )
+            }
+            ClassWork::Unavailable => return false,
+        };
+        if ct == table && live && matches(col) {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
+pub fn class_counts_can_apply(state: &ClassCounts, slot: u64, dir: ClassDeltaDir) -> bool {
+    let Some(cur) = class_counts_bucket(state, slot) else {
+        return false;
+    };
+    match dir {
+        ClassDeltaDir::Add => cur < 65535,
+        ClassDeltaDir::Sub => cur != 0,
     }
 }
 
 #[inline]
 pub fn class_counts_apply_delta(state: &mut ClassCounts, entry: u32) {
-    let slot = (entry & CLASS_DELTA_SLOT_MASK) as u64;
-    if (entry & CLASS_DELTA_SUB) != 0 {
-        class_counts_dec(state, slot);
-    } else {
-        class_counts_bump(state, slot);
+    match class_delta_dir(entry) {
+        ClassDeltaDir::Sub => class_counts_dec(state, class_delta_slot(entry)),
+        ClassDeltaDir::Add => class_counts_bump(state, class_delta_slot(entry)),
     }
 }
 
@@ -1907,25 +2129,23 @@ pub fn class_bound(facts: &Evidence, table: TableId, column: ColumnId, x: i64) -
                 if c.table != table || c.column != column {
                     continue;
                 }
-                if let ClassCounts::Ready(counts) = &c.state
-                    && counts.len() as u64 == CLASS_BUCKETS
-                {
-                    let net = if idx < 65536 {
-                        class_delta_net(*d, idx, slot)
-                    } else {
-                        0
-                    };
-                    let total = counts[slot as usize] as i64 + net;
-                    if total < 0 || total > 65535 {
-                        return None;
-                    }
-                    return Some(total as u64);
+                let Some(base) = class_counts_bucket(&c.state, slot) else {
+                    return None;
+                };
+                let net = if idx < 65536 {
+                    class_delta_net(*d, idx, slot)
+                } else {
+                    0
+                };
+                let total = base as i64 + net;
+                if total < 0 || total > 65535 {
+                    return None;
                 }
-                return None;
+                return Some(total as u64);
             }
             None
         }
-        ClassWork::Active(classes) => ready_bound(classes, table, column, x),
+        ClassWork::Active(classes) => work_ready_bound(&facts.committed, classes, table, column, x),
         ClassWork::Unavailable => None,
     }
 }
@@ -1933,24 +2153,103 @@ pub fn class_bound(facts: &Evidence, table: TableId, column: ColumnId, x: i64) -
 pub fn copy_class_state(state: &ClassCounts) -> ClassCounts {
     match state {
         ClassCounts::Collecting(counts) => ClassCounts::Collecting(counts.clone()),
+        ClassCounts::Zero => ClassCounts::Zero,
         ClassCounts::Ready(counts) => ClassCounts::Ready(counts.clone()),
         ClassCounts::Unavailable => ClassCounts::Unavailable,
     }
 }
 
-/// hand: clone until a delta overflow or non-integer write materializes
-/// the working fork; commit adopts it and abort restores the base.
-pub fn materialize_class_deltas(base: &[Classes], d: ClassDelta) -> Vec<Classes> {
-    let mut out: Vec<Classes> = Vec::new();
-    for c in base.iter() {
-        out.push(Classes {
-            table: c.table,
-            column: c.column,
-            state: copy_class_state(&c.state),
+/// Apply one signed delta to a working slot, cloning an inherited histogram only on
+/// its first valid write. Retires directly to `.Owned(.Unavailable)` without cloning
+/// when out of bounds, non-`.Ready`, or saturating/underflowing.
+#[inline]
+pub fn class_entry_apply(
+    committed: &[Classes],
+    entry: &mut ClassEntry,
+    slot: u64,
+    dir: ClassDeltaDir,
+) {
+    if let ClassEntry::Inherited(bi) = entry {
+        if *bi < committed.len() as u64
+            && class_counts_can_apply(&committed[*bi as usize].state, slot, dir)
+        {
+            *entry = ClassEntry::Owned(copy_class_state(&committed[*bi as usize].state));
+        } else {
+            *entry = ClassEntry::Owned(ClassCounts::Unavailable);
+            return;
+        }
+    }
+    let held = std::mem::replace(entry, ClassEntry::Owned(ClassCounts::Unavailable));
+    match held {
+        ClassEntry::Owned(mut state) => {
+            match dir {
+                ClassDeltaDir::Add => class_counts_bump(&mut state, slot),
+                ClassDeltaDir::Sub => class_counts_dec(&mut state, slot),
+            }
+            *entry = ClassEntry::Owned(state);
+        }
+        ClassEntry::Inherited(_) => {}
+    }
+}
+
+/// Build a copy-on-write working slice over `base`, cloning only slots touched by `d`.
+pub fn materialize_class_deltas(base: &[Classes], d: ClassDelta) -> Vec<WorkClass> {
+    let mut out = Vec::with_capacity(base.len());
+    for i in 0..base.len() as u64 {
+        out.push(WorkClass {
+            table: base[i as usize].table,
+            column: base[i as usize].column,
+            state: ClassEntry::Inherited(i),
         });
     }
-    apply_class_deltas(&mut out, d);
+    for k in 0..class_delta_len(d) {
+        let entry = d.entries[k as usize];
+        let ci = (entry >> 16) as u64;
+        if ci < out.len() as u64 {
+            class_entry_apply(
+                base,
+                &mut out[ci as usize].state,
+                class_delta_slot(entry),
+                class_delta_dir(entry),
+            );
+        }
+    }
     out
+}
+
+/// Adopt proved working class counts into `facts.committed`, moving untouched inherited
+/// buffers directly without cloning, and reset `facts.current` to `.Same`.
+pub fn commit_class_work(facts: &mut Evidence) {
+    let held = std::mem::replace(&mut facts.current, ClassWork::Same);
+    match held {
+        ClassWork::Same => {}
+        ClassWork::Unavailable => {
+            facts.committed = Vec::new();
+        }
+        ClassWork::Delta(d) => apply_class_deltas(&mut facts.committed, d),
+        ClassWork::Active(work) => {
+            let mut old = std::mem::take(&mut facts.committed);
+            let mut next = Vec::with_capacity(work.len());
+            for item in work {
+                let state = match item.state {
+                    ClassEntry::Inherited(bi) => {
+                        if bi < old.len() as u64 {
+                            std::mem::replace(&mut old[bi as usize].state, ClassCounts::Unavailable)
+                        } else {
+                            ClassCounts::Unavailable
+                        }
+                    }
+                    ClassEntry::Owned(st) => st,
+                };
+                next.push(Classes {
+                    table: item.table,
+                    column: item.column,
+                    state,
+                });
+            }
+            facts.committed = next;
+        }
+    }
 }
 
 pub fn same_dflt(a: &Dflt, b: &Dflt) -> bool {
@@ -2119,71 +2418,140 @@ pub fn record_classes(
     Ok(())
 }
 
+#[inline]
+pub fn preserve_base_key(
+    committed: &[Classes],
+    active: &[WorkClass],
+    source: PreserveSource,
+    i: u64,
+) -> u64 {
+    match source {
+        PreserveSource::Active => {
+            admit_class_key(active[i as usize].table, active[i as usize].column)
+        }
+        PreserveSource::Committed(_) => {
+            admit_class_key(committed[i as usize].table, committed[i as usize].column)
+        }
+    }
+}
+
 /// Carry class histograms through a pure metadata edit (CREATE TABLE/INDEX),
-/// keying lookup maps with `hash_key`. Unchanged tables keep their tracked
-/// columns; a new table or changed tree is counted from Current. Unavailable
-/// evidence stays Unavailable.
+/// keying lookup maps with `hash_key`. Unchanged tables stay `.Inherited` (or move
+/// their `.Owned` state from an active transaction); only delta-touched or new/changed
+/// tables allocate. Consumes `facts.current` after catalog validation, leaving it
+/// `.Unavailable` if a later scan fails while leaving `facts.committed` untouched.
 pub fn preserve_classes_with_key(
     p: &mut Pager,
     before: &Catalog,
     after: &Catalog,
-    facts: &Evidence,
+    facts: &mut Evidence,
     hash_key: SipKey,
 ) -> Result<ClassWork, Error> {
     check_writer_catalog(before)?;
     check_writer_catalog(after)?;
-    let delta = if let ClassWork::Delta(d) = &facts.current {
-        *d
-    } else {
-        ClassDelta {
-            entries: [0; 4],
-            len: 0,
-        }
-    };
-    let base = match &facts.current {
-        ClassWork::Same => &facts.committed,
-        ClassWork::Delta(_) => &facts.committed,
-        ClassWork::Active(classes) => classes,
+    if matches!(facts.current, ClassWork::Unavailable) {
+        return Ok(ClassWork::Unavailable);
+    }
+    let held = std::mem::replace(&mut facts.current, ClassWork::Unavailable);
+    let (source, mut active) = match held {
+        ClassWork::Same => (
+            PreserveSource::Committed(ClassDelta {
+                entries: [0; 4],
+                len: 0,
+            }),
+            Vec::new(),
+        ),
+        ClassWork::Delta(d) => (PreserveSource::Committed(d), Vec::new()),
+        ClassWork::Active(w) => (PreserveSource::Active, w),
         ClassWork::Unavailable => return Ok(ClassWork::Unavailable),
     };
+    let committed = &facts.committed;
+    let base_len = match source {
+        PreserveSource::Active => active.len() as u64,
+        PreserveSource::Committed(_) => committed.len() as u64,
+    };
     let before_idx = admit_build_table_index(&before.schema.tables, hash_key);
-    let base_idx = admit_build_class_index(base, hash_key);
-    let mut matched: Vec<u64> = Vec::new();
-    let mut out: Vec<Classes> = Vec::new();
+    let base_idx = admit_build_class_index(base_len, hash_key, |i| {
+        preserve_base_key(committed, &active, source, i)
+    });
+    let mut used = vec![false; base_len as usize];
+    let mut req_cols = Vec::with_capacity(CLASS_LIMIT as usize);
+    let mut matched = Vec::with_capacity(CLASS_LIMIT as usize);
+    let mut out = Vec::with_capacity((base_len + CLASS_LIMIT) as usize);
     for ti in 0..after.schema.tables.len() as u64 {
         let table = TableId { raw: ti as u32 };
         let t = &after.schema.tables[ti as usize];
-        let found = match admit_find_table(&before.schema, &before_idx, &t.name) {
-            Some(oi) => Some(TableId { raw: oi as u32 }),
-            None => None,
-        };
-        if let Some(old) = found
-            && same_table(before, old, after, table)
-        {
-            let rules = &after.tables[table.raw as usize];
-            let req = primary_sink(&after.trees[rules.primary.raw as usize], t, rules)?;
-            matched.clear();
-            for plan in req.plans.iter() {
-                let Some(ci) = admit_find_class(base, &base_idx, old, plan.column) else {
-                    matched.clear();
-                    break;
-                };
-                matched.push(ci);
-            }
-            if matched.len() == req.plans.len() {
-                for &ci in matched.iter() {
-                    let mut state = copy_class_state(&base[ci as usize].state);
-                    apply_class_delta_one(&mut state, ci, delta);
-                    out.push(Classes {
-                        table,
-                        column: base[ci as usize].column,
-                        state,
+        if let Some(oi) = admit_find_table(&before.schema, &before_idx, &t.name) {
+            let old = TableId { raw: oi as u32 };
+            if same_table(before, old, after, table) {
+                let rules = &after.tables[table.raw as usize];
+                primary_class_columns(&after.trees[rules.primary.raw as usize], t, &mut req_cols)?;
+                matched.clear();
+                for &col in req_cols.iter() {
+                    let want = admit_class_key(old, col);
+                    let hit = admit_find_class(base_len, &base_idx, want, |i| {
+                        preserve_base_key(committed, &active, source, i)
                     });
+                    let Some(ci) = hit else {
+                        matched.clear();
+                        break;
+                    };
+                    let seen = 'find_2: {
+                        for &prev in matched.iter() {
+                            if prev == ci {
+                                break 'find_2 true;
+                            }
+                        }
+                        false
+                    };
+                    if used[ci as usize] || seen {
+                        matched.clear();
+                        break;
+                    }
+                    matched.push(ci);
                 }
-                continue;
+                if matched.len() == req_cols.len() {
+                    for &ci in matched.iter() {
+                        used[ci as usize] = true;
+                        let (column, state) = match source {
+                            PreserveSource::Active => {
+                                let st = std::mem::replace(
+                                    &mut active[ci as usize].state,
+                                    ClassEntry::Owned(ClassCounts::Unavailable),
+                                );
+                                (active[ci as usize].column, st)
+                            }
+                            PreserveSource::Committed(delta) => {
+                                let st = if class_delta_touches(delta, ci) {
+                                    let mut copied =
+                                        copy_class_state(&committed[ci as usize].state);
+                                    apply_class_delta_one(&mut copied, ci, delta);
+                                    ClassEntry::Owned(copied)
+                                } else {
+                                    ClassEntry::Inherited(ci)
+                                };
+                                (committed[ci as usize].column, st)
+                            }
+                        };
+                        out.push(WorkClass {
+                            table,
+                            column,
+                            state,
+                        });
+                    }
+                    continue;
+                }
             }
         }
-        record_classes(p, after, table, &mut out)?;
+        let mut fresh: Vec<Classes> = Vec::new();
+        record_classes(p, after, table, &mut fresh)?;
+        for item in fresh {
+            out.push(WorkClass {
+                table: item.table,
+                column: item.column,
+                state: ClassEntry::Owned(item.state),
+            });
+        }
     }
     Ok(ClassWork::Active(out))
 }
@@ -2194,7 +2562,7 @@ pub fn preserve_classes(
     p: &mut Pager,
     before: &Catalog,
     after: &Catalog,
-    facts: &Evidence,
+    facts: &mut Evidence,
 ) -> Result<ClassWork, Error> {
     preserve_classes_with_key(p, before, after, facts, default_hash_key())
 }
@@ -2327,6 +2695,40 @@ pub fn catalog_error(e: Error) -> Error {
     e
 }
 
+/// True when a `sqlite_stat*` `tbl` or `idx` column can be matched by a raw
+/// `BINARY` record scan in `stat_delete`.
+pub fn is_plain_stat_column(c: &ColSpec) -> bool {
+    !c.generated
+        && !c.generated_virtual
+        && !c.integer_pk
+        && c.slot >= 0
+        && matches!(c.coll, Collation::Binary)
+        && matches!(c.affinity, Affinity::None | Affinity::Blob | Affinity::Text)
+        && matches!(c.dflt, Dflt::None)
+}
+
+/// Reject non-plain `sqlite_stat1..4` definitions that `stat_delete` cannot
+/// maintain via raw rowid-tree removal.
+pub fn admit_stat_table(def: &WriteDef) -> Result<(), Error> {
+    if def.table.without_rowid
+        || def.table.rowid_alias.is_some()
+        || def.has_references
+        || !def.primary.is_empty()
+        || !def.autos.is_empty()
+    {
+        return Err(Error::Unsupported);
+    }
+    for &col_name in ["tbl", "idx"].iter() {
+        let Some(ci) = def.table.col_index(col_name) else {
+            return Err(Error::Unsupported);
+        };
+        if !is_plain_stat_column(&def.table.cols[ci as usize]) {
+            return Err(Error::Unsupported);
+        }
+    }
+    Ok(())
+}
+
 /// Decode tables first, keying internal name maps with `hash_key`. An implicit
 /// index must consume exactly one DDL reservation with the right owner.
 /// Repetition is detected before removal.
@@ -2370,10 +2772,14 @@ pub fn bind_catalog_with_key(
         if name.is_empty() || !name_eq(&name, &text_field(row, 2)?) || sql.is_empty() {
             return Err(Error::Corrupt);
         }
-        if admit_prefix(&name, "sqlite_") && !name_eq(&name, "sqlite_sequence") {
+        let allow_internal = name_eq(&name, "sqlite_sequence") || is_stat_table(&name);
+        if admit_prefix(&name, "sqlite_") && !allow_internal {
             return Err(Error::Unsupported);
         }
         if starts_create_virtual(sql.as_bytes()) {
+            if allow_internal {
+                return Err(Error::Corrupt);
+            }
             let mut ft = fts_parse_ddl(&sql).map_err(|e| catalog_error(e))?;
             if !name_eq(&name, &ft.name)
                 || !matches!(row[3], OwnedVal::Int(0))
@@ -2401,6 +2807,9 @@ pub fn bind_catalog_with_key(
         if admit_has_fts_name(fts, &fts_set, use_idx, &name) {
             return Err(Error::Corrupt);
         }
+        if is_stat_table(&name) {
+            admit_stat_table(&def)?;
+        }
         def.table.sql = sql;
         def.table.root = int_field(row, 3);
         if def.table.root < 2 {
@@ -2426,6 +2835,9 @@ pub fn bind_catalog_with_key(
         let Some(ti) = admit_lookup_owner(defs, &def_idx, use_idx, &tbl) else {
             return Err(Error::Corrupt);
         };
+        if admit_prefix(&tbl, "sqlite_") {
+            return Err(Error::Unsupported);
+        }
         let root = int_field(row, 3);
         if root < 2
             || name.is_empty()

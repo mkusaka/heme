@@ -366,6 +366,8 @@ pub struct Files {
     pub wal: Option<FileRef>,
     pub journal: Option<FileRef>,
     pub shm: Option<FileRef>,
+    // The main descriptor was opened read-write and can drain via sync on all targets.
+    pub main_rw: bool,
     // The index descriptor can write marks; this lease created the index name.
     pub shm_rw: bool,
     pub made_shm: bool,
@@ -563,6 +565,9 @@ pub struct Pager {
     pub real_now_ns: Option<i64>,
     /// True when the active explicit transaction started as IMMEDIATE or EXCLUSIVE.
     pub tx_eager: bool,
+    /// Connection-local `PRAGMA trusted_schema` flag (SQLite default `true`).
+    /// Enforced for non-INNOCUOUS `bm25()` in views, triggers, and `CHECK` constraints.
+    pub trusted_schema: bool,
     /// SipHash key inherited from the owning `Session` (or all-zero for bare pagers).
     pub hash_key: SipKey,
     /// Optional primary ABI status override recorded right before failing (e.g. READONLY = -8).
@@ -752,13 +757,45 @@ pub enum ClaimedFile {
     Populated(FileRef),
 }
 
-/// Claim a missing main or sidecar name with O_EXCL, then reopen the same
-/// inode for reading and writing. The caller drains the name. CreateNew is
-/// write-only. The reopened descriptor must be the empty file we created; both
-/// descriptors and the name must show a single link for a sidecar. Once
-/// published, the name is never unlinked on failure because a peer may hold it.
-pub fn create_exclusive_file(path: &str, links: LinkPolicy) -> Result<FileRef, Error> {
-    let claim = match fs::open(path, OpenHow::CreateNew) {
+/// Default POSIX permission bits (masked by umask) for a newly created main
+/// database file, and for sidecars on virtual filesystems reporting `Stat.mode == 0`.
+pub const DEFAULT_FILE_MODE: u32 = 0o644;
+
+/// Owner read/write bits kept on created sidecars so a read-only database
+/// (such as 0o444 or 0o400) does not break the read-write reopen in `finish_claimed_file`.
+pub const OWNER_RW_MODE: u32 = 0o600;
+
+/// POSIX `rwxrwxrwx` mask; strips file-type and setuid/setgid/sticky bits.
+pub const FILE_PERM_MASK: u32 = 0o777;
+
+/// Derive sidecar creation permission bits from the main database's raw
+/// `Stat.mode` word. Returns `DEFAULT_FILE_MODE` (0o644) when `raw_mode == 0`
+/// (virtual/in-memory layers without POSIX mode bits; real POSIX regular files
+/// always set `S_IFREG`, so even a 0o000 file is non-zero and yields 0o600).
+pub fn sidecar_mode_of(raw_mode: u16) -> u32 {
+    if raw_mode == 0 {
+        return DEFAULT_FILE_MODE;
+    }
+    (raw_mode as u32 & FILE_PERM_MASK) | OWNER_RW_MODE
+}
+
+/// Creation permission bits for a new `-journal`, `-wal`, or `-shm` sidecar,
+/// read from the already-open main database descriptor (never by path).
+pub fn sidecar_mode(main: Option<FileRef>) -> Result<u32, Error> {
+    let Some(f) = main else {
+        return Err(Error::Io);
+    };
+    Ok(sidecar_mode_of(slot_stat(f)?.mode))
+}
+
+/// Claim a missing main or sidecar name with O_EXCL and explicit creation
+/// `mode` (masked by umask), then reopen the same inode for reading and writing.
+/// The caller drains the name. CreateNew is write-only. The reopened descriptor
+/// must be the empty file we created; both descriptors and the name must show a
+/// single link for a sidecar. Once published, the name is never unlinked on
+/// failure because a peer may hold it.
+pub fn create_exclusive_file(path: &str, links: LinkPolicy, mode: u32) -> Result<FileRef, Error> {
+    let claim = match fs::open_mode_os(path, OpenHow::CreateNew, mode) {
         Ok(v) => v,
         Err(e) => {
             if matches!(e.kind, IoKind::Exists) {
@@ -887,10 +924,9 @@ pub fn close_files(mut f: Files) {
     close_slot(&mut f.main);
 }
 
-pub fn slot_len(slot: Option<FileRef>) -> Result<u64, Error> {
-    let Some(f) = slot else {
-        return Ok(0);
-    };
+/// Read metadata for an open `FileRef` by descriptor and confirm it still names
+/// the same regular inode.
+pub fn slot_stat(f: FileRef) -> Result<Stat, Error> {
     if f.raw < 0 {
         return Err(Error::Io);
     }
@@ -901,7 +937,14 @@ pub fn slot_len(slot: Option<FileRef>) -> Result<u64, Error> {
     if !matches!(st.kind, FileKind::File) || st.file_id() != Some(f.id) {
         return Err(Error::Io);
     }
-    Ok(st.len)
+    Ok(st)
+}
+
+pub fn slot_len(slot: Option<FileRef>) -> Result<u64, Error> {
+    let Some(f) = slot else {
+        return Ok(0);
+    };
+    Ok(slot_stat(f)?.len)
 }
 
 pub fn check_name(path: &str, f: FileRef, links: LinkPolicy) -> Result<(), Error> {
@@ -1507,6 +1550,7 @@ pub fn opening_pager(path: &str, access: Access, scratch: &str) -> Result<Pager,
             wal: None,
             shm: None,
             journal: None,
+            main_rw: false,
             shm_rw: false,
             made_shm: false,
             recovered: false,
@@ -1592,6 +1636,7 @@ pub fn opening_pager(path: &str, access: Access, scratch: &str) -> Result<Pager,
         fast_paths: true,
         real_now_ns: None,
         tx_eager: false,
+        trusted_schema: true,
         err_primary: 0,
         err_ext: 0,
         busy_timeout_ms: 0,
@@ -1684,6 +1729,175 @@ pub fn install_log(p: &mut Pager, bytes: u64, pin: Option<LivePin>) -> Result<()
     check_extent(p)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnlinkPolicy {
+    Required,
+    BestEffort,
+}
+
+pub fn unlink_denied(err: &IoError) -> bool {
+    match err.kind {
+        IoKind::Denied => true,
+        IoKind::Other(code) => code == libc::EROFS,
+        _ => false,
+    }
+}
+
+/// Verify `main` and a pinned sidecar still resolve to their open descriptors,
+/// then unlink the sidecar name. Returns true when removed; the caller closes
+/// the slot immediately and drains the parent directory.
+pub fn remove_stale_sidecar(
+    main_path: &str,
+    main: FileRef,
+    name: &str,
+    slot: Option<FileRef>,
+    policy: UnlinkPolicy,
+) -> Result<bool, Error> {
+    let Some(file) = slot else {
+        return Ok(false);
+    };
+    check_name(main_path, main, LinkPolicy::AllowAliases)?;
+    check_name(name, file, LinkPolicy::Single)?;
+    match fs::remove(name) {
+        Ok(_) => Ok(true),
+        Err(err) => {
+            if matches!(err.kind, IoKind::NotFound) {
+                return Err(Error::Busy);
+            }
+            if matches!(policy, UnlinkPolicy::BestEffort) && unlink_denied(&err) {
+                return Ok(false);
+            }
+            Err(io_to_err(&err))
+        }
+    }
+}
+
+/// Discard stale non-empty sidecars beside a zero-length main file, keeping
+/// zero-byte sidecars as SQLite 3.55.0 does on open and read. `main` is drained
+/// before any unlink so an unsynced truncate from an interrupted genesis
+/// rollback cannot revert across power loss. Readers and writers remove a
+/// non-empty `-wal`; only writers remove a non-empty `-journal`, keeping it
+/// pinned when the directory refuses unlink.
+///
+/// Lock contract (stricter than SQLite 3.55.0, which removes both sidecars
+/// under a peer's `SHARED` lock and defers `-journal` only on `RESERVED`): on
+/// non-Windows a `.Shared` main lock is upgraded to `.Exclusive` before
+/// unlinking so active `.Watch` peers keep valid pinned names; a shared peer
+/// causes `-wal` to fail `Error.Busy` and `-journal` to stay deferred, and a
+/// read-only `main` handle fails `Error.Io` (including on Windows, where
+/// syncing a read-only handle cannot drain `main`). An unlocked `.None` main
+/// fails `Error.Busy`. Windows cannot upgrade a shared range in place, so
+/// readers with a writable handle unlink `-wal` under `.Shared` while writers
+/// already open exclusively.
+pub fn discard_stale_sidecars(p: &mut Pager, wal_bytes: u64) -> Result<(), Error> {
+    let drop_wal = wal_bytes != 0;
+    let drop_journal = writer_access(p.lease.access) && slot_len(p.files.journal)? != 0;
+    if !drop_wal && !drop_journal {
+        return Ok(());
+    }
+    let Some(main) = p.files.main else {
+        return Err(Error::Busy);
+    };
+    let mut upgraded = false;
+    match p.main_lock {
+        MainLock::None => return Err(Error::Busy),
+        MainLock::Exclusive => {}
+        MainLock::Shared => {
+            if !matches!(target_os(), Os::Windows) {
+                match guard_try_upgrade_main_exclusive(main.raw)? {
+                    MainUpgrade::Upgraded => {
+                        p.main_lock = MainLock::Exclusive;
+                        upgraded = true;
+                    }
+                    MainUpgrade::Busy => {
+                        if drop_wal {
+                            return Err(Error::Busy);
+                        }
+                        return Ok(());
+                    }
+                    MainUpgrade::Lost => {
+                        p.phase = Phase::Poisoned;
+                        p.lock_exclusive_mode = false;
+                        p.main_lock = MainLock::None;
+                        p.read_lock_held = false;
+                        let _ = guard_unlock_main(main.raw);
+                        return Err(Error::Io);
+                    }
+                }
+            }
+        }
+    }
+    let outcome: Result<(), Error> = 'try_2: {
+        if !p.files.main_rw {
+            break 'try_2 Err(Error::Io);
+        }
+        if (match slot_len(p.files.main) {
+            Ok(v) => v,
+            Err(e) => break 'try_2 Err(e),
+        }) != 0
+        {
+            break 'try_2 Err(Error::Busy);
+        }
+        match uj_sync_ref(main) {
+            Ok(v) => v,
+            Err(e) => break 'try_2 Err(e),
+        };
+        let mut removed = false;
+        if drop_wal
+            && (match remove_stale_sidecar(
+                &p.files.path,
+                main,
+                &p.files.wal_name,
+                p.files.wal,
+                UnlinkPolicy::Required,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            })
+        {
+            close_slot(&mut p.files.wal);
+            removed = true;
+        }
+        if drop_journal
+            && (match remove_stale_sidecar(
+                &p.files.path,
+                main,
+                &p.files.journal_name,
+                p.files.journal,
+                UnlinkPolicy::BestEffort,
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            })
+        {
+            close_slot(&mut p.files.journal);
+            removed = true;
+        }
+        if removed {
+            match sync_parent(&p.files.path) {
+                Ok(v) => v,
+                Err(e) => break 'try_2 Err(e),
+            };
+        }
+        Ok(())
+    };
+    if upgraded {
+        if !guard_restore_or_poison(p, main) {
+            p.main_lock = MainLock::None;
+            p.read_lock_held = false;
+            if let Err(err) = outcome {
+                return Err(err);
+            }
+            return Err(Error::Io);
+        }
+        p.main_lock = MainLock::Shared;
+    }
+    if let Err(err) = outcome {
+        return Err(err);
+    };
+    Ok(())
+}
+
 /// The main lock and any WAL mark precede both length samples. A virtual
 /// root is selected only by absence or a genuine zero-length main.
 pub fn open_base(p: &mut Pager) -> Result<(), Error> {
@@ -1710,6 +1924,10 @@ pub fn open_base(p: &mut Pager) -> Result<(), Error> {
             }
             pin = Some(live);
         }
+    }
+    if bytes == 0 {
+        discard_stale_sidecars(p, wal_bytes)?;
+        return Ok(());
     }
     if let Some(r) = scan_hot(p)? {
         if wal_bytes != 0 || pin.is_some() {
@@ -1739,12 +1957,6 @@ pub fn open_base(p: &mut Pager) -> Result<(), Error> {
             p.cache_size,
             p.lease.access,
         )?;
-        return Ok(());
-    }
-    if bytes == 0 {
-        if wal_bytes != 0 {
-            return Err(Error::Corrupt);
-        }
         return Ok(());
     }
     let Some(main) = p.files.main else {

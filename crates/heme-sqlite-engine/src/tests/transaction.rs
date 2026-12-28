@@ -804,6 +804,87 @@ impl CreateRaceCtrl for CreateRaceMem {
     }
 }
 
+pub fn create_race_after_open(path: &str, how: OpenHow, fd: Fd) -> Result<Fd, IoError> {
+    let raw = fd.raw;
+    let result: Result<_, IoError> = (|| {
+        let m = {
+            let got = service(&CREATE_RACE_CTRL).take_if_armed(path, how);
+            got
+        };
+        if m == 1 {
+            // Schedule 1: Active competing writer acquires exclusive lock on the newly published 0-byte /db.
+            let w2 = fs::open("/db", OpenHow::ReadWrite)?;
+            let w2_raw = w2.raw;
+            let result: Result<_, IoError> = (|| {
+                let w2_ref = Fd { raw: w2_raw };
+                if target_os() as u8 != 1 {
+                    fs::lock(w2_ref, FlockMode::ExclusiveNonBlocking)?;
+                }
+                fs::lock(
+                    w2_ref,
+                    FlockMode::RangeExclusive {
+                        start: SQLITE_LOCK_START,
+                        len: SQLITE_LOCK_LEN,
+                    },
+                )?;
+                {
+                    let got = service(&CREATE_RACE_CTRL).set_held(w2_raw);
+                    got
+                };
+                Ok(())
+            })();
+            if result.is_err() {
+                close_quiet(Fd { raw: w2_raw });
+            }
+            result?;
+        } else if m == 2 {
+            // Schedule 2: Competing WAL writer commits into 0-byte /db + /db-wal and closes BEFORE W1 locks.
+            if !race_w2_exec(
+                "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222)",
+            ) {
+                return Err(io_error(IoKind::Invalid, path));
+            }
+        } else if m == 3 {
+            // Schedule 3: Competing writer commits & checkpoints (/db = 8192B, /db-wal = 0B -> removed) BEFORE W1 locks.
+            if !race_w2_exec(
+                "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222); PRAGMA wal_checkpoint(TRUNCATE)",
+            ) {
+                return Err(io_error(IoKind::Invalid, path));
+            }
+            fs::remove("/db-wal")?;
+        } else if m == 4 {
+            // Schedule 4: Competing atomic rename replacement with a fresh 0-byte inode (fd.len is still 0, inode differs!).
+            fs::write("/stage.db", &[])?;
+            fs::rename("/stage.db", "/db")?;
+        } else if m == 5 {
+            // Schedule 5: Competing unlink of /db between CreateNew and lock.
+            fs::remove("/db")?;
+        } else if m == 6 {
+            // Schedule 6: Racing 0-byte /db-wal created between CreateNew and lock when none pre-existed.
+            fs::write("/db-wal", &[])?;
+        } else if m == 7 {
+            // Schedule 7: Racing /db-shm created between CreateNew and lock.
+            fs::write("/db-shm", &[])?;
+        } else if m == 9 {
+            // Schedule 9: Preexisting 0-byte /db-wal atomically replaced by a fresh 0-byte inode between CreateNew and lock.
+            fs::write("/stage-wal", &[])?;
+            fs::rename("/stage-wal", "/db-wal")?;
+        } else if m == 8 {
+            // Schedule 8: Open-existing-empty /db in guard_database where W2 commits w2_tbl before W1 locks.
+            if !race_w2_exec(
+                "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(777); PRAGMA wal_checkpoint(TRUNCATE)",
+            ) {
+                return Err(io_error(IoKind::Invalid, path));
+            }
+        }
+        Ok(Fd { raw: raw })
+    })();
+    if result.is_err() {
+        close_quiet(Fd { raw: raw });
+    }
+    result
+}
+
 pub struct CreateRaceFs {}
 impl CreateRaceFs {
     pub fn provide() -> Rc<Self> {
@@ -840,85 +921,7 @@ impl FsLayer for CreateRaceFs {
         fs::make_dir_all(path)
     }
     fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
-        let fd = fs::open(path, how)?;
-        let raw = fd.raw;
-        let result: Result<_, IoError> = (|| {
-            let m = {
-                let got = service(&CREATE_RACE_CTRL).take_if_armed(path, how);
-                got
-            };
-            if m == 1 {
-                // Schedule 1: Active competing writer acquires exclusive lock on the newly published 0-byte /db.
-                let w2 = fs::open("/db", OpenHow::ReadWrite)?;
-                let w2_raw = w2.raw;
-                let result: Result<_, IoError> = (|| {
-                    let w2_ref = Fd { raw: w2_raw };
-                    if target_os() as u8 != 1 {
-                        fs::lock(w2_ref, FlockMode::ExclusiveNonBlocking)?;
-                    }
-                    fs::lock(
-                        w2_ref,
-                        FlockMode::RangeExclusive {
-                            start: SQLITE_LOCK_START,
-                            len: SQLITE_LOCK_LEN,
-                        },
-                    )?;
-                    {
-                        let got = service(&CREATE_RACE_CTRL).set_held(w2_raw);
-                        got
-                    };
-                    Ok(())
-                })();
-                if result.is_err() {
-                    close_quiet(Fd { raw: w2_raw });
-                }
-                result?;
-            } else if m == 2 {
-                // Schedule 2: Competing WAL writer commits into 0-byte /db + /db-wal and closes BEFORE W1 locks.
-                if !race_w2_exec(
-                    "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222)",
-                ) {
-                    return Err(io_error(IoKind::Invalid, path));
-                }
-            } else if m == 3 {
-                // Schedule 3: Competing writer commits & checkpoints (/db = 8192B, /db-wal = 0B -> removed) BEFORE W1 locks.
-                if !race_w2_exec(
-                    "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(222); PRAGMA wal_checkpoint(TRUNCATE)",
-                ) {
-                    return Err(io_error(IoKind::Invalid, path));
-                }
-                fs::remove("/db-wal")?;
-            } else if m == 4 {
-                // Schedule 4: Competing atomic rename replacement with a fresh 0-byte inode (fd.len is still 0, inode differs!).
-                fs::write("/stage.db", &[])?;
-                fs::rename("/stage.db", "/db")?;
-            } else if m == 5 {
-                // Schedule 5: Competing unlink of /db between CreateNew and lock.
-                fs::remove("/db")?;
-            } else if m == 6 {
-                // Schedule 6: Racing 0-byte /db-wal created between CreateNew and lock when none pre-existed.
-                fs::write("/db-wal", &[])?;
-            } else if m == 7 {
-                // Schedule 7: Racing /db-shm created between CreateNew and lock.
-                fs::write("/db-shm", &[])?;
-            } else if m == 9 {
-                // Schedule 9: Preexisting 0-byte /db-wal atomically replaced by a fresh 0-byte inode between CreateNew and lock.
-                fs::write("/stage-wal", &[])?;
-                fs::rename("/stage-wal", "/db-wal")?;
-            } else if m == 8 {
-                // Schedule 8: Open-existing-empty /db in guard_database where W2 commits w2_tbl before W1 locks.
-                if !race_w2_exec(
-                    "PRAGMA journal_mode=WAL; CREATE TABLE w2_tbl(x INT); INSERT INTO w2_tbl VALUES(777); PRAGMA wal_checkpoint(TRUNCATE)",
-                ) {
-                    return Err(io_error(IoKind::Invalid, path));
-                }
-            }
-            Ok(Fd { raw })
-        })();
-        if result.is_err() {
-            close_quiet(Fd { raw });
-        }
-        result
+        create_race_after_open(path, how, fs::open(path, how)?)
     }
     fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
         fs::write_all(fd, bytes)
@@ -945,7 +948,7 @@ impl FsLayer for CreateRaceFs {
         fs::close(fd)
     }
     fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
-        fs::open_mode_os(path, how, mode)
+        create_race_after_open(path, how, fs::open_mode_os(path, how, mode)?)
     }
     fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {
         fs::stat_follow(path)
@@ -1621,6 +1624,38 @@ impl MissingIdCtrl for MissingIdMem {
     }
 }
 
+pub fn missing_id_after_open(path: &str, how: OpenHow, fd: Fd) -> Result<Fd, IoError> {
+    let raw = fd.raw;
+    let result: Result<_, IoError> = (|| {
+        match {
+            let got = service(&MISSING_ID_CTRL).note_open(path, how, raw);
+            got
+        } {
+            IdRace::None | IdRace::LinkShmOnMainExclusive | IdRace::LinkShmOnMarkExclusive => {}
+            IdRace::ReplaceDbOnOpen => {
+                fs::rename("/stage.db", "/db")?;
+            }
+            IdRace::ReplaceWalOnOpen => {
+                fs::rename("/stage-wal", "/db-wal")?;
+            }
+            IdRace::LinkSidecarOnOpen => {
+                fs::link_os(path, "/outside")?;
+            }
+        }
+        Ok(Fd { raw: raw })
+    })();
+    if result.is_err() {
+        {
+            {
+                let got = service(&MISSING_ID_CTRL).note_close(raw);
+                got
+            };
+            close_quiet(Fd { raw: raw });
+        }
+    }
+    result
+}
+
 pub struct MissingIdFs {}
 impl MissingIdFs {
     pub fn provide() -> Rc<Self> {
@@ -1661,36 +1696,7 @@ impl FsLayer for MissingIdFs {
         fs::make_dir_all(path)
     }
     fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
-        let fd = fs::open(path, how)?;
-        let raw = fd.raw;
-        let result: Result<_, IoError> = (|| {
-            match {
-                let got = service(&MISSING_ID_CTRL).note_open(path, how, raw);
-                got
-            } {
-                IdRace::None | IdRace::LinkShmOnMainExclusive | IdRace::LinkShmOnMarkExclusive => {}
-                IdRace::ReplaceDbOnOpen => {
-                    fs::rename("/stage.db", "/db")?;
-                }
-                IdRace::ReplaceWalOnOpen => {
-                    fs::rename("/stage-wal", "/db-wal")?;
-                }
-                IdRace::LinkSidecarOnOpen => {
-                    fs::link_os(path, "/outside")?;
-                }
-            }
-            Ok(Fd { raw })
-        })();
-        if result.is_err() {
-            {
-                {
-                    let got = service(&MISSING_ID_CTRL).note_close(raw);
-                    got
-                };
-                close_quiet(Fd { raw });
-            }
-        }
-        result
+        missing_id_after_open(path, how, fs::open(path, how)?)
     }
     fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
         fs::write_all(fd, bytes)
@@ -1728,7 +1734,7 @@ impl FsLayer for MissingIdFs {
         fs::close(Fd { raw })
     }
     fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
-        fs::open_mode_os(path, how, mode)
+        missing_id_after_open(path, how, fs::open_mode_os(path, how, mode)?)
     }
     fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {
         let st = fs::stat_follow(path)?;

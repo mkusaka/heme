@@ -7707,19 +7707,19 @@ fn fast_wrinsert_probes_primary_before_unique_secondary_on_pk_conflict() -> Test
             let _ = b.exec(ddl)?;
             assert!(
                 a.session.facts.coverage.len() == 1
-                    && coverage_matches(
-                        a.session.facts.coverage[0],
-                        a.session.pager.schema_epoch,
-                        a.session.pager.mutation
-                    )
+                    && a.session.facts.coverage[0]
+                        == Coverage::Pending(
+                            a.session.pager.schema_epoch,
+                            a.session.pager.mutation
+                        )
             );
             assert!(
                 b.session.facts.coverage.len() == 1
-                    && coverage_matches(
-                        b.session.facts.coverage[0],
-                        b.session.pager.schema_epoch,
-                        b.session.pager.mutation
-                    )
+                    && b.session.facts.coverage[0]
+                        == Coverage::Pending(
+                            b.session.pager.schema_epoch,
+                            b.session.pager.mutation
+                        )
             );
             let ins = "INSERT INTO w VALUES(?1, ?2)";
             let ign = "INSERT OR IGNORE INTO w VALUES(?1, ?2)";
@@ -7787,16 +7787,14 @@ fn fast_wrinsert_probes_primary_before_unique_secondary_on_pk_conflict() -> Test
             )?);
             assert!(a.session.pager.mutation == m0);
             // Both connections stay certified (.Pending inside BEGIN IMMEDIATE) across INSERT OR IGNORE (accept_statement advances coverage).
-            assert!(coverage_matches(
-                a.session.facts.coverage[0],
-                a.session.pager.schema_epoch,
-                a.session.pager.mutation
-            ));
-            assert!(coverage_matches(
-                b.session.facts.coverage[0],
-                b.session.pager.schema_epoch,
-                b.session.pager.mutation
-            ));
+            assert!(
+                a.session.facts.coverage[0]
+                    == Coverage::Pending(a.session.pager.schema_epoch, a.session.pager.mutation)
+            );
+            assert!(
+                b.session.facts.coverage[0]
+                    == Coverage::Pending(b.session.pager.schema_epoch, b.session.pager.mutation)
+            );
             // PK hit on INSERT delegates before probing ux -> Constraint / EXT_CONSTRAINT_PRIMARYKEY on both.
             let mut sa = a.prepare(ins)?;
             let mut sb = match b.prepare(ins) {
@@ -7902,11 +7900,8 @@ fn fast_wrinsert_probes_primary_before_unique_secondary_on_pk_conflict() -> Test
         let _ = b.exec(ddl)?;
         assert!(
             a.session.facts.coverage.len() == 1
-                && coverage_matches(
-                    a.session.facts.coverage[0],
-                    a.session.pager.schema_epoch,
-                    a.session.pager.mutation
-                )
+                && a.session.facts.coverage[0]
+                    == Coverage::Pending(a.session.pager.schema_epoch, a.session.pager.mutation)
         );
         let ins = "INSERT INTO w VALUES(?1, ?2)";
         let m0 = a.session.pager.mutation;
@@ -9655,7 +9650,7 @@ fn seek_page_and_kp_slot_boundary_guards_4_7_and_8_16_fast_paths_and_fd_find_tra
 // - seek_page_text_bin_4_7 branchless cmov parity & duplicates
 // - seek_page_int_eq_arity1 ASC/DESC hit/miss/end/bailout & bounds
 // - record_prefix_fast parity & exact error propagation
-// - fa_put_int_buf, mu_account_ints, fast_append_ints end-to-end & bailouts
+// - mu_account_ints and fast_append_ints end-to-end & bailouts
 // - fd_find_adj_index_cell & fast_update_checked in-place unique index updates (and fallback parity)
 // - CachedJoinSteps 2-slot cached_alt, fk==5 BETWEEN point, empty-range .Done
 pub fn w10_int_int_rec(a: i64, b: i64) -> Bytes {
@@ -9728,7 +9723,7 @@ pub fn w10_assert_seek_eq(
 ) -> Result<(), Error> {
     let mut tmp = layout_new();
     let fast = verify_seek_table_fast(page, id, g);
-    let slow = verify_seek_page_slow(page, id, g, &mut tmp)?;
+    let slow = verify_seek_page_slow_local(page, id, g, &mut tmp)?.0;
     if expect_fast {
         let Some(fl) = fast else {
             assert!(false);
@@ -9860,7 +9855,7 @@ fn verify_seek_table_fast_matches_slow_path_across_widths_branches_frag_and_bail
     let mut br_zero = (&br).to_vec();
     br_zero[11] = 0;
     assert!(matches!(verify_seek_table_fast(&br_zero, pg(2), g5), None));
-    // 8. Overlapping / non-monotone / gap leaves bail and verify_seek_page rejects.
+    // 8. Overlapping / non-monotone / gap leaves bail and verify_seek_page_local rejects.
     let p_two = ne_table(2, 512, 0, &[(100, 16), (200, 16)])?;
     let mut p_dup = (&p_two).to_vec();
     let c0 = load_u16_be(&p_dup, 8);
@@ -9870,7 +9865,7 @@ fn verify_seek_table_fast_matches_slow_path_across_widths_branches_frag_and_bail
     let mut tmp = layout_new();
     assert!(
         (match 'try_70: {
-            let _ = match verify_seek_page(&p_dup, pg(2), g5, &mut tmp) {
+            let _ = match verify_seek_page_local(&p_dup, pg(2), g5, &mut tmp) {
                 Ok(v) => v,
                 Err(e) => break 'try_70 Err(e),
             };
@@ -15426,37 +15421,9 @@ fn fast_append_ints_and_fast_insert_inside_insert_or_ignore_parity_and_raw_tuple
 }
 
 #[test]
-fn fast_append_ints_shape_edge_cases_fa_put_int_buf_tail_slab_append_leaf_sized_bounds_and_wal_restamp()
+fn fast_append_ints_handles_shape_edge_cases_slab_append_leaf_sized_bounds_and_wal_restamp()
 -> TestResult {
-    // 1. fa_put_int_buf: at <= 88 trailing-zero contract, at > 88 byte loop, and invalid widths.
-    let mut buf = [0xaau8; 96];
-    assert_eq!(fa_put_int_buf(&mut buf, 0, 0x1234, 2), 2);
-    assert_eq!(page_int_inline(&buf[..96], 0, 2, 2), 0x1234);
-    for k in 2u64..8 {
-        assert_eq!(buf[k as usize], 0);
-    }
-    assert_eq!(buf[8], 0xaa);
-    assert_eq!(fa_put_int_buf(&mut buf, 88, i64::MIN, 8), 96);
-    assert_eq!(page_int_inline(&buf[..96], 88, 6, 8), i64::MIN);
-    let mut tail = [0x55u8; 96];
-    assert_eq!(fa_put_int_buf(&mut tail, 89, 0x0102_0304_0506, 6), 95);
-    assert_eq!(page_int_inline(&tail[..96], 89, 5, 6), 0x0102_0304_0506);
-    assert_eq!(tail[95], 0x55);
-    assert_eq!(fa_put_int_buf(&mut tail, 90, -0x0102_0304_0506, 6), 96);
-    assert_eq!(page_int_inline(&tail[..96], 90, 5, 6), -0x0102_0304_0506);
-    assert_eq!(fa_put_int_buf(&mut tail, 92, i32::MIN as i64, 4), 96);
-    assert_eq!(page_int_inline(&tail[..96], 92, 4, 4), i32::MIN as i64);
-    assert_eq!(fa_put_int_buf(&mut tail, 93, -500_000, 3), 96);
-    assert_eq!(page_int_inline(&tail[..96], 93, 3, 3), -500_000);
-    assert_eq!(fa_put_int_buf(&mut tail, 94, -1234, 2), 96);
-    assert_eq!(page_int_inline(&tail[..96], 94, 2, 2), -1234);
-    assert_eq!(fa_put_int_buf(&mut tail, 95, -7, 1), 96);
-    assert_eq!(page_int_inline(&tail[..96], 95, 1, 1), -7);
-    assert_eq!(fa_put_int_buf(&mut tail, 0, 1, 0), 0);
-    assert_eq!(fa_put_int_buf(&mut tail, 0, 1, 9), 0);
-    assert_eq!(fa_put_int_buf(&mut tail, 91, 1, 6), 91);
-    assert_eq!(fa_put_int_buf(&mut tail, 89, 1, 8), 89);
-    // 2. slab_append_leaf_sized rejects nbyte < 4 and cell_len > nbyte without mutating the slab.
+    // 1. slab_append_leaf_sized rejects nbyte < 4 and cell_len > nbyte without mutating the slab.
     let zeros = [0u8; 512];
     let mut slab = Bytes::new();
     slab.extend_from_slice(&zeros[..512]);
@@ -15475,7 +15442,7 @@ fn fast_append_ints_shape_edge_cases_fa_put_int_buf_tail_slab_append_leaf_sized_
     assert_eq!(load_u16_be(&slab, 3), 1);
     assert_eq!(load_u16_be(&slab, 5), 508);
     assert_eq!(load_u16_be(&slab, 8), 508);
-    // 3. fast_int_slot_masks and FastInsert.IntShape builder edge cases.
+    // 2. fast_int_slot_masks and FastInsert.IntShape builder edge cases.
     assert!(fast_int_slot_masks(&[], 2) == Some((0, 0)));
     let mixed: [Field; 3] = [
         Field::NullAlias,
@@ -15640,7 +15607,7 @@ fn fast_append_ints_shape_edge_cases_fa_put_int_buf_tail_slab_append_leaf_sized_
             checked_finish(st, db)?;
             assert!(is_none);
         }
-        // 4. WAL publication advances schema_epoch and ss_restamp updates the catalog
+        // 3. WAL publication advances schema_epoch and ss_restamp updates the catalog
         // to match while keeping Statement.plan.stamp valid; subsequent DDL bumps the
         // stamp, rebinds the statement, and populates the new index.
         let mut st_wal = db.prepare("INSERT INTO ta VALUES(?1, ?2)")?;

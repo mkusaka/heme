@@ -1723,14 +1723,14 @@ fn index_tree_4_frame_eviction_overflow_leaf_branch_keys_mixed_serials_and_remov
             change_cell(p, &spec, Change::Add(Key::Record(&rec, 2), &rec), &mut w)?;
             keys.push(rec);
         }
-        // Collation-equal stranger must fail remove_exact with Corrupt without deleting the entry.
+        // Collation-equal stranger must fail tr_remove_exact_in with Corrupt without deleting the entry.
         let orig = w9_encode_vals(&[OwnedVal::Text(own_bytes(b"HelloKey")), OwnedVal::Int(999)])?;
         let stranger =
             w9_encode_vals(&[OwnedVal::Text(own_bytes(b"hellokey")), OwnedVal::Int(999)])?;
         change_cell(p, &spec, Change::Add(Key::Record(&orig, 2), &orig), &mut w)?;
         assert!(
             (match 'try_2: {
-                match remove_exact(p, &spec, &stranger, &mut w) {
+                match tr_remove_exact_in(p, None, &spec, &stranger, &mut w) {
                     Ok(v) => v,
                     Err(e) => break 'try_2 Err(e),
                 };
@@ -1740,14 +1740,14 @@ fn index_tree_4_frame_eviction_overflow_leaf_branch_keys_mixed_serials_and_remov
                 Err(e) => matches!(e, Error::Corrupt),
             })
         );
-        remove_exact(p, &spec, &orig, &mut w)?;
+        tr_remove_exact_in(p, None, &spec, &orig, &mut w)?;
         // Remove half of the keys (covering both local & overflow, leaf & interior branch deletes).
         for i in 0..40u64 {
-            remove_exact(p, &spec, &keys[i as usize], &mut w)?;
+            tr_remove_exact_in(p, None, &spec, &keys[i as usize], &mut w)?;
         }
-        // Remaining half must be found by exact tr_find and seek, deleted half must not.
+        // Remaining half must be found by exact tr_find_record and seek, deleted half must not.
         for i in 0..keys.len() as u64 {
-            let found = tr_find(p, &spec, Key::Record(&keys[i as usize], 2), &mut w)?;
+            let found = tr_find_record(p, &spec, &keys[i as usize], 2, &mut w)?.0;
             assert!(found == (i >= 40));
             let mut c = open_cursor(p, &spec, VisibilityAt::Current, Direction::Asc);
             let pos = seek(

@@ -1048,11 +1048,13 @@ pub fn claim_wal_index(p: &mut Pager) -> Result<i32, Error> {
     p.idle_append = None;
     let mut created = false;
     if p.files.shm.is_none() {
-        let (opened, is_new) = match guard_create_shm(&p.files.shm_name, ShmCreate::Required)? {
-            ShmOpen::Created(file) => (file, true),
-            ShmOpen::Adopted(file) => (file, false),
-            ShmOpen::Unavailable => return Err(Error::Busy),
-        };
+        let file_mode = sidecar_mode(p.files.main)?;
+        let (opened, is_new) =
+            match guard_create_shm(&p.files.shm_name, ShmCreate::Required, file_mode)? {
+                ShmOpen::Created(file) => (file, true),
+                ShmOpen::Adopted(file) => (file, false),
+                ShmOpen::Unavailable => return Err(Error::Busy),
+            };
         if let Err(e) = guard_shm_distinct(&p.files, opened.id) {
             let mut slot: Option<FileRef> = Some(opened);
             close_slot(&mut slot);

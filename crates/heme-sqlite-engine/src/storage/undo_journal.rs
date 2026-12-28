@@ -817,11 +817,11 @@ pub fn restore_hot(p: &mut Pager) -> Result<(), Error> {
         _ => None,
     };
     if hot.is_none() {
-        // Only a virtual genesis can own an armed zero-page journal.
+        // Only a virtual genesis can own an armed zero-page or deferred stale journal.
         if !matches!(p.snap.base, Base::Virtual) || !is_virtual(p) {
             return Ok(());
         }
-        if uj_replay_genesis(p)? {
+        if retire_virtual_journal(p)? {
             p.snap.id = tick(&mut p.clock)?;
             if proven {
                 p.proof = Proof::Closed(p.lease.id, p.snap.id);
@@ -1163,7 +1163,7 @@ pub fn uj_ensure_main(p: &mut Pager) -> Result<(), Error> {
         return Ok(());
     }
     let path = &p.files.path;
-    let main = create_exclusive_file(path, LinkPolicy::AllowAliases)?;
+    let main = create_exclusive_file(path, LinkPolicy::AllowAliases, DEFAULT_FILE_MODE)?;
     let id = main.id;
     let raw = main.raw;
     p.files.main = Some(main);
@@ -1201,6 +1201,7 @@ pub fn uj_ensure_main(p: &mut Pager) -> Result<(), Error> {
         close_slot(&mut p.files.main);
         return Err(e);
     }
+    p.files.main_rw = true;
     p.lease.guard = Guard::Private;
     p.main_lock = MainLock::Exclusive;
     if regular_stat(&heme_rt::text(&[&path, &"-shm"]))?.is_some() {
@@ -1243,11 +1244,44 @@ pub fn uj_prepare_journal(p: &mut Pager) -> Result<(), Error> {
         sync_parent(&path)?;
         close_slot(&mut p.files.journal);
     }
+    let mode = sidecar_mode(p.files.main)?;
     p.files.journal = Some(create_exclusive_file(
         &heme_rt::text(&[&p.files.path, &"-journal"]),
         LinkPolicy::Single,
+        mode,
     )?);
     Ok(())
+}
+
+/// Settle a pinned journal on a `.Virtual` snapshot. A zero-length main file
+/// is drained before unlinking a deferred stale journal so an unsynced truncate
+/// from an interrupted genesis rollback cannot revert across power loss; a torn
+/// non-empty main validates and replays its armed genesis journal instead.
+pub fn retire_virtual_journal(p: &mut Pager) -> Result<bool, Error> {
+    if p.snap.main_bytes == 0
+        && let Some(main) = p.files.main
+    {
+        if slot_len(p.files.main)? != 0 {
+            return Err(Error::Busy);
+        }
+        if slot_len(p.files.journal)? == 0 {
+            return Ok(false);
+        }
+        uj_sync_ref(main)?;
+        if !remove_stale_sidecar(
+            &p.files.path,
+            main,
+            &p.files.journal_name,
+            p.files.journal,
+            UnlinkPolicy::Required,
+        )? {
+            return Ok(false);
+        }
+        close_slot(&mut p.files.journal);
+        sync_parent(&p.files.path)?;
+        return Ok(true);
+    }
+    uj_replay_genesis(p)
 }
 
 /// Before any rollback publication: a nonempty WAL beside a rollback main is
@@ -1263,7 +1297,7 @@ pub fn uj_settle_sidecars(p: &mut Pager) -> Result<(), Error> {
         uj_replay_hot(p, r)?;
     }
     if matches!(p.snap.base, Base::Virtual) && p.files.journal.is_some() {
-        let _ = uj_replay_genesis(p)?;
+        let _ = retire_virtual_journal(p)?;
     }
     let Some(wal) = p.files.wal else {
         return Ok(());

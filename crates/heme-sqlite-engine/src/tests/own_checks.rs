@@ -307,3 +307,23 @@ fn every_comparison_of_values_that_a_sort_uses_is_a_total_order() {
         }
     }
 }
+
+/// Without the room every CREATE asks for large blocks of a new size. macOS keeps those that are freed: 1,200 tables took
+/// 115 MiB, Blood 25.
+#[test]
+fn a_shared_catalog_is_copied_with_the_room_that_it_has() -> TestResult {
+    let _fs = MemRoot::new();
+    let mut db = Database::open_writer("/r", "/")?;
+    for i in 0..9 {
+        db.exec(&Str::from(format!("CREATE TABLE t{i}(a INT)")))?;
+    }
+    let shared = db.session.catalog.clone().unwrap();
+    let copy = catalog_to_append(shared.clone());
+    assert_eq!(copy.schema.tables.len(), 9);
+    assert!(copy.schema.tables.capacity() > 9);
+    assert!(copy.trees.capacity() > copy.trees.len());
+    drop(copy);
+    drop(shared);
+    Database::close(db);
+    Ok(())
+}

@@ -437,9 +437,6 @@ pub fn eval_json(
         if matches!(x, Val::Null) {
             return Ok(Val::Null);
         }
-        if class_rank(x) == 3 {
-            return Err(Error::Sql(0));
-        }
         let buf = row.buf(q, tmp);
         let doc = j_parse_arg(x, buf)?;
         let out = j_serialize(&doc)?;
@@ -804,12 +801,11 @@ pub fn eval_json(
         let mut i: u64 = 1;
         while i < args.len() as u64 {
             let pv = arg_at(q, row, args, i, tmp)?;
-            if matches!(pv, Val::Null) {
-                i += 1;
-                continue;
-            }
-            let pbuf = row.buf(q, tmp);
-            let steps = j_path_arg(pv, pbuf)?;
+            let steps = if matches!(pv, Val::Null) {
+                Vec::new()
+            } else {
+                j_path_arg(pv, row.buf(q, tmp))?
+            };
             if steps.is_empty() {
                 eval_rest_args(q, row, args, i + 1, tmp)?;
                 return Ok(Val::Null);

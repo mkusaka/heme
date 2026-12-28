@@ -44,6 +44,25 @@ pub enum BindingState {
     InvalidView,
 }
 
+/// Running byte budgets mirrored from a full `sqlite_schema` load so
+/// incremental DDL enforces the same caps without rescanning page 1.
+/// Stored as `u32` (`MAX_BUFFERED_RECORD` is 64 MiB and `MAX_RETAINED`
+/// is 128 MiB) so it packs beside `BindingState` (+8 B on `SqlObjects`).
+#[derive(Clone, Copy, Debug)]
+pub struct CatalogBytes {
+    pub schema: u32,
+    pub exprs: u32,
+    pub refs: u32,
+}
+
+/// Physical rowid and encoded record charge (`payload_len + 128`) of one
+/// appended `sqlite_schema` row.
+#[derive(Clone, Copy, Debug)]
+pub struct SchemaRowPos {
+    pub rowid: i64,
+    pub bytes: u64,
+}
+
 #[derive(Clone, Debug)]
 pub struct SqlObjects {
     pub triggers: Vec<TriggerRule>,
@@ -52,6 +71,7 @@ pub struct SqlObjects {
     pub names: Vec<NameUse>,
     pub joins: Vec<(ObjectRef, ColumnId)>,
     pub state: BindingState,
+    pub bytes: CatalogBytes,
 }
 
 #[derive(Clone, Debug)]
@@ -292,10 +312,16 @@ pub fn execute_delta(s: &mut Session, delta: SchemaDelta) -> Result<(), Error> {
         if rule.stored_added && !alter_table_empty(&mut s.pager, before, rule.table)? {
             return Err(Error::Sql(0));
         }
-        Some({
+        let after = {
             let hash_key = s.hash_key;
             project_alter(&mut s.pager, before, &delta.edits, rule, hash_key)
-        }?)
+        }?;
+        if !s.pager.trusted_schema {
+            for rules in after.tables.iter() {
+                reject_untrusted_checks(&rules.checks)?;
+            }
+        }
+        Some(after)
     } else {
         None
     };

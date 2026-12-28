@@ -3289,14 +3289,14 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t(x INT);")?;
         // Default ON; prepare applies immediately without stepping, retained on finish.
-        assert!(db.session.trusted_schema);
+        assert!(db.session.pager.trusted_schema);
         let s1 = db.prepare("PRAGMA trusted_schema = OFF")?;
-        assert!(!db.session.trusted_schema);
+        assert!(!db.session.pager.trusted_schema);
         checked_finish(s1, db)?;
-        assert!(!db.session.trusted_schema);
+        assert!(!db.session.pager.trusted_schema);
         // Prepare ON then prepare OFF; stepping ON without prior expiration leaves OFF.
         let mut s_on = db.prepare("PRAGMA trusted_schema = ON")?;
-        assert!(db.session.trusted_schema);
+        assert!(db.session.pager.trusted_schema);
         let p_off = db.prepare("PRAGMA trusted_schema = OFF");
         match p_off {
             Err(e) => {
@@ -3304,20 +3304,20 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
                 return Err(e.into());
             }
             Ok(mut s_off) => {
-                assert!(!db.session.trusted_schema);
+                assert!(!db.session.pager.trusted_schema);
                 let r_on = s_on.step(db);
                 assert!(matches!(r_on, Ok(StepResult::Done)));
-                assert!(!db.session.trusted_schema);
+                assert!(!db.session.pager.trusted_schema);
                 let r_off = s_off.step(db);
                 assert!(matches!(r_off, Ok(StepResult::Done)));
-                assert!(!db.session.trusted_schema);
+                assert!(!db.session.pager.trusted_schema);
                 test_close_statement(s_on, db);
                 test_close_statement(s_off, db);
             }
         }
         // Prepare OFF then ON; stepping ON expires un-stepped OFF (OP_Expire), so stepping OFF flips back to OFF.
         let mut a_off = db.prepare("PRAGMA trusted_schema = OFF")?;
-        assert!(!db.session.trusted_schema);
+        assert!(!db.session.pager.trusted_schema);
         let p_on = db.prepare("PRAGMA trusted_schema = ON");
         match p_on {
             Err(e) => {
@@ -3325,13 +3325,13 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
                 return Err(e.into());
             }
             Ok(mut a_on) => {
-                assert!(db.session.trusted_schema);
+                assert!(db.session.pager.trusted_schema);
                 let ra = a_on.step(db);
                 assert!(matches!(ra, Ok(StepResult::Done)));
-                assert!(db.session.trusted_schema);
+                assert!(db.session.pager.trusted_schema);
                 let rb = a_off.step(db);
                 assert!(matches!(rb, Ok(StepResult::Done)));
-                assert!(!db.session.trusted_schema);
+                assert!(!db.session.pager.trusted_schema);
                 test_close_statement(a_off, db);
                 test_close_statement(a_on, db);
             }
@@ -3348,10 +3348,10 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
             }
             Ok(r2) => {
                 assert!(matches!(rs1, Ok(StepResult::Done)) && matches!(rr1, Ok(_)));
-                assert!(db.session.trusted_schema);
+                assert!(db.session.pager.trusted_schema);
                 let rs2 = r1.step(db);
                 assert!(matches!(rs2, Ok(StepResult::Done)));
-                assert!(!db.session.trusted_schema);
+                assert!(!db.session.pager.trusted_schema);
                 test_close_statement(r1, db);
                 test_close_statement(r2, db);
             }
@@ -3398,7 +3398,7 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
             prepare_error(db, "PRAGMA foreign_keys = 1_0"),
             Some(Error::Sql(..))
         ));
-        assert!(db.session.trusted_schema);
+        assert!(db.session.pager.trusted_schema);
         // Bounded i32 prefix boolean parsing matching SQLite 3.55.0 sqlite3GetBoolean.
         let bool_cases: [(Str, bool); 34] = [
             (Str::lit("0"), false),
@@ -3437,8 +3437,8 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
             (Str::lit("'SELECT'"), false),
         ];
         for pair in bool_cases.iter() {
-            let _ = db.exec(&Str::from(format!("PRAGMA trusted_schema = {}", pair.0)))?;
-            assert!(db.session.trusted_schema == pair.1);
+            let _ = db.exec(&format!("PRAGMA trusted_schema = {}", pair.0))?;
+            assert!(db.session.pager.trusted_schema == pair.1);
         }
         // Quoted/bracketed reserved keywords and non-reserved SQLite keywords parse as false.
         for &kw in [
@@ -3454,8 +3454,8 @@ fn pragma_trusted_schema_applies_at_prepare_ticks_on_step_config_and_validates_p
         .iter()
         {
             let _ = db.exec("PRAGMA trusted_schema = ON")?;
-            let _ = db.exec(&Str::from(format!("PRAGMA trusted_schema = {kw}")))?;
-            assert!(!db.session.trusted_schema);
+            let _ = db.exec(&format!("PRAGMA trusted_schema = {kw}"))?;
+            assert!(!db.session.pager.trusted_schema);
         }
         Ok(())
     }
@@ -3505,7 +3505,9 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
         let sr = p.step(db);
         test_close_statement(p, db);
         assert!(
-            matches!(er, Ok(_)) && matches!(sr, Ok(StepResult::Done)) && !db.session.trusted_schema
+            matches!(er, Ok(_))
+                && matches!(sr, Ok(StepResult::Done))
+                && !db.session.pager.trusted_schema
         );
         // Same-value exec (ON -> ON) still ticks semantics and expires earlier unstepped OFF.
         let mut p2 = db.prepare("PRAGMA trusted_schema = OFF")?;
@@ -3523,7 +3525,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
                 assert!(
                     matches!(er2, Ok(_))
                         && matches!(sr2, Ok(StepResult::Done))
-                        && !db.session.trusted_schema
+                        && !db.session.pager.trusted_schema
                 );
             }
         }
@@ -3535,7 +3537,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
         assert!(
             matches!(erm, Ok(_))
                 && matches!(srm, Ok(StepResult::Done))
-                && db.session.trusted_schema
+                && db.session.pager.trusted_schema
         );
         // Comment/string mentioning trusted_schema succeeds via exec during a paused SELECT;
         // setter returns Busy without mutating trusted_schema.
@@ -3545,7 +3547,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
         let c1 = db.exec("/* trusted_schema */ PRAGMA foreign_keys");
         let c2 = db.exec("PRAGMA foreign_keys; SELECT 'trusted_schema'");
         let c3 = db.exec("PRAGMA trusted_schema = OFF");
-        let still_on = db.session.trusted_schema;
+        let still_on = db.session.pager.trusted_schema;
         test_close_statement(sel, db);
         assert!(
             matches!(srow, Ok(StepResult::Row))
@@ -3568,7 +3570,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
                 test_close_statement(so, db);
             }
         }
-        assert!(!db.session.trusted_schema);
+        assert!(!db.session.pager.trusted_schema);
         let c0 = db.session.pager.observed.compiles;
         let sem0 = db.session.semantics;
         let q_r0 = q.reset(db);
@@ -3593,7 +3595,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
         assert!(matches!(q_s2, Ok(StepResult::Done)) && matches!(q_r1, Ok(_)) && c2_after == c0);
         assert!(matches!(q_s3, Ok(StepResult::Row)) && q_v3 && c3_after == c0 + 1);
         // Statement-ID allocation failure does not commit PRAGMA trusted_schema.
-        assert!(!db.session.trusted_schema);
+        assert!(!db.session.pager.trusted_schema);
         let saved_serial = test_swap_last_serial(&mut db.family, u64::MAX);
         assert!(saved_serial != 0);
         let fail_prep_ok = match db.prepare("PRAGMA trusted_schema = ON") {
@@ -3604,7 +3606,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
             }
             Err(_) => false,
         };
-        let after_fail1 = db.session.trusted_schema;
+        let after_fail1 = db.session.pager.trusted_schema;
         let mut tail = 0u64;
         let fail_next_ok =
             match prepare_owned_next(db, Str::lit("PRAGMA trusted_schema = ON"), &mut tail) {
@@ -3616,7 +3618,7 @@ fn pragma_trusted_schema_exec_expiration_getter_snapshot_and_prepare_publication
                 Ok(None) => false,
                 Err(_) => false,
             };
-        let after_fail2 = db.session.trusted_schema;
+        let after_fail2 = db.session.pager.trusted_schema;
         let _ = test_swap_last_serial(&mut db.family, saved_serial);
         assert!(fail_prep_ok && fail_next_ok && !after_fail1 && !after_fail2);
         Ok(())
@@ -3649,7 +3651,7 @@ pub fn test_trusted_schema_expire_case(
             test_close_statement(so, db);
         }
     }
-    let before_off = !db.session.trusted_schema;
+    let before_off = !db.session.pager.trusted_schema;
     let mid = db.exec(mid_sql);
     let c0 = db.session.pager.observed.compiles;
     let q_step = q.step(db);
@@ -3658,7 +3660,7 @@ pub fn test_trusted_schema_expire_case(
     test_close_statement(q, db);
     let p_step = p.step(db);
     let c2 = db.session.pager.observed.compiles;
-    let after_ts = db.session.trusted_schema;
+    let after_ts = db.session.pager.trusted_schema;
     test_close_statement(p, db);
     assert!(before_off && matches!(mid, Ok(_)));
     assert!(matches!(q_step, Ok(StepResult::Row)) && q_val);
@@ -3725,7 +3727,7 @@ fn pragma_trusted_schema_ignores_layout_only_changes_and_expires_on_semantic_pra
         test_close_statement(q, db);
         let p_step = p.step(db);
         let c2 = db.session.pager.observed.compiles;
-        let after_ts = db.session.trusted_schema;
+        let after_ts = db.session.pager.trusted_schema;
         test_close_statement(p, db);
         assert!(matches!(ref_res, Ok(_)) && sem_after != sem_before && exp_after == exp_before);
         assert!(matches!(q_step, Ok(StepResult::Row)) && q_val && c1 == c0);

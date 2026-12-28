@@ -10,11 +10,11 @@ pub fn catalog_root(p: &Pager, n: u32) -> Result<PageId, Error> {
 /// Build in schema order, keying internal lookup maps with `hash_key`. An
 /// IndexId addresses Schema.indexes, not the ordinal of that tree during a
 /// table-grouped proof.
-pub fn writer_catalog_with_key(
+pub fn writer_catalog_with_bytes(
     p: &Pager,
     rows: &[Vec<OwnedVal>],
     hash_key: SipKey,
-) -> Result<Catalog, Error> {
+) -> Result<(Catalog, u64), Error> {
     let mut defs: Vec<WriteDef> = Vec::new();
     let mut fts: Vec<FtsTable> = Vec::new();
     let mut indexes =
@@ -145,21 +145,48 @@ pub fn writer_catalog_with_key(
         }
         schema.views.push(view);
     }
-    Ok(Catalog {
-        epoch: p.schema_epoch,
-        schema,
-        trees,
-        tables: rules,
-        objects: None,
-    })
+    Ok((
+        Catalog {
+            epoch: p.schema_epoch,
+            schema,
+            trees,
+            tables: rules,
+            objects: None,
+        },
+        retained,
+    ))
 }
 
-/// Build in schema order. Delegates to `writer_catalog_with_key` with the all-zero `SipKey`.
+/// Build in schema order. Delegates to `writer_catalog_with_bytes` with the all-zero `SipKey`.
 pub fn writer_catalog(p: &Pager, rows: &[Vec<OwnedVal>]) -> Result<Catalog, Error> {
-    writer_catalog_with_key(p, rows, default_hash_key())
+    let (cat, _) = writer_catalog_with_bytes(p, rows, default_hash_key())?;
+    Ok(cat)
 }
 
-/// Same as `physical_catalog`, threading `hash_key` into `writer_catalog_with_key`
+/// Narrow a byte-budget total to `u32`, failing closed with `over` if it
+/// exceeds `cap` or `std.u32.MAX`.
+pub fn catalog_budget_u32(bytes: u64, cap: u64, over: Error) -> Result<u32, Error> {
+    if bytes > cap || bytes > u32::MAX as u64 {
+        return Err(over);
+    }
+    Ok(bytes as u32)
+}
+
+/// Record the buffered `sqlite_schema` byte charge on a freshly built writer catalog.
+pub fn set_catalog_schema_bytes(cat: &mut Catalog, schema_bytes: u64) -> Result<(), Error> {
+    let narrowed = catalog_budget_u32(schema_bytes, MAX_BUFFERED_RECORD, Error::Unsupported)?;
+    let held = cat.objects.take();
+    match held {
+        Some(mut objects) => {
+            objects.bytes.schema = narrowed;
+            cat.objects = Some(objects);
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+/// Same as `physical_catalog`, threading `hash_key` into `writer_catalog_with_bytes`
 /// (`physical_catalog` in `catalog.blood` delegates here with `default_hash_key()`).
 pub fn physical_catalog_with_key(
     p: &Pager,
@@ -170,7 +197,7 @@ pub fn physical_catalog_with_key(
     if rows.len() != ids.len() {
         return Err(Error::Corrupt);
     }
-    let mut cat = writer_catalog_with_key(p, rows, hash_key)?;
+    let (mut cat, expr_bytes) = writer_catalog_with_bytes(p, rows, hash_key)?;
     let mut objects = SqlObjects {
         order: Vec::new(),
         triggers: Vec::new(),
@@ -178,6 +205,11 @@ pub fn physical_catalog_with_key(
         names: Vec::new(),
         joins: Vec::new(),
         state: BindingState::Deferred,
+        bytes: CatalogBytes {
+            schema: 0,
+            exprs: 0,
+            refs: 0,
+        },
     };
     let mut counts: [u64; 5] = [0, 0, 0, 0, 0];
     for i in 0..ids.len() as u64 {
@@ -198,7 +230,15 @@ pub fn physical_catalog_with_key(
         });
     }
     validate_objects(&cat, counts)?;
-    objects.references = catalog_references(&cat)?;
+    let (refs, ref_bytes) = catalog_references_with_bytes(&cat)?;
+    objects.references = refs;
+    let exprs = catalog_budget_u32(expr_bytes, MAX_RETAINED, Error::ResourceLimit)?;
+    let refs_bytes = catalog_budget_u32(ref_bytes, MAX_RETAINED, Error::ResourceLimit)?;
+    objects.bytes = CatalogBytes {
+        schema: 0,
+        exprs,
+        refs: refs_bytes,
+    };
     cat.objects = Some(objects);
     if counts[3] > 0 {
         let triggers = catalog_triggers(&cat, rows)?;
@@ -214,6 +254,411 @@ pub fn physical_catalog_with_key(
     }
     fts_validate_write_catalog(&cat)?;
     Ok(cat)
+}
+
+pub fn catalog_name_taken(schema: &Schema, name: &str) -> bool {
+    if schema.table_index(name).is_some()
+        || schema.view_index(name).is_some()
+        || schema.fts_index(name).is_some()
+    {
+        return true;
+    }
+    for ix in schema.indexes.iter() {
+        if name_eq(&ix.name, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when any autoindex name duplicates another in `autos` or collides with
+/// an existing table, view, FTS table, or index (ASCII case-insensitive). Uses
+/// a keyed `SecureMap` from `ADMIT_INDEX_MIN` upward so both self-duplicate and
+/// existing-schema checks stay `O(autos + existing)`.
+pub fn catalog_autos_collide(schema: &Schema, autos: &[DbIndex]) -> bool {
+    if (autos.len() as u64) < ADMIT_INDEX_MIN {
+        for k in 0..autos.len() as u64 {
+            let aname = &autos[k as usize].name;
+            if catalog_name_taken(schema, aname) {
+                return true;
+            }
+            for j in 0..k {
+                if name_eq(&autos[j as usize].name, aname) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    let mut seen = SecureMap::with_key_and_capacity(schema.hash_key, autos.len() as u64);
+    for ix in autos.iter() {
+        let folded = admit_fold_name(&ix.name);
+        if seen.contains(&folded) {
+            return true;
+        }
+        seen.insert(folded, ());
+    }
+    for t in schema.tables.iter() {
+        if seen.contains(&admit_fold_name(&t.name)) {
+            return true;
+        }
+    }
+    for v in schema.views.iter() {
+        if seen.contains(&admit_fold_name(&v.name)) {
+            return true;
+        }
+    }
+    for ft in schema.fts.iter() {
+        if seen.contains(&admit_fold_name(&ft.name)) {
+            return true;
+        }
+    }
+    for ix in schema.indexes.iter() {
+        if seen.contains(&admit_fold_name(&ix.name)) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn catalog_charge_row(objects: &mut SqlObjects, row: SchemaRowPos) -> Result<(), Error> {
+    let n = objects.order.len() as u64;
+    if n != 0 && objects.order[(n - 1) as usize].id.rowid >= row.rowid {
+        return Err(Error::Corrupt);
+    }
+    let used = objects.bytes.schema as u64;
+    if used > MAX_BUFFERED_RECORD || row.bytes > MAX_BUFFERED_RECORD - used {
+        return Err(Error::Unsupported);
+    }
+    objects.bytes.schema =
+        catalog_budget_u32(used + row.bytes, MAX_BUFFERED_RECORD, Error::Unsupported)?;
+    Ok(())
+}
+
+pub fn catalog_reset_bindings(objects: &mut SqlObjects) {
+    objects.names.clear();
+    objects.joins.clear();
+    objects.state = BindingState::Deferred;
+}
+
+pub fn catalog_reresolve_parent(cat: &Catalog, objects: &mut SqlObjects, parent: &str) {
+    for i in 0..objects.references.len() as u64 {
+        if name_eq(&objects.references[i as usize].parent_name, parent) {
+            let resolved = resolve_parent(cat, &objects.references[i as usize]);
+            objects.references[i as usize].resolved = resolved;
+        }
+    }
+}
+
+/// A copy of a shared list that is about to grow. It keeps the room that the list has, as Blood's copy on write does: a
+/// `clone` has none, so that each statement would ask for a large block of a new size, and macOS keeps those that are freed.
+fn copy_with_room<T: Clone>(list: &Vec<T>) -> Vec<T> {
+    let room = if list.len() < list.capacity() {
+        list.capacity()
+    } else {
+        list.len() * 2
+    };
+    let mut copy = Vec::with_capacity(room);
+    copy.extend_from_slice(list);
+    copy
+}
+
+/// The catalog for `catalog_append_table` and `catalog_append_index`: itself, or a copy while someone else has it.
+pub fn catalog_to_append(cat: Arc<Catalog>) -> Catalog {
+    Arc::try_unwrap(cat).unwrap_or_else(|cat| Catalog {
+        epoch: cat.epoch,
+        schema: Schema {
+            tables: copy_with_room(&cat.schema.tables),
+            indexes: copy_with_room(&cat.schema.indexes),
+            views: cat.schema.views.clone(),
+            fts: cat.schema.fts.clone(),
+            hash_key: cat.schema.hash_key,
+        },
+        trees: copy_with_room(&cat.trees),
+        tables: copy_with_room(&cat.tables),
+        objects: cat.objects.as_ref().map(|o| SqlObjects {
+            order: copy_with_room(&o.order),
+            references: o.references.clone(),
+            triggers: o.triggers.clone(),
+            names: o.names.clone(),
+            joins: o.joins.clone(),
+            ..*o
+        }),
+    })
+}
+
+/// Append one newly written `CREATE TABLE` (and its implicit autoindexes) to a
+/// current writer catalog, preserving the exact `physical_catalog_with_key`
+/// layout, `TreeId` order, FK ordering, and byte budgets without rescanning
+/// `sqlite_schema`. Consumes `cat` so a failure never leaves a partial catalog.
+pub fn catalog_append_table(
+    p: &Pager,
+    mut cat: Catalog,
+    stored: &WriteDef,
+    table_row: SchemaRowPos,
+    root: PageId,
+    auto_rows: &[(SchemaRowPos, PageId)],
+) -> Result<Catalog, Error> {
+    if header(p).schema_format != 4 {
+        return Err(Error::Unsupported);
+    }
+    if cat.tables.len() != cat.schema.tables.len() || auto_rows.len() != stored.autos.len() {
+        return Err(Error::Corrupt);
+    }
+    let held = cat.objects.take();
+    let Some(mut objects) = held else {
+        return Err(Error::Corrupt);
+    };
+    // Precharge the table row and every autoindex row in physical order before
+    // reparsing so MAX_BUFFERED_RECORD matches collect_physical's error order.
+    catalog_charge_row(&mut objects, table_row)?;
+    let mut prev_rowid = table_row.rowid;
+    for &pair in auto_rows.iter() {
+        let arow = pair.0;
+        if prev_rowid >= arow.rowid {
+            return Err(Error::Corrupt);
+        }
+        catalog_charge_row(&mut objects, arow)?;
+        prev_rowid = arow.rowid;
+    }
+    let sql = stored.table.sql.to_text();
+    if stored.table.name.is_empty()
+        || sql.is_empty()
+        || catalog_name_taken(&cat.schema, &stored.table.name)
+    {
+        return Err(Error::Corrupt);
+    }
+    if admit_prefix(&stored.table.name, "sqlite_")
+        && !name_eq(&stored.table.name, "sqlite_sequence")
+    {
+        return Err(Error::Unsupported);
+    }
+    // Reparse only the stored canonical SQL so anything a full reload rejects
+    // (such as stripped `main.` before `if` or `MAX_SQL_BYTES` growth) fails now.
+    let mut def =
+        write_table_with_key_mode(&sql, cat.schema.hash_key, DefaultExprMode::DeferUnsupported)
+            .map_err(|e| catalog_error(e))?;
+    if !name_eq(&stored.table.name, &def.table.name) || def.autos.len() != auto_rows.len() {
+        return Err(Error::Corrupt);
+    }
+    def.table.sql = sql;
+    let autos = std::mem::take(&mut def.autos);
+    for k in 0..autos.len() as u64 {
+        let aname = &autos[k as usize].name;
+        if aname.is_empty()
+            || !name_eq(aname, &stored.autos[k as usize].name)
+            || name_eq(aname, &def.table.name)
+        {
+            return Err(Error::Corrupt);
+        }
+    }
+    if catalog_autos_collide(&cat.schema, &autos) {
+        return Err(Error::Corrupt);
+    }
+    def.table.root = root.raw;
+    let ti = cat.schema.tables.len() as u64;
+    let tid = TableId { raw: ti as u32 };
+    let primary_id = TreeId {
+        raw: cat.trees.len() as u64 as u32,
+    };
+    let pspec = primary_spec(
+        &def.table,
+        &def.primary,
+        tid,
+        primary_id,
+        catalog_root(p, root.raw)?,
+    )?;
+    cat.trees.push(pspec);
+    objects.order.push(CatalogEntry {
+        id: ObjectRef {
+            rowid: table_row.rowid,
+        },
+        slot: ObjectSlot::Table(tid),
+    });
+    let mut secondaries: Vec<TreeId> = Vec::new();
+    let mut k = 0u64;
+    for mut ix in autos {
+        let (arow, aroot) = auto_rows[k as usize];
+        k += 1;
+        ix.root = aroot.raw;
+        let ii = cat.schema.indexes.len() as u64;
+        let id = TreeId {
+            raw: cat.trees.len() as u64 as u32,
+        };
+        let (spec, layout) = writer_index_spec(p, &def.table, &def.primary, &ix, ii, id)?;
+        ix.layout = layout;
+        cat.trees.push(spec);
+        cat.schema.indexes.push(ix);
+        secondaries.push(id);
+        let slot = ObjectSlot::Index(IndexId { raw: ii as u32 });
+        objects.order.push(CatalogEntry {
+            id: ObjectRef { rowid: arow.rowid },
+            slot,
+        });
+    }
+    let WriteDef {
+        mut table,
+        required,
+        strict,
+        checks,
+        primary,
+        primary_index,
+        has_references,
+        ..
+    } = def;
+    if table.without_rowid {
+        table.cluster = Some(ClusterKey {
+            terms: primary,
+            number: primary_index,
+            ordered: true,
+        });
+    }
+    let mut expr_bytes = objects.bytes.exprs as u64;
+    let bound_checks = ss_check_exprs(&table, &checks, &mut expr_bytes)?;
+    let bound_defaults =
+        ss_default_exprs(&table, DefaultExprMode::DeferUnsupported, &mut expr_bytes)?;
+    objects.bytes.exprs = catalog_budget_u32(expr_bytes, MAX_RETAINED, Error::ResourceLimit)?;
+    cat.tables.push(Rules {
+        primary: primary_id,
+        secondaries,
+        required,
+        checks: bound_checks,
+        defaults: bound_defaults,
+        strict,
+        primary_index,
+        has_references,
+    });
+    cat.schema.tables.push(table);
+    catalog_reset_bindings(&mut objects);
+    catalog_reresolve_parent(&cat, &mut objects, &cat.schema.tables[ti as usize].name);
+    if has_references {
+        let mut added = reference_rules(&cat, tid, &cat.schema.tables[ti as usize].sql)?;
+        let mut ref_bytes = objects.bytes.refs as u64;
+        for r in added.iter() {
+            charge_reference_rule(&mut ref_bytes, r)?;
+        }
+        objects.bytes.refs = catalog_budget_u32(ref_bytes, MAX_RETAINED, Error::ResourceLimit)?;
+        // Match catalog_references_with_bytes, which walks tables in reverse order.
+        let prior = std::mem::take(&mut objects.references);
+        heme_rt::append_move(&mut added, prior);
+        objects.references = added;
+    }
+    cat.objects = Some(objects);
+    cat.epoch = p.schema_epoch;
+    fts_validate_write_catalog(&cat)?;
+    Ok(cat)
+}
+
+/// Insert one newly written `CREATE INDEX` into a current writer catalog at its
+/// owner's table-grouped `cat.trees` slot (shifting later `TreeId`s so `ALTER`
+/// `same_layout` matches a full `physical_catalog_with_key` rebuild). Consumes
+/// `cat` so a failure never leaves a partial catalog.
+pub fn catalog_append_index(
+    p: &Pager,
+    mut cat: Catalog,
+    stored: &DbIndex,
+    row: SchemaRowPos,
+    root: PageId,
+) -> Result<(Catalog, u64, TreeId), Error> {
+    if header(p).schema_format != 4 {
+        return Err(Error::Unsupported);
+    }
+    if cat.tables.len() != cat.schema.tables.len() {
+        return Err(Error::Corrupt);
+    }
+    let held = cat.objects.take();
+    let Some(mut objects) = held else {
+        return Err(Error::Corrupt);
+    };
+    catalog_charge_row(&mut objects, row)?;
+    let sql = stored.sql.to_text();
+    if stored.name.is_empty() || sql.is_empty() || catalog_name_taken(&cat.schema, &stored.name) {
+        return Err(Error::Corrupt);
+    }
+    let Some(owner_i) = cat.schema.table_index(&stored.table) else {
+        return Err(Error::Corrupt);
+    };
+    // Reparse only the stored canonical SQL so reload-invalid definitions fail now.
+    let mut ix =
+        write_index(&sql, &cat.schema.tables[owner_i as usize]).map_err(|e| catalog_error(e))?;
+    if !name_eq(&ix.name, &stored.name) {
+        return Err(Error::Corrupt);
+    }
+    ix.sql = sql;
+    ix.root = root.raw;
+    let ii = cat.schema.indexes.len() as u64;
+    let pos = {
+        let owner_rules = &cat.tables[owner_i as usize];
+        let nsec = owner_rules.secondaries.len() as u64;
+        if nsec == 0 {
+            owner_rules.primary.raw as u64 + 1
+        } else {
+            owner_rules.secondaries[(nsec - 1) as usize].raw as u64 + 1
+        }
+    };
+    if pos > cat.trees.len() as u64 {
+        return Err(Error::Corrupt);
+    }
+    let id = TreeId { raw: pos as u32 };
+    let (spec, layout) = {
+        let t = &cat.schema.tables[owner_i as usize];
+        let primary = if t.without_rowid {
+            let Some(cluster) = &t.cluster else {
+                return Err(Error::Corrupt);
+            };
+            &cluster.terms[..]
+        } else {
+            &[][..]
+        };
+        writer_index_spec(p, t, primary, &ix, ii, id)?
+    };
+    if pos == cat.trees.len() as u64 {
+        cat.trees.push(spec);
+    } else {
+        match insert_at(&mut cat.trees, pos, spec) {
+            Ok(()) => {}
+            Err(NotFound {}) => return Err(Error::Corrupt),
+        };
+        for k in (pos + 1)..cat.trees.len() as u64 {
+            cat.trees[k as usize].id.raw += 1;
+        }
+        for ti in (owner_i + 1)..cat.tables.len() as u64 {
+            cat.tables[ti as usize].primary.raw += 1;
+            for si in 0..cat.tables[ti as usize].secondaries.len() as u64 {
+                cat.tables[ti as usize].secondaries[si as usize].raw += 1;
+            }
+        }
+        for r in objects.references.iter_mut() {
+            let prev = r.resolved.take();
+            r.resolved = match prev {
+                Some(mut key) => {
+                    if key.tree.raw >= id.raw {
+                        key.tree.raw += 1;
+                    }
+                    Some(key)
+                }
+                None => None,
+            };
+        }
+    }
+    ix.layout = layout;
+    cat.schema.indexes.push(ix);
+    cat.tables[owner_i as usize].secondaries.push(id);
+    let slot = ObjectSlot::Index(IndexId { raw: ii as u32 });
+    objects.order.push(CatalogEntry {
+        id: ObjectRef { rowid: row.rowid },
+        slot,
+    });
+    catalog_reset_bindings(&mut objects);
+    catalog_reresolve_parent(
+        &cat,
+        &mut objects,
+        &cat.schema.tables[owner_i as usize].name,
+    );
+    cat.objects = Some(objects);
+    cat.epoch = p.schema_epoch;
+    fts_validate_write_catalog(&cat)?;
+    Ok((cat, owner_i, id))
 }
 
 pub fn prove_free(p: &mut Pager, a: &mut Admission) -> Result<(), Error> {
@@ -347,7 +792,9 @@ pub fn admit_snapshot_with_key(
             proof_walk(p, a, &schema_tree(), &mut sink)?;
         }
         p.observed.catalogs += 1;
-        physical_catalog_with_key(p, &sink.catalog, &sink.rowids, hash_key)?
+        let mut built = physical_catalog_with_key(p, &sink.catalog, &sink.rowids, hash_key)?;
+        set_catalog_schema_bytes(&mut built, sink.catalog_bytes)?;
+        built
     };
     let mut classes: Vec<Classes> = Vec::new();
     for i in 0..cat.tables.len() as u64 {

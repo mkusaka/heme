@@ -3728,6 +3728,30 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
         );
         jtvf_one(
             db,
+            "case_135b_bm25_trail",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, CASE WHEN 1 THEN 0 ELSE bm25(1) END))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_135c_bm25_lead",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY CASE WHEN 1 THEN 0 ELSE bm25(1) END, rowid))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_135d_bm25_in0",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, bm25(1) IN ()))",
+            "[\"[1]\"]",
+        );
+        jtvf_one(
+            db,
+            "case_135e_abs_in0",
+            "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, abs(1) IN ()))",
+            "[[1]]",
+        );
+        jtvf_one(
+            db,
             "case_136_ridnc",
             "SELECT json_array((SELECT value FROM json_each('[[1],[2]]') ORDER BY rowid, rowid COLLATE NOCASE))",
             "[[1]]",
@@ -5011,6 +5035,7 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -5019,6 +5044,10 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             let _ = fts_prepare_query(&mut db.session.pager, &mut q, &nd_cat.schema, &mut env, 0)?;
             assert!(env.used_nondet == *want);
@@ -5047,6 +5076,7 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
                 used_outer: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -5055,6 +5085,10 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             let _ = fts_prepare_query(
                 &mut db.session.pager,
@@ -5088,6 +5122,7 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -5096,6 +5131,10 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 fts_prepare_query(
@@ -5194,6 +5233,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5202,6 +5242,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_cor = relation();
         let mut out_cor = Output::memory();
@@ -5213,11 +5257,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_cor,
             &mut out_cor,
@@ -5246,6 +5291,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5254,6 +5300,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_l0 = relation();
         let mut out_l0 = Output::memory();
@@ -5265,11 +5315,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_l0,
             &mut out_l0,
@@ -5296,6 +5347,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5304,6 +5356,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         push_outer_ref(&mut env_dup, (1, 0))?;
         push_outer_ref(&mut env_dup, (1, 0))?;
@@ -5336,6 +5392,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
             outer_refs: Vec::new(),
@@ -5343,6 +5400,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_bud = relation();
         let mut out_bud = Output::memory();
@@ -5355,11 +5416,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_bud,
                 &mut out_bud
@@ -5392,6 +5454,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5400,6 +5463,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_in_err = relation();
         let mut out_in_err = Output::memory();
@@ -5412,11 +5479,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_in_err,
                 &mut out_in_err
@@ -5460,6 +5528,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_outer: false,
             used_nondet: false,
             spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5468,6 +5537,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_sw = relation();
         let mut out_sw = Output::memory();
@@ -5480,11 +5553,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_sw,
                 &mut out_sw
@@ -5519,6 +5593,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5527,6 +5602,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_sw_err = relation();
         let mut out_sw_err = Output::memory();
@@ -5539,11 +5618,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_sw_err,
                 &mut out_sw_err
@@ -5581,6 +5661,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_outer: false,
             used_nondet: false,
             spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5589,6 +5670,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_def_cap = relation();
         let mut out_def_cap = Output::memory();
@@ -5601,11 +5686,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_def_cap,
                 &mut out_def_cap
@@ -5640,6 +5726,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5648,6 +5735,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_sw_one = relation();
         let mut out_sw_one = Output::memory();
@@ -5659,11 +5750,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_sw_one,
             &mut out_sw_one,
@@ -5694,6 +5786,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_outer: false,
             used_nondet: false,
             spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5702,6 +5795,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_sw_cap = relation();
         let mut out_sw_cap = Output::memory();
@@ -5714,11 +5811,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_sw_cap,
                 &mut out_sw_cap
@@ -5754,6 +5852,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5762,6 +5861,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_rt0 = relation();
         let mut out_rt0 = Output::memory();
@@ -5773,11 +5876,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_rt0,
             &mut out_rt0,
@@ -5805,6 +5909,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_outer: false,
             used_nondet: false,
             spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5813,6 +5918,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel_rt1 = relation();
         let mut out_rt1 = Output::memory();
@@ -5825,11 +5934,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
                 Run {
                     destination: Destination::Typed,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rel_rt1,
                 &mut out_rt1
@@ -5863,6 +5973,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5871,6 +5982,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         push_outer_ref(&mut env_full, (1, 0))?;
         assert!(matches!(
@@ -5902,6 +6017,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -5910,6 +6026,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut q_sp =
             parse_select("SELECT (SELECT value FROM json_each('[' || p.k || ']')) FROM p")?;
@@ -5923,11 +6043,12 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel_sp,
             &mut out_sp,
@@ -7364,6 +7485,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -7372,6 +7494,10 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let scans_g: Vec<SourceScan> = vec![
             empty_source_scan(),
@@ -7811,7 +7937,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
             return Err(Error::Corrupt.into());
         };
         let outer_p = OuterScope {
-            name: Str::lit("p"),
+            name: Some(Str::lit("p")),
             cols: vec![
                 ColSpec {
                     name: "k".into(),
@@ -7895,6 +8021,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -7903,6 +8030,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             let mut r1 = relation();
             let mut o1 = Output::memory();
@@ -7918,8 +8049,9 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                         header: false,
                         pull: false,
                         exists_only: false,
+                        trusted_indexes: false,
                         key_proj: KeyProj::None,
-                        trusted_indexes: false
+                        pushed: PushedRef::Absent
                     },
                     &mut r1,
                     &mut o1
@@ -7954,6 +8086,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -7962,6 +8095,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             let mut r2 = relation();
             let mut o2 = Output::memory();
@@ -7977,8 +8114,9 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                         header: false,
                         pull: false,
                         exists_only: false,
+                        trusted_indexes: false,
                         key_proj: KeyProj::None,
-                        trusted_indexes: false
+                        pushed: PushedRef::Absent
                     },
                     &mut r2,
                     &mut o2
@@ -8011,6 +8149,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8019,6 +8158,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             let mut re = relation();
             let mut oe = Output::memory();
@@ -8034,8 +8177,9 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                         header: false,
                         pull: false,
                         exists_only: false,
+                        trusted_indexes: false,
                         key_proj: KeyProj::None,
-                        trusted_indexes: false
+                        pushed: PushedRef::Absent
                     },
                     &mut re,
                     &mut oe
@@ -8068,6 +8212,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8076,6 +8221,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             push_outer_ref(&mut ep, (9, 0))?;
             let mut rp = relation();
@@ -8092,8 +8241,9 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                         header: false,
                         pull: false,
                         exists_only: false,
+                        trusted_indexes: false,
                         key_proj: KeyProj::None,
-                        trusted_indexes: false
+                        pushed: PushedRef::Absent
                     },
                     &mut rp,
                     &mut op
@@ -8131,6 +8281,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8139,6 +8290,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             let mut rd = relation();
             let mut od = Output::memory();
@@ -8154,8 +8309,9 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                         header: false,
                         pull: false,
                         exists_only: false,
+                        trusted_indexes: false,
                         key_proj: KeyProj::None,
-                        trusted_indexes: false
+                        pushed: PushedRef::Absent
                     },
                     &mut rd,
                     &mut od
@@ -8195,6 +8351,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8203,6 +8360,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 prepare_nested_mode(
@@ -8241,6 +8402,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8249,6 +8411,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 prepare_nested_mode(
@@ -8287,6 +8453,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8295,6 +8462,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 prepare_nested_mode(
@@ -8336,6 +8507,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8344,6 +8516,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 compound_source(
@@ -8352,7 +8528,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     &cat.schema,
                     &mut ec0,
                     2,
-                    false
+                    false,
+                    PushedRef::Absent
                 ),
                 Ok(_)
             ));
@@ -8382,6 +8559,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8390,6 +8568,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 compound_source(
@@ -8398,7 +8580,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     &cat.schema,
                     &mut ecd,
                     2,
-                    false
+                    false,
+                    PushedRef::Absent
                 ),
                 Ok(_)
             ));
@@ -8429,6 +8612,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8437,6 +8621,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 compound_source(
@@ -8445,7 +8633,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     &cat.schema,
                     &mut ecm,
                     2,
-                    false
+                    false,
+                    PushedRef::Absent
                 ),
                 Ok(_)
             ));
@@ -8476,6 +8665,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8484,6 +8674,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 compound_source(
@@ -8492,7 +8686,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     &cat.schema,
                     &mut ec1,
                     2,
-                    false
+                    false,
+                    PushedRef::Absent
                 ),
                 Ok(_)
             ));
@@ -8523,6 +8718,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 used_nondet: false,
                 spec_work: 0,
                 total_spec_work: 0,
+                push_work: 0,
                 correlated_execs: 0,
                 min_non_trig_depth: u32::MAX,
                 min_outer_depth: u32::MAX,
@@ -8531,6 +8727,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                 tracking: false,
                 resolved: Vec::new(),
                 fts_plans: Vec::new(),
+                schema_trust: SchemaTrust::Trusted,
+                trust_check: TrustCheck::Enforce,
+                saw_untrusted: false,
+                trust_rejected: false,
             };
             assert!(matches!(
                 compound_source(
@@ -8539,7 +8739,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
                     &cat.schema,
                     &mut ece,
                     2,
-                    false
+                    false,
+                    PushedRef::Absent
                 ),
                 Err(Error::Unsupported)
             ));
@@ -8820,6 +9021,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -8828,6 +9030,10 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let scans: [SourceScan; 2] = [empty_source_scan(), empty_source_scan()];
         let mut steps: Vec<StepPlan> = vec![

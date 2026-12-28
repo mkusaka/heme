@@ -557,38 +557,6 @@ pub fn fd_is_cmp_op(op: u8) -> bool {
     op == CMP_EQ || op == CMP_NE || op == CMP_LT || op == CMP_LE || op == CMP_GT || op == CMP_GE
 }
 
-#[inline]
-pub fn fd_flip_cmp(op: u8) -> u8 {
-    if op == CMP_LT {
-        CMP_GT
-    } else if op == CMP_LE {
-        CMP_GE
-    } else if op == CMP_GT {
-        CMP_LT
-    } else if op == CMP_GE {
-        CMP_LE
-    } else {
-        op
-    }
-}
-
-#[inline]
-pub fn fd_eval_cmp_i64(a: i64, op: u8, b: i64) -> bool {
-    if op == CMP_EQ {
-        a == b
-    } else if op == CMP_NE {
-        a != b
-    } else if op == CMP_LT {
-        a < b
-    } else if op == CMP_LE {
-        a <= b
-    } else if op == CMP_GT {
-        a > b
-    } else {
-        a >= b
-    }
-}
-
 pub fn fd_check_int_lit(q: &Query, e: ExprId) -> Option<i64> {
     match q.exprs[e.raw as usize].kind {
         ExprKind::Lit(Val::Int(n)) => Some(n),
@@ -665,7 +633,7 @@ pub fn fd_collect_checks(
                 };
                 checks[*nchecks as usize] = FastCheck {
                     col: c,
-                    op: fd_flip_cmp(bn.op),
+                    op: flip_cmp(bn.op),
                     rhs,
                 };
                 *nchecks += 1;
@@ -1598,7 +1566,7 @@ pub fn fast_update_checked(
                     return Ok(false);
                 };
                 if let Some(v) = vo
-                    && !fd_eval_cmp_i64(v, ck.op, ck.rhs)
+                    && !cmp_i64_op(ck.op, v, ck.rhs)
                 {
                     return Ok(false);
                 }

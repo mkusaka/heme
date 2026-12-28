@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn a_wide_header_grows_in_place_between_short_records_without_disturbing_the_page_trailer()
 -> TestResult {
-    let mut img = header_image(512, 2);
+    let mut img = bk_header_image(512, 2);
     img[20] = 16;
     for i in 1008u64..1024 {
         img[i as usize] = 0xab;

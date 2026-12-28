@@ -2863,6 +2863,23 @@ impl PlFsCtrl for PlFsMem {
     }
 }
 
+pub fn pool_before_open(path: &str, how: OpenHow) -> Result<(), IoError> {
+    if matches!(how, OpenHow::CreateNew) && path.ends_with("-shm") {
+        let (hit, race) = {
+            let got = service(&PL_FS_CTRL).on_shm_create();
+            got
+        };
+        if hit {
+            if !race.is_empty() {
+                let empty: Vec<u8> = Vec::new();
+                let _ = fs::write(&race, &empty);
+            }
+            return Err(io_of(libc::EIO, ""));
+        }
+    };
+    Ok(())
+}
+
 pub struct PlFs {}
 impl PlFs {
     pub fn provide() -> Rc<Self> {
@@ -2901,19 +2918,7 @@ impl FsLayer for PlFs {
         fs::make_dir_all(path)
     }
     fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
-        if matches!(how, OpenHow::CreateNew) && path.ends_with("-shm") {
-            let (hit, race) = {
-                let got = service(&PL_FS_CTRL).on_shm_create();
-                got
-            };
-            if hit {
-                if !race.is_empty() {
-                    let empty: Vec<u8> = Vec::new();
-                    let _ = fs::write(&race, &empty);
-                }
-                return Err(io_error(IoKind::Other(libc::EIO), ""));
-            }
-        }
+        pool_before_open(path, how)?;
         fs::open(path, how)
     }
     fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
@@ -2997,6 +3002,7 @@ impl FsLayer for PlFs {
         fs::close(fd)
     }
     fn open_mode_os(&self, path: &str, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+        pool_before_open(path, how)?;
         fs::open_mode_os(path, how, mode)
     }
     fn stat_follow_os(&self, path: &str) -> Result<Stat, IoError> {

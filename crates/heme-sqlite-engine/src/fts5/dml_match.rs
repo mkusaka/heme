@@ -439,37 +439,121 @@ pub fn fts_apply_delete(
             let Some(cs) = &sh.content else {
                 return Err(Error::Corrupt);
             };
-            let Some(vals) = fts_get_content_row(p, cs, id, ncols, &mut tmp.decode)? else {
-                return Ok(false);
-            };
-            let mut lens = Vec::with_capacity(ncols as usize);
             let mut terms = FtsTerms {
                 ids: SecureMap::with_key(p.hash_key),
                 delete: true,
                 posts: Vec::new(),
                 positions: Bytes::new(),
             };
-            let _ = fts_build_doc_terms(ft.tokenizer, id, &vals, ncols, &mut terms, &mut lens)?;
-            let mut avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
-            if avg.n_row < 1 {
-                return Err(Error::Corrupt);
-            }
-            let mut ci: u64 = 0;
-            while ci < ncols {
-                if avg.sums[ci as usize] < lens[ci as usize] {
-                    return Err(Error::Corrupt);
-                }
-                avg.sums[ci as usize] -= lens[ci as usize];
-                ci += 1;
-            }
-            avg.n_row -= 1;
-            fts_del_rowid(p, &sh.docsize, id, tmp)?;
-            fts_del_rowid(p, cs, id, tmp)?;
+            let Some(avg) = fts_delete_normal(p, ft, &sh, cs, id, &mut terms, tmp)? else {
+                return Ok(false);
+            };
             fts_write_avg(p, &sh, &avg, tmp)?;
             fts_append_terms(p, &sh, cfg, &terms, tmp)?;
         }
         _ => return Err(Error::Sql(0)),
     }
+    fts_advance_facts(cat, &sh, before_rev, p.mutation, facts);
+    Ok(true)
+}
+
+/// Remove one `.Normal` FTS5 row from `docsize` and `content`, recording its
+/// delete postings in `terms` and returning the decremented `FtsAvg`, or `.None`
+/// when `id` is absent.
+pub fn fts_delete_normal(
+    p: &mut Pager,
+    ft: &FtsTable,
+    sh: &FtsShadows,
+    cs: &TreeSpec,
+    id: i64,
+    terms: &mut FtsTerms,
+    tmp: &mut TreeWork,
+) -> Result<Option<FtsAvg>, Error> {
+    let ncols = ft.cols.len() as u64;
+    let Some(vals) = fts_get_content_row(p, cs, id, ncols, &mut tmp.decode)? else {
+        return Ok(None);
+    };
+    let mut lens = Vec::with_capacity(ncols as usize);
+    let _ = fts_build_doc_terms(ft.tokenizer, id, &vals, ncols, terms, &mut lens)?;
+    let mut avg = fts_read_avg(p, sh, ncols, &mut tmp.decode)?;
+    if avg.n_row < 1 {
+        return Err(Error::Corrupt);
+    }
+    for ci in 0..ncols {
+        if avg.sums[ci as usize] < lens[ci as usize] {
+            return Err(Error::Corrupt);
+        }
+        avg.sums[ci as usize] -= lens[ci as usize];
+    }
+    avg.n_row -= 1;
+    fts_del_rowid(p, &sh.docsize, id, tmp)?;
+    fts_del_rowid(p, cs, id, tmp)?;
+    Ok(Some(avg))
+}
+
+/// Reject `UPDATE` on non-content-bearing FTS5 tables (`content='...'`,
+/// `content=''`, and `contentless_delete=1`).
+pub fn fts_require_updatable(cat: &Catalog, id: ObjectRef) -> Result<(), Error> {
+    if !matches!(
+        cat.schema.fts[fts_slot(cat, id)? as usize].content,
+        FtsContent::Normal
+    ) {
+        return Err(Error::Unsupported);
+    };
+    Ok(())
+}
+
+/// Apply one `UPDATE` to a content-bearing (`.Normal`) FTS5 virtual table by
+/// deleting `old_id` and inserting `row` (ignoring writes to the hidden command
+/// and `rank` columns, matching SQLite 3.55.0). Returns `true` if `old_id` existed.
+pub fn fts_apply_update(
+    p: &mut Pager,
+    cat: &Catalog,
+    ft: &FtsTable,
+    old_id: i64,
+    row: &WriteRow,
+    facts: &mut Evidence,
+    tmp: &mut TreeWork,
+) -> Result<bool, Error> {
+    if !matches!(ft.content, FtsContent::Normal) {
+        return Err(Error::Unsupported);
+    }
+    let sh = fts_open_shadows_cat(cat, ft)?;
+    let Some(cs) = &sh.content else {
+        return Err(Error::Corrupt);
+    };
+    let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
+    if row.id != old_id {
+        if !fts_rowid_exists(p, cs, old_id, &mut tmp.decode)? {
+            return Ok(false);
+        }
+        if fts_rowid_exists(p, &sh.docsize, row.id, &mut tmp.decode)?
+            || fts_rowid_exists(p, cs, row.id, &mut tmp.decode)?
+        {
+            return Err(Error::Constraint);
+        }
+    }
+    let before_rev = p.mutation;
+    let mut del_terms = FtsTerms {
+        ids: SecureMap::with_key(p.hash_key),
+        delete: true,
+        posts: Vec::new(),
+        positions: Bytes::new(),
+    };
+    let Some(mut avg) = fts_delete_normal(p, ft, &sh, cs, old_id, &mut del_terms, tmp)? else {
+        return Ok(false);
+    };
+    let mut ins_terms = FtsTerms {
+        ids: SecureMap::with_key(p.hash_key),
+        posts: Vec::new(),
+        positions: Bytes::new(),
+        delete: false,
+    };
+    let _ = fts_insert_row(p, ft, &sh, row, false, &mut avg, &mut ins_terms, tmp)?;
+    fts_write_avg(p, &sh, &avg, tmp)?;
+    // Append deletes before inserts so same-rowid retained tokens stay live.
+    fts_append_terms(p, &sh, cfg, &del_terms, tmp)?;
+    fts_append_terms(p, &sh, cfg, &ins_terms, tmp)?;
     fts_advance_facts(cat, &sh, before_rev, p.mutation, facts);
     Ok(true)
 }
@@ -488,6 +572,13 @@ pub fn fts_is_q_bare(c: u8) -> bool {
         || c >= 0x80
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum FtsGroupState {
+    Start,
+    EmptyOnly,
+    HasTerm,
+}
+
 /// Parse an FTS5 `MATCH` query (quoted/bare space- or `AND`-separated terms with
 /// optional trailing `*` prefix marker). Empty/malformed queries fail `Sql`;
 /// `OR`/`NOT`/`NEAR` and unsupported syntax fail `Unsupported`.
@@ -497,9 +588,7 @@ pub fn fts_parse_match(
     retained: &mut u64,
 ) -> Result<(Vec<FtsPhrase>, bool), Error> {
     let mut phrases: Vec<FtsPhrase> = Vec::new();
-    let mut saw_any = false;
-    let mut pending_and = false;
-    let mut prev_empty = false;
+    let mut group: FtsGroupState = FtsGroupState::Start;
     let mut force_empty = false;
     let mut i: u64 = 0;
     while i < raw.len() as u64 {
@@ -561,15 +650,10 @@ pub fn fts_parse_match(
                     tokens: toks,
                     prefix,
                 });
-                prev_empty = false;
-            } else {
-                if pending_and {
-                    force_empty = true;
-                }
-                prev_empty = true;
+                group = FtsGroupState::HasTerm;
+            } else if matches!(group, FtsGroupState::Start) {
+                group = FtsGroupState::EmptyOnly;
             }
-            saw_any = true;
-            pending_and = false;
         } else if c == b'*' {
             return Err(Error::Sql(0));
         } else if c == b'('
@@ -598,13 +682,13 @@ pub fn fts_parse_match(
             }
             let ws = bytes_to_str(word).unwrap_or_default();
             if ws == "AND" {
-                if prefix || !saw_any || pending_and {
+                if prefix || matches!(group, FtsGroupState::Start) {
                     return Err(Error::Sql(0));
                 }
-                if prev_empty {
+                if matches!(group, FtsGroupState::EmptyOnly) {
                     force_empty = true;
                 }
-                pending_and = true;
+                group = FtsGroupState::Start;
                 continue;
             }
             if ws == "OR" || ws == "NOT" {
@@ -627,24 +711,21 @@ pub fn fts_parse_match(
                     tokens: toks,
                     prefix,
                 });
-                prev_empty = false;
-            } else {
-                if pending_and {
-                    force_empty = true;
-                }
-                prev_empty = true;
+                group = FtsGroupState::HasTerm;
+            } else if matches!(group, FtsGroupState::Start) {
+                group = FtsGroupState::EmptyOnly;
             }
-            saw_any = true;
-            pending_and = false;
         } else {
             return Err(Error::Sql(0));
         }
     }
-    if !saw_any || pending_and {
+    if matches!(group, FtsGroupState::Start) {
         return Err(Error::Sql(0));
     }
-    let empty = force_empty || phrases.is_empty();
-    Ok((phrases, empty))
+    Ok((
+        phrases,
+        force_empty || matches!(group, FtsGroupState::EmptyOnly),
+    ))
 }
 
 pub fn fts_cmp_hit(a: &FtsTokenHit, b: &FtsTokenHit) -> Ordering {
@@ -758,35 +839,20 @@ pub fn fts_lookup_token(
     Ok(merged)
 }
 
-pub fn fts_has_pos(sorted: &[u64], target: u64) -> bool {
-    let mut lo: u64 = 0;
-    let mut hi = sorted.len() as u64;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if sorted[mid as usize] < target {
-            lo = mid + 1;
-        } else if sorted[mid as usize] > target {
-            hi = mid;
-        } else {
-            return true;
-        }
-    }
-    false
-}
-
-pub fn fts_eval_phrase(
+pub fn fts_eval_phrase_hits(
     p: &mut Pager,
     sh: &FtsShadows,
     segs: &[FtsSeg],
     phrase: &FtsPhrase,
     col_filter: Option<u32>,
+    mode: FtsPhraseMode,
     d: &mut Decode,
-) -> Result<Vec<i64>, Error> {
+) -> Result<Vec<FtsTokenHit>, Error> {
     let m = phrase.tokens.len() as u64;
     if m == 0 {
         return Ok(Vec::new());
     }
-    let want_pos = m > 1;
+    let want_pos = m > 1 || matches!(mode, FtsPhraseMode::Positions);
     let mut cur = fts_lookup_token(
         p,
         sh,
@@ -827,7 +893,7 @@ pub fn fts_eval_phrase(
                     let ps = sp & 0xffff_ffff;
                     if ps < 0xffff_ffff {
                         let want = (col << 32u64) | (ps + 1);
-                        if fts_has_pos(npos, want) {
+                        if npos.binary_search(&want).is_ok() {
                             charge(&mut keep_ret, 8)?;
                             keep.push(want);
                         }
@@ -846,11 +912,7 @@ pub fn fts_eval_phrase(
         cur = joined;
         ti += 1;
     }
-    let mut out = Vec::with_capacity(cur.len());
-    for h in cur.iter() {
-        out.push(h.rowid);
-    }
-    Ok(out)
+    Ok(cur)
 }
 
 pub fn fts_intersect_ids(a: &[i64], b: &[i64]) -> Vec<i64> {
@@ -871,6 +933,337 @@ pub fn fts_intersect_ids(a: &[i64], b: &[i64]) -> Vec<i64> {
     out
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum CursorStep {
+    Next,
+    SkipTerm,
+}
+
+/// Check `other_bytes + hold + tomb_ret <= MAX_RETAINED` and return `(base, budget)`
+/// where `base = other_bytes + hold` and `budget = base + tomb_ret`.
+pub fn cursor_step_budget(other_bytes: u64, hold: u64, tomb_ret: u64) -> Result<(u64, u64), Error> {
+    let mut base = 0u64;
+    charge(&mut base, other_bytes)?;
+    charge(&mut base, hold)?;
+    let mut budget = base;
+    charge(&mut budget, tomb_ret)?;
+    Ok((base, budget))
+}
+
+/// Advance or skip one cursor while keeping `cursor_bytes` and `tomb_ret` exact
+/// without rescanning sibling cursors.
+pub fn step_bounded_cursor(
+    p: &mut Pager,
+    sh: &FtsShadows,
+    sc: &mut FtsSegCursor,
+    bound: TermBound<'_>,
+    pos_mode: PoslistMode,
+    step: CursorStep,
+    hold: u64,
+    cursor_bytes: &mut u64,
+    tomb_ret: &mut u64,
+    d: &mut Decode,
+) -> Result<(), Error> {
+    let other = *cursor_bytes - fts_sc_bytes(sc);
+    let (base, mut budget) = cursor_step_budget(other, hold, *tomb_ret)?;
+    match step {
+        CursorStep::Next => fts_sc_next(p, sh, sc, bound, pos_mode, &mut budget, d)?,
+        CursorStep::SkipTerm => skip_segment_term(p, sh, sc, bound, pos_mode, &mut budget, d)?,
+    }
+    let next_tomb = budget - base;
+    let next_self = fts_sc_bytes(sc);
+    let mut used = budget;
+    charge(&mut used, next_self)?;
+    *tomb_ret = next_tomb;
+    *cursor_bytes = other + next_self;
+    Ok(())
+}
+
+/// Merge `pending` into the sorted, distinct `best` vector, keeping at most
+/// the `cap` smallest rowids. `live_bytes` counts all currently retained
+/// memory, including `best` and `pending` before deduplication.
+pub fn merge_pending_ids(
+    best: &mut Vec<i64>,
+    pending: &mut Vec<i64>,
+    cap: u64,
+    live_bytes: u64,
+) -> Result<(), Error> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let drop_buf = pending.len() > 8_192;
+    pending.sort_unstable();
+    pending.dedup();
+    if best.is_empty() {
+        if pending.len() as u64 > cap {
+            pending.truncate(cap as usize);
+        }
+        if !drop_buf || pending.len() as u64 > pending.capacity() as u64 / 2 {
+            *best = std::mem::take(pending);
+            return Ok(());
+        }
+    }
+    let limit = if best.len() as u64 >= cap || pending.len() as u64 >= cap - best.len() as u64 {
+        cap
+    } else {
+        best.len() as u64 + pending.len() as u64
+    };
+    if limit > MAX_RETAINED / 8 {
+        return Err(Error::ResourceLimit);
+    }
+    let mut used = 0u64;
+    charge(&mut used, live_bytes)?;
+    charge(&mut used, limit * 8)?;
+    let mut merged = Vec::with_capacity(limit as usize);
+    let mut i = 0u64;
+    let mut j = 0u64;
+    while (merged.len() as u64) < cap && (i < best.len() as u64 || j < pending.len() as u64) {
+        let next = if i < best.len() as u64
+            && (j >= pending.len() as u64 || best[i as usize] <= pending[j as usize])
+        {
+            let v = best[i as usize];
+            i += 1;
+            v
+        } else {
+            let v = pending[j as usize];
+            j += 1;
+            v
+        };
+        if merged.is_empty() || merged[merged.len() - 1] != next {
+            merged.push(next);
+        }
+    }
+    *best = merged;
+    if drop_buf {
+        *pending = Vec::new();
+        Ok(())
+    } else {
+        pending.clear();
+        Ok(())
+    }
+}
+
+/// Stream the smallest `cap` live matching rowids for a single exact or prefix
+/// token across `segs` (ordered newest first), stopping once no remaining
+/// posting can beat the current `cap`-th rowid.
+pub fn lookup_token_bounded(
+    p: &mut Pager,
+    sh: &FtsShadows,
+    segs: &[FtsSeg],
+    bound: TermBound<'_>,
+    col_filter: Option<u32>,
+    preds: &[FtsRowidPred],
+    cap: u64,
+    base_retained: u64,
+    d: &mut Decode,
+) -> Result<Vec<i64>, Error> {
+    if cap == 0 {
+        return Ok(Vec::new());
+    }
+    let (lo, hi) = if !preds.is_empty() {
+        let Some(bounds) = fts_preds_bounds(preds) else {
+            return Ok(Vec::new());
+        };
+        bounds
+    } else {
+        (i64::MIN, i64::MAX)
+    };
+    let _ = cursor_step_budget(0, base_retained, 0)?;
+    let pos_mode = if col_filter.is_some() {
+        PoslistMode::Keep
+    } else {
+        PoslistMode::Skip
+    };
+    let mut tomb_ret = 0u64;
+    // Live cursor buffers plus Vec<FtsSegCursor> backing-capacity growth.
+    let mut cursor_bytes = 0u64;
+    let cursor_elem = std::mem::size_of::<FtsSegCursor>() as u64;
+    let mut cursors: Vec<FtsSegCursor> = Vec::new();
+    let mut si = 0u64;
+    while si < segs.len() as u64 {
+        let (base, mut budget) = cursor_step_budget(cursor_bytes, base_retained, tomb_ret)?;
+        let sc = fts_sc_open(
+            p,
+            sh,
+            segs[si as usize],
+            si as u32,
+            bound,
+            pos_mode,
+            &mut budget,
+            d,
+        )?;
+        tomb_ret = budget - base;
+        if !sc.done {
+            let sc_bytes = fts_sc_bytes(&sc);
+            let cap0 = cursors.capacity() as u64;
+            let Some(grow) = vec_grow_delta_bytes(cursors.len() as u64, cap0, 1, cursor_elem)
+            else {
+                return Err(Error::ResourceLimit);
+            };
+            let mut used = budget;
+            charge(&mut used, sc_bytes)?;
+            charge(&mut used, grow)?;
+            cursors.push(sc);
+            cursor_bytes += sc_bytes + vec_cap_delta(cap0, cursors.capacity() as u64, cursor_elem);
+        }
+        si += 1;
+    }
+    let mut best: Vec<i64> = Vec::new();
+    let mut pending: Vec<i64> = Vec::new();
+    let mut unused_pos: Vec<u64> = Vec::new();
+    loop {
+        let mut pick: Option<u64> = None;
+        let mut ci = 0u64;
+        while ci < cursors.len() as u64 {
+            if !cursors[ci as usize].done {
+                match pick {
+                    None => {
+                        pick = Some(ci);
+                    }
+                    Some(bi) => {
+                        if fts_sc_better(&cursors[ci as usize], &cursors[bi as usize]) {
+                            pick = Some(ci);
+                        }
+                    }
+                }
+            }
+            ci += 1;
+        }
+        let Some(bi) = pick else {
+            break;
+        };
+        let win_rowid = cursors[bi as usize].rowid;
+        let ids_bytes = (best.len() as u64 + pending.len() as u64) * 8;
+        let past_cap = best.len() as u64 == cap && win_rowid >= best[(cap - 1) as usize];
+        if past_cap || win_rowid > hi {
+            if matches!(bound, TermBound::Exact(_)) {
+                break;
+            }
+            let skip_term = cursors[bi as usize].cur_term.clone();
+            let mut hold = 0u64;
+            charge(&mut hold, base_retained)?;
+            charge(&mut hold, ids_bytes)?;
+            charge(&mut hold, skip_term.len() as u64)?;
+            let mut oi = 0u64;
+            while oi < cursors.len() as u64 {
+                if !cursors[oi as usize].done
+                    && matches!(
+                        cmp_bytes(&cursors[oi as usize].cur_term, &skip_term),
+                        Ordering::Equal
+                    )
+                {
+                    step_bounded_cursor(
+                        p,
+                        sh,
+                        &mut cursors[oi as usize],
+                        bound,
+                        pos_mode,
+                        CursorStep::SkipTerm,
+                        hold,
+                        &mut cursor_bytes,
+                        &mut tomb_ret,
+                        d,
+                    )?;
+                }
+                oi += 1;
+            }
+            continue;
+        }
+        let mut live = cursors[bi as usize].has_pos && win_rowid >= lo;
+        if live && col_filter.is_some() {
+            let mut pos_ret = 0u64;
+            live = fts_decode_poslist(
+                &cursors[bi as usize].poslist,
+                col_filter,
+                false,
+                &mut pos_ret,
+                &mut unused_pos,
+            )?;
+        }
+        if live && !preds.is_empty() {
+            live = fts_rowid_matches_preds(win_rowid, preds);
+        }
+        if live {
+            let (_, mut used) = cursor_step_budget(cursor_bytes, base_retained, tomb_ret)?;
+            charge(&mut used, ids_bytes)?;
+            charge(&mut used, 8)?;
+            if matches!(bound, TermBound::Exact(_)) {
+                best.push(win_rowid);
+                if best.len() as u64 == cap {
+                    break;
+                }
+            } else {
+                pending.push(win_rowid);
+                if pending.len() as u64 >= cap {
+                    merge_pending_ids(&mut best, &mut pending, cap, used)?;
+                }
+            }
+        }
+        let win_term = cursors[bi as usize].cur_term.clone();
+        let mut hold = 0u64;
+        charge(&mut hold, base_retained)?;
+        charge(&mut hold, (best.len() as u64 + pending.len() as u64) * 8)?;
+        charge(&mut hold, win_term.len() as u64)?;
+        step_bounded_cursor(
+            p,
+            sh,
+            &mut cursors[bi as usize],
+            bound,
+            pos_mode,
+            CursorStep::Next,
+            hold,
+            &mut cursor_bytes,
+            &mut tomb_ret,
+            d,
+        )?;
+        let mut oi = 0u64;
+        while oi < cursors.len() as u64 {
+            if oi != bi
+                && !cursors[oi as usize].done
+                && cursors[oi as usize].rowid == win_rowid
+                && matches!(
+                    cmp_bytes(&cursors[oi as usize].cur_term, &win_term),
+                    Ordering::Equal
+                )
+            {
+                step_bounded_cursor(
+                    p,
+                    sh,
+                    &mut cursors[oi as usize],
+                    bound,
+                    pos_mode,
+                    CursorStep::Next,
+                    hold,
+                    &mut cursor_bytes,
+                    &mut tomb_ret,
+                    d,
+                )?;
+            }
+            oi += 1;
+        }
+    }
+    if !pending.is_empty() {
+        let (_, mut end_used) = cursor_step_budget(cursor_bytes, base_retained, tomb_ret)?;
+        charge(
+            &mut end_used,
+            (best.len() as u64 + pending.len() as u64) * 8,
+        )?;
+        merge_pending_ids(&mut best, &mut pending, cap, end_used)?;
+    }
+    Ok(best)
+}
+
+pub fn fts_empty_match() -> FtsMatchResult {
+    FtsMatchResult {
+        ids: Vec::new(),
+        bm25: None,
+        bm25_retained: 0,
+    }
+}
+
+/// Evaluate all `MATCH` constraints in one pass. In `.Positions` mode, the
+/// bounded `asc_cap` shortcut is skipped so every phrase records its full,
+/// untruncated `n_hit` document frequency before any `LIMIT` or rowid slice.
 pub fn fts_eval_constraints(
     p: &mut Pager,
     s: &Schema,
@@ -878,7 +1271,10 @@ pub fn fts_eval_constraints(
     constraints: &[FtsConstraint],
     queries: &[Vec<u8>],
     base_retained: u64,
-) -> Result<Vec<i64>, Error> {
+    preds: &[FtsRowidPred],
+    asc_cap: Option<u64>,
+    mode: FtsPhraseMode,
+) -> Result<FtsMatchResult, Error> {
     let sh = fts_open_shadows_read(p, s, ft)?;
     let mut d = decode_new();
     let _ = fts_read_config(p, &sh, &mut d)?;
@@ -911,7 +1307,7 @@ pub fn fts_eval_constraints(
         }
     }
     if empty_all {
-        return Ok(Vec::new());
+        return Ok(fts_empty_match());
     }
     let st = fts_read_struct(p, &sh, &mut d)?;
     if matches!(ft.content, FtsContent::ContentlessDelete) && !st.is_v2 {
@@ -929,27 +1325,104 @@ pub fn fts_eval_constraints(
         }
     }
     if segs.is_empty() {
-        return Ok(Vec::new());
+        return Ok(fts_empty_match());
     }
+    if matches!(mode, FtsPhraseMode::Rowids)
+        && let Some(cap) = asc_cap
+        && constraints.len() == 1
+    {
+        let con = constraints[0];
+        let Some(slot) = parsed_map[con.query_idx as usize] else {
+            return Err(Error::Corrupt);
+        };
+        if parsed_pool[slot as usize].0.len() == 1
+            && parsed_pool[slot as usize].0[0].tokens.len() == 1
+        {
+            let phrase = &parsed_pool[slot as usize].0[0];
+            let key = &phrase.tokens[0];
+            let bound = if phrase.prefix {
+                TermBound::Prefix(key)
+            } else {
+                TermBound::Exact(key)
+            };
+            let ids = lookup_token_bounded(
+                p,
+                &sh,
+                &segs,
+                bound,
+                con.col_filter,
+                preds,
+                cap,
+                retained,
+                &mut d,
+            )?;
+            return Ok(FtsMatchResult {
+                ids,
+                bm25: None,
+                bm25_retained: 0,
+            });
+        }
+    }
+    let ncols = ft.cols.len() as u64;
     let mut acc: Option<Vec<i64>> = None;
+    let mut acc_bytes: u64 = 0;
+    let mut scored: Vec<Bm25Phrase> = Vec::new();
+    let mut bm25_retained: u64 = 0;
     for &con in constraints.iter() {
         let Some(slot) = parsed_map[con.query_idx as usize] else {
             return Err(Error::Corrupt);
         };
         for phrase in parsed_pool[slot as usize].0.iter() {
-            let ids = fts_eval_phrase(p, &sh, &segs, phrase, con.col_filter, &mut d)?;
-            acc = match acc {
-                None => Some(ids),
-                Some(prev) => Some(fts_intersect_ids(&prev, &ids)),
-            };
-            if let Some(v) = &acc
-                && v.is_empty()
-            {
-                return Ok(Vec::new());
+            let hits = fts_eval_phrase_hits(p, &sh, &segs, phrase, con.col_filter, mode, &mut d)?;
+            if hits.is_empty() {
+                return Ok(fts_empty_match());
             }
+            if matches!(mode, FtsPhraseMode::Positions) {
+                let mut step_live = retained;
+                charge(&mut step_live, checked_mul_retained(hits.len() as u64, 8)?)?;
+                if let Some(prev) = &acc {
+                    charge(
+                        &mut step_live,
+                        checked_mul_retained((prev.len() as u64).min(hits.len() as u64), 8)?,
+                    )?;
+                }
+            }
+            let mut ids = Vec::with_capacity(hits.len());
+            for h in hits.iter() {
+                ids.push(h.rowid);
+            }
+            let next_ids = match acc {
+                None => ids,
+                Some(prev) => fts_intersect_ids(&prev, &ids),
+            };
+            if next_ids.is_empty() {
+                return Ok(fts_empty_match());
+            }
+            if matches!(mode, FtsPhraseMode::Positions) {
+                let next_bytes = checked_mul_retained(next_ids.len() as u64, 8)?;
+                retained -= acc_bytes;
+                charge(&mut retained, next_bytes)?;
+                acc_bytes = next_bytes;
+                let before_bm = retained;
+                charge(&mut retained, 64)?;
+                let packed =
+                    compact_phrase_hits(&hits, &next_ids, ncols, con.repeats, &mut retained)?;
+                bm25_retained += retained - before_bm;
+                scored.push(packed);
+            }
+            acc = Some(next_ids);
         }
     }
-    Ok(acc.unwrap_or_default())
+    let bm25 = if matches!(mode, FtsPhraseMode::Positions) {
+        Some(Bm25Index { phrases: scored })
+    } else {
+        None
+    };
+    Ok(FtsMatchResult {
+        ids: acc.unwrap_or_default(),
+        bm25,
+        bm25_retained,
+    })
 }
 
 // ---- Query planning & source materialization ----------------------------------
@@ -1021,11 +1494,31 @@ pub fn fts_query_has_match(q: &Query) -> bool {
     false
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FtsPhraseMode {
+    Rowids,
+    Positions,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FtsTargetScope {
+    Any,
+    MainOnly,
+}
+
+#[derive(Debug)]
+pub struct FtsMatchResult {
+    pub ids: Vec<i64>,
+    pub bm25: Option<Bm25Index>,
+    pub bm25_retained: u64,
+}
+
 #[derive(Debug)]
 pub struct FtsSrcCols {
     pub names: Vec<Str>,
     pub has_rowid: bool,
     pub is_fts: bool,
+    pub is_main: bool,
 }
 
 pub fn fts_is_magic_rowid(name: &str) -> bool {
@@ -1054,6 +1547,7 @@ pub fn fts_visible_col_names(
                 names,
                 has_rowid: true,
                 is_fts: false,
+                is_main: true,
             });
         }
         if let Some(ti) = s.table_index(&src.name) {
@@ -1067,6 +1561,7 @@ pub fn fts_visible_col_names(
                 names,
                 has_rowid: !s.tables[ti as usize].without_rowid,
                 is_fts: false,
+                is_main: true,
             });
         }
         if let Some(fi) = s.fts_index(&src.name) {
@@ -1078,16 +1573,17 @@ pub fn fts_visible_col_names(
                 names,
                 has_rowid: true,
                 is_fts: true,
+                is_main: true,
             });
         }
     }
-    if let Some((cols, _)) = describe_source_cols(p, s, env, src, depth) {
+    if let Some((cols, is_main)) = describe_source_cols(p, s, env, src, depth) {
         let mut names: Vec<Str> = Vec::new();
         let mut has_rowid = false;
         for c in cols.iter() {
             if matches!(c.visibility, Visibility::Rowid) {
                 has_rowid = true;
-            } else {
+            } else if !matches!(c.visibility, Visibility::Internal) {
                 names.push(c.name.to_text());
             }
         }
@@ -1095,9 +1591,110 @@ pub fn fts_visible_col_names(
             names,
             has_rowid,
             is_fts: false,
+            is_main,
         });
     }
     None
+}
+
+/// Resolve an FTS5 target name (hidden table-name column or declared column)
+/// across `q.sources[0..vis_end]`, skipping right-hand `USING` columns for
+/// unqualified lookups (matching `lower_using`) and failing with
+/// `Error.Ambiguous` when more than one visible source exposes `name`.
+/// Returns `(plan_index, column_index)` when the unique match is an FTS5
+/// source, or `.None` otherwise.
+pub fn fts_resolve_target(
+    q: &Query,
+    s: &Schema,
+    fts_srcs: &[(u64, u64)],
+    src_cols: &[Option<FtsSrcCols>],
+    vis_end: u64,
+    name: &str,
+    qual: &Option<Str>,
+    scope: FtsTargetScope,
+) -> Result<Option<(u64, Option<u32>)>, Error> {
+    let mut hit_si: Option<u64> = None;
+    let mut hit_pi: Option<u64> = None;
+    let mut hit_col: Option<u32> = None;
+    let limit = vis_end.min(q.sources.len() as u64);
+    for si in 0..limit {
+        let src = &q.sources[si as usize];
+        if let Some(qs) = qual
+            && !qualifier_matches(src, qs)
+        {
+            continue;
+        }
+        if qual.is_none() {
+            let merged = 'find_1: {
+                for uc in src.using_cols.iter() {
+                    if name_eq(uc, name) {
+                        break 'find_1 true;
+                    }
+                }
+                false
+            };
+            if merged {
+                continue;
+            }
+        }
+        let mut fts_pi: Option<u64> = None;
+        for pi in 0..fts_srcs.len() as u64 {
+            if fts_srcs[pi as usize].0 == si {
+                fts_pi = Some(pi);
+                break;
+            }
+        }
+        if let Some(pi) = fts_pi {
+            let ft = &s.fts[fts_srcs[pi as usize].1 as usize];
+            let mut matched = false;
+            let mut col_opt: Option<u32> = None;
+            if name_eq(name, &ft.name) {
+                matched = true;
+            } else {
+                for ci in 0..ft.cols.len() as u64 {
+                    if name_eq(name, &ft.cols[ci as usize]) {
+                        matched = true;
+                        col_opt = Some(ci as u32);
+                        break;
+                    }
+                }
+            }
+            if matched {
+                if hit_si.is_some() {
+                    return Err(Error::Ambiguous);
+                }
+                hit_si = Some(si);
+                hit_pi = Some(pi);
+                hit_col = col_opt;
+            }
+        } else if si < src_cols.len() as u64
+            && let Some(sc) = &src_cols[si as usize]
+        {
+            if matches!(scope, FtsTargetScope::MainOnly) && !sc.is_main {
+                continue;
+            }
+            let found = 'find_2: {
+                for cname in sc.names.iter() {
+                    if name_eq(name, cname) {
+                        break 'find_2 true;
+                    }
+                }
+                false
+            };
+            if found {
+                if hit_si.is_some() {
+                    return Err(Error::Ambiguous);
+                }
+                hit_si = Some(si);
+                hit_pi = None;
+                hit_col = None;
+            }
+        }
+    }
+    match hit_pi {
+        Some(pi) => Ok(Some((pi, hit_col))),
+        None => Ok(None),
+    }
 }
 
 pub fn fts_inner_has_col(
@@ -1629,74 +2226,22 @@ pub fn fts_collect_and_matches(
                 Some(osi) => osi + 1,
                 None => q.sources.len() as u64,
             };
-            let mut hit_si: Option<u64> = None;
-            let mut hit_pi: Option<u64> = None;
-            let mut hit_col: Option<u32> = None;
-            let mut si: u64 = 0;
-            while si < vis_end && si < q.sources.len() as u64 {
-                if let Some(qs) = &qual
-                    && !qualifier_matches(&q.sources[si as usize], qs)
-                {
-                    si += 1;
-                    continue;
-                }
-                let mut fts_pi: Option<u64> = None;
-                let mut pi: u64 = 0;
-                while pi < fts_srcs.len() as u64 {
-                    if fts_srcs[pi as usize].0 == si {
-                        fts_pi = Some(pi);
-                        break;
-                    }
-                    pi += 1;
-                }
-                if let Some(pi) = fts_pi {
-                    let ft = &s.fts[fts_srcs[pi as usize].1 as usize];
-                    let mut matched = false;
-                    let mut col_opt: Option<u32> = None;
-                    if name_eq(&name, &ft.name) {
-                        matched = true;
-                    } else {
-                        let mut ci: u64 = 0;
-                        while ci < ft.cols.len() as u64 {
-                            if name_eq(&name, &ft.cols[ci as usize]) {
-                                matched = true;
-                                col_opt = Some(ci as u32);
-                                break;
-                            }
-                            ci += 1;
-                        }
-                    }
-                    if matched {
-                        if hit_si.is_some() {
-                            return Err(Error::Ambiguous);
-                        }
-                        hit_si = Some(si);
-                        hit_pi = Some(pi);
-                        hit_col = col_opt;
-                    }
-                } else if si < src_cols.len() as u64
-                    && let Some(sc) = &src_cols[si as usize]
-                {
-                    let found = 'find_1: {
-                        for cname in sc.names.iter() {
-                            if name_eq(&name, cname) {
-                                break 'find_1 true;
-                            }
-                        }
-                        false
-                    };
-                    if found {
-                        if hit_si.is_some() {
-                            return Err(Error::Ambiguous);
-                        }
-                        hit_si = Some(si);
-                        hit_pi = None;
-                        hit_col = None;
-                    }
-                }
-                si += 1;
-            }
-            let Some(chosen) = hit_pi else {
+            let target_scope = if lnode.in_main {
+                FtsTargetScope::MainOnly
+            } else {
+                FtsTargetScope::Any
+            };
+            let Some((chosen, hit_col)) = fts_resolve_target(
+                q,
+                s,
+                fts_srcs,
+                src_cols,
+                vis_end,
+                &name,
+                &qual,
+                target_scope,
+            )?
+            else {
                 return Ok(());
             };
             let chosen_si = fts_srcs[chosen as usize].0;
@@ -1740,24 +2285,32 @@ pub fn fts_collect_and_matches(
                     limit,
                     used_nondet,
                 )?;
-                let dup = 'find_2: {
-                    for &existing in plans[chosen as usize].constraints.iter() {
-                        let same_col = match (existing.col_filter, hit_col) {
-                            (None, None) => true,
-                            (Some(a), Some(b)) => a == b,
-                            _ => false,
-                        };
-                        if same_col && existing.query_idx == qidx {
-                            break 'find_2 true;
-                        }
+                let mut dup_idx: Option<u64> = None;
+                for ci in 0..plans[chosen as usize].constraints.len() as u64 {
+                    let existing = plans[chosen as usize].constraints[ci as usize];
+                    let same_col = match (existing.col_filter, hit_col) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => a == b,
+                        _ => false,
+                    };
+                    if same_col && existing.query_idx == qidx {
+                        dup_idx = Some(ci);
+                        break;
                     }
-                    false
-                };
-                if !dup {
-                    plans[chosen as usize].constraints.push(FtsConstraint {
+                }
+                match dup_idx {
+                    Some(ci) => {
+                        let prev = plans[chosen as usize].constraints[ci as usize].repeats;
+                        if prev == u64::MAX {
+                            return Err(Error::ResourceLimit);
+                        }
+                        plans[chosen as usize].constraints[ci as usize].repeats = prev + 1;
+                    }
+                    None => plans[chosen as usize].constraints.push(FtsConstraint {
                         col_filter: hit_col,
                         query_idx: qidx,
-                    });
+                        repeats: 1,
+                    }),
                 }
             }
             if used_outer {

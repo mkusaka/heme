@@ -1353,25 +1353,24 @@ fn tree_codec_varints_round_trip_every_width_including_negative_rowids() -> Test
         u64::MAX,
     ];
     for &v in vals.iter() {
-        let mut out: Vec<u8> = Vec::new();
-        push_varint(&mut out, v);
+        let mut out = Bytes::new();
+        put_varint(&mut out, v);
+        let (enc, enc_n) = encode_varint(v);
         assert_eq!(out.len() as u64, varint_len(v));
+        assert!(&enc[..enc_n as usize] == &out);
         let (got, next) = varint(&out, 0)?;
         assert_eq!(got, v);
         assert_eq!(next, out.len() as u64);
     }
-    let n1: i64 = -1;
-    let mut out: Vec<u8> = Vec::new();
-    push_varint(&mut out, n1 as u64);
-    assert_eq!(out.len() as u64, 9);
-    let (got, _) = varint(&out, 0)?;
-    assert_eq!(got as i64, n1);
-    let n2 = i64::MIN;
-    let mut out2: Vec<u8> = Vec::new();
-    push_varint(&mut out2, n2 as u64);
-    assert_eq!(out2.len() as u64, 9);
-    let (got2, _) = varint(&out2, 0)?;
-    assert_eq!(got2 as i64, n2);
+    for &neg in [-1i64, i64::MIN].iter() {
+        let mut out = Bytes::new();
+        put_varint(&mut out, neg as u64);
+        let (enc, enc_n) = encode_varint(neg as u64);
+        assert_eq!(out.len() as u64, 9);
+        assert!(&enc[..enc_n as usize] == &out);
+        let (got, _) = varint(&out, 0)?;
+        assert_eq!(got as i64, neg);
+    }
     Ok(())
 }
 
@@ -1403,6 +1402,10 @@ fn tree_codec_slots_encode_null_and_the_rowid_in_the_caller_s_field_order() -> T
     let got = tt_record(&vals, -5, &vec![-2, -1, 0])?;
     let want = b"\x04\x01\x00\x01\xfb\x0a".to_vec();
     assert!(bk_same(&got, &want));
+    assert!(matches!(
+        tt_record(&Vec::new(), 1, &vec![3]),
+        Err(Error::Usage)
+    ));
     Ok(())
 }
 

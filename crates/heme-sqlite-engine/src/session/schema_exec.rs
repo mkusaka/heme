@@ -1,6 +1,11 @@
 use crate::*;
 
-pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit, Error> {
+pub fn schema_edit(
+    cat: &Catalog,
+    layout: Epoch,
+    sql: &str,
+    trust: SchemaTrust,
+) -> Result<SchemaEdit, Error> {
     let mut p = Parser {
         b: sql.as_bytes(),
         toks: tokenize(sql.as_bytes())?,
@@ -120,7 +125,8 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
         if table {
             let def = write_table_with_key(sql, cat.schema.hash_key)?;
             let mut retained = 0u64;
-            let _ = ss_check_exprs(&def.table, &def.checks, &mut retained)?;
+            let checks = ss_check_exprs(&def.table, &def.checks, &mut retained)?;
+            let untrusted_check = checks_have_untrusted(&checks);
             let _ = ss_default_exprs(&def.table, DefaultExprMode::Strict, &mut retained)?;
             let fi = cat.schema.fts_index(&name);
             if (vi.is_some() || fi.is_some()) && !optional {
@@ -137,7 +143,13 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
             if named.is_some() {
                 return Ok(SchemaEdit::NoChange);
             }
-            Ok(SchemaEdit::CreateTable(def))
+            if matches!(trust, SchemaTrust::Untrusted) && untrusted_check {
+                return Err(Error::Sql(0));
+            }
+            Ok(SchemaEdit::CreateTable {
+                def,
+                untrusted_check,
+            })
         } else {
             p.expect("ON")?;
             let owner = p.ident()?;
@@ -147,9 +159,15 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
             if fts_is_shadow(&cat.schema, &owner) {
                 return Err(Error::Unsupported);
             }
+            if is_schema_table(&owner) {
+                return Err(Error::Sql(0));
+            }
             let Some(oi) = cat.schema.table_index(&owner) else {
                 return Err(Error::NotFound);
             };
+            if admit_prefix(&owner, "sqlite_") {
+                return Err(Error::Sql(0));
+            }
             let ix = write_index(sql, &cat.schema.tables[oi as usize])?;
             if vi.is_some() || cat.schema.fts_index(&name).is_some() {
                 return Err(Error::Sql(0));
@@ -233,172 +251,449 @@ pub fn schema_edit(cat: &Catalog, layout: Epoch, sql: &str) -> Result<SchemaEdit
     }
 }
 
-pub fn apply_schema_edit(s: &mut Session, edit: &SchemaEdit) -> Result<bool, Error> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatColumn {
+    Table,
+    Index,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StatDeletePlan {
+    pub table: u64,
+    pub slot: u64,
+    pub affinity: Affinity,
+}
+
+/// Validate every present `sqlite_stat1` through `sqlite_stat4` table (including
+/// a stat table being dropped) for shape and `DELETE` foreign-key rules, and
+/// return the surviving stat tables to scan for `target`.
+pub fn plan_stat_delete(
+    cat: &Catalog,
+    rules: &RuleState,
+    field: StatColumn,
+    target: &str,
+) -> Result<Vec<StatDeletePlan>, Error> {
+    let want_col = match field {
+        StatColumn::Table => Str::lit("tbl"),
+        StatColumn::Index => Str::lit("idx"),
+    };
+    let mut plans: Vec<StatDeletePlan> = Vec::new();
+    for stat_name in STAT_TABLES.iter() {
+        let Some(si) = cat.schema.table_index(stat_name) else {
+            continue;
+        };
+        if si >= cat.tables.len() as u64 {
+            return Err(Error::Corrupt);
+        }
+        let st = &cat.schema.tables[si as usize];
+        let spec = &cat.trees[cat.tables[si as usize].primary.raw as usize];
+        if !matches!(spec.kind, TreeKind::Rowids(_))
+            || !cat.tables[si as usize].secondaries.is_empty()
+        {
+            return Err(Error::Unsupported);
+        }
+        let Some(ci) = st.col_index(&want_col) else {
+            return Err(Error::Unsupported);
+        };
+        let col = &st.cols[ci as usize];
+        if !is_plain_stat_column(col) {
+            return Err(Error::Unsupported);
+        }
+        let tid = TableId { raw: si as u32 };
+        if rules.foreign_keys {
+            validate_event(cat, tid, RowVerb::Delete, &[], false)?;
+        }
+        if needs_events(cat, rules, tid) {
+            return Err(Error::Unsupported);
+        }
+        // Run the FK check above on the dropped stat table itself too (SQLite
+        // rejects DROP TABLE sqlite_stat* on mismatch), then skip scanning its
+        // rows because its tree is dropped with the table.
+        if matches!(field, StatColumn::Table) && name_eq(stat_name, target) {
+            continue;
+        }
+        plans.push(StatDeletePlan {
+            table: si,
+            slot: col.slot as u64,
+            affinity: col.affinity,
+        });
+    }
+    Ok(plans)
+}
+
+/// Validate `sqlite_stat*` cleanup rules for a resolved `SchemaEdit.Drop` at
+/// prepare time and before `drop_effects` runs.
+pub fn validate_stat_drop(cat: &Catalog, rules: &RuleState, names: &[Str]) -> Result<(), Error> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let head = &names[0];
+    let field = if cat.schema.table_index(head).is_some() || cat.schema.fts_index(head).is_some() {
+        StatColumn::Table
+    } else if ss_index_of(cat, head).is_some() {
+        StatColumn::Index
+    } else {
+        return Ok(());
+    };
+    let _ = plan_stat_delete(cat, rules, field, head)?;
+    Ok(())
+}
+
+pub const STAT_DELETE_BATCH: u64 = 1024;
+
+/// Remove rows matching `target` (using `BINARY` collation and the column's
+/// affinity, matching SQLite DROP cleanup) from `sqlite_stat1` through
+/// `sqlite_stat4` when present, skipping the row scan only for the stat table
+/// being dropped. Matching rowids are removed in bounded batches so large
+/// statistics tables use O(1) memory.
+pub fn stat_delete(
+    p: &mut Pager,
+    cat: &Catalog,
+    rules: &RuleState,
+    field: StatColumn,
+    target: &str,
+    tw: &mut TreeWork,
+) -> Result<(), Error> {
+    // Validate every present stat table before deleting any cell so a shape
+    // or foreign-key error never leaves a partial sibling deletion behind.
+    let plans = plan_stat_delete(cat, rules, field, target)?;
+    if plans.is_empty() {
+        return Ok(());
+    }
+    let want = target.as_bytes().to_vec();
+    let want_val = Val::LitText {
+        off: 0,
+        len: want.len() as u64 as u32,
+    };
+    let mut doomed: Vec<i64> = Vec::new();
+    let mut d = decode_new();
+    for &plan in plans.iter() {
+        let spec = &cat.trees[cat.tables[plan.table as usize].primary.raw as usize];
+        let mut after: Option<i64> = None;
+        loop {
+            doomed.clear();
+            let mut c = open_cursor(p, spec, VisibilityAt::Current, Direction::Asc);
+            let mut at = match after {
+                None => first(p, spec, &mut c)?,
+                Some(last) => seek(p, spec, &mut c, Key::Rowid(last), BoundKind::Upper, &mut d)?,
+            };
+            let mut last_seen = 0i64;
+            let mut more = false;
+            while let Some(pos) = at {
+                let rowid = place_rowid(p, spec, &c, pos)?;
+                last_seen = rowid;
+                let data = payload_at(p, spec, &c, pos)?;
+                load_payload(p, VisibilityAt::Current, data, &mut d.bytes)?;
+                let raw = &d.bytes;
+                checked_record(raw, raw.len() as u64, &mut d.left)?;
+                // rec_val yields Val.Null for short records lacking `plan.slot`.
+                let v = rec_val(raw, &d.left, plan.slot)?;
+                let buf = Buf {
+                    row: raw,
+                    lits: &want,
+                    agg: b"",
+                };
+                if matches!(
+                    compare(
+                        v,
+                        plan.affinity,
+                        want_val,
+                        Affinity::None,
+                        Collation::Binary,
+                        buf
+                    ),
+                    Some(Ordering::Equal)
+                ) {
+                    doomed.push(rowid);
+                    if doomed.len() as u64 == STAT_DELETE_BATCH {
+                        more = rowid < i64::MAX;
+                        break;
+                    }
+                }
+                at = advance(p, spec, &mut c, &mut d)?;
+            }
+            for &rowid in doomed.iter() {
+                change_cell(p, spec, Change::Remove(Key::Rowid(rowid)), tw)?;
+            }
+            if !more {
+                break;
+            }
+            after = Some(last_seen);
+        }
+    }
+    Ok(())
+}
+
+/// Validate and remove `sqlite_stat*` rows for a resolved `SchemaEdit.Drop`
+/// before `drop_effects` runs, matching SQLite's DROP order so cascading
+/// triggers observe cleared statistics and rows they insert survive.
+pub fn delete_drop_stats(s: &mut Session, names: &[Str]) -> Result<(), Error> {
+    if names.is_empty() {
+        return Ok(());
+    }
     let Some(cat) = &s.catalog else {
         return Err(Error::Corrupt);
     };
+    if let Some(ti) = cat.schema.table_index(&names[0]) {
+        stat_delete(
+            &mut s.pager,
+            cat,
+            &s.rules,
+            StatColumn::Table,
+            &cat.schema.tables[ti as usize].name,
+            &mut s.tree,
+        )?;
+    } else if let Some(ji) = ss_index_of(cat, &names[0]) {
+        stat_delete(
+            &mut s.pager,
+            cat,
+            &s.rules,
+            StatColumn::Index,
+            &cat.schema.indexes[ji as usize].name,
+            &mut s.tree,
+        )?;
+    } else if let Some(fi) = cat.schema.fts_index(&names[0]) {
+        stat_delete(
+            &mut s.pager,
+            cat,
+            &s.rules,
+            StatColumn::Table,
+            &cat.schema.fts[fi as usize].name,
+            &mut s.tree,
+        )?;
+        for k in 1..names.len() as u64 {
+            if let Some(sti) = cat.schema.table_index(&names[k as usize]) {
+                stat_delete(
+                    &mut s.pager,
+                    cat,
+                    &s.rules,
+                    StatColumn::Table,
+                    &cat.schema.tables[sti as usize].name,
+                    &mut s.tree,
+                )?;
+            }
+        }
+    };
+    Ok(())
+}
+
+#[derive(Debug)]
+pub enum AppliedSchema {
+    Unchanged,
+    NeedsReload,
+    Ready(Catalog),
+}
+
+pub fn apply_schema_edit(s: &mut Session, edit: &SchemaEdit) -> Result<AppliedSchema, Error> {
+    if s.catalog.is_none() {
+        return Err(Error::Corrupt);
+    }
     match edit {
-        SchemaEdit::NoChange => return Ok(false),
-        SchemaEdit::Delta(_) => return Err(Error::Corrupt),
-        SchemaEdit::CreateTable(def) => {
-            ss_format_schema(&mut s.pager)?;
-            let base = cat.trees.len() as u64;
-            let make_seq = def.table.autoincrement.is_some() && seq_table(cat).is_none();
-            let next = if make_seq {
-                let seq_id = TreeId { raw: base as u32 };
-                let seq_root = ss_new_root(&mut s.pager, seq_id, PAGE_LEAF_TABLE)?;
-                ss_schema_row(
+        SchemaEdit::NoChange => Ok(AppliedSchema::Unchanged),
+        SchemaEdit::Delta(_) => Err(Error::Corrupt),
+        SchemaEdit::CreateTable { def, .. } => {
+            let (make_seq, root, table_row, auto_rows) = {
+                let Some(cat) = &s.catalog else {
+                    return Err(Error::Corrupt);
+                };
+                ss_format_schema(&mut s.pager)?;
+                let base = cat.trees.len() as u64;
+                let make_seq = def.table.autoincrement.is_some() && seq_table(cat).is_none();
+                let next = if make_seq {
+                    let seq_id = TreeId { raw: base as u32 };
+                    let seq_root = ss_new_root(&mut s.pager, seq_id, PAGE_LEAF_TABLE)?;
+                    let _ = ss_schema_row(
+                        &mut s.pager,
+                        cat,
+                        "table",
+                        "sqlite_sequence",
+                        "sqlite_sequence",
+                        seq_root,
+                        "CREATE TABLE sqlite_sequence(name,seq)",
+                        &mut s.work,
+                        &mut s.tree,
+                    )?;
+                    TreeId {
+                        raw: (base + 1) as u32,
+                    }
+                } else {
+                    TreeId { raw: base as u32 }
+                };
+                let ty = if def.table.without_rowid {
+                    PAGE_LEAF_INDEX
+                } else {
+                    PAGE_LEAF_TABLE
+                };
+                let root = ss_new_root(&mut s.pager, next, ty)?;
+                let table_row = ss_schema_row(
                     &mut s.pager,
                     cat,
                     "table",
-                    "sqlite_sequence",
-                    "sqlite_sequence",
-                    seq_root,
-                    "CREATE TABLE sqlite_sequence(name,seq)",
+                    &def.table.name,
+                    &def.table.name,
+                    root,
+                    &def.table.sql,
                     &mut s.work,
                     &mut s.tree,
                 )?;
-                TreeId {
-                    raw: (base + 1) as u32,
+                let mut auto_rows: Vec<(SchemaRowPos, PageId)> = Vec::new();
+                for k in 0..def.autos.len() as u64 {
+                    let id = TreeId {
+                        raw: next.raw + 1 + k as u32,
+                    };
+                    let ix_root = ss_new_root(&mut s.pager, id, PAGE_LEAF_INDEX)?;
+                    let arow = ss_schema_row(
+                        &mut s.pager,
+                        cat,
+                        "index",
+                        &def.autos[k as usize].name,
+                        &def.table.name,
+                        ix_root,
+                        "",
+                        &mut s.work,
+                        &mut s.tree,
+                    )?;
+                    auto_rows.push((arow, ix_root));
                 }
-            } else {
-                TreeId { raw: base as u32 }
+                (make_seq, root, table_row, auto_rows)
             };
-            let ty = if def.table.without_rowid {
-                PAGE_LEAF_INDEX
-            } else {
-                PAGE_LEAF_TABLE
+            let before_epoch = s.pager.schema_epoch;
+            ss_bump_cookie(&mut s.pager)?;
+            // First AUTOINCREMENT table also creates sqlite_sequence; reload once for it.
+            if make_seq || header(&s.pager).schema_format != 4 {
+                return Ok(AppliedSchema::NeedsReload);
+            }
+            let held = s.catalog.take();
+            let Some(cur) = held else {
+                return Err(Error::Corrupt);
             };
-            let root = ss_new_root(&mut s.pager, next, ty)?;
-            ss_schema_row(
-                &mut s.pager,
-                cat,
-                "table",
-                &def.table.name,
-                &def.table.name,
+            if cur.epoch != before_epoch {
+                return Ok(AppliedSchema::NeedsReload);
+            }
+            let now = catalog_append_table(
+                &s.pager,
+                catalog_to_append(cur),
+                def,
+                table_row,
                 root,
-                &def.table.sql,
-                &mut s.work,
-                &mut s.tree,
+                &auto_rows,
             )?;
-            for k in 0..def.autos.len() as u64 {
-                let id = TreeId {
-                    raw: next.raw + 1 + k as u32,
+            Ok(AppliedSchema::Ready(now))
+        }
+        SchemaEdit::CreateIndex(ix) => {
+            let (root, row) = {
+                let Some(cat) = &s.catalog else {
+                    return Err(Error::Corrupt);
                 };
-                let ix_root = ss_new_root(&mut s.pager, id, PAGE_LEAF_INDEX)?;
-                ss_schema_row(
+                let next = TreeId {
+                    raw: cat.trees.len() as u64 as u32,
+                };
+                let root = ss_new_root(&mut s.pager, next, PAGE_LEAF_INDEX)?;
+                let row = ss_schema_row(
                     &mut s.pager,
                     cat,
                     "index",
-                    &def.autos[k as usize].name,
-                    &def.table.name,
-                    ix_root,
-                    "",
+                    &ix.name,
+                    &ix.table,
+                    root,
+                    &ix.sql,
                     &mut s.work,
                     &mut s.tree,
                 )?;
-            }
-        }
-        SchemaEdit::CreateIndex(ix) => {
-            let next = TreeId {
-                raw: cat.trees.len() as u64 as u32,
+                (root, row)
             };
-            let root = ss_new_root(&mut s.pager, next, PAGE_LEAF_INDEX)?;
-            ss_schema_row(
-                &mut s.pager,
-                cat,
-                "index",
-                &ix.name,
-                &ix.table,
-                root,
-                &ix.sql,
-                &mut s.work,
-                &mut s.tree,
-            )?;
-            // Reload so the new tree has its compiled spec, then fill it.
+            let before_epoch = s.pager.schema_epoch;
             ss_bump_cookie(&mut s.pager)?;
-            let hash_key = s.hash_key;
-            s.catalog = Some(Arc::new(ss_writer_catalog_with_key(
-                &mut s.pager,
-                hash_key,
-            )?));
-            let Some(now) = &s.catalog else {
-                return Err(Error::Corrupt);
+            let held = s.catalog.take();
+            let (now, owner_i, tree) = match held {
+                Some(cur) if cur.epoch == before_epoch && header(&s.pager).schema_format == 4 => {
+                    catalog_append_index(&s.pager, catalog_to_append(cur), ix, row, root)?
+                }
+                Some(_) | None => {
+                    let reloaded = {
+                        let hash_key = s.hash_key;
+                        ss_writer_catalog_with_key(&mut s.pager, hash_key)
+                    }?;
+                    let Some(new_ii) = ss_index_of(&reloaded, &ix.name) else {
+                        return Err(Error::Corrupt);
+                    };
+                    let Some(oi) = reloaded.schema.table_index(&ix.table) else {
+                        return Err(Error::Corrupt);
+                    };
+                    let tid = ss_index_tree(&reloaded, new_ii)?;
+                    (reloaded, oi, tid)
+                }
             };
-            let Some(new_ii) = ss_index_of(now, &ix.name) else {
-                return Err(Error::Corrupt);
-            };
-            let Some(owner_i) = now.schema.table_index(&ix.table) else {
-                return Err(Error::Corrupt);
-            };
-            let tree = ss_index_tree(now, new_ii)?;
-            ss_build_index(&mut s.pager, now, owner_i, tree, &mut s.work, &mut s.tree)?;
-            return Ok(true);
+            ss_build_index(&mut s.pager, &now, owner_i, tree, &mut s.work, &mut s.tree)?;
+            Ok(AppliedSchema::Ready(now))
         }
         SchemaEdit::CreateFts(ft) => {
-            ss_format_schema(&mut s.pager)?;
-            ss_schema_row(
-                &mut s.pager,
-                cat,
-                "table",
-                &ft.name,
-                &ft.name,
-                PageId { raw: 0 },
-                &ft.sql,
-                &mut s.work,
-                &mut s.tree,
-            )?;
-            let base = cat.trees.len() as u64;
-            let mut si = 0u32;
-            while si < fts_shadow_count(ft) {
-                let (sn, ssql, ty) = fts_shadow_sql(ft, si);
-                let id = TreeId {
-                    raw: base as u32 + si,
+            {
+                let Some(cat) = &s.catalog else {
+                    return Err(Error::Corrupt);
                 };
-                let root = ss_new_root(&mut s.pager, id, ty)?;
-                ss_schema_row(
+                ss_format_schema(&mut s.pager)?;
+                let _ = ss_schema_row(
                     &mut s.pager,
                     cat,
                     "table",
-                    &sn,
-                    &sn,
-                    root,
-                    &ssql,
+                    &ft.name,
+                    &ft.name,
+                    PageId { raw: 0 },
+                    &ft.sql,
                     &mut s.work,
                     &mut s.tree,
                 )?;
-                si += 1;
+                let base = cat.trees.len() as u64;
+                let mut si = 0u32;
+                while si < fts_shadow_count(ft) {
+                    let (sn, ssql, ty) = fts_shadow_sql(ft, si);
+                    let id = TreeId {
+                        raw: base as u32 + si,
+                    };
+                    let root = ss_new_root(&mut s.pager, id, ty)?;
+                    let _ = ss_schema_row(
+                        &mut s.pager,
+                        cat,
+                        "table",
+                        &sn,
+                        &sn,
+                        root,
+                        &ssql,
+                        &mut s.work,
+                        &mut s.tree,
+                    )?;
+                    si += 1;
+                }
             }
             ss_bump_cookie(&mut s.pager)?;
-            let hash_key = s.hash_key;
-            s.catalog = Some(Arc::new(ss_writer_catalog_with_key(
-                &mut s.pager,
-                hash_key,
-            )?));
-            let Some(now) = &s.catalog else {
-                return Err(Error::Corrupt);
-            };
-            fts_init_rows(&mut s.pager, now, ft, &mut s.tree)?;
-            return Ok(true);
+            let now = {
+                let hash_key = s.hash_key;
+                ss_writer_catalog_with_key(&mut s.pager, hash_key)
+            }?;
+            fts_init_rows(&mut s.pager, &now, ft, &mut s.tree)?;
+            Ok(AppliedSchema::Ready(now))
         }
         SchemaEdit::Drop(names, trees) => {
-            if !names.is_empty() {
-                let seq_ti = cat.schema.table_index(&names[0]);
-                if let Some(ti) = seq_ti {
-                    let t = &cat.schema.tables[ti as usize];
-                    if t.autoincrement.is_some() {
-                        seq_delete(&mut s.pager, cat, &t.name)?;
-                    }
+            let Some(cat) = &s.catalog else {
+                return Err(Error::Corrupt);
+            };
+            if !names.is_empty()
+                && let Some(ti) = cat.schema.table_index(&names[0])
+            {
+                let t = &cat.schema.tables[ti as usize];
+                if t.autoincrement.is_some() {
+                    seq_delete(&mut s.pager, cat, &t.name)?;
                 }
             }
             ss_drop_rows(&mut s.pager, cat, names, &mut s.tree)?;
             for &tree in trees.iter() {
                 ss_drop_tree(&mut s.pager, &cat.trees[tree.raw as usize], &mut s.tree)?;
             }
+            ss_bump_cookie(&mut s.pager)?;
+            Ok(AppliedSchema::NeedsReload)
         }
     }
-    ss_bump_cookie(&mut s.pager)?;
-    Ok(true)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -643,7 +938,7 @@ pub fn change_schema(s: &mut Session, sql: &str) -> Result<(), Error> {
         let Some(cat) = &s.catalog else {
             return Err(Error::Corrupt);
         };
-        let edit = match schema_edit(cat, s.layout, sql) {
+        let edit = match schema_edit(cat, s.layout, sql, schema_trust(&s.pager)) {
             Ok(v) => v,
             Err(e) => {
                 if matches!(e, Error::Constraint) {
@@ -652,6 +947,12 @@ pub fn change_schema(s: &mut Session, sql: &str) -> Result<(), Error> {
                 return Err(e);
             }
         };
+        // Reject mismatched sqlite_stat* foreign keys before fts_flush and
+        // begin_statement so prepare-time errors do not clear defer_foreign_keys
+        // or upgrade a deferred transaction's write lock.
+        if let SchemaEdit::Drop(names, _) = &edit {
+            validate_stat_drop(cat, &s.rules, names)?;
+        }
         run_schema_edit(s, &edit)
     })();
     if auto_lock && (matches!(s.pager.phase, Phase::Poisoned) || !in_transaction(&s.pager)) {
@@ -667,44 +968,73 @@ pub fn run_schema_edit(s: &mut Session, edit: &SchemaEdit) -> Result<(), Error> 
         execute_delta(s, delta.clone())?;
         return Ok(());
     }
+    if !s.pager.trusted_schema
+        && matches!(
+            edit,
+            SchemaEdit::CreateTable {
+                untrusted_check: true,
+                ..
+            }
+        )
+    {
+        return Err(Error::Sql(0));
+    }
     let keep = !s.trusted
-        && (matches!(edit, SchemaEdit::CreateTable(_))
+        && (matches!(edit, SchemaEdit::CreateTable { .. })
             || matches!(edit, SchemaEdit::CreateIndex(_)));
     let boundary = begin_statement(s)?;
     let floor = s.pager.work.spool_top;
     let changed = 'try_3: {
-        // IF NOT EXISTS no-ops arrive as SchemaEdit.NoChange (keep == false), and CreateIndex
-        // reloads s.catalog mid-edit to build the new tree, so snapshot before apply_schema_edit.
+        // IF NOT EXISTS no-ops arrive as SchemaEdit.NoChange (keep == false); apply_schema_edit
+        // consumes s.catalog for incremental updates, so snapshot before it runs.
         let before = if keep { s.catalog.clone() } else { None };
+        if let SchemaEdit::Drop(names, _) = edit {
+            match delete_drop_stats(s, names) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            };
+        }
         match drop_effects(s, edit) {
             Ok(v) => v,
             Err(e) => break 'try_3 Err(e),
         };
-        if match apply_schema_edit(s, edit) {
+        let applied = match apply_schema_edit(s, edit) {
             Ok(v) => v,
             Err(e) => break 'try_3 Err(e),
-        } {
+        };
+        if !matches!(applied, AppliedSchema::Unchanged) {
             match advance_layout(s) {
                 Ok(v) => v,
                 Err(e) => break 'try_3 Err(e),
             };
-            let next = match {
-                let hash_key = s.hash_key;
-                ss_writer_catalog_with_key(&mut s.pager, hash_key)
-            } {
-                Ok(v) => v,
-                Err(e) => break 'try_3 Err(e),
+            let next = match applied {
+                AppliedSchema::Ready(cat) => cat,
+                AppliedSchema::NeedsReload => match {
+                    let hash_key = s.hash_key;
+                    ss_writer_catalog_with_key(&mut s.pager, hash_key)
+                } {
+                    Ok(v) => v,
+                    Err(e) => break 'try_3 Err(e),
+                },
+                AppliedSchema::Unchanged => break 'try_3 Err(Error::Corrupt),
             };
             if keep {
                 match before {
                     Some(old) => {
-                        s.facts.current = match {
+                        let kept = match {
                             let hash_key = s.hash_key;
-                            preserve_classes_with_key(&mut s.pager, &old, &next, &s.facts, hash_key)
+                            preserve_classes_with_key(
+                                &mut s.pager,
+                                &old,
+                                &next,
+                                &mut s.facts,
+                                hash_key,
+                            )
                         } {
                             Ok(v) => v,
                             Err(e) => break 'try_3 Err(e),
                         };
+                        s.facts.current = kept;
                     }
                     None => {
                         s.facts.current = ClassWork::Unavailable;
@@ -774,10 +1104,11 @@ pub fn read_statement(
         destination: Destination::Tsv,
         header,
         trusted_indexes: s.trusted,
-        depth: 0,
         pull: false,
         exists_only: false,
+        depth: 0,
         key_proj: KeyProj::None,
+        pushed: PushedRef::Absent,
     };
     let mut rel = relation();
     if let Some(id) = cache_find(&mut s.programs, sql, cat.epoch, &[])?

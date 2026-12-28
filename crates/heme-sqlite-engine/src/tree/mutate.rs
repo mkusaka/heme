@@ -1011,7 +1011,7 @@ pub fn tr_or_abort<T>(
     }
 }
 
-/// Remove the present cell tr_find left at the end of tmp.path.
+/// Remove the present cell key descent left at the end of tmp.path.
 pub fn tr_remove_hit(
     p: &mut Pager,
     spec: &TreeSpec,
@@ -1231,19 +1231,6 @@ pub fn tr_remove_exact_in(
         None
     };
     tr_remove_hit(p, spec, pinned, tmp)
-}
-
-/// Remove an index entry whose stored record is byte-identical to bytes.
-/// Compares local hits directly against the pinned page and falls back to
-/// `load_payload` only when the matching cell overflows; a missing entry or
-/// collation-equal stranger is Corrupt, never removed.
-pub fn remove_exact(
-    p: &mut Pager,
-    spec: &TreeSpec,
-    bytes: &[u8],
-    tmp: &mut TreeWork,
-) -> Result<(), Error> {
-    tr_remove_exact_in(p, None, spec, bytes, tmp)
 }
 
 /// Remove a secondary-index entry matching `bytes` byte-for-byte, falling back

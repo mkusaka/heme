@@ -224,6 +224,7 @@ fn a_sealed_dynamic_rollback_pager_checks_sidecars_even_without_a_main_lock() ->
         let batch = uj_seal_pages(p, &[4])?;
         let result: Result<_, AnyError> = (|| {
             p.rollback_dynamic = true;
+            p.main_lock = MainLock::None;
             assert!(is_rollback_dynamic(p));
             assert!(matches!(p.lease.guard, Guard::Private));
             assert!(matches!(p.phase, Phase::Sealed));

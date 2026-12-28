@@ -1,20 +1,15 @@
 pub mod build;
 pub mod compact;
-pub mod pack;
 pub use build::*;
 pub use compact::*;
-pub use pack::*;
 
 use crate::*;
 
-// Leaf: spool runs, ordered merge, the streaming bottom-up builder, the
-// public pure pack sink and VACUUM MAIN compaction. Every public operation is
+// Leaf: spool runs, ordered merge, the streaming bottom-up builder and
+// VACUUM MAIN compaction. Every public operation is
 // locked. The builder uses the spine's partition and
 // encode_node; the database sinks write only through allocate_page,
 // permit_new / writable and patch_page.
-/// The largest image the pure pack sink will produce: 512 MiB.
-pub const MAX_PACK_IMAGE: u64 = 536_870_912;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamKind {
     Targets,

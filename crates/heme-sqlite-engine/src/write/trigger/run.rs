@@ -12,6 +12,7 @@ pub struct TriggerCursor {
     pub rows: Spool,
     pub floor: u64,
     pub retained: u64,
+    pub sql: SqlState,
 }
 
 #[derive(Debug)]
@@ -585,6 +586,7 @@ pub fn trigger_raise(
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -593,6 +595,10 @@ pub fn trigger_raise(
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut rel = relation();
         let mut sink = Output::memory();
@@ -604,11 +610,12 @@ pub fn trigger_raise(
             Run {
                 destination: Destination::Typed,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rel,
             &mut sink,
@@ -747,6 +754,7 @@ pub fn open_command(
         rows,
         floor,
         retained,
+        sql: live_sql(p),
     })
 }
 
@@ -905,8 +913,16 @@ pub fn command_row(
             let id = if let Key::Rowid(n) = key { n } else { 0 };
             let defaults = trigger_table_defaults(t, p.sql.now_ns)?;
             mu_decode(primary, t, &defaults, id, &mut e.decode)?
-        } else if matches!(dest, ChangeTarget::Virtual(_)) {
-            virtual_image(&e.row)?
+        } else if let ChangeTarget::Virtual(vid) = dest {
+            let img = virtual_image(&e.row)?;
+            if step.verb == TriggerVerb::Delete {
+                img
+            } else {
+                let Some(full) = virtual_load_row(p, cat, vid, img.id, &mut e.decode)? else {
+                    continue;
+                };
+                full
+            }
         } else {
             view_image(t, &e.row)?
         };
@@ -915,7 +931,22 @@ pub fn command_row(
         } else {
             let mut q = step.arena.clone();
             specialize_write(&mut q, t, values)?;
-            let next = assign_terms(t, &q, &step.targets, &old, true, &mut e.result, live_sql(p))?;
+            // Virtual-table UPDATE reads the command-start last_insert_rowid() on every row.
+            let (rowid_mode, sql) = if matches!(dest, ChangeTarget::Virtual(_)) {
+                (RowidMode::StrictInt, cursor.sql)
+            } else {
+                (RowidMode::Table, live_sql(p))
+            };
+            let next = assign_terms(
+                t,
+                &q,
+                &step.targets,
+                &old,
+                true,
+                rowid_mode,
+                &mut e.result,
+                sql,
+            )?;
             if matches!(dest, ChangeTarget::View(_)) {
                 record_budget(&next.vals, 0, &[])?;
             }

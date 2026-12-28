@@ -67,6 +67,8 @@ pub struct FtsTable {
 pub struct FtsConstraint {
     pub col_filter: Option<u32>,
     pub query_idx: u64,
+    /// Multiplicity of identical AND-joined MATCH terms for BM25 scoring.
+    pub repeats: u64,
 }
 
 /// Pre-reduced constant RHS for comparisons against an integer FTS5 `rowid`
@@ -100,6 +102,11 @@ pub struct FtsSourcePlan {
     /// Pushed single-source `(offset, limit, desc)` slice in `rowid` order;
     /// when set, `q.offset` is cleared to `0` so skipped rows are not projected.
     pub rowid_slice: Option<(u64, Option<u64>, bool)>,
+    /// First-argument expression nodes of lowered `CoreFn.FtsBm25` calls targeting this source.
+    pub bm25_args: Vec<ExprId>,
+    /// First-argument expression nodes of unlowered `bm25(tbl COLLATE ...)` calls
+    /// bound to this source's `.Rowid` slot without allocating a stats column.
+    pub bm25_collated_args: Vec<ExprId>,
 }
 
 #[derive(Debug)]

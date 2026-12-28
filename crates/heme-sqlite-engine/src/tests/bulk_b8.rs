@@ -37,22 +37,31 @@ pub fn b8_has_stock() -> bool {
     }
 }
 
-/// Stock sqlite3's tab-separated answer; any failure to run it is Io.
-pub fn b8_stock(db: &str, sql: &str) -> Result<Str, Error> {
+/// Stock sqlite3's tab-separated answer with extra CLI flags; any failure to run it is Io.
+pub fn run_stock_sqlite3(db: &str, sql: &str, extra: &[Str]) -> Result<Str, Error> {
     let mut cmd = command("/usr/bin/env");
-    arg(&mut cmd, "sqlite3");
-    arg(&mut cmd, "-batch");
-    // SQLite's -tabs mode quotes non-ASCII and empty strings.
-    arg(&mut cmd, "-list");
-    arg(&mut cmd, "-separator");
-    arg(&mut cmd, "\t");
+    // SQLite's -tabs mode quotes spaces, non-ASCII, and empty strings.
+    for &word in ["sqlite3", "-batch", "-list", "-separator", "\t"].iter() {
+        arg(&mut cmd, word);
+    }
+    for word in extra.iter() {
+        arg(&mut cmd, word);
+    }
     arg(&mut cmd, db);
     arg(&mut cmd, sql);
-    let out = run_status(&cmd).map_err(|_| Error::Io)?;
+    let out = match run_status(&cmd) {
+        Ok(v) => v,
+        Err(IoError { .. }) => return Err(Error::Io),
+    };
     if !matches!(out.status, Exit::Code(0)) {
         return Err(Error::Io);
     }
     Ok(out.stdout)
+}
+
+/// Stock sqlite3's tab-separated answer; any failure to run it is Io.
+pub fn b8_stock(db: &str, sql: &str) -> Result<Str, Error> {
+    run_stock_sqlite3(db, sql, &[])
 }
 
 /// A decimal answer line.

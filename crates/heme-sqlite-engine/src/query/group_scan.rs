@@ -848,7 +848,7 @@ pub fn group_scan_with_key(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    mode: Run,
+    mode: Run<'_>,
     hash_key: SipKey,
     rel: &mut Relation,
     out: &mut Output,

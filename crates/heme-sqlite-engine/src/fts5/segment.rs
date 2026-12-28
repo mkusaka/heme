@@ -636,130 +636,35 @@ pub fn fts_scan_segment(
     if seg.pgno_first == 0 || seg.pgno_first > seg.pgno_last {
         return Ok(());
     }
-    let mut tomb = fts_tomb_cache_new(seg);
+    let bound = if is_prefix {
+        TermBound::Prefix(key)
+    } else {
+        TermBound::Exact(key)
+    };
+    let pos_mode = if keep_pos {
+        PoslistMode::Keep
+    } else {
+        PoslistMode::Skip
+    };
+    let mut sc = fts_sc_open(p, sh, seg, seg_rank, bound, pos_mode, retained, d)?;
     let result: Result<_, Error> = (|| {
-        let mut pg = fts_idx_seek_pg(p, sh, seg, key, d)?;
-        let mut page = fts_load_leaf(p, sh, seg.segid, pg, d)?;
-        let mut ti: u64 = 0;
-        let mut cur_term: Vec<u8> = Vec::new();
-        loop {
-            while ti >= page.offs.len() as u64 {
-                if pg >= seg.pgno_last {
-                    return Ok(());
-                }
-                pg += 1;
-                page = fts_load_leaf(p, sh, seg.segid, pg, d)?;
-                ti = 0;
-                cur_term.clear();
-            }
-            let (doc_start, next_off) = fts_decode_term_hdr(&page, ti, &mut cur_term)?;
-            let mut want = false;
-            let mut past = false;
-            let tv = &cur_term;
-            if is_prefix {
-                if bytes_start_with(tv, key) {
-                    want = true;
-                } else if matches!(cmp_bytes(tv, key), Ordering::Greater) {
-                    past = true;
-                }
-            } else {
-                match cmp_bytes(tv, key) {
-                    Ordering::Equal => {
-                        want = true;
-                    }
-                    Ordering::Greater => {
-                        past = true;
-                    }
-                    Ordering::Less => {}
-                }
-            }
-            if past {
-                return Ok(());
-            }
-            if !want {
-                ti += 1;
-                continue;
-            }
-            let start_pg = pg;
-            let can_cont = ti + 1 == page.offs.len() as u64 && pg < seg.pgno_last;
-            let mut dr = FtsDocReader {
-                segid: seg.segid,
-                pgno_last: seg.pgno_last,
-                pg,
-                page,
-                pos: doc_start,
-                end: next_off,
-                can_continue: can_cont,
-                on_cont: false,
-                cont_roff: 0,
-            };
-            let mut first_row = true;
-            let mut prev_rowid: i64 = 0;
-            while fts_dr_ensure(p, sh, &mut dr, d)? {
-                let is_abs = first_row || (dr.on_cont && dr.pos == dr.cont_roff);
-                let delta = fts_dr_varint(p, sh, &mut dr, d)?;
-                let rowid = if is_abs {
-                    delta as i64
-                } else {
-                    prev_rowid.wrapping_add(delta as i64)
-                };
-                if !first_row && rowid <= prev_rowid {
-                    return Err(Error::Corrupt);
-                }
-                if dr.on_cont && is_abs {
-                    dr.on_cont = false;
-                }
-                prev_rowid = rowid;
-                first_row = false;
-                let sz_del = fts_dr_varint(p, sh, &mut dr, d)?;
-                let is_del = (sz_del & 1) != 0;
-                let pos_len = sz_del >> 1u64;
-                if pos_len == 0 && !is_del {
-                    return Err(Error::Corrupt);
-                }
-                if pos_len > MAX_RETAINED {
-                    return Err(Error::Corrupt);
-                }
-                let has_pos = pos_len > 0;
-                let dead =
-                    tomb.n_pg > 0 && fts_tomb_is_deleted(p, sh, &mut tomb, rowid, retained, d)?;
-                let keep_here = !dead && keep_pos && has_pos;
-                let mut poslist: Vec<u8> = Vec::new();
-                let add_bytes = if keep_here { pos_len } else { 0 };
-                if !dead {
-                    charge(retained, 64 + cur_term.len() as u64)?;
-                    if add_bytes > MAX_RETAINED || *retained > MAX_RETAINED - add_bytes {
-                        return Err(Error::ResourceLimit);
-                    }
-                }
-                fts_dr_bytes(p, sh, &mut dr, pos_len, keep_here, &mut poslist, d)?;
-                if dead {
-                    continue;
-                }
-                charge(retained, poslist.len() as u64)?;
-                out.push(FtsRawPosting {
-                    term: cur_term.clone(),
-                    rowid,
-                    seg_rank,
-                    delete: is_del,
-                    has_pos,
-                    poslist,
-                });
-            }
-            if !is_prefix {
-                return Ok(());
-            }
-            page = dr.page;
-            if dr.pg != start_pg {
-                pg = dr.pg;
-                ti = 0;
-                cur_term.clear();
-            } else {
-                ti += 1;
-            }
+        while !sc.done {
+            let poslist = std::mem::take(&mut sc.poslist);
+            charge(retained, 64u64.saturating_add(sc.cur_term.len() as u64))?;
+            charge(retained, poslist.len() as u64)?;
+            out.push(FtsRawPosting {
+                term: sc.cur_term.clone(),
+                rowid: sc.rowid,
+                seg_rank,
+                delete: sc.delete,
+                has_pos: sc.has_pos,
+                poslist,
+            });
+            fts_sc_next(p, sh, &mut sc, bound, pos_mode, retained, d)?;
         }
+        Ok(())
     })();
-    fts_tomb_cache_release(&mut tomb, retained);
+    close_segment_cursor(&mut sc, retained);
     result
 }
 
@@ -793,7 +698,7 @@ pub fn fts_decode_poslist(
             }
             let (c, next2) = varint(poslist, at)?;
             at = next2;
-            if c > 0xffff_ffff {
+            if c <= col as u64 || c > 0xffff_ffff {
                 return Err(Error::Corrupt);
             }
             col = c as u32;
@@ -1139,10 +1044,49 @@ pub fn fts_write_seg(
     Ok(pb.pgno - 1)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum TermBound<'a> {
+    All,
+    Exact(&'a [u8]),
+    Prefix(&'a [u8]),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum PoslistMode {
+    Keep,
+    Skip,
+}
+
+pub fn close_segment_cursor(sc: &mut FtsSegCursor, tomb_ret: &mut u64) {
+    sc.done = true;
+    sc.in_term = false;
+    sc.poslist = Vec::new();
+    sc.cur_term = Vec::new();
+    sc.dr.page.bytes = Vec::new();
+    sc.dr.page.offs = Vec::new();
+    fts_tomb_cache_release(&mut sc.tomb, tomb_ret);
+}
+
+pub fn leave_segment_term(sc: &mut FtsSegCursor) {
+    sc.in_term = false;
+    if sc.dr.pg != sc.start_pg {
+        sc.ti = 0;
+        if sc.cur_term.capacity() > 4_096 {
+            sc.cur_term = Vec::new();
+        } else {
+            sc.cur_term.clear();
+        }
+    } else {
+        sc.ti += 1;
+    }
+}
+
 pub fn fts_sc_next(
     p: &mut Pager,
     sh: &FtsShadows,
     sc: &mut FtsSegCursor,
+    bound: TermBound<'_>,
+    pos_mode: PoslistMode,
     tomb_ret: &mut u64,
     d: &mut Decode,
 ) -> Result<(), Error> {
@@ -1176,7 +1120,7 @@ pub fn fts_sc_next(
                 if pos_len > MAX_RETAINED {
                     return Err(Error::Corrupt);
                 }
-                if sc.poslist.len() > 65_536 {
+                if sc.poslist.capacity() > 4_096 {
                     sc.poslist = Vec::new();
                 } else {
                     sc.poslist.clear();
@@ -1194,24 +1138,22 @@ pub fn fts_sc_next(
                     false
                 };
                 let has_pos = pos_len > 0;
-                if !dead && has_pos {
+                let keep_here = !dead && has_pos && matches!(pos_mode, PoslistMode::Keep);
+                if keep_here {
                     let self_b = fts_sc_bytes(sc);
+                    let extra = if pos_len > sc.poslist.capacity() as u64 {
+                        pos_len - sc.poslist.capacity() as u64
+                    } else {
+                        0
+                    };
                     if self_b > MAX_RETAINED
                         || *tomb_ret > MAX_RETAINED - self_b
-                        || pos_len > MAX_RETAINED - *tomb_ret - self_b
+                        || extra > MAX_RETAINED - *tomb_ret - self_b
                     {
                         return Err(Error::ResourceLimit);
                     }
                 }
-                fts_dr_bytes(
-                    p,
-                    sh,
-                    &mut sc.dr,
-                    pos_len,
-                    !dead && has_pos,
-                    &mut sc.poslist,
-                    d,
-                )?;
+                fts_dr_bytes(p, sh, &mut sc.dr, pos_len, keep_here, &mut sc.poslist, d)?;
                 if dead {
                     continue;
                 }
@@ -1220,32 +1162,55 @@ pub fn fts_sc_next(
                 sc.has_pos = has_pos;
                 return Ok(());
             }
-            sc.in_term = false;
-            if sc.dr.pg != sc.start_pg {
-                sc.ti = 0;
-                sc.cur_term.clear();
-            } else {
-                sc.ti += 1;
+            if matches!(bound, TermBound::Exact(_)) {
+                close_segment_cursor(sc, tomb_ret);
+                return Ok(());
             }
+            leave_segment_term(sc);
         }
         while sc.ti >= sc.dr.page.offs.len() as u64 {
             if sc.dr.pg >= sc.dr.pgno_last {
-                sc.done = true;
-                sc.poslist = Vec::new();
-                sc.cur_term = Vec::new();
-                sc.dr.page.bytes = Vec::new();
-                fts_tomb_cache_release(&mut sc.tomb, tomb_ret);
+                close_segment_cursor(sc, tomb_ret);
                 return Ok(());
             }
             sc.dr.pg += 1;
             sc.dr.page = fts_load_leaf(p, sh, sc.dr.segid, sc.dr.pg, d)?;
             sc.ti = 0;
-            sc.cur_term.clear();
+            if sc.cur_term.capacity() > 4_096 {
+                sc.cur_term = Vec::new();
+            } else {
+                sc.cur_term.clear();
+            }
         }
         let (doc_start, next_off) = {
             let ti = sc.ti;
             fts_decode_term_hdr(&sc.dr.page, ti, &mut sc.cur_term)
         }?;
+        match bound {
+            TermBound::All => {}
+            TermBound::Exact(key) => match cmp_bytes(&sc.cur_term, key) {
+                Ordering::Less => {
+                    sc.ti += 1;
+                    continue;
+                }
+                Ordering::Equal => {}
+                Ordering::Greater => {
+                    close_segment_cursor(sc, tomb_ret);
+                    return Ok(());
+                }
+            },
+            TermBound::Prefix(key) => {
+                let tv = &sc.cur_term;
+                if !tv.starts_with(key) {
+                    if matches!(cmp_bytes(tv, key), Ordering::Greater) {
+                        close_segment_cursor(sc, tomb_ret);
+                        return Ok(());
+                    }
+                    sc.ti += 1;
+                    continue;
+                }
+            }
+        }
         sc.start_pg = sc.dr.pg;
         sc.dr.pos = doc_start;
         sc.dr.end = next_off;
@@ -1264,6 +1229,8 @@ pub fn fts_sc_open(
     sh: &FtsShadows,
     seg: FtsSeg,
     rank: u32,
+    bound: TermBound<'_>,
+    pos_mode: PoslistMode,
     tomb_ret: &mut u64,
     d: &mut Decode,
 ) -> Result<FtsSegCursor, Error> {
@@ -1300,12 +1267,16 @@ pub fn fts_sc_open(
             poslist: Vec::new(),
         });
     }
-    let page = fts_load_leaf(p, sh, seg.segid, seg.pgno_first, d)?;
+    let pg = match bound {
+        TermBound::All => seg.pgno_first,
+        TermBound::Exact(key) | TermBound::Prefix(key) => fts_idx_seek_pg(p, sh, seg, key, d)?,
+    };
+    let page = fts_load_leaf(p, sh, seg.segid, pg, d)?;
     let mut sc = FtsSegCursor {
         dr: FtsDocReader {
             segid: seg.segid,
             pgno_last: seg.pgno_last,
-            pg: seg.pgno_first,
+            pg,
             page,
             pos: 0,
             end: 0,
@@ -1317,7 +1288,7 @@ pub fn fts_sc_open(
         ti: 0,
         cur_term: Vec::new(),
         in_term: false,
-        start_pg: seg.pgno_first,
+        start_pg: pg,
         first_row: true,
         prev_rowid: 0,
         rank,
@@ -1327,15 +1298,42 @@ pub fn fts_sc_open(
         has_pos: false,
         poslist: Vec::new(),
     };
-    fts_sc_next(p, sh, &mut sc, tomb_ret, d)?;
+    if let Err(e) = fts_sc_next(p, sh, &mut sc, bound, pos_mode, tomb_ret, d) {
+        close_segment_cursor(&mut sc, tomb_ret);
+        return Err(e);
+    }
     Ok(sc)
+}
+
+pub fn skip_segment_term(
+    p: &mut Pager,
+    sh: &FtsShadows,
+    sc: &mut FtsSegCursor,
+    bound: TermBound<'_>,
+    pos_mode: PoslistMode,
+    tomb_ret: &mut u64,
+    d: &mut Decode,
+) -> Result<(), Error> {
+    if sc.done {
+        return Ok(());
+    }
+    if matches!(bound, TermBound::Exact(_)) {
+        close_segment_cursor(sc, tomb_ret);
+        return Ok(());
+    }
+    leave_segment_term(sc);
+    fts_sc_next(p, sh, sc, bound, pos_mode, tomb_ret, d)
 }
 
 pub fn fts_sc_bytes(sc: &FtsSegCursor) -> u64 {
     if sc.done {
         return 0;
     }
-    sc.dr.page.bytes.len() as u64 + sc.cur_term.len() as u64 + sc.poslist.len() as u64
+    let offs_bytes = (sc.dr.page.offs.len() as u64).saturating_mul(8);
+    (sc.dr.page.bytes.len() as u64)
+        .saturating_add(offs_bytes)
+        .saturating_add(sc.cur_term.capacity() as u64)
+        .saturating_add(sc.poslist.capacity() as u64)
 }
 
 pub fn fts_cursors_bytes(cursors: &[FtsSegCursor], skip: u64) -> Result<u64, Error> {
@@ -1382,7 +1380,17 @@ pub fn fts_stream_merge(
     drop_tombstones: bool,
     tmp: &mut TreeWork,
 ) -> Result<u64, Error> {
+    // Includes the Vec<FtsSegCursor> backing allocation charged up front.
     let mut tomb_ret: u64 = 0;
+    let Some(cursor_cap_bytes) = vec_grow_delta_bytes(
+        0,
+        0,
+        segs.len() as u64,
+        std::mem::size_of::<FtsSegCursor>() as u64,
+    ) else {
+        return Err(Error::ResourceLimit);
+    };
+    charge(&mut tomb_ret, cursor_cap_bytes)?;
     let mut cursors = Vec::with_capacity(segs.len());
     let mut rank: u32 = 0;
     let mut k = segs.len() as u64;
@@ -1391,7 +1399,16 @@ pub fn fts_stream_merge(
         let base = fts_cursors_bytes(&cursors, u64::MAX)?;
         let mut budget = tomb_ret;
         charge(&mut budget, base)?;
-        let sc = fts_sc_open(p, sh, segs[k as usize], rank, &mut budget, &mut tmp.decode)?;
+        let sc = fts_sc_open(
+            p,
+            sh,
+            segs[k as usize],
+            rank,
+            TermBound::All,
+            PoslistMode::Keep,
+            &mut budget,
+            &mut tmp.decode,
+        )?;
         tomb_ret = budget - base;
         if !sc.done {
             cursors.push(sc);
@@ -1439,6 +1456,8 @@ pub fn fts_stream_merge(
             p,
             sh,
             &mut cursors[bi as usize],
+            TermBound::All,
+            PoslistMode::Keep,
             &mut budget_b,
             &mut tmp.decode,
         )?;
@@ -1464,6 +1483,8 @@ pub fn fts_stream_merge(
                     p,
                     sh,
                     &mut cursors[oi as usize],
+                    TermBound::All,
+                    PoslistMode::Keep,
                     &mut budget_o,
                     &mut tmp.decode,
                 )?;

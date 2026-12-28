@@ -1,4 +1,5 @@
 use crate::*;
+use std::collections::BTreeMap;
 
 pub fn parent_has_fts_col(parent: &Query, name: &str, s: &Schema, env: &Scope<'_>) -> bool {
     for psrc in parent.sources.iter() {
@@ -255,14 +256,15 @@ pub fn lift_projection(
         let qn = span_str(&child.lits, qs);
         let is_trig_hit = if let Some(o) = &env.outer
             && o.require_qualifier
-            && name_eq(&o.name, &qn)
+            && outer_qual_matches(o, &qn)
             && outer_has_name(o, &name)
         {
             true
         } else {
             'find_4: {
                 for o in env.outer_extra.iter() {
-                    if o.require_qualifier && name_eq(&o.name, &qn) && outer_has_name(o, &name) {
+                    if o.require_qualifier && outer_qual_matches(o, &qn) && outer_has_name(o, &name)
+                    {
                         break 'find_4 true;
                     }
                 }
@@ -582,22 +584,28 @@ pub fn push_row_test(
     push_node(q, ExprKind::SetTest(SetTest { probe, id, kind }))
 }
 
+/// `push_subquery` is the sole producer of `q.subqueries` and allocates each
+/// `probe` and `target` from `q.exprs` during parsing (before execution-time
+/// guard truncation), so both `probe.raw` and `target.raw` are strictly increasing.
 pub fn find_sub_by_probe(q: &Query, probe: ExprId) -> Option<u64> {
-    for i in 0..q.subqueries.len() as u64 {
-        if q.subqueries[i as usize].probe == probe {
-            return Some(i);
-        }
+    if q.subqueries.is_empty() {
+        return None;
     }
-    None
+    q.subqueries
+        .binary_search_by_key(&probe.raw, |s| s.probe.raw)
+        .ok()
+        .map(|i| i as u64)
 }
 
+/// Binary-searches `q.subqueries` by strictly increasing `target.raw` (see `find_sub_by_probe`).
 pub fn find_sub_by_target(q: &Query, target: ExprId) -> Option<u64> {
-    for i in 0..q.subqueries.len() as u64 {
-        if q.subqueries[i as usize].target == target {
-            return Some(i);
-        }
+    if q.subqueries.is_empty() {
+        return None;
     }
-    None
+    q.subqueries
+        .binary_search_by_key(&target.raw, |s| s.target.raw)
+        .ok()
+        .map(|i| i as u64)
 }
 
 pub fn sub_is_row(q: &Query, probe: ExprId) -> bool {
@@ -670,8 +678,6 @@ pub enum ExprWalk {
     UsesRow,
     ParamOrSub,
     ParamOrSubRow,
-    HasSub,
-    HasSubRaw,
     SafePrefix,
     ColRef,
 }
@@ -691,8 +697,6 @@ pub fn expr_walk_step(
         ExprWalk::UsesRow => expr_uses_row(q, e, depth, was_operand),
         ExprWalk::ParamOrSub => expr_has_param_or_sub_mode(q, e, false, depth),
         ExprWalk::ParamOrSubRow => expr_has_param_or_sub_mode(q, e, true, depth),
-        ExprWalk::HasSub => expr_has_sub(q, e, depth),
-        ExprWalk::HasSubRaw => is_sub_bearing(expr_eval_class(q, e, false, false, depth)),
         ExprWalk::SafePrefix => !expr_eval_safe_prefix(q, e, depth),
         ExprWalk::ColRef => expr_has_col_ref(q, e, depth),
     }
@@ -711,8 +715,6 @@ pub fn expr_any_std_child(
         ExprWalk::GuardMayFail
             | ExprWalk::ParamOrSub
             | ExprWalk::ParamOrSubRow
-            | ExprWalk::HasSub
-            | ExprWalk::HasSubRaw
             | ExprWalk::SafePrefix
     );
     let (first, count) = match kind {
@@ -1851,4 +1853,542 @@ pub fn eval_row_pair_in(
     } else {
         truth_int(negated)
     }
+}
+
+/// True when `kind` itself sets SQLite's `EP_HasFunc` (excluding children).
+pub fn expr_kind_is_fn(kind: ExprKind) -> bool {
+    match kind {
+        ExprKind::Agg(_) | ExprKind::Win(_) | ExprKind::Like(_) => true,
+        ExprKind::Call(c) => !matches!(
+            c.func,
+            Scalar::Cast(_) | Scalar::SearchedCase | Scalar::SimpleCase | Scalar::BitNot
+        ),
+        ExprKind::Bin(x) => x.op == OP_ARROW || x.op == OP_ARROW2,
+        _ => false,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpCache {
+    Off,
+    On,
+}
+
+/// Cached `EP_HasFunc` height in `0..=MAX_EXPR_DEPTH`. `Exact(h)` holds iff
+/// `expr_has_ep_func(q, e, d) == (d + h >= MAX_EXPR_DEPTH)` for all `d`
+/// (`MAX_EXPR_DEPTH` means always true). `AtLeast(lb)` records a short-circuit
+/// lower bound `h >= lb` when a visit hit `d + lb >= MAX_EXPR_DEPTH`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpMemo {
+    Exact(u32),
+    AtLeast(u32),
+}
+
+/// Memo key for `ep_height_in` and `EvalMemo`. `RowArgs(probe, base, n)`
+/// deduplicates `RowListBetween`/`RowSubBetween` clones from `clone_cond_alias`
+/// that get distinct `ExprId`s while sharing one `q.args[base..base + n]` slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EvalKey {
+    Expr(u32),
+    RowArgs(u32, u32, u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EvalCapKey {
+    pub key: EvalKey,
+    pub depth: u32,
+}
+
+pub fn row_args_key(q: &Query, x: SetTest, fallback: ExprId) -> EvalKey {
+    if let Some((base, n, _)) = set_test_children(q, x)
+        && base <= 0xffff_ffff
+        && n <= 0xffff_ffff
+    {
+        return EvalKey::RowArgs(x.probe.raw, base as u32, n as u32);
+    }
+    EvalKey::Expr(fallback.raw)
+}
+
+pub fn ep_fold_slice(
+    q: &Query,
+    xs: &[ExprId],
+    depth: u32,
+    best: &mut u32,
+    cache: EpCache,
+    memo: &mut BTreeMap<EvalKey, EpMemo>,
+) -> Option<EpMemo> {
+    for &c in xs.iter() {
+        let (v, exact) = match ep_height_in(q, c, depth + 1, cache, memo) {
+            EpMemo::Exact(h) => (h, true),
+            EpMemo::AtLeast(lb) => (lb, false),
+        };
+        let nh: u32 = if v >= MAX_EXPR_DEPTH {
+            MAX_EXPR_DEPTH
+        } else {
+            v + 1
+        };
+        if nh >= MAX_EXPR_DEPTH {
+            return Some(EpMemo::Exact(MAX_EXPR_DEPTH));
+        }
+        if !exact || nh >= MAX_EXPR_DEPTH - depth {
+            return Some(EpMemo::AtLeast(nh));
+        }
+        if nh > *best {
+            *best = nh;
+        }
+    }
+    None
+}
+
+pub fn ep_fold_args(
+    q: &Query,
+    base: u64,
+    n: u64,
+    depth: u32,
+    best: &mut u32,
+    cache: EpCache,
+    memo: &mut BTreeMap<EvalKey, EpMemo>,
+) -> Option<EpMemo> {
+    if !expr_args_in_bounds(q.args.len() as u64, base, n) {
+        return Some(EpMemo::Exact(MAX_EXPR_DEPTH));
+    }
+    ep_fold_slice(
+        q,
+        &(&q.args)[base as usize..(base + n) as usize],
+        depth,
+        best,
+        cache,
+        memo,
+    )
+}
+
+pub fn ep_height_in(
+    q: &Query,
+    e: ExprId,
+    depth: u32,
+    cache: EpCache,
+    memo: &mut BTreeMap<EvalKey, EpMemo>,
+) -> EpMemo {
+    if depth >= MAX_EXPR_DEPTH {
+        return EpMemo::AtLeast(0);
+    }
+    if e.raw as u64 >= q.exprs.len() as u64 {
+        return EpMemo::Exact(MAX_EXPR_DEPTH);
+    }
+    let node = q.exprs[e.raw as usize];
+    if node.collate.is_some() {
+        return EpMemo::Exact(0);
+    }
+    let key = if matches!(cache, EpCache::On)
+        && let ExprKind::SetTest(x) = node.kind
+        && matches!(
+            x.kind,
+            TestKind::RowListBetween(_) | TestKind::RowSubBetween(_)
+        ) {
+        row_args_key(q, x, e)
+    } else {
+        EvalKey::Expr(e.raw)
+    };
+    if matches!(cache, EpCache::On)
+        && !memo.is_empty()
+        && let Some(m) = memo.get(&key).copied()
+        && (matches!(m, EpMemo::Exact(_))
+            || matches!(m, EpMemo::AtLeast(lb) if lb >= MAX_EXPR_DEPTH - depth))
+    {
+        return m;
+    }
+    let mut best: u32 = 0;
+    let early = if !matches!(node.kind, ExprKind::SetTest(_))
+        && let Some(si) = find_sub_by_target(q, e)
+    {
+        let sub = &q.subqueries[si as usize];
+        if sub.row_count >= 2 && sub.row_pair == 0 {
+            ep_fold_args(
+                q,
+                sub.row_first as u64,
+                sub_arg_count(sub),
+                depth,
+                &mut best,
+                cache,
+                memo,
+            )
+        } else if let SubqueryKind::Membership(pe, _) = sub.kind {
+            ep_fold_slice(q, &[pe], depth, &mut best, cache, memo)
+        } else {
+            return EpMemo::Exact(0);
+        }
+    } else if expr_kind_is_fn(node.kind) {
+        return EpMemo::Exact(MAX_EXPR_DEPTH);
+    } else {
+        match node.kind {
+            ExprKind::Neg(x) | ExprKind::Not(x) | ExprKind::Positive(x) => {
+                ep_fold_slice(q, &[x], depth, &mut best, cache, memo)
+            }
+            ExprKind::IsNull(x) => ep_fold_slice(q, &[x.operand], depth, &mut best, cache, memo),
+            ExprKind::And(a, b) | ExprKind::Or(a, b) => {
+                ep_fold_slice(q, &[a, b], depth, &mut best, cache, memo)
+            }
+            ExprKind::Bin(x) => ep_fold_slice(q, &[x.lhs, x.rhs], depth, &mut best, cache, memo),
+            ExprKind::Between(x) => {
+                ep_fold_slice(q, &[x.operand, x.lo, x.hi], depth, &mut best, cache, memo)
+            }
+            ExprKind::Call(c) => ep_fold_args(
+                q,
+                c.first as u64,
+                c.count as u64,
+                depth,
+                &mut best,
+                cache,
+                memo,
+            ),
+            ExprKind::InList(x) => {
+                let r = ep_fold_slice(q, &[x.operand], depth, &mut best, cache, memo);
+                if r.is_some() {
+                    r
+                } else {
+                    ep_fold_args(
+                        q,
+                        x.first as u64,
+                        x.count as u64,
+                        depth,
+                        &mut best,
+                        cache,
+                        memo,
+                    )
+                }
+            }
+            ExprKind::SetTest(x) => match set_test_children(q, x) {
+                None => {
+                    if x.id == u32::MAX {
+                        ep_fold_slice(q, &[x.probe], depth, &mut best, cache, memo)
+                    } else {
+                        return EpMemo::Exact(MAX_EXPR_DEPTH);
+                    }
+                }
+                Some((base, n, visit_probe)) => {
+                    let r = if visit_probe {
+                        ep_fold_slice(q, &[x.probe], depth, &mut best, cache, memo)
+                    } else {
+                        None
+                    };
+                    let lim: u64 = if matches!(x.kind, TestKind::RowListIn(..)) {
+                        q.sets[x.id as usize].width as u64
+                    } else {
+                        n
+                    };
+                    if r.is_some() {
+                        r
+                    } else {
+                        ep_fold_args(q, base, lim, depth, &mut best, cache, memo)
+                    }
+                }
+            },
+            _ => return EpMemo::Exact(0),
+        }
+    };
+    let res = match early {
+        Some(r) => r,
+        None => EpMemo::Exact(best),
+    };
+    if matches!(cache, EpCache::On) {
+        memo.insert(key, res);
+    }
+    res
+}
+
+pub fn ep_has_func_in(
+    q: &Query,
+    e: ExprId,
+    depth: u32,
+    cache: EpCache,
+    memo: &mut BTreeMap<EvalKey, EpMemo>,
+) -> bool {
+    let h: u32 = match ep_height_in(q, e, depth, cache, memo) {
+        EpMemo::Exact(v) | EpMemo::AtLeast(v) => v,
+    };
+    depth >= MAX_EXPR_DEPTH || h >= MAX_EXPR_DEPTH - depth
+}
+
+pub fn empty_in_has_ep_func_in(
+    q: &Query,
+    e: ExprId,
+    cache: EpCache,
+    memo: &mut BTreeMap<EvalKey, EpMemo>,
+) -> bool {
+    if e.raw as u64 >= q.exprs.len() as u64 {
+        return true;
+    }
+    match q.exprs[e.raw as usize].kind {
+        ExprKind::InList(x) => ep_has_func_in(q, x.operand, 0, cache, memo),
+        ExprKind::SetTest(x) => {
+            let Some((base, n, visit_probe)) = set_test_children(q, x) else {
+                return if x.id == u32::MAX {
+                    ep_has_func_in(q, x.probe, 0, cache, memo)
+                } else {
+                    true
+                };
+            };
+            if visit_probe && ep_has_func_in(q, x.probe, 0, cache, memo) {
+                return true;
+            }
+            for k in 0..n {
+                if ep_has_func_in(q, q.args[(base + k) as usize], 0, cache, memo) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => ep_has_func_in(q, e, 0, cache, memo),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AliasMemo {
+    pub cls: ExprEvalClass,
+    pub rel_depth: u32,
+}
+
+/// Per-traversal lazy memo for `expr_eval_class`. Allocates nothing unless a
+/// compound node under `.Alias` is entered or `EP_HasFunc` is queried more than
+/// once. Scoped to one `coll_drops_sub` value; do not reuse across differing values.
+#[derive(Debug)]
+pub struct EvalMemo {
+    pub ep: BTreeMap<EvalKey, EpMemo>,
+    pub alias: BTreeMap<EvalKey, AliasMemo>,
+    pub alias_cap: BTreeMap<EvalCapKey, ExprEvalClass>,
+    pub ep_calls: u32,
+    pub alias_depth: u32,
+    pub max_depth: u32,
+    pub hit_cap: bool,
+}
+
+pub fn eval_memo_new() -> EvalMemo {
+    EvalMemo {
+        ep: BTreeMap::new(),
+        alias: BTreeMap::new(),
+        alias_cap: BTreeMap::new(),
+        ep_calls: 0,
+        alias_depth: 0,
+        max_depth: 0,
+        hit_cap: false,
+    }
+}
+
+pub fn expr_kind_is_eval_leaf(kind: ExprKind) -> bool {
+    matches!(
+        kind,
+        ExprKind::Lit(_)
+            | ExprKind::Extension(_)
+            | ExprKind::Col(_)
+            | ExprKind::Rowid
+            | ExprKind::Star
+            | ExprKind::CmpCol(_)
+            | ExprKind::Truth(_)
+            | ExprKind::Agg(_)
+            | ExprKind::Win(_)
+            | ExprKind::Name(_)
+    )
+}
+
+pub fn eval_ep_cache(memo: &mut EvalMemo) -> EpCache {
+    let c = if memo.ep_calls > 0 {
+        EpCache::On
+    } else {
+        EpCache::Off
+    };
+    memo.ep_calls = memo.ep_calls.saturating_add(1);
+    c
+}
+
+pub fn eval_slice_has_sub(
+    q: &Query,
+    xs: &[ExprId],
+    coll_drops_sub: bool,
+    depth: u32,
+    memo: &mut EvalMemo,
+) -> bool {
+    for &c in xs.iter() {
+        if is_sub_bearing(expr_eval_class_in(q, c, false, coll_drops_sub, depth, memo)) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn eval_args_has_sub(
+    q: &Query,
+    base: u64,
+    n: u64,
+    coll_drops_sub: bool,
+    depth: u32,
+    memo: &mut EvalMemo,
+) -> bool {
+    !expr_args_in_bounds(q.args.len() as u64, base, n)
+        || eval_slice_has_sub(
+            q,
+            &(&q.args)[base as usize..(base + n) as usize],
+            coll_drops_sub,
+            depth,
+            memo,
+        )
+}
+
+pub fn eval_std_child_has_sub(
+    q: &Query,
+    kind: ExprKind,
+    coll_drops_sub: bool,
+    depth: u32,
+    memo: &mut EvalMemo,
+) -> bool {
+    match kind {
+        ExprKind::Positive(x) | ExprKind::Neg(x) | ExprKind::Not(x) => {
+            eval_slice_has_sub(q, &[x], coll_drops_sub, depth, memo)
+        }
+        ExprKind::IsNull(x) => eval_slice_has_sub(q, &[x.operand], coll_drops_sub, depth, memo),
+        ExprKind::Bin(x) => eval_slice_has_sub(q, &[x.lhs, x.rhs], coll_drops_sub, depth, memo),
+        ExprKind::Between(x) => {
+            eval_slice_has_sub(q, &[x.operand, x.lo, x.hi], coll_drops_sub, depth, memo)
+        }
+        ExprKind::Like(x) => {
+            eval_slice_has_sub(q, &[x.operand, x.pattern], coll_drops_sub, depth, memo)
+                || matches!(x.escape, Some(es) if eval_slice_has_sub(q, &[es], coll_drops_sub, depth, memo))
+        }
+        ExprKind::InList(x) => {
+            !expr_args_in_bounds(q.args.len() as u64, x.first as u64, x.count as u64)
+                || eval_slice_has_sub(q, &[x.operand], coll_drops_sub, depth, memo)
+                || eval_args_has_sub(
+                    q,
+                    x.first as u64,
+                    x.count as u64,
+                    coll_drops_sub,
+                    depth,
+                    memo,
+                )
+        }
+        ExprKind::Call(c) => eval_args_has_sub(
+            q,
+            c.first as u64,
+            c.count as u64,
+            coll_drops_sub,
+            depth,
+            memo,
+        ),
+        _ => false,
+    }
+}
+
+pub fn eval_set_test_class(
+    q: &Query,
+    e: ExprId,
+    x: SetTest,
+    has_coll: bool,
+    allow_root_coll: bool,
+    coll_drops_sub: bool,
+    next: u32,
+    memo: &mut EvalMemo,
+) -> ExprEvalClass {
+    if let TestKind::RowListIn(neg, 0) = x.kind {
+        return empty_in_class_in(
+            q,
+            e,
+            neg,
+            has_coll,
+            allow_root_coll,
+            coll_drops_sub,
+            next,
+            memo,
+        );
+    }
+    if !is_pure_row_list_kind(x.kind) {
+        return if has_coll && coll_drops_sub {
+            ExprEvalClass::Pure
+        } else {
+            ExprEvalClass::HasSub
+        };
+    }
+    let Some((base, n, visit_probe)) = set_test_children(q, x) else {
+        return ExprEvalClass::HasSub;
+    };
+    if has_coll && coll_drops_sub {
+        return ExprEvalClass::Pure;
+    }
+    let has_s = (visit_probe && eval_slice_has_sub(q, &[x.probe], coll_drops_sub, next, memo))
+        || eval_args_has_sub(q, base, n, coll_drops_sub, next, memo);
+    if has_s {
+        ExprEvalClass::HasSub
+    } else {
+        ExprEvalClass::Pure
+    }
+}
+
+pub fn eval_alias(
+    q: &Query,
+    x: ExprId,
+    coll_drops_sub: bool,
+    next: u32,
+    memo: &mut EvalMemo,
+) -> ExprEvalClass {
+    memo.alias_depth += 1;
+    let cls = expr_eval_class_in(q, x, false, coll_drops_sub, next, memo);
+    memo.alias_depth -= 1;
+    cls
+}
+
+/// Memoize a compound, non-`allow_root_coll` node reached beneath `.Alias`,
+/// including shared subtrees under distinct `clone_cond_alias` wrapper spines.
+pub fn eval_cached(
+    q: &Query,
+    e: ExprId,
+    node: ExprNode,
+    coll_drops_sub: bool,
+    depth: u32,
+    memo: &mut EvalMemo,
+) -> ExprEvalClass {
+    let key = if !(node.collate.is_some() && coll_drops_sub)
+        && let ExprKind::SetTest(x) = node.kind
+        && matches!(x.kind, TestKind::RowListBetween(_))
+    {
+        row_args_key(q, x, e)
+    } else {
+        EvalKey::Expr(e.raw)
+    };
+    if let Some(m) = memo.alias.get(&key).copied()
+        && m.rel_depth < MAX_EXPR_DEPTH - depth
+    {
+        let end_d = depth + m.rel_depth;
+        if end_d > memo.max_depth {
+            memo.max_depth = end_d;
+        }
+        return m.cls;
+    }
+    let ckey = EvalCapKey { key, depth };
+    if let Some(cls) = memo.alias_cap.get(&ckey).copied() {
+        memo.hit_cap = true;
+        return cls;
+    }
+    let prev_max = memo.max_depth;
+    let prev_cap = memo.hit_cap;
+    memo.max_depth = depth;
+    memo.hit_cap = false;
+    let cls = expr_eval_class_body(q, e, node, false, coll_drops_sub, depth, memo);
+    let sub_cap = memo.hit_cap;
+    let sub_max = memo.max_depth;
+    if sub_cap {
+        memo.alias_cap.insert(ckey, cls);
+    } else {
+        memo.alias.insert(
+            key,
+            AliasMemo {
+                cls,
+                rel_depth: sub_max - depth,
+            },
+        );
+    }
+    memo.max_depth = if prev_max > sub_max {
+        prev_max
+    } else {
+        sub_max
+    };
+    memo.hit_cap = prev_cap || sub_cap;
+    cls
 }

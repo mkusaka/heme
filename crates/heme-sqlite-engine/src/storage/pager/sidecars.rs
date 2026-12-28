@@ -1656,29 +1656,6 @@ pub fn close_admission(p: &mut Pager, a: &mut Admission) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn admission_counts(p: &Pager) -> Result<(u64, u64, u64, u64), Error> {
-    let Proof::Closed(lease, snap) = p.proof else {
-        return Err(Error::Corrupt);
-    };
-    if lease != p.lease.id || snap != p.snap.id || !matches!(p.phase, Phase::Snapshot) {
-        return Err(Error::Corrupt);
-    }
-    let (claims, blocks) = proof_totals(p);
-    let mut leaves = 0u64;
-    for i in 0..p.pool.frames.len() as u64 {
-        if let Some(f) = p.pool.frames[i as usize] {
-            let page = page_view(p, ticket_for(FrameId::of(i), f))?;
-            let kind = page[page_header_off(f.tag.page.raw) as usize];
-            if kind == PAGE_LEAF_TABLE || kind == PAGE_LEAF_INDEX {
-                leaves += 1;
-            }
-        }
-    }
-    let windows =
-        (p.pool.frames.len() as u64 * p.pool.geometry.size + WINDOW_BYTES - 1) / WINDOW_BYTES;
-    Ok((windows, leaves, blocks, claims))
-}
-
 pub fn empty_evidence() -> Evidence {
     Evidence {
         coverage: Vec::new(),

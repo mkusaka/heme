@@ -27,7 +27,7 @@ fn local_edits_deleting_a_promoted_key_replaces_its_divider_in_a_multilevel_inde
         let child = (be32(root, at)? as u64 - 1) * 512;
         assert_eq!(before[child as usize], PAGE_INTERIOR_INDEX);
         let divider = index_interior_cell(root, at, 512)?;
-        let key = rec_int(
+        let key = bk_rec_int(
             &root[divider.payload_off as usize..(divider.payload_off + divider.total) as usize],
             0,
         )?;

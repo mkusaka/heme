@@ -427,9 +427,10 @@ pub fn parse_primary(p: &mut Parser<'_>, q: &mut Query) -> Result<ExprId, Error>
         }
         if tok_punct(b, t, b'-') {
             let inner = parse_expr(p, q, 11)?;
-            match expr_int_min_lit(q, inner) {
-                Some(IntMinLit::Hex) => return Err(Error::Sql(t.off)),
-                Some(IntMinLit::Dec) => return Ok(push_node(q, ExprKind::Lit(Val::Int(i64::MIN)))),
+            match expr_neg_lit(q, inner) {
+                Some(NegLit::Hex) => return Err(Error::Sql(t.off)),
+                Some(NegLit::Dec) => return Ok(push_node(q, ExprKind::Lit(Val::Int(i64::MIN)))),
+                Some(NegLit::PosZero) => return Ok(push_node(q, ExprKind::Lit(Val::Real(-0.0)))),
                 None => {}
             }
             if q.exprs[inner.raw as usize].collate.is_none()

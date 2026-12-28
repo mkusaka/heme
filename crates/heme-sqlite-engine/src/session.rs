@@ -219,11 +219,6 @@ pub struct Session {
     pub draining: Vec<ResultDrain>,
     pub boundary: ErrorBoundary,
     pub layout: Epoch,
-    /// Connection-local `PRAGMA trusted_schema` flag (SQLite default `true`).
-    /// All built-in bsqlite functions are INNOCUOUS and UDFs/virtual tables/TVFs
-    /// are unsupported; if any non-INNOCUOUS or DIRECTONLY item is added later,
-    /// enforce this flag on schema objects and invalidate cached plans on flip.
-    pub trusted_schema: bool,
     /// Caller-vouched integrity mode (set only by `Database.open_writer_trusted`).
     /// Independent of `PRAGMA trusted_schema`: skips full-database admission
     /// walks and trusts secondary indexes to stay consistent with their tables.
@@ -889,8 +884,10 @@ pub fn compile_change(
     };
     let name = main_name(&mut p)?;
     let dest = resolve_target(cat, &name)?;
-    if matches!(dest, ChangeTarget::Virtual(_)) && update {
-        return Err(Error::Unsupported);
+    if let ChangeTarget::Virtual(vid) = dest
+        && update
+    {
+        fts_require_updatable(cat, vid)?;
     }
     let alias = if update && p.consume("AS") {
         let tok = p.peek();

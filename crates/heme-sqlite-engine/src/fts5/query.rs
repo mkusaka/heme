@@ -20,6 +20,7 @@ pub fn fts_prepare_query(
             && matches!(src.tvf_kind, TvfKind::None)
             && (src.in_main || lookup_cte(env, &src.name).is_none())
             && s.table_index(&src.name).is_none()
+            && let Some(_fi) = s.fts_index(&src.name)
             && let Some(fi) = s.fts_index(&src.name)
         {
             fts_srcs.push((si, fi));
@@ -31,6 +32,8 @@ pub fn fts_prepare_query(
                 query_retained: 0,
                 rowid_preds: Vec::new(),
                 rowid_slice: None,
+                bm25_args: Vec::new(),
+                bm25_collated_args: Vec::new(),
             });
         }
         si += 1;
@@ -41,7 +44,9 @@ pub fn fts_prepare_query(
     let describe = matches!(env.pass, ReadPass::Describe(_)) || env.describe_only;
     let mut plan_retained: u64 = 0;
     let mut used_nondet = false;
-    if fts_query_has_match(q) {
+    let has_match = fts_query_has_match(q);
+    let has_bm25 = fts_query_has_bm25(q);
+    if has_match || has_bm25 {
         let mut src_cols = Vec::with_capacity(q.sources.len());
         let mut ci: u64 = 0;
         while ci < q.sources.len() as u64 {
@@ -54,43 +59,23 @@ pub fn fts_prepare_query(
             ));
             ci += 1;
         }
-        let mut queries: Vec<Vec<u8>> = Vec::new();
-        let mut lit_cache: Vec<(u32, u32, u64)> = Vec::new();
-        let budget_limit: u64 = if env.retained >= MAX_RETAINED {
-            0
-        } else {
-            MAX_RETAINED - env.retained
-        };
-        if let Some(fe) = q.filter {
-            fts_collect_and_matches(
-                q,
-                s,
-                &fts_srcs,
-                &src_cols,
-                None,
-                describe,
-                fe,
-                0,
-                &mut plans,
-                &mut queries,
-                &mut lit_cache,
-                &mut plan_retained,
-                budget_limit,
-                &mut used_nondet,
-            )?;
-        }
-        let mut fi_i: u64 = 0;
-        while fi_i < fts_srcs.len() as u64 {
-            let pair = fts_srcs[fi_i as usize];
-            if let Some(oe) = q.sources[pair.0 as usize].on {
+        if has_match {
+            let mut queries: Vec<Vec<u8>> = Vec::new();
+            let mut lit_cache: Vec<(u32, u32, u64)> = Vec::new();
+            let budget_limit: u64 = if env.retained >= MAX_RETAINED {
+                0
+            } else {
+                MAX_RETAINED - env.retained
+            };
+            if let Some(fe) = q.filter {
                 fts_collect_and_matches(
                     q,
                     s,
                     &fts_srcs,
                     &src_cols,
-                    Some(pair.0),
+                    None,
                     describe,
-                    oe,
+                    fe,
                     0,
                     &mut plans,
                     &mut queries,
@@ -100,10 +85,35 @@ pub fn fts_prepare_query(
                     &mut used_nondet,
                 )?;
             }
-            fi_i += 1;
+            let mut fi_i: u64 = 0;
+            while fi_i < fts_srcs.len() as u64 {
+                let pair = fts_srcs[fi_i as usize];
+                if let Some(oe) = q.sources[pair.0 as usize].on {
+                    fts_collect_and_matches(
+                        q,
+                        s,
+                        &fts_srcs,
+                        &src_cols,
+                        Some(pair.0),
+                        describe,
+                        oe,
+                        0,
+                        &mut plans,
+                        &mut queries,
+                        &mut lit_cache,
+                        &mut plan_retained,
+                        budget_limit,
+                        &mut used_nondet,
+                    )?;
+                }
+                fi_i += 1;
+            }
+            if !plans.is_empty() {
+                plans[0].queries = queries;
+            }
         }
-        if !plans.is_empty() {
-            plans[0].queries = queries;
+        if has_bm25 {
+            fts_lower_bm25(q, s, &fts_srcs, &src_cols, &mut plans)?;
         }
     }
     if describe {
@@ -177,32 +187,17 @@ pub fn fts_prepare_query(
             let mut preds: Vec<FtsRowidPred> = Vec::new();
             let mut key_budget: u64 = 0;
             let mut all_pushed = true;
-            let null_reject_only = matches!(src.join, JoinKind::Left);
+            // Keep WHERE predicates out of a LEFT JOIN RHS so dropping a match
+            // cannot fabricate a NULL-extended row before WHERE runs (matching
+            // plan_fixed in query/join/scan.blood).
             if let Some(fe) = q.filter
-                && !fts_collect_rowid_preds(
-                    q,
-                    src_i,
-                    ft,
-                    fe,
-                    0,
-                    null_reject_only,
-                    &mut key_budget,
-                    &mut preds,
-                )
+                && (matches!(src.join, JoinKind::Left)
+                    || !fts_collect_rowid_preds(q, src_i, ft, fe, 0, &mut key_budget, &mut preds))
             {
                 all_pushed = false;
             }
             if let Some(oe) = src.on {
-                let _ = fts_collect_rowid_preds(
-                    q,
-                    src_i,
-                    ft,
-                    oe,
-                    0,
-                    false,
-                    &mut key_budget,
-                    &mut preds,
-                );
+                let _ = fts_collect_rowid_preds(q, src_i, ft, oe, 0, &mut key_budget, &mut preds);
             }
             plans[pi as usize].rowid_preds = preds;
             if has_con
@@ -400,22 +395,6 @@ pub fn fts_describe_rel(ft: &FtsTable) -> Relation {
         i += 1;
     }
     rel
-}
-
-pub fn fts_push_rel_row(rel: &mut Relation, vals: Vec<OwnedVal>) -> Result<(), Error> {
-    let mut bytes: u64 = 64;
-    for v in vals.iter() {
-        charge(&mut bytes, 32 + binding_bytes(v))?;
-    }
-    charge(&mut rel.retained, bytes)?;
-    if rel.retained > MAX_RETAINED {
-        return Err(Error::ResourceLimit);
-    }
-    let mut r = bare_row();
-    r.vals = vals;
-    r.bytes = bytes;
-    rel.rows.push(r);
-    Ok(())
 }
 
 pub fn fts_content_map(ct: &Table, ft: &FtsTable) -> Result<Vec<u64>, Error> {
@@ -640,20 +619,6 @@ pub fn fts_extract_rowid_key(q: &Query, e: ExprId) -> Option<FtsRowidKey> {
     }
 }
 
-pub fn fts_flip_cmp(op: u8) -> u8 {
-    if op == CMP_LT {
-        CMP_GT
-    } else if op == CMP_LE {
-        CMP_GE
-    } else if op == CMP_GT {
-        CMP_LT
-    } else if op == CMP_GE {
-        CMP_LE
-    } else {
-        op
-    }
-}
-
 pub fn fts_const_truth(q: &Query, e: ExprId, depth: u32) -> Option<Tri> {
     if depth >= MAX_EXPR_DEPTH || e.raw as u64 >= q.exprs.len() as u64 {
         return None;
@@ -695,7 +660,6 @@ pub fn fts_collect_rowid_preds(
     ft: &FtsTable,
     e: ExprId,
     depth: u32,
-    null_reject_only: bool,
     key_budget: &mut u64,
     out: &mut Vec<FtsRowidPred>,
 ) -> bool {
@@ -714,26 +678,8 @@ pub fn fts_collect_rowid_preds(
     }
     match node.kind {
         ExprKind::And(a, b) => {
-            let la = fts_collect_rowid_preds(
-                q,
-                src_i,
-                ft,
-                a,
-                depth + 1,
-                null_reject_only,
-                key_budget,
-                out,
-            );
-            let lb = fts_collect_rowid_preds(
-                q,
-                src_i,
-                ft,
-                b,
-                depth + 1,
-                null_reject_only,
-                key_budget,
-                out,
-            );
+            let la = fts_collect_rowid_preds(q, src_i, ft, a, depth + 1, key_budget, out);
+            let lb = fts_collect_rowid_preds(q, src_i, ft, b, depth + 1, key_budget, out);
             la && lb
         }
         ExprKind::IsNull(ba) => {
@@ -741,9 +687,6 @@ pub fn fts_collect_rowid_preds(
                 return false;
             }
             if !ba.negated {
-                if null_reject_only {
-                    return false;
-                }
                 out.push(FtsRowidPred::AlwaysFalse);
             }
             true
@@ -752,9 +695,6 @@ pub fn fts_collect_rowid_preds(
             let is_cmp =
                 (bn.op >= CMP_EQ && bn.op <= CMP_GE) || bn.op == CMP_IS || bn.op == CMP_IS_NOT;
             if !is_cmp || *key_budget >= FTS_MAX_ROWID_PRED_KEYS {
-                return false;
-            }
-            if null_reject_only && (bn.op == CMP_IS || bn.op == CMP_IS_NOT) {
                 return false;
             }
             if fts_is_rowid_ref(q, src_i, ft, bn.lhs)
@@ -767,10 +707,11 @@ pub fn fts_collect_rowid_preds(
                 }
             } else if fts_is_rowid_ref(q, src_i, ft, bn.rhs)
                 && q.exprs[bn.rhs.raw as usize].collate.is_none()
+                && let Some(_v) = fts_extract_rowid_key(q, bn.lhs)
                 && let Some(v) = fts_extract_rowid_key(q, bn.lhs)
             {
                 *key_budget += 1;
-                out.push(FtsRowidPred::Cmp(fts_flip_cmp(bn.op), v));
+                out.push(FtsRowidPred::Cmp(flip_cmp(bn.op), v));
                 return true;
             }
             false
@@ -797,9 +738,6 @@ pub fn fts_collect_rowid_preds(
             if !fts_is_rowid_ref(q, src_i, ft, il.operand)
                 || q.exprs[il.operand.raw as usize].collate.is_some()
             {
-                return false;
-            }
-            if null_reject_only && il.negated && il.count == 0 {
                 return false;
             }
             let cnt = il.count as u64;
@@ -913,23 +851,28 @@ pub fn fts_rowid_matches_preds(rid: i64, preds: &[FtsRowidPred]) -> bool {
 }
 
 /// Filter sorted ascending `ids` by `preds` and slice the exact `(skip, limit, desc)`
-/// window while keeping the returned `Vec<i64>` sorted ascending.
+/// window in place while keeping `ids` sorted ascending.
 pub fn fts_filter_ids(
-    ids: &[i64],
+    ids: &mut Vec<i64>,
     preds: &[FtsRowidPred],
     slice: Option<(u64, Option<u64>, bool)>,
-) -> Vec<i64> {
-    let mut out = Vec::with_capacity(ids.len());
-    for &rid in ids.iter() {
-        if fts_rowid_matches_preds(rid, preds) {
-            out.push(rid);
+) {
+    if !preds.is_empty() {
+        let mut w: u64 = 0;
+        for i in 0..ids.len() as u64 {
+            let rid = ids[i as usize];
+            if fts_rowid_matches_preds(rid, preds) {
+                ids[w as usize] = rid;
+                w += 1;
+            }
         }
+        ids.truncate(w as usize);
     }
     if let Some((skip, lim, desc)) = slice {
-        let n = out.len() as u64;
+        let n = ids.len() as u64;
         if skip >= n {
-            out.clear();
-            return out;
+            ids.clear();
+            return;
         }
         let (start, end) = if !desc {
             let rem = n - skip;
@@ -958,21 +901,16 @@ pub fn fts_filter_ids(
             };
             (s, e)
         };
-        if start == 0 {
-            if end < n {
-                out.truncate(end as usize);
+        if start > 0 {
+            let count = end - start;
+            for i in 0..count {
+                ids[i as usize] = ids[(start + i) as usize];
             }
-        } else {
-            let mut kept = Vec::with_capacity((end - start) as usize);
-            let mut i = start;
-            while i < end {
-                kept.push(out[i as usize]);
-                i += 1;
-            }
-            return kept;
+            ids.truncate(count as usize);
+        } else if end < n {
+            ids.truncate(end as usize);
         }
     }
-    out
 }
 
 pub fn fts_push_guarded_expr(q: &mut Query, orig_idx: u64, rid_ci: u32, blob_lit: Val) {
@@ -1049,7 +987,13 @@ pub fn fts_guard_missing(q: &mut Query, tables: &[Relation], ids: &[u64]) -> Res
         }
         let rel = &tables[id as usize];
         let w = rel.cols.len() as u64;
-        if !rel.fts_missing.is_empty() && w > 1 {
+        let decl_end =
+            if w > 1 && matches!(rel.cols[(w - 1) as usize].visibility, Visibility::Internal) {
+                w - 1
+            } else {
+                w
+            };
+        if !rel.fts_missing.is_empty() && decl_end > 1 {
             let nbytes = rel.fts_missing.len() as u64 * 8;
             if q.lits.len() as u64 > u32::MAX as u64
                 || nbytes > u32::MAX as u64 - q.lits.len() as u64
@@ -1064,7 +1008,7 @@ pub fn fts_guard_missing(q: &mut Query, tables: &[Relation], ids: &[u64]) -> Res
             q.lits.extend_from_slice(&packed);
             ranges.push((
                 start + 1,
-                start + w,
+                start + decl_end,
                 start as u32,
                 Val::LitBlob {
                     off,
@@ -1137,22 +1081,6 @@ pub fn fts_check_missing(
         }
     }
     eval_expr(q, row, args[1], tmp)
-}
-
-pub fn fts_has_i64(sorted: &[i64], target: i64) -> bool {
-    let mut lo: u64 = 0;
-    let mut hi = sorted.len() as u64;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if sorted[mid as usize] < target {
-            lo = mid + 1;
-        } else if sorted[mid as usize] > target {
-            hi = mid;
-        } else {
-            return true;
-        }
-    }
-    false
 }
 
 pub fn fts_cmp_by_id(a: &(i64, Vec<OwnedVal>), b: &(i64, Vec<OwnedVal>)) -> Ordering {
@@ -1236,10 +1164,6 @@ pub fn fts_source_relation(
     src_idx: u64,
 ) -> Result<Relation, Error> {
     let ft = &s.fts[fi as usize];
-    let mut rel = fts_describe_rel(ft);
-    if matches!(env.pass, ReadPass::Describe(_)) || env.describe_only {
-        return Ok(rel);
-    }
     let mut plan_idx: Option<u64> = None;
     let mut pi: u64 = 0;
     while pi < env.fts_plans.len() as u64 {
@@ -1248,6 +1172,15 @@ pub fn fts_source_relation(
             break;
         }
         pi += 1;
+    }
+    let need_bm25 =
+        matches!(plan_idx, Some(idx) if !env.fts_plans[idx as usize].bm25_args.is_empty());
+    let mut rel = fts_describe_rel(ft);
+    if need_bm25 {
+        fts_append_bm25_col(&mut rel, ft.cols.len() as u64);
+    }
+    if matches!(env.pass, ReadPass::Describe(_)) || env.describe_only {
+        return Ok(rel);
     }
     let has_match =
         matches!(plan_idx, Some(idx) if !env.fts_plans[idx as usize].constraints.is_empty());
@@ -1264,6 +1197,7 @@ pub fn fts_source_relation(
         true
     };
     let ncols = ft.cols.len() as u64;
+    let extra_cols: u64 = if need_bm25 { 1 } else { 0 };
     if !has_match {
         let ext_name = match &ft.content {
             FtsContent::External(name) => name.to_text(),
@@ -1314,7 +1248,7 @@ pub fn fts_source_relation(
                         true
                     };
                     if ok {
-                        let mut vals = Vec::with_capacity((ncols + 1) as usize);
+                        let mut vals = Vec::with_capacity((ncols + 1 + extra_cols) as usize);
                         vals.push(OwnedVal::Int(rid));
                         if is_normal && any_col {
                             let data = payload_at(p, scan_spec, &c, pos)?;
@@ -1331,12 +1265,15 @@ pub fn fts_source_relation(
                                 ci += 1;
                             }
                         }
-                        fts_push_rel_row(&mut rel, vals)?;
+                        fts_push_rel_row_bounded(&mut rel, vals, env.retained)?;
                     }
                     if rid == hi {
                         break;
                     }
                     at = advance(p, scan_spec, &mut c, &mut d)?;
+                }
+                if need_bm25 {
+                    fts_attach_empty_bm25(&mut rel, env.retained)?;
                 }
                 return Ok(rel);
             }
@@ -1379,7 +1316,7 @@ pub fn fts_source_relation(
             } else {
                 place_rowid(p, &spec, &c, pos)?
             };
-            let mut vals = Vec::with_capacity((ncols + 1) as usize);
+            let mut vals = Vec::with_capacity((ncols + 1 + extra_cols) as usize);
             if any_col || !is_rid {
                 let data = payload_at(p, &spec, &c, pos)?;
                 load_payload(p, VisibilityAt::Current, data, &mut d.bytes)?;
@@ -1417,8 +1354,11 @@ pub fn fts_source_relation(
                     ci += 1;
                 }
             }
-            fts_push_rel_row(&mut rel, vals)?;
+            fts_push_rel_row_bounded(&mut rel, vals, env.retained)?;
             at = advance(p, &spec, &mut c, &mut d)?;
+        }
+        if need_bm25 {
+            fts_attach_empty_bm25(&mut rel, env.retained)?;
         }
         return Ok(rel);
     }
@@ -1428,36 +1368,135 @@ pub fn fts_source_relation(
     let fp = &env.fts_plans[pidx as usize];
     // env.retained already includes env.fts_plans[0].query_retained for this query's lifetime.
     let qpool = &env.fts_plans[0].queries;
-    let mut ids = fts_eval_constraints(p, s, ft, &fp.constraints, qpool, env.retained)?;
+    let mut eval_preds: &[FtsRowidPred] = &[];
+    let mut asc_cap: Option<u64> = None;
+    if let Some((skip, Some(lim), false)) = fp.rowid_slice {
+        // Keep external-content schema validation intact when rowid predicates
+        // could turn a non-empty MATCH into an empty result, and request at
+        // least one rowid for LIMIT 0 for the same reason.
+        if lim <= u64::MAX - skip
+            && !(any_col
+                && matches!(ft.content, FtsContent::External(_))
+                && !fp.rowid_preds.is_empty())
+        {
+            eval_preds = &fp.rowid_preds;
+            asc_cap = Some(if lim == 0 { 1 } else { skip + lim });
+        }
+    }
+    let mode = if need_bm25 {
+        FtsPhraseMode::Positions
+    } else {
+        FtsPhraseMode::Rowids
+    };
+    let matched = fts_eval_constraints(
+        p,
+        s,
+        ft,
+        &fp.constraints,
+        qpool,
+        env.retained,
+        eval_preds,
+        asc_cap,
+        mode,
+    )?;
+    let FtsMatchResult {
+        ids,
+        bm25,
+        bm25_retained,
+    } = matched;
     if ids.is_empty() {
         return Ok(rel);
     }
+    let mut attach_base = env.retained;
+    charge(&mut attach_base, bm25_retained)?;
+    let mut fill_base = attach_base;
+    charge(
+        &mut fill_base,
+        checked_mul_retained(ids.capacity() as u64, 8)?,
+    )?;
     if !any_col
         || matches!(
             ft.content,
             FtsContent::Contentless | FtsContent::ContentlessDelete
         )
     {
+        let mut kept = ids;
         if !fp.rowid_preds.is_empty() || fp.rowid_slice.is_some() {
-            ids = fts_filter_ids(&ids, &fp.rowid_preds, fp.rowid_slice);
+            fts_filter_ids(&mut kept, &fp.rowid_preds, fp.rowid_slice);
         }
-        for &rid in ids.iter() {
-            let mut vals = Vec::with_capacity((ncols + 1) as usize);
-            vals.push(OwnedVal::Int(rid));
-            let mut ci: u64 = 0;
-            while ci < ncols {
-                vals.push(OwnedVal::Null);
-                ci += 1;
-            }
-            fts_push_rel_row(&mut rel, vals)?;
-        }
-        return Ok(rel);
+        fts_push_null_rows(&mut rel, &kept, ncols, extra_cols, fill_base)?;
+    } else {
+        fts_fill_content_rows(p, s, ft, fp, ids, extra_cols, fill_base, &mut rel)?;
     }
+    if let Some(bm) = &bm25 {
+        fts_attach_bm25_col(p, s, ft, bm, attach_base, &mut rel)?;
+    }
+    Ok(rel)
+}
+
+pub fn fts_push_rel_row_bounded(
+    rel: &mut Relation,
+    vals: Vec<OwnedVal>,
+    base_retained: u64,
+) -> Result<(), Error> {
+    let mut bytes: u64 = 64;
+    for v in vals.iter() {
+        charge(&mut bytes, 32 + binding_bytes(v))?;
+    }
+    let mut live = base_retained;
+    charge(&mut live, rel.retained)?;
+    charge(&mut live, bytes)?;
+    charge(&mut rel.retained, bytes)?;
+    let mut r = bare_row();
+    r.vals = vals;
+    r.bytes = bytes;
+    rel.rows.push(r);
+    Ok(())
+}
+
+pub fn fts_record_missing(rel: &mut Relation, rid: i64, base_retained: u64) -> Result<(), Error> {
+    let mut live = base_retained;
+    charge(&mut live, rel.retained)?;
+    charge(&mut live, 8)?;
+    charge(&mut rel.retained, 8)?;
+    rel.fts_missing.push(rid);
+    Ok(())
+}
+
+pub fn fts_push_null_rows(
+    rel: &mut Relation,
+    ids: &[i64],
+    ncols: u64,
+    extra_cols: u64,
+    base_retained: u64,
+) -> Result<(), Error> {
+    for &rid in ids.iter() {
+        let mut vals = Vec::with_capacity((ncols + 1 + extra_cols) as usize);
+        vals.push(OwnedVal::Int(rid));
+        for _ in 0..ncols {
+            vals.push(OwnedVal::Null);
+        }
+        fts_push_rel_row_bounded(rel, vals, base_retained)?;
+    }
+    Ok(())
+}
+
+pub fn fts_fill_content_rows(
+    p: &mut Pager,
+    s: &Schema,
+    ft: &FtsTable,
+    fp: &FtsSourcePlan,
+    mut ids: Vec<i64>,
+    extra_cols: u64,
+    base_retained: u64,
+    rel: &mut Relation,
+) -> Result<(), Error> {
+    let ncols = ft.cols.len() as u64;
     if matches!(ft.content, FtsContent::Normal) {
         if !fp.rowid_preds.is_empty() || fp.rowid_slice.is_some() {
-            ids = fts_filter_ids(&ids, &fp.rowid_preds, fp.rowid_slice);
+            fts_filter_ids(&mut ids, &fp.rowid_preds, fp.rowid_slice);
             if ids.is_empty() {
-                return Ok(rel);
+                return Ok(());
             }
         }
         let sh = fts_open_shadows_read(p, s, ft)?;
@@ -1468,7 +1507,7 @@ pub fn fts_source_relation(
         let mut decoded: Vec<OwnedVal> = Vec::new();
         let mut path: Vec<Step> = Vec::new();
         for &rid in ids.iter() {
-            let mut vals = Vec::with_capacity((ncols + 1) as usize);
+            let mut vals = Vec::with_capacity((ncols + 1 + extra_cols) as usize);
             vals.push(OwnedVal::Int(rid));
             if let Some(data) = tr_rowid_path(p, cs, rid, &mut path)? {
                 fts_decode_content_payload(p, data, ncols, &mut d, &mut decoded)?;
@@ -1484,9 +1523,9 @@ pub fn fts_source_relation(
             } else {
                 return Err(Error::Corrupt);
             }
-            fts_push_rel_row(&mut rel, vals)?;
+            fts_push_rel_row_bounded(rel, vals, base_retained)?;
         }
-        return Ok(rel);
+        return Ok(());
     }
     let FtsContent::External(ext_name) = &ft.content else {
         return Err(Error::Corrupt);
@@ -1504,9 +1543,9 @@ pub fn fts_source_relation(
         return Err(Error::Sql(0));
     }
     if !fp.rowid_preds.is_empty() || fp.rowid_slice.is_some() {
-        ids = fts_filter_ids(&ids, &fp.rowid_preds, fp.rowid_slice);
+        fts_filter_ids(&mut ids, &fp.rowid_preds, fp.rowid_slice);
         if ids.is_empty() {
-            return Ok(rel);
+            return Ok(());
         }
     }
     let spec = reader_primary(
@@ -1520,7 +1559,7 @@ pub fn fts_source_relation(
     if is_rid {
         let mut path: Vec<Step> = Vec::new();
         for &rid in ids.iter() {
-            let mut vals = Vec::with_capacity((ncols + 1) as usize);
+            let mut vals = Vec::with_capacity((ncols + 1 + extra_cols) as usize);
             vals.push(OwnedVal::Int(rid));
             if let Some(data) = tr_rowid_path(p, &spec, rid, &mut path)? {
                 load_payload(p, VisibilityAt::Current, data, &mut d.bytes)?;
@@ -1535,26 +1574,21 @@ pub fn fts_source_relation(
                     ci += 1;
                 }
             } else {
-                charge(&mut rel.retained, 8)?;
-                if rel.retained > MAX_RETAINED {
-                    return Err(Error::ResourceLimit);
-                }
-                rel.fts_missing.push(rid);
-                let mut ci: u64 = 0;
-                while ci < ncols {
+                fts_record_missing(rel, rid, base_retained)?;
+                for _ in 0..ncols {
                     vals.push(OwnedVal::Null);
-                    ci += 1;
                 }
             }
-            fts_push_rel_row(&mut rel, vals)?;
+            fts_push_rel_row_bounded(rel, vals, base_retained)?;
         }
+        Ok(())
     } else {
         let Some(rc) = ct.col_index(&ft.content_rowid) else {
             return Err(Error::Sql(0));
         };
         let rcol = &ct.cols[rc as usize];
         let mut by_id: Vec<(i64, Vec<OwnedVal>)> = Vec::new();
-        let mut retained: u64 = 0;
+        let mut retained = base_retained;
         let mut c = open_cursor(p, &spec, VisibilityAt::Current, Direction::Asc);
         let mut at = first(p, &spec, &mut c)?;
         while let Some(pos) = at {
@@ -1568,23 +1602,21 @@ pub fn fts_source_relation(
             let decoded = mu_decode(&spec, ct, &defaults, phys_id, &mut d)?;
             if let Some(k) =
                 fts_content_rowid_match(&decoded.vals[rc as usize], rcol.affinity, rcol.coll)
-                && fts_has_i64(&ids, k)
+                && ids.binary_search(&k).is_ok()
             {
-                let mut projected = Vec::with_capacity(ncols as usize);
-                let mut ci: u64 = 0;
-                while ci < ncols {
-                    let v = if fp.need_cols[ci as usize] {
-                        decoded.vals[cmap[ci as usize] as usize].clone()
-                    } else {
-                        OwnedVal::Null
-                    };
-                    charge(&mut retained, 32 + binding_bytes(&v))?;
-                    projected.push(v);
-                    ci += 1;
-                }
                 charge(&mut retained, 64)?;
-                if retained > MAX_RETAINED {
-                    return Err(Error::ResourceLimit);
+                let mut projected = Vec::with_capacity(ncols as usize);
+                for ci in 0..ncols {
+                    if fp.need_cols[ci as usize] {
+                        charge(
+                            &mut retained,
+                            32 + binding_bytes(&decoded.vals[cmap[ci as usize] as usize]),
+                        )?;
+                        projected.push(decoded.vals[cmap[ci as usize] as usize].clone());
+                    } else {
+                        charge(&mut retained, 32)?;
+                        projected.push(OwnedVal::Null);
+                    }
                 }
                 by_id.push((k, projected));
             }
@@ -1592,38 +1624,30 @@ pub fn fts_source_relation(
         }
         by_id.sort_by(|a, b| fts_cmp_by_id(a, b));
         for &rid in ids.iter() {
-            let mut vals = Vec::with_capacity((ncols + 1) as usize);
+            let mut vals = Vec::with_capacity((ncols + 1 + extra_cols) as usize);
             vals.push(OwnedVal::Int(rid));
-            let mut lo: u64 = 0;
-            let mut hi = by_id.len() as u64;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if by_id[mid as usize].0 < rid {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let lo = by_id.partition_point(|e| e.0 < rid) as u64;
             if lo < by_id.len() as u64 && by_id[lo as usize].0 == rid {
-                let mut ci: u64 = 0;
-                while ci < ncols {
+                let mut row_live = retained;
+                charge(&mut row_live, rel.retained)?;
+                charge(&mut row_live, 64 + 32)?;
+                for ci in 0..ncols {
+                    charge(
+                        &mut row_live,
+                        32 + binding_bytes(&by_id[lo as usize].1[ci as usize]),
+                    )?;
+                }
+                for ci in 0..ncols {
                     vals.push(by_id[lo as usize].1[ci as usize].clone());
-                    ci += 1;
                 }
             } else {
-                charge(&mut rel.retained, 8)?;
-                if rel.retained > MAX_RETAINED {
-                    return Err(Error::ResourceLimit);
-                }
-                rel.fts_missing.push(rid);
-                let mut ci: u64 = 0;
-                while ci < ncols {
+                fts_record_missing(rel, rid, retained)?;
+                for _ in 0..ncols {
                     vals.push(OwnedVal::Null);
-                    ci += 1;
                 }
             }
-            fts_push_rel_row(&mut rel, vals)?;
+            fts_push_rel_row_bounded(rel, vals, retained)?;
         }
+        Ok(())
     }
-    Ok(rel)
 }

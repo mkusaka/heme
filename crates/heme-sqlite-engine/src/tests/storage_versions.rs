@@ -6,7 +6,9 @@ pub fn vt_pager(path: &str, dir: &str, frames: u64) -> Result<Pager, Error> {
     let mut p = opening_pager(path, Access::Exclusive, dir)?;
     let mut p = Scoped::new(p, Pager::close);
     p.files.main = Some(test_slot(path)?);
+    p.files.main_rw = true;
     p.lease.guard = Guard::Private;
+    p.main_lock = MainLock::Exclusive;
     finish_open(&mut p)?;
     limit_frames(&mut p, frames)?;
     p.proof = Proof::Closed(p.lease.id, p.snap.id);
@@ -950,13 +952,15 @@ pub fn lp_open(path: &str, scratch: &str, frames: u64) -> Result<Pager, Error> {
     let mut p = opening_pager(path, Access::Exclusive, scratch)?;
     let mut p = Scoped::new(p, Pager::close);
     p.files.main = Some(test_slot(path)?);
-    if fs::exists(&Str::from(format!("{path}-wal"))).map_err(|_| Error::Io)? {
-        p.files.wal = Some(test_slot(&Str::from(format!("{path}-wal")))?);
+    p.files.main_rw = true;
+    if fs::exists(&format!("{path}-wal")).map_err(|_| Error::Io)? {
+        p.files.wal = Some(test_slot(&format!("{path}-wal"))?);
     }
     if fs::exists(&Str::from(format!("{path}-journal"))).map_err(|_| Error::Io)? {
         p.files.journal = Some(test_slot(&Str::from(format!("{path}-journal")))?);
     }
     p.lease.guard = Guard::Private;
+    p.main_lock = MainLock::Exclusive;
     finish_open(&mut p)?;
     limit_frames(&mut p, frames)?;
     p.proof = Proof::Closed(p.lease.id, p.snap.id);

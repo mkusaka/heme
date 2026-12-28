@@ -723,41 +723,64 @@ pub fn drive_event(
             return Err(Error::ResourceLimit);
         }
         if let ChangeTarget::Virtual(vid) = dest {
-            if (frame.event.verb != RowVerb::Insert && frame.event.verb != RowVerb::Delete)
-                || matches!(frame.mode, Some(m) if m != ConflictPolicy::Abort)
+            if let Some(m) = frame.mode
+                && m != ConflictPolicy::Abort
             {
                 return Err(Error::Unsupported);
             }
             let fi = fts_slot(cat, vid)?;
-            let is_ins = frame.event.verb == RowVerb::Insert;
+            let mut sets_last = false;
             let changed: bool;
             let mut rid: i64 = 0;
-            if is_ins {
-                let Some(row) = frame.event.new.take() else {
-                    return Err(Error::Corrupt);
-                };
-                rid = fts_apply_insert(
-                    p,
-                    cat,
-                    fi,
-                    &mut work.fts,
-                    &row,
-                    frame.event.automatic,
-                    facts,
-                    tmp,
-                )?;
-                changed = true;
-            } else {
-                let Some(row) = frame.event.old.take() else {
-                    return Err(Error::Corrupt);
-                };
-                changed =
-                    fts_apply_delete(p, cat, &cat.schema.fts[fi as usize], row.id, facts, tmp)?;
+            match frame.event.verb {
+                RowVerb::Insert => {
+                    let Some(row) = frame.event.new.take() else {
+                        return Err(Error::Corrupt);
+                    };
+                    rid = fts_apply_insert(
+                        p,
+                        cat,
+                        fi,
+                        &mut work.fts,
+                        &row,
+                        frame.event.automatic,
+                        facts,
+                        tmp,
+                    )?;
+                    changed = true;
+                    sets_last = true;
+                }
+                RowVerb::Update => {
+                    let Some(old) = frame.event.old.take() else {
+                        return Err(Error::Corrupt);
+                    };
+                    let Some(row) = frame.event.new.take() else {
+                        return Err(Error::Corrupt);
+                    };
+                    rid = row.id;
+                    changed = fts_apply_update(
+                        p,
+                        cat,
+                        &cat.schema.fts[fi as usize],
+                        old.id,
+                        &row,
+                        facts,
+                        tmp,
+                    )?;
+                    sets_last = changed;
+                }
+                RowVerb::Delete => {
+                    let Some(row) = frame.event.old.take() else {
+                        return Err(Error::Corrupt);
+                    };
+                    changed =
+                        fts_apply_delete(p, cat, &cat.schema.fts[fi as usize], row.id, facts, tmp)?;
+                }
             }
             if changed {
                 if !nested {
                     work.affected += 1;
-                    if is_ins && work.record_last {
+                    if sets_last && work.record_last {
                         work.last_rowid = rid;
                         work.has_insert = true;
                     }
@@ -779,7 +802,7 @@ pub fn drive_event(
                     state.callbacks = true;
                 }
             }
-            if is_ins && let Some(live) = p.live_sql {
+            if sets_last && let Some(live) = p.live_sql {
                 let mut lst = live;
                 lst.last_insert_rowid = rid;
                 p.live_sql = Some(lst);

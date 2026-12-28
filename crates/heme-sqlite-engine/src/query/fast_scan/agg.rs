@@ -2233,7 +2233,7 @@ pub fn fast_agg(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<FastAggRun, Error> {
@@ -2246,7 +2246,7 @@ pub fn fast_agg_with_key(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    mode: Run,
+    mode: Run<'_>,
     hash_key: SipKey,
     rel: &mut Relation,
     out: &mut Output,

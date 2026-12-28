@@ -772,16 +772,6 @@ pub fn group_index_exact(
     Ok((group_for_key_grouped(q, buckets)?, all_exact))
 }
 
-pub fn group_index(
-    q: &Query,
-    row: &RowView<'_>,
-    tmp: &mut Bytes,
-    buckets: &mut Buckets,
-) -> Result<u64, Error> {
-    let (gi, _) = group_index_exact(q, row, tmp, buckets)?;
-    Ok(gi)
-}
-
 /// Usable byte capacity of the backing class chosen by `std.bytes.Bytes.with_capacity(n)`
 /// (mirrors `std.rt.buf_class_usable`: `24..4096` across the 15 cached classes leaving 8 trailing
 /// guard bytes, exact `n` above 4096; under `BLOOD_RT_GUARD=1` every allocation stays exact `n`,

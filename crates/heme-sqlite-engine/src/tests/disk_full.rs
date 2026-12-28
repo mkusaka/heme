@@ -785,6 +785,7 @@ fn reader_open_falls_back_to_read_only_when_readwrite_open_hits_enospc() -> Test
                     let r = Database::open("/ro_del.db")?;
                     let mut r_scope = Scoped::new(r, Database::close);
                     let r = &mut *r_scope;
+                    assert!(!r.session.pager.files.main_rw);
                     assert_eq!(query_count(r, "SELECT v FROM t")?, 7);
                 }
                 if shared_wal_supported() {
@@ -870,6 +871,311 @@ fn workspace_scratch_preserves_full_on_enospc_and_maps_scratch_eof_to_io() -> Te
                     close_fd(&mut f.write);
                 }
                 result
+            }
+        }
+    }
+}
+
+#[test]
+fn wal_disk_full_during_automatic_checkpoint_keeps_committed_insert_successful() -> TestResult {
+    {
+        let _layer_0 = heme_rt::sim::SimDisk::provide();
+
+        {
+            let _layer_0 = heme_rt::sys::SimFs::provide();
+
+            exec_writer(
+                "/auto.db",
+                "PRAGMA journal_mode=WAL; CREATE TABLE fruit(name TEXT, notes TEXT)",
+            )?;
+            {
+                let w = Database::open_writer("/auto.db", "/")?;
+                let mut w_scope = Scoped::new(w, Database::close);
+                let w = &mut *w_scope;
+                let db_sz = fs::stat("/auto.db")?.len;
+                let shm_sz = if fs::exists("/auto.db-shm")? {
+                    fs::stat("/auto.db-shm")?.len
+                } else {
+                    0
+                };
+                // Enough room to commit the ~140 KiB row to -wal, not enough to backfill main.
+                {
+                    let got = disk::faults(SimFsFaults {
+                        eio_at: 0,
+                        space: db_sz + shm_sz + 220_000,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let _ = w.exec("PRAGMA wal_autocheckpoint=10; INSERT INTO fruit VALUES('pear', hex(zeroblob(70000)))")?;
+                assert_eq!(query_count(w, "SELECT count(*) FROM fruit")?, 1);
+                assert!(matches!(
+                    w.exec("PRAGMA wal_checkpoint(PASSIVE)"),
+                    Err(Error::Full)
+                ));
+            }
+            assert!(fs::exists("/auto.db-wal")?);
+            assert!(fs::stat("/auto.db-wal")?.len > 0);
+            {
+                let got = disk::faults(SimFsFaults {
+                    eio_at: 0,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            {
+                let after = Database::open_writer("/auto.db", "/")?;
+                let mut after_scope = Scoped::new(after, Database::close);
+                let after = &mut *after_scope;
+                assert!(integrity_ok(after)?);
+                assert_eq!(query_count(after, "SELECT count(*) FROM fruit")?, 1);
+                let _ = after.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
+                assert!(integrity_ok(after)?);
+            }
+            {
+                let ex = Database::open_writer("/auto_ex.db", "/")?;
+                let mut ex_scope = Scoped::new(ex, Database::close);
+                let ex = &mut *ex_scope;
+                let _ = ex.exec("PRAGMA journal_mode=WAL; PRAGMA locking_mode=EXCLUSIVE; CREATE TABLE fruit(name TEXT, notes TEXT); PRAGMA wal_checkpoint(TRUNCATE)")?;
+                let used = fs::stat("/auto.db")?.len
+                    + fs::stat("/auto_ex.db")?.len
+                    + (if fs::exists("/auto_ex.db-shm")? {
+                        fs::stat("/auto_ex.db-shm")?.len
+                    } else {
+                        0
+                    });
+                {
+                    let got = disk::faults(SimFsFaults {
+                        eio_at: 0,
+                        space: used + 220_000,
+                        eintr_mask: 0,
+                        read_eio_at: 0,
+                        meta_eio_at: 0,
+                        short_write_at: 0,
+                        drop_dirty_on_sync_eio: false,
+                        ordered_volatile: false,
+                        subsector_tear: false,
+                    });
+                    got
+                };
+                let _ = ex.exec("PRAGMA wal_autocheckpoint=10; INSERT INTO fruit VALUES('pear', hex(zeroblob(70000)))")?;
+                assert_eq!(query_count(ex, "SELECT count(*) FROM fruit")?, 1);
+                assert!(matches!(
+                    ex.exec("PRAGMA wal_checkpoint(TRUNCATE)"),
+                    Err(Error::Full)
+                ));
+            }
+            {
+                let got = disk::faults(SimFsFaults {
+                    eio_at: 0,
+                    space: 0,
+                    eintr_mask: 0,
+                    read_eio_at: 0,
+                    meta_eio_at: 0,
+                    short_write_at: 0,
+                    drop_dirty_on_sync_eio: false,
+                    ordered_volatile: false,
+                    subsector_tear: false,
+                });
+                got
+            };
+            {
+                let after_ex = Database::open_writer("/auto_ex.db", "/")?;
+                let mut after_ex_scope = Scoped::new(after_ex, Database::close);
+                let after_ex = &mut *after_ex_scope;
+                assert!(integrity_ok(after_ex)?);
+                assert_eq!(query_count(after_ex, "SELECT count(*) FROM fruit")?, 1);
+                let _ = after_ex.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
+                assert!(integrity_ok(after_ex)?);
+                Ok(())
+            }
+        }
+    }
+}
+
+#[test]
+fn exclusive_wal_truncate_skips_rewriting_main_after_passive_and_failed_backfill_keeps_wal()
+-> TestResult {
+    let enospc = IoKind::Other(libc::ENOSPC);
+    {
+        let _fs = MemRoot::new();
+
+        {
+            let _layer_0 = provide(&FAULT_CTRL, FaultCtrlMemory::provide());
+
+            {
+                let _layer_0 = provide_fs(FsFault::provide());
+
+                {
+                    let db = Database::open_writer("/ex_skip.db", "/")?;
+                    let mut db_scope = Scoped::new(db, Database::close);
+                    let db = &mut *db_scope;
+                    let _ = db.exec("PRAGMA journal_mode=WAL; PRAGMA locking_mode=EXCLUSIVE; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(v INT); INSERT INTO t VALUES(1),(2)")?;
+                    // Seed stale marks for an earlier frontier so failed backfill exercises the reset.
+                    let Base::Wal(mut seeded) = db.session.pager.snap.base else {
+                        return Err(Error::Corrupt.into());
+                    };
+                    let Some(gen_) = seeded.generation else {
+                        return Err(Error::Corrupt.into());
+                    };
+                    seeded.installed = Install::Through(gen_.id, 0);
+                    seeded.restart = Restart::NextAppend;
+                    db.session.pager.snap.base = Base::Wal(seeded);
+                    {
+                        let got = service(&FAULT_CTRL).arm(FaultOp::WriteAt, enospc);
+                        got
+                    };
+                    assert!(matches!(
+                        db.exec("PRAGMA wal_checkpoint(PASSIVE)"),
+                        Err(Error::Full)
+                    ));
+                    assert!(!db.is_poisoned());
+                    let Base::Wal(after_fail) = db.session.pager.snap.base else {
+                        return Err(Error::Corrupt.into());
+                    };
+                    assert!(
+                        matches!(after_fail.installed, Install::Unknown)
+                            && matches!(after_fail.restart, Restart::Continuing)
+                    );
+                    let _ = db.exec("PRAGMA wal_checkpoint(PASSIVE)")?;
+                    assert!(fs::stat("/ex_skip.db-wal")?.len > 0);
+                    // Already installed and drained: TRUNCATE must not rewrite main.
+                    {
+                        let got = service(&FAULT_CTRL).arm(FaultOp::WriteAt, enospc);
+                        got
+                    };
+                    let _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")?;
+                    assert!({
+                        let got = service(&FAULT_CTRL).armed(FaultOp::WriteAt);
+                        got
+                    });
+                    let _ = {
+                        let got = service(&FAULT_CTRL).take(FaultOp::WriteAt);
+                        got
+                    };
+                    assert_eq!(fs::stat("/ex_skip.db-wal")?.len, 0);
+                    let _ = db.exec("INSERT INTO t VALUES(3)")?;
+                    assert!(integrity_ok(db)?);
+                    assert_eq!(query_count(db, "SELECT count(*) FROM t")?, 3);
+                }
+                {
+                    let verify = Database::open_writer("/ex_skip.db", "/")?;
+                    let mut verify_scope = Scoped::new(verify, Database::close);
+                    let verify = &mut *verify_scope;
+                    assert!(integrity_ok(verify)?);
+                    assert_eq!(query_count(verify, "SELECT count(*) FROM t")?, 3);
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wal_automatic_checkpoint_propagates_sync_eio_and_poisoning_truncate_enospc() -> TestResult {
+    let enospc = IoKind::Other(libc::ENOSPC);
+    let eio = IoKind::Other(libc::EIO);
+    {
+        let _fs = MemRoot::new();
+
+        {
+            let _layer_0 = provide(&FAULT_CTRL, FaultCtrlMemory::provide());
+
+            {
+                let _layer_0 = provide_fs(FsFault::provide());
+
+                {
+                    let db = Database::open_writer("/auto_eio.db", "/")?;
+                    let mut db_scope = Scoped::new(db, Database::close);
+                    let db = &mut *db_scope;
+                    let _ = db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(v INT); INSERT INTO t VALUES(0); PRAGMA wal_autocheckpoint=1")?;
+                    // Keep the WAL generation warm so synchronous=NORMAL skips the commit sync
+                    // and the first sync is ww_stable_wal inside auto_checkpoint_after_commit.
+                    {
+                        let got = service(&FAULT_CTRL).arm(FaultOp::Sync, eio);
+                        got
+                    };
+                    assert!(matches!(db.exec("INSERT INTO t VALUES(1)"), Err(Error::Io)));
+                    assert!(!{
+                        let got = service(&FAULT_CTRL).armed(FaultOp::Sync);
+                        got
+                    });
+                    assert!(db.is_poisoned());
+                }
+                {
+                    let verify = Database::open_writer("/auto_eio.db", "/")?;
+                    let mut verify_scope = Scoped::new(verify, Database::close);
+                    let verify = &mut *verify_scope;
+                    assert_eq!(
+                        query_count(verify, "SELECT count(*) FROM t WHERE v = 1")?,
+                        1
+                    );
+                }
+                // ENOSPC/EDQUOT from ww_stable_wal poisons the pager and propagates Error.Full
+                // in both shared (when supported) and exclusive WAL modes.
+                let mut full_codes: Vec<i32> = vec![libc::ENOSPC];
+                if let Some(q) = posix_edquot() {
+                    full_codes.push(q);
+                }
+                for ci in 0..full_codes.len() as u64 {
+                    let kind = IoKind::Other(full_codes[ci as usize]);
+                    for &excl in [false, true].iter() {
+                        let tag = if excl { "ex" } else { "sh" };
+                        let path = format!("/auto_full_{tag}_{ci}.db");
+                        let db = Database::open_writer(&path, "/")?;
+                        let mut db_scope = Scoped::new(db, Database::close);
+                        let db = &mut *db_scope;
+                        let lock_sql = if excl {
+                            "PRAGMA locking_mode=EXCLUSIVE; "
+                        } else {
+                            ""
+                        };
+                        let _ = db.exec(&format!("PRAGMA journal_mode=WAL; {lock_sql}PRAGMA synchronous=NORMAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(v INT); INSERT INTO t VALUES(0); PRAGMA wal_autocheckpoint=1"))?;
+                        {
+                            let got = service(&FAULT_CTRL).arm(FaultOp::Sync, kind);
+                            got
+                        };
+                        assert!(matches!(
+                            db.exec("INSERT INTO t VALUES(1)"),
+                            Err(Error::Full)
+                        ));
+                        assert!(!{
+                            let got = service(&FAULT_CTRL).armed(FaultOp::Sync);
+                            got
+                        });
+                        assert!(db.is_poisoned());
+                    }
+                }
+                {
+                    let db = Database::open_writer("/auto_trunc.db", "/")?;
+                    let mut db_scope = Scoped::new(db, Database::close);
+                    let db = &mut *db_scope;
+                    let _ = db.exec("PRAGMA journal_mode=WAL; PRAGMA locking_mode=EXCLUSIVE; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(v INT); PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=1")?;
+                    // Failing ww_cut poisons the pager and must preserve Error.Full (not downgrade to Error.Io).
+                    {
+                        let got = service(&FAULT_CTRL).arm(FaultOp::Truncate, enospc);
+                        got
+                    };
+                    assert!(matches!(
+                        db.exec("INSERT INTO t VALUES(1)"),
+                        Err(Error::Full)
+                    ));
+                    assert!(db.is_poisoned());
+                    Ok(())
+                }
             }
         }
     }

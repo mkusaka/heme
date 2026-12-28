@@ -160,6 +160,7 @@ pub fn expr_strip_set_contains(s: &ExprStripSet, id: ExprId) -> bool {
 
 #[derive(Debug)]
 pub struct ColNarrow {
+    pub aff: Affinity,
     pub lo: Option<KeyEdge>,
     pub hi: Option<KeyEdge>,
     pub equal: bool,
@@ -707,7 +708,7 @@ pub fn extract_bound_val(
     allow_params: bool,
     e: ExprId,
 ) -> Option<(BoundVal, bool)> {
-    if !matches!(q.facts[e.raw as usize].aff, Affinity::None) {
+    if folded_comparison_affinity(aff, q.facts[e.raw as usize].aff) != Some(aff) {
         return None;
     }
     match q.exprs[e.raw as usize].kind {
@@ -801,7 +802,10 @@ pub fn narrow_col(
     e: ExprId,
     n: &mut ColNarrow,
 ) {
-    if n.equal {
+    if n.equal
+        && let Some(e0) = n.lo
+        && matches!(e0.value, BoundVal::Lit(Val::Null))
+    {
         return;
     }
     let lits = &q.lits;
@@ -812,10 +816,44 @@ pub fn narrow_col(
     } else if let ExprKind::CmpCol(x) = expr
         && x.col == key.column
         && x.coll == key.coll
-        && !matches!(x.lit, Val::Null)
     {
-        if x.op == CMP_NE || x.op < CMP_EQ || x.op > CMP_GE {
+        if !rowid_op(x.op) {
             return;
+        }
+        if matches!(x.lit, Val::Null) {
+            // `col <op> NULL` is always UNKNOWN; `compare` returns `.None` and
+            // `access_col_order_slow` maps it to `.Less`, yielding an empty seek.
+            let edge = KeyEdge {
+                value: BoundVal::Lit(Val::Null),
+                inclusive: true,
+            };
+            {
+                let aff = n.aff;
+                apply_cmp_edge(CMP_EQ, edge, aff, key.coll, lits, None, n)
+            };
+            return;
+        }
+        if n.equal {
+            return;
+        }
+        if x.aff != n.aff {
+            let can_switch = matches!(aff, Affinity::Text)
+                && matches!(x.aff, Affinity::Blob | Affinity::Text)
+                && ((n.lo.is_none() && n.hi.is_none()) || x.op == CMP_EQ);
+            if !can_switch {
+                return;
+            }
+            *n = ColNarrow {
+                aff: x.aff,
+                lo: None,
+                hi: None,
+                equal: false,
+                like_byte: 0,
+                eq_expr: None,
+                lo_expr: None,
+                hi_expr: None,
+                between_expr: None,
+            };
         }
         let edge = KeyEdge {
             value: BoundVal::Lit(x.lit),
@@ -826,8 +864,13 @@ pub fn narrow_col(
         } else {
             None
         };
-        apply_cmp_edge(x.op, edge, aff, key.coll, lits, tag, n);
-    } else if let ExprKind::Bin(bn) = expr
+        {
+            let aff = n.aff;
+            apply_cmp_edge(x.op, edge, aff, key.coll, lits, tag, n)
+        };
+    } else if n.equal {
+    } else if n.aff == aff
+        && let ExprKind::Bin(bn) = expr
         && bn.op != CMP_NE
         && bn.op >= CMP_EQ
         && bn.op <= CMP_GE
@@ -857,7 +900,8 @@ pub fn narrow_col(
             None
         };
         apply_cmp_edge(op, edge, aff, key.coll, lits, tag, n);
-    } else if let ExprKind::Between(b) = expr
+    } else if n.aff == aff
+        && let ExprKind::Between(b) = expr
         && !b.negated
     {
         let ExprKind::Col(ci) = q.exprs[b.operand.raw as usize].kind else {
@@ -900,7 +944,8 @@ pub fn narrow_col(
             n.hi_expr = Some(e);
             n.between_expr = Some(e);
         }
-    } else if let ExprKind::Like(la) = expr
+    } else if n.aff == aff
+        && let ExprKind::Like(la) = expr
         && !la.negated
         && la.escape.is_none()
         && matches!(aff, Affinity::Text)
@@ -1028,6 +1073,7 @@ pub fn narrow_keys(
         }
         let aff = column_affinity(t, key.column);
         let mut n = ColNarrow {
+            aff,
             lo: None,
             hi: None,
             equal: false,
@@ -1047,17 +1093,20 @@ pub fn narrow_keys(
             };
             let slot = spec.eq_count as u64;
             spec.eq_keys[slot as usize] = key;
-            spec.eq_affs[slot as usize] = aff;
+            spec.eq_affs[slot as usize] = n.aff;
             spec.eq_vals[slot as usize] = edge.value;
             spec.eq_count += 1;
             record_col_strip(&n, strip);
+            if matches!(edge.value, BoundVal::Lit(Val::Null)) {
+                break;
+            }
             k += 1;
             continue;
         }
         if n.lo.is_some() || n.hi.is_some() {
             spec.has_range = true;
             spec.range_key = key;
-            spec.range_aff = aff;
+            spec.range_aff = n.aff;
             spec.range_lo = n.lo;
             spec.range_hi = n.hi;
             spec.like_byte = n.like_byte;

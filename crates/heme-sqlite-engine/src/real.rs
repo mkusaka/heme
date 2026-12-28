@@ -1,14 +1,14 @@
 use crate::*;
 use std::fmt::Write as _;
 
-// SQLite 3.54's %!.17g is neither 15-digit printf nor shortest-roundtrip.
+// SQLite's %!.17g is neither 15-digit printf nor shortest-roundtrip.
 // First round a binary binade to an 18/19-digit decimal, *then* round to 17
 // digits. An extra decimal guard digit changes the last place even for 1/3.
 //
 // Cache only every 24th power. For j = -13..14 the two limbs are the top
 // 128 bits of 10^(24*j), normalized, rounded down. Multiplying by 5^r and
 // renormalizing recovers the high word for every intervening exponent.
-// Domain: [-290,341], including all the binary64 subnormals.
+// Domain: [-305,341], including all the binary64 subnormals.
 pub const SCALE_HI: [u64; 28] = [
     0xbc807527ed3e12bc,
     0x9becce62836ac577,
@@ -140,7 +140,12 @@ pub fn reads_as(m: u64, e: i64, x: f64) -> bool {
     parse_f64_opt(&text) == Some(x)
 }
 
-pub fn decimal_parts(x: f64) -> (u64, i64) {
+/// Positive rounding positions count significant digits; nonpositive positions
+/// select a fixed number of places after the decimal point.
+pub fn decimal_parts(x: f64, round: i64, limit: u64) -> (u64, i64) {
+    if x == 0.0 {
+        return (0, 0);
+    }
     let bits = x.to_bits();
     let biased: u64 = bits >> 52;
     let fraction: u64 = bits & 0x000f_ffff_ffff_ffff;
@@ -151,27 +156,51 @@ pub fn decimal_parts(x: f64) -> (u64, i64) {
     };
     let zeros = sig.leading_zeros() as u64;
     let power: i64 = (if biased == 0 { 1 } else { biased as i64 }) - 1012 - zeros as i64;
-    let scale: i64 = 17 - ((power * 315653) >> 20i64);
+    // Short scientific conversions truncate with three guard digits. At full
+    // precision SQLite rounds the intermediate decimal before the final cut.
+    let places = if round > 0 && round < 15 {
+        round + 2
+    } else {
+        17
+    };
+    let scale = places - ((power * 315653) >> 20);
     let shift = (61 - power - log2_ten(scale)) as u64;
-    let guard: u64 = mul_hi(sig << zeros, high_ten(scale)) >> shift;
-    let digits: u64 = (guard >> 1) + (guard & 1);
+    let guard = mul_hi(sig << zeros, high_ten(scale)) >> shift;
+    let digits = if places == 17 {
+        (guard >> 1) + (guard & 1)
+    } else {
+        guard >> 1
+    };
     let width = decimal_len(digits);
-    let point: i64 = width as i64 - scale;
-    let head: u64 = digits / ten(width - 16);
-    // 3.54 only tries a shorter form after two nines or three zeroes.
-    if head % 100 == 99 {
-        let rounded: u64 = head / 100 + 1;
-        if reads_as(rounded, point - 14, x) {
-            return (rounded, point - 14);
-        }
-    } else if scale <= 0 || head % 1000 == 0 {
-        let prefix: u64 = head / 1000;
-        if reads_as(prefix, point - 13, x) {
-            return (prefix, point - 13);
+    let point = width as i64 - scale;
+    let keep = if round > 0 { round } else { point - round };
+    if keep < 0 {
+        return (0, 0);
+    }
+    let count = (keep as u64).min(limit);
+    if count >= width {
+        return (digits, 0 - scale);
+    }
+    if count == 17 {
+        let head = digits / ten(width - 16);
+        if head % 100 == 99 {
+            let rounded: u64 = head / 100 + 1;
+            if reads_as(rounded, point - 14, x) {
+                return (rounded, point - 14);
+            }
+        } else if scale <= 0 || head % 1000 == 0 {
+            let prefix: u64 = head / 1000;
+            if reads_as(prefix, point - 13, x) {
+                return (prefix, point - 13);
+            }
         }
     }
-    let unit = ten(width - 17);
-    ((digits + unit / 2) / unit, point - 17)
+    let unit = ten(width - count);
+    let rounded = (digits + unit / 2) / unit;
+    if rounded == 0 {
+        return (0, 0);
+    }
+    (rounded, point - count as i64)
 }
 
 pub fn fraction_digits(part: u64, width: u64, out: &mut Bytes) {
@@ -205,7 +234,7 @@ pub fn fmt_real(x: f64, out: &mut Bytes) {
         out.push_bytes(".0".as_bytes());
         return;
     }
-    let (mantissa, exp) = decimal_parts(mag);
+    let (mantissa, exp) = decimal_parts(mag, 17, 17);
     let mut m = mantissa;
     let mut e = exp;
     while m > 0 && m % 10 == 0 {

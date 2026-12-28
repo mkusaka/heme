@@ -75,9 +75,9 @@ fn local_ownership_a_secondary_child_cannot_also_be_a_primary_leaf() -> TestResu
 // Adapted helper (test bodies stay verbatim): the frozen version called
 // catalog_row, link_freelist, bump_header and zero_image, writer internals
 // that were later removed. The same image is built here with island pack_tree and
-// the t32 header writes those helpers performed.
+// the bk_t32 header writes those helpers performed.
 pub fn ownership_wal() -> Result<Vec<u8>, Error> {
-    let mut image = header_image(512, 4);
+    let mut image = bk_header_image(512, 4);
     image[18] = 2;
     image[19] = 2;
     let catalog: Vec<WriteRow> = vec![
@@ -138,19 +138,19 @@ pub fn ownership_wal() -> Result<Vec<u8>, Error> {
         &Vec::new(),
     )?;
     // link_freelist(image, 512, [4]): one trunk page with no leaves.
-    t32(&mut image, 32, 4);
-    t32(&mut image, 36, 1);
-    t32(&mut image, 3 * 512, 0);
-    t32(&mut image, 3 * 512 + 4, 0);
+    bk_t32(&mut image, 32, 4);
+    bk_t32(&mut image, 36, 1);
+    bk_t32(&mut image, 3 * 512, 0);
+    bk_t32(&mut image, 3 * 512 + 4, 0);
     // bump_header(image, 512): change counter, page count, version-valid-for, writer version.
     let counter = be32(&image, 24)?.wrapping_add(1);
-    t32(&mut image, 24, counter);
+    bk_t32(&mut image, 24, counter);
     {
         let v = (image.len() as u64 / 512) as u32;
-        t32(&mut image, 28, v)
+        bk_t32(&mut image, 28, v)
     };
-    t32(&mut image, 92, counter);
-    t32(&mut image, 96, 3_055_000);
+    bk_t32(&mut image, 92, counter);
+    bk_t32(&mut image, 96, 3_055_000);
     Ok(image)
 }
 

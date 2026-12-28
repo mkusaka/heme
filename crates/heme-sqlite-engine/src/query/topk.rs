@@ -1466,8 +1466,8 @@ impl RadixSortOrder for FlatRowSortOrder<'_> {
         )
     }
     #[inline]
-    fn cmp_term0_body(&self, ai: u64, bi: u64, pa: u64, pb: u64) -> Ordering {
-        apply_dir(
+    fn cmp_term0_body(&self, ai: u64, bi: u64, pa: u64, pb: u64) -> Result<Ordering, Error> {
+        Ok(apply_dir(
             self.desc0,
             compare_order_cell_with_prefix(
                 self.vals[(ai * self.width as u64 + self.p0 as u64) as usize],
@@ -1477,18 +1477,18 @@ impl RadixSortOrder for FlatRowSortOrder<'_> {
                 pa,
                 pb,
             ),
-        )
+        ))
     }
     #[inline]
-    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering {
-        compare_order_tail(
+    fn cmp_tail(&self, a: IntSortSlot, b: IntSortSlot) -> Result<Ordering, Error> {
+        Ok(compare_order_tail(
             self.terms,
             self.vals,
             self.arena,
             self.width as u64,
             a.idx as u64,
             b.idx as u64,
-        )
+        ))
     }
     #[inline]
     fn cmp_tie(&self, a: IntSortSlot, b: IntSortSlot) -> Ordering {
@@ -1502,9 +1502,9 @@ pub fn sort_order_rows(
     arena: &[u8],
     width: u64,
     slots: &mut Vec<IntSortSlot>,
-) {
+) -> Result<(), Error> {
     if slots.len() < 2 {
-        return;
+        return Ok(());
     }
     let t0 = terms[0];
     // `walk_fast_rows` (is_all_any) enforces width <= 64, so both fit in u16.
@@ -1523,7 +1523,8 @@ pub fn sort_order_rows(
         single: terms.len() == 1,
         ords_nd: true,
     };
-    let _ = sort_radix_entries(&ctx, opts, slots);
+    let _ = sort_radix_entries(&ctx, opts, slots)?;
+    Ok(())
 }
 
 /// Fetches the selected rows by rowid via borrowed local seeks and evaluates their
@@ -1537,7 +1538,7 @@ pub fn fast_materialize(
     start: u64,
     end: u64,
     key_retained: u64,
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<(), Error> {
@@ -1605,7 +1606,7 @@ pub fn fast_topk(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Option<Outcome>, Error> {
@@ -1725,7 +1726,7 @@ pub fn fast_topk(
             {
                 let width = all.width;
                 sort_order_rows(&plan.terms, &all.vals, &all.arena, width, &mut all.slots)
-            };
+            }?;
         }
         let shown = deliver_flat(q, mode, all, rel, out)?;
         return Ok(Some(Outcome {

@@ -724,18 +724,13 @@ fn keyed_writer_admission_preserve_classes_and_fk_reset_accept_a_non_zero_sipkey
             for ti in 0u64..20 {
                 record_classes(p, &w, TableId { raw: ti as u32 }, &mut out)?;
             }
-            let kept = preserve_classes_with_key(
-                p,
-                &w,
-                &w,
-                &Evidence {
-                    coverage: Vec::new(),
-                    committed: out,
-                    current: ClassWork::Same,
-                    trusted: false,
-                },
-                key,
-            )?;
+            let mut ev = Evidence {
+                coverage: Vec::new(),
+                committed: out,
+                current: ClassWork::Same,
+                trusted: false,
+            };
+            let kept = preserve_classes_with_key(p, &w, &w, &mut ev, key)?;
             assert!(matches!(kept, ClassWork::Active(_)));
         }
         let db = Database::open_writer_with_key("/db", "", key)?;

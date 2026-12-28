@@ -42,8 +42,7 @@ fn parse_default_preserves_hex_provenance_and_rejects_negated_parenthesized_i64_
 }
 
 #[test]
-fn intminlit_folds_parenthesized_and_unary_plus_decimal_2_63_to_integer_while_rejecting_hex()
--> TestResult {
+fn parenthesized_and_unary_plus_decimal_2_63_folds_to_integer_while_rejecting_hex() -> TestResult {
     let dec_sql = "CREATE TABLE t(a BLOB DEFAULT (-(+9223372036854775808)), b BLOB DEFAULT (-(9223372036854775808)), c BLOB DEFAULT (-(+(+9223372036854775808))), d BLOB DEFAULT (-((9223372036854775808))), e BLOB DEFAULT (+(-(+9223372036854775808))), f BLOB DEFAULT (-(0009223372036854775808)), g BLOB DEFAULT (-(9223_3720_3685_4775_808)), h BLOB DEFAULT (-(-(+9223372036854775808))), i BLOB DEFAULT (-(+9223372036854775808e0)), j BLOB DEFAULT (-+9223372036854775808), k BLOB DEFAULT (+-9223372036854775808), m BLOB DEFAULT (- -9223372036854775808), n REAL DEFAULT -0.0, p REAL DEFAULT (-(0.0)), z INT)";
     let mut pks: Vec<IndexKey> = Vec::new();
     let cols = table_columns(dec_sql, &mut pks);

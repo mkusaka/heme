@@ -372,7 +372,18 @@ pub fn reference_rules(
     Ok(rules)
 }
 
-pub fn catalog_references(cat: &Catalog) -> Result<Vec<ReferenceRule>, Error> {
+pub fn charge_reference_rule(retained: &mut u64, rule: &ReferenceRule) -> Result<(), Error> {
+    charge(
+        retained,
+        192 + rule.parent_name.len() as u64 + 64 * rule.columns.len() as u64,
+    )?;
+    for name in rule.parent_columns.iter() {
+        charge(retained, name.len() as u64)?;
+    }
+    Ok(())
+}
+
+pub fn catalog_references_with_bytes(cat: &Catalog) -> Result<(Vec<ReferenceRule>, u64), Error> {
     let mut rules: Vec<ReferenceRule> = Vec::new();
     let mut retained = 0u64;
     let mut i = cat.tables.len() as u64;
@@ -383,15 +394,9 @@ pub fn catalog_references(cat: &Catalog) -> Result<Vec<ReferenceRule>, Error> {
         }
         let table = TableId { raw: i as u32 };
         for rule in reference_rules(cat, table, &cat.schema.tables[i as usize].sql)? {
-            charge(
-                &mut retained,
-                192 + rule.parent_name.len() as u64 + 64 * rule.columns.len() as u64,
-            )?;
-            for name in rule.parent_columns.iter() {
-                charge(&mut retained, name.len() as u64)?;
-            }
+            charge_reference_rule(&mut retained, &rule)?;
             rules.push(rule);
         }
     }
-    Ok(rules)
+    Ok((rules, retained))
 }

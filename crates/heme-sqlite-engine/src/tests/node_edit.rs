@@ -525,83 +525,6 @@ fn node_edit_defragment_repacks_in_directory_order_from_the_usable_end_with_a_ze
 }
 
 #[test]
-fn node_pack_small_leaf_returns_a_whole_cell_or_nothing_when_it_must_overflow() -> TestResult {
-    let row = WriteRow {
-        id: 7,
-        vals: vec![OwnedVal::Int(42)],
-    };
-    let cell = pack_small_leaf(&row, &Vec::new(), 512)?;
-    assert!(!cell.is_empty());
-    let (total, at) = varint(&cell, 0)?;
-    let (rowid, body) = varint(&cell, at)?;
-    assert_eq!(rowid as i64, 7);
-    assert_eq!(total, cell.len() as u64 - body);
-    let mut rec = rec_new();
-    rec_fill(
-        &(&cell)[body as usize..(body + total) as usize],
-        1,
-        &mut rec,
-    )?;
-    assert!(matches!(
-        rec_val(&(&cell)[body as usize..(body + total) as usize], &rec, 0)?,
-        Val::Int(42)
-    ));
-    let blob = vec![1; 2000];
-    let big = WriteRow {
-        id: 8,
-        vals: vec![OwnedVal::Blob(blob)],
-    };
-    let none = pack_small_leaf(&big, &Vec::new(), 512)?;
-    assert_eq!(none.len() as u64, 0);
-    let text = b"x".to_vec();
-    let keyed = WriteRow {
-        id: -5,
-        vals: vec![OwnedVal::Int(10), OwnedVal::Text(text)],
-    };
-    let slotted = pack_small_leaf(&keyed, &vec![-2, -1, 0], 512)?;
-    assert!(&(&slotted)[slotted.len() - 6..slotted.len()] == b"\x04\x01\x00\x01\xfb\x0a");
-    assert!(
-        (match 'try_5: {
-            let _ = match pack_small_leaf(
-                &WriteRow {
-                    id: 1,
-                    vals: Vec::new(),
-                },
-                &vec![3],
-                512,
-            ) {
-                Ok(v) => v,
-                Err(e) => break 'try_5 Err(e),
-            };
-            Ok(false)
-        } {
-            Ok(v) => v,
-            Err(e) => matches!(e, Error::Usage),
-        })
-    );
-    assert!(
-        (match 'try_6: {
-            let _ = match pack_small_leaf(
-                &WriteRow {
-                    id: 1,
-                    vals: Vec::new(),
-                },
-                &Vec::new(),
-                100,
-            ) {
-                Ok(v) => v,
-                Err(e) => break 'try_6 Err(e),
-            };
-            Ok(false)
-        } {
-            Ok(v) => v,
-            Err(e) => matches!(e, Error::Usage),
-        })
-    );
-    Ok(())
-}
-
-#[test]
 fn node_edit_defragment_in_allocatespace_slides_around_at_most_two_freeblocks_and_keeps_the_fragments()
 -> TestResult {
     let g = geometry(512, 0)?;
@@ -726,10 +649,10 @@ fn node_edit_a_freeblock_at_the_content_start_is_corrupt_before_any_plan_like_st
     store_u16_le(&mut page, 401, 12u16.swap_bytes());
     let mut tmp = layout_new();
     assert!(
-        (match 'try_7: {
+        (match 'try_5: {
             let _ = match check_node(&page, pg(2), g, &spec, &mut tmp) {
                 Ok(v) => v,
-                Err(e) => break 'try_7 Err(e),
+                Err(e) => break 'try_5 Err(e),
             };
             Ok(false)
         } {
@@ -740,7 +663,7 @@ fn node_edit_a_freeblock_at_the_content_start_is_corrupt_before_any_plan_like_st
     let mut out = encoded_new();
     let cell = ne_cell(2, 380)?;
     assert!(
-        (match 'try_8: {
+        (match 'try_6: {
             let _ = match plan_edit(
                 &page,
                 pg(2),
@@ -752,7 +675,7 @@ fn node_edit_a_freeblock_at_the_content_start_is_corrupt_before_any_plan_like_st
                 &mut out,
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_8 Err(e),
+                Err(e) => break 'try_6 Err(e),
             };
             Ok(false)
         } {
@@ -825,40 +748,6 @@ fn node_edit_removing_a_node_s_only_cell_is_declined_unless_that_node_may_be_emp
         &mut tmp,
         &mut out
     )?);
-    Ok(())
-}
-
-#[test]
-fn node_pack_small_leaf_refuses_a_usable_size_past_the_largest_page() -> TestResult {
-    let row = WriteRow {
-        id: 1,
-        vals: vec![OwnedVal::Int(5)],
-    };
-    assert!(
-        (match 'try_9: {
-            let _ = match pack_small_leaf(&row, &Vec::new(), 131_072) {
-                Ok(v) => v,
-                Err(e) => break 'try_9 Err(e),
-            };
-            Ok(false)
-        } {
-            Ok(v) => v,
-            Err(e) => matches!(e, Error::Usage),
-        })
-    );
-    assert!(
-        (match 'try_10: {
-            let _ = match pack_small_leaf(&row, &Vec::new(), 479) {
-                Ok(v) => v,
-                Err(e) => break 'try_10 Err(e),
-            };
-            Ok(false)
-        } {
-            Ok(v) => v,
-            Err(e) => matches!(e, Error::Usage),
-        })
-    );
-    assert!(!pack_small_leaf(&row, &Vec::new(), 65_536)?.is_empty());
     Ok(())
 }
 

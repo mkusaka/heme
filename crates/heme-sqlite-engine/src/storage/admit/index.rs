@@ -15,8 +15,7 @@ pub const AUTO_DUP: AutoLoc = AutoLoc {
     ji: u64::MAX,
 };
 
-/// ASCII-uppercase folding matching `name_eq` (`upper` per byte). Returns a clone without building
-/// a fresh buffer when `s` already has no ASCII lowercase letters.
+/// ASCII-uppercase folding matching `name_eq` (`upper` per byte).
 pub fn admit_fold_name(s: &str) -> Str {
     let has_lower = 'find_1: {
         for i in 0u64..s.len() as u64 {
@@ -27,14 +26,20 @@ pub fn admit_fold_name(s: &str) -> Str {
         }
         false
     };
-    if !has_lower {
-        return s.to_text();
+    if has_lower {
+        let mut buf = Vec::with_capacity(s.len());
+        for i in 0..s.len() as u64 {
+            buf.push(s.as_bytes()[i as usize].to_ascii_uppercase());
+        }
+        if let Ok(folded) = str_from_utf8(&buf) {
+            return folded;
+        }
     }
-    let mut buf = Vec::with_capacity(s.len());
-    for i in 0u64..s.len() as u64 {
-        buf.push(s.as_bytes()[i as usize].to_ascii_uppercase());
-    }
-    bytes_to_str(&buf).unwrap_or_else(|_| s.to_text())
+    // Copy into a fresh owned string instead of `s.clone()` so callers inserting
+    // the folded key into a local `SecureMap` keep their `str` inputs transient.
+    let mut out = Str::with_capacity(s.len());
+    out.push_str(s);
+    out
 }
 
 pub fn admit_class_key(table: TableId, column: ColumnId) -> u64 {
@@ -63,13 +68,17 @@ pub fn admit_find_table(schema: &Schema, idx: &SecureMap<Str, u64>, name: &str) 
     }
 }
 
-pub fn admit_build_class_index(base: &[Classes], hash_key: SipKey) -> SecureMap<u64, u64> {
-    if (base.len() as u64) < ADMIT_INDEX_MIN {
+pub fn admit_build_class_index(
+    base_len: u64,
+    hash_key: SipKey,
+    mut key_at: impl FnMut(u64) -> u64,
+) -> SecureMap<u64, u64> {
+    if base_len < ADMIT_INDEX_MIN {
         return SecureMap::with_key(hash_key);
     }
-    let mut idx = SecureMap::with_key_and_capacity(hash_key, base.len() as u64);
-    for i in 0u64..base.len() as u64 {
-        let k = admit_class_key(base[i as usize].table, base[i as usize].column);
+    let mut idx = SecureMap::with_key_and_capacity(hash_key, base_len);
+    for i in 0..base_len {
+        let k = key_at(i);
         if !idx.contains(&k) {
             idx.insert(k, i);
         }
@@ -78,16 +87,16 @@ pub fn admit_build_class_index(base: &[Classes], hash_key: SipKey) -> SecureMap<
 }
 
 pub fn admit_find_class(
-    base: &[Classes],
+    base_len: u64,
     idx: &SecureMap<u64, u64>,
-    table: TableId,
-    column: ColumnId,
+    want: u64,
+    mut key_at: impl FnMut(u64) -> u64,
 ) -> Option<u64> {
     if idx.len() != 0 {
-        return idx.get_cloned(&admit_class_key(table, column));
+        return idx.get_cloned(&want);
     }
-    for i in 0u64..base.len() as u64 {
-        if base[i as usize].table == table && base[i as usize].column == column {
+    for i in 0..base_len {
+        if key_at(i) == want {
             return Some(i);
         }
     }
@@ -234,6 +243,48 @@ pub fn admit_group_indexes_by_table_with_key(
     (head, next)
 }
 
+/// Build the compiled `TreeSpec` and physical `IndexLayout` for one secondary
+/// index on `table` (passing the clustered PK terms for `WITHOUT ROWID`).
+pub fn writer_index_spec(
+    p: &Pager,
+    table: &Table,
+    primary: &[IndexKey],
+    ix: &DbIndex,
+    ii: u64,
+    id: TreeId,
+) -> Result<(TreeSpec, IndexLayout), Error> {
+    let unique = if ix.unique {
+        UniquePrefix::Terms(ix.layout.keys.len() as u64 as u32)
+    } else {
+        UniquePrefix::None
+    };
+    let keys = if table.without_rowid {
+        clustered_keys(primary, ix)
+    } else {
+        ix.layout.keys.clone()
+    };
+    let layout = IndexLayout {
+        arity: keys.len() as u64,
+        keys,
+    };
+    let pred = if !ix.predicate.is_empty() {
+        Some(bind_partial_expr(table, &ix.predicate)?)
+    } else {
+        None
+    };
+    let root = catalog_root(p, ix.root)?;
+    let spec = secondary_spec(
+        table,
+        &layout.keys,
+        unique,
+        IndexId { raw: ii as u32 },
+        id,
+        root,
+        &pred,
+    );
+    Ok((spec, layout))
+}
+
 pub fn writer_attach_index(
     p: &Pager,
     def: &WriteDef,
@@ -242,30 +293,12 @@ pub fn writer_attach_index(
     trees: &mut Vec<TreeSpec>,
     secondaries: &mut Vec<TreeId>,
 ) -> Result<(), Error> {
-    let ix = &indexes[ii as usize];
-    let unique = if ix.unique {
-        UniquePrefix::Terms(ix.layout.keys.len() as u64 as u32)
-    } else {
-        UniquePrefix::None
-    };
     let id = TreeId {
         raw: trees.len() as u64 as u32,
     };
-    let layout = primary_layout(def, ix);
-    let pred = if !ix.predicate.is_empty() {
-        Some(bind_partial_expr(&def.table, &ix.predicate)?)
-    } else {
-        None
-    };
-    trees.push(secondary_spec(
-        &def.table,
-        &layout.keys,
-        unique,
-        IndexId { raw: ii as u32 },
-        id,
-        catalog_root(p, ix.root)?,
-        &pred,
-    ));
+    let (spec, layout) =
+        writer_index_spec(p, &def.table, &def.primary, &indexes[ii as usize], ii, id)?;
+    trees.push(spec);
     indexes[ii as usize].layout = layout;
     secondaries.push(id);
     Ok(())

@@ -413,14 +413,6 @@ pub fn encode_varint(v: u64) -> ([u8; 9], u64) {
 
 /// Appends v as a SQLite varint. Negative rowids arrive as their two's-complement u64,
 /// so they take the full nine bytes and are read back as negative by the format decoder.
-pub fn push_varint(out: &mut Vec<u8>, v: u64) {
-    let (buf, n) = encode_varint(v);
-    for i in 0..n {
-        out.push(buf[i as usize]);
-    }
-}
-
-/// push_varint into a byte buffer.
 #[inline]
 pub fn put_varint(out: &mut Bytes, v: u64) {
     if v < 0x80 {

@@ -1049,42 +1049,24 @@ pub fn check_change(
     }
 }
 
-// Fork the two bounded histograms once. An uncountable stored value or an
-// inexact delta kills only that column, never a sibling's evidence.
-pub fn mu_adjust(counts: &mut Vec<u16>, value: &OwnedVal, adding: bool) -> bool {
-    if matches!(value, OwnedVal::Null) {
-        return true;
+/// Fork a tracked histogram on its first write. NULL leaves it untouched; any
+/// non-integer value or saturating/underflowing delta retires only that column.
+pub fn mu_delta(committed: &[Classes], c: &mut WorkClass, row: &WriteRow, dir: ClassDeltaDir) {
+    if !matches!(class_entry_kind(committed, &c.state), ClassSlotKind::Ready) {
+        c.state = ClassEntry::Owned(ClassCounts::Unavailable);
+        return;
     }
-    let OwnedVal::Int(n) = value else {
-        return false;
-    };
-    let slot = *n as u64 & (CLASS_BUCKETS - 1);
-    if counts.len() as u64 != CLASS_BUCKETS {
-        return false;
-    }
-    if adding {
-        if counts[slot as usize] == 65535 {
-            return false;
+    match &row.vals[c.column.raw as usize] {
+        OwnedVal::Null => {}
+        OwnedVal::Int(n) => class_entry_apply(
+            committed,
+            &mut c.state,
+            *n as u64 & (CLASS_BUCKETS - 1),
+            dir,
+        ),
+        _ => {
+            c.state = ClassEntry::Owned(ClassCounts::Unavailable);
         }
-        counts[slot as usize] += 1;
-    } else {
-        if counts[slot as usize] == 0 {
-            return false;
-        }
-        counts[slot as usize] -= 1;
-    }
-    true
-}
-
-pub fn mu_delta(c: &mut Classes, row: &WriteRow, adding: bool) {
-    let held = std::mem::replace(&mut c.state, ClassCounts::Unavailable);
-    match held {
-        ClassCounts::Ready(mut counts) => {
-            if mu_adjust(&mut counts, &row.vals[c.column.raw as usize], adding) {
-                c.state = ClassCounts::Ready(counts);
-            }
-        }
-        _ => {}
     }
 }
 
@@ -1103,6 +1085,11 @@ pub fn mu_account(facts: &mut Evidence, table: TableId, row: &WriteRow, adding: 
     if matches!(facts.current, ClassWork::Same) && facts.committed.is_empty() {
         return;
     }
+    let dir = if adding {
+        ClassDeltaDir::Add
+    } else {
+        ClassDeltaDir::Sub
+    };
     if matches!(facts.current, ClassWork::Same) || matches!(facts.current, ClassWork::Delta(_)) {
         let pending = if let ClassWork::Delta(d) = &facts.current {
             *d
@@ -1113,11 +1100,6 @@ pub fn mu_account(facts: &mut Evidence, table: TableId, row: &WriteRow, adding: 
             }
         };
         let mut next = pending;
-        let dir = if adding {
-            ClassDeltaDir::Add
-        } else {
-            ClassDeltaDir::Sub
-        };
         let mask = CLASS_BUCKETS - 1;
         let mut ci = 0u64;
         let fallback = 'find_2: {
@@ -1127,7 +1109,7 @@ pub fn mu_account(facts: &mut Evidence, table: TableId, row: &WriteRow, adding: 
                 if class.table != table || matches!(class.state, ClassCounts::Unavailable) {
                     continue;
                 }
-                if !matches!(class.state, ClassCounts::Ready(_)) {
+                if !matches!(class_counts_kind(&class.state), ClassSlotKind::Ready) {
                     break 'find_2 true;
                 }
                 let col = class.column.raw as u64;
@@ -1160,14 +1142,15 @@ pub fn mu_account(facts: &mut Evidence, table: TableId, row: &WriteRow, adding: 
     let held = std::mem::replace(&mut facts.current, ClassWork::Unavailable);
     match held {
         ClassWork::Active(mut classes) => {
+            let committed = &facts.committed;
             for class in classes.iter_mut() {
                 if class.table != table {
                     continue;
                 }
                 if class.column.raw as u64 >= row.vals.len() as u64 {
-                    class.state = ClassCounts::Unavailable;
+                    class.state = ClassEntry::Owned(ClassCounts::Unavailable);
                 } else {
-                    mu_delta(class, row, adding);
+                    mu_delta(committed, class, row, dir);
                 }
             }
             facts.current = ClassWork::Active(classes);
@@ -2109,6 +2092,12 @@ pub fn mu_update(
     mu_update_q(t, &m.query, &m.targets, old, stepped, tmp, sql)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowidMode {
+    Table,
+    StrictInt,
+}
+
 pub fn mu_update_q(
     t: &Table,
     q: &Query,
@@ -2118,7 +2107,7 @@ pub fn mu_update_q(
     tmp: &mut Bytes,
     sql: SqlState,
 ) -> Result<WriteRow, Error> {
-    assign_terms(t, q, targets, old, stepped, tmp, sql)
+    assign_terms(t, q, targets, old, stepped, RowidMode::Table, tmp, sql)
 }
 
 pub fn assign_terms(
@@ -2127,6 +2116,7 @@ pub fn assign_terms(
     fields: &[Target],
     old: &WriteRow,
     stepped: bool,
+    rowid_mode: RowidMode,
     tmp: &mut Bytes,
     sql: SqlState,
 ) -> Result<WriteRow, Error> {
@@ -2141,17 +2131,37 @@ pub fn assign_terms(
     for i in 0..fields.len() as u64 {
         tmp.clear();
         let v = eval_expr(q, &row, q.cols[i as usize].expr, tmp)?;
+        let buf = row.buf(q, tmp);
+        if matches!(fields[i as usize], Target::Rowid) && matches!(rowid_mode, RowidMode::StrictInt)
+        {
+            // SQLite 3.55.0 rejects REAL and float-text rowids (such as 20.0
+            // or '20.0') on FTS5 UPDATE, unlike regular-table coerce_rowid.
+            let id = if let Val::Int(n) = v {
+                n
+            } else if is_text(v)
+                && let Some(Val::Int(n)) = parse_numeric(val_bytes(v, buf), true)
+            {
+                n
+            } else {
+                return Err(Error::Mismatch);
+            };
+            next.id = id;
+            if let Some(ci) = t.rowid_alias {
+                next.vals[ci as usize] = OwnedVal::Int(id);
+            }
+            continue;
+        }
         // Measure before copying: a repeated large binding fails here, not
         // after a second clone. Numeric text may shrink, so mu_assign decides it.
         let affinity = assignment_affinity(t, fields[i as usize]);
         if stepped
             && matches!(fields[i as usize], Target::Column(_))
             && !(is_text(v) && numeric_affinity(affinity))
-            && data + val_bytes(v, row.buf(q, tmp)).len() as u64 > MAX_BUFFERED_RECORD
+            && val_bytes(v, buf).len() as u64 > MAX_BUFFERED_RECORD - data
         {
             return Err(Error::ResourceLimit);
         }
-        let value = owned_of(v, row.buf(q, tmp));
+        let value = owned_of(v, buf);
         mu_assign(
             &mut next,
             fields[i as usize],

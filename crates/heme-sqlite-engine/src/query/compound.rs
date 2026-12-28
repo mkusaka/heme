@@ -224,11 +224,22 @@ pub fn combine_rows(
             left.set_coll[k as usize] = Some(c);
         }
         if k < left.col_kind.len() as u64 && k < right.col_kind.len() as u64 {
+            // SQLite wraps a non-first multi-row VALUES arm as a derived subquery,
+            // so an untyped column loses its literal category while a typed one
+            // keeps its merged affinity.
+            let right_aff = right.cols[k as usize].affinity;
+            let right_kind = if !matches!(right.values_shape, ValuesShape::None)
+                && matches!(right_aff, Affinity::None)
+            {
+                ColAffKind::Blob
+            } else {
+                right.col_kind[k as usize]
+            };
             let (aff, kind) = merge_col_affinity(
                 left.cols[k as usize].affinity,
                 left.col_kind[k as usize],
-                right.cols[k as usize].affinity,
-                right.col_kind[k as usize],
+                right_aff,
+                right_kind,
             );
             left.cols[k as usize].affinity = aff;
             left.col_kind[k as usize] = kind;
@@ -277,6 +288,11 @@ pub fn combine_rows(
         }
     }
     charge(&mut left.retained, right.retained)?;
+    // A wrapped non-first multi-row VALUES arm applies its own REAL affinity
+    // before combining rows, even when the enclosing compound is not REAL.
+    if !matches!(right.values_shape, ValuesShape::None) {
+        apply_relation_real_affinity(&mut right);
+    }
     let set_coll = &left.set_coll;
     if matches!(op, SetOp::UnionAll | SetOp::Union) {
         let boundary = left.rows.len() as u64;
@@ -585,6 +601,41 @@ pub fn compound_order_keys(q: &Query) -> Vec<CompoundOrderKey> {
     keys
 }
 
+pub fn run_compound_arm(
+    p: &mut Pager,
+    outer: &mut Option<OuterScope>,
+    outer_extra: &mut Vec<OuterScope>,
+    child: &mut Query,
+    schema: &Schema,
+    env: &mut Scope<'_>,
+    depth: u64,
+    exists_only: bool,
+    rows: &mut Relation,
+) -> Result<Outcome, Error> {
+    let mut sink = Output::memory();
+    let mode = Run {
+        destination: Destination::Typed,
+        depth,
+        exists_only,
+        header: false,
+        pull: false,
+        trusted_indexes: false,
+        key_proj: KeyProj::None,
+        pushed: PushedRef::Absent,
+    };
+    if outer.is_none() {
+        return run_query(p, child, schema, env, mode, rows, &mut sink);
+    }
+    let qo = outer.take();
+    let qoe = std::mem::take(outer_extra);
+    let saved_o = std::mem::replace(&mut env.outer, qo);
+    let saved_oe = std::mem::replace(&mut env.outer_extra, qoe);
+    let arm_res = run_query(p, child, schema, env, mode, rows, &mut sink);
+    *outer = std::mem::replace(&mut env.outer, saved_o);
+    *outer_extra = std::mem::replace(&mut env.outer_extra, saved_oe);
+    arm_res
+}
+
 pub fn compound_source(
     p: &mut Pager,
     q: &mut Query,
@@ -592,6 +643,7 @@ pub fn compound_source(
     env: &mut Scope<'_>,
     depth: u64,
     exists_only: bool,
+    pushed: PushedRef<'_>,
 ) -> Result<u64, Error> {
     let mut result = relation();
     let mut keys = if !q.order.is_empty() {
@@ -661,6 +713,23 @@ pub fn compound_source(
                 any_arm_coll = true;
             }
         }
+        let can_plan = all_ua
+            && !env.describe_only
+            && !matches!(env.pass, ReadPass::Describe(_))
+            && !env.tracking;
+        let push_arms = if can_plan {
+            match pushed {
+                PushedRef::Derived(items) => {
+                    plan_compound_pushdown(p, q, schema, env, depth, items, &[])
+                }
+                PushedRef::View(items, cols) => {
+                    plan_compound_pushdown(p, q, schema, env, depth, items, cols)
+                }
+                PushedRef::Absent => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
         for ai in 0..n_arms {
             let arm = &q.arms[ai as usize];
             if arm.after_with {
@@ -669,6 +738,14 @@ pub fn compound_source(
             let mut child = child_query(env, &arm.sql, arm.base)?;
             if q.derived && ai == 0 {
                 child.derived = true;
+            }
+            if !push_arms.is_empty() && !env.describe_only {
+                match pushed {
+                    PushedRef::Derived(items) | PushedRef::View(items, _) => {
+                        apply_compound_arm_pushdown(&mut child, schema, env, &push_arms, items, ai)
+                    }
+                    PushedRef::Absent => {}
+                }
             }
             let mut outer_charge: u64 = 0;
             let result: Result<_, Error> = (|| {
@@ -730,54 +807,17 @@ pub fn compound_source(
                     rows.order_keys = std::mem::take(&mut keys);
                     rows.order_wrapped_values = ai > 0 && child.value_rows.len() > 1;
                 }
-                let mut sink = Output::memory();
-                let arm_out = if q.outer.is_some() {
-                    let qo = q.outer.take();
-                    let qoe = std::mem::take(&mut q.outer_extra);
-                    let saved_o = std::mem::replace(&mut env.outer, qo);
-                    let saved_oe = std::mem::replace(&mut env.outer_extra, qoe);
-                    let arm_res = run_query(
-                        p,
-                        &mut child,
-                        schema,
-                        env,
-                        Run {
-                            destination: Destination::Typed,
-                            depth,
-                            exists_only: arm_exists,
-                            header: false,
-                            pull: false,
-                            key_proj: KeyProj::None,
-                            trusted_indexes: false,
-                        },
-                        &mut rows,
-                        &mut sink,
-                    );
-                    q.outer = std::mem::replace(&mut env.outer, saved_o);
-                    q.outer_extra = std::mem::replace(&mut env.outer_extra, saved_oe);
-                    match arm_res {
-                        Ok(ao) => ao,
-                        Err(ae) => return Err(ae),
-                    }
-                } else {
-                    run_query(
-                        p,
-                        &mut child,
-                        schema,
-                        env,
-                        Run {
-                            destination: Destination::Typed,
-                            depth,
-                            exists_only: arm_exists,
-                            header: false,
-                            pull: false,
-                            key_proj: KeyProj::None,
-                            trusted_indexes: false,
-                        },
-                        &mut rows,
-                        &mut sink,
-                    )?
-                };
+                let arm_out = run_compound_arm(
+                    p,
+                    &mut q.outer,
+                    &mut q.outer_extra,
+                    &mut child,
+                    schema,
+                    env,
+                    depth,
+                    arm_exists,
+                    &mut rows,
+                )?;
                 child.outer = None;
                 child.outer_extra = Vec::new();
                 env.retained -= outer_charge;

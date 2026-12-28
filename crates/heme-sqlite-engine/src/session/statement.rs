@@ -1365,8 +1365,8 @@ pub fn prepare_sql_checked(
             writes = true;
             uses_clock = true;
             // The schema plan owns its replacement SQL, not a slice of text.
-            let text_ddl = text[..extent.end as usize].to_text();
-            let edit = match schema_edit(cat, s.layout, &text_ddl) {
+            let text_ddl = text[..extent.end as usize].to_string();
+            let edit = match schema_edit(cat, s.layout, &text_ddl, schema_trust(&s.pager)) {
                 Ok(v) => v,
                 Err(e) => {
                     if matches!(e, Error::Constraint) {
@@ -1375,6 +1375,9 @@ pub fn prepare_sql_checked(
                     return Err(e);
                 }
             };
+            if let SchemaEdit::Drop(names, _) = &edit {
+                validate_stat_drop(cat, &s.rules, names)?;
+            }
             if let SchemaEdit::Delta(delta) = &edit
                 && let Some(rule) = &delta.alter
             {
@@ -1442,7 +1445,7 @@ pub fn prepare_sql_checked(
                 ) {
                     prepare_foreign_report(s, request)?;
                 } else if matches!(request, PragmaOp::TrustedSchema) {
-                    trusted_snapshot = s.trusted_schema;
+                    trusted_snapshot = s.pager.trusted_schema;
                 }
                 columns = pragma_columns(request);
             }
@@ -1650,7 +1653,7 @@ pub fn statement_trusted_schema(st: &Statement) -> Option<bool> {
 
 pub fn apply_prepared_trusted_schema(s: &mut Session, plan: &PreparedSql) {
     if let Some(on) = prepared_trusted_schema(plan) {
-        s.trusted_schema = on;
+        s.pager.trusted_schema = on;
     }
 }
 

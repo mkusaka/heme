@@ -908,6 +908,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -916,6 +917,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qb = parse_select(&sql_build)?;
         let mut rb = relation();
@@ -929,11 +934,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
                 Run {
                     destination: Destination::Tsv,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rb,
                 &mut ob
@@ -970,6 +976,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -978,6 +985,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qp = parse_select(&sql_probe)?;
         let mut rp = relation();
@@ -991,11 +1002,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
                 Run {
                     destination: Destination::Tsv,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut rp,
                 &mut op
@@ -1025,6 +1037,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1033,6 +1046,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qok = parse_select(&sql_probe)?;
         let mut rok = relation();
@@ -1045,11 +1062,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rok,
             &mut ook,
@@ -1085,6 +1103,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1093,6 +1112,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qi = parse_select(&sql_idx)?;
         let mut ri = relation();
@@ -1106,11 +1129,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
                 Run {
                     destination: Destination::Tsv,
                     header: false,
-                    depth: 0,
                     pull: false,
                     exists_only: false,
+                    trusted_indexes: false,
+                    depth: 0,
                     key_proj: KeyProj::None,
-                    trusted_indexes: false
+                    pushed: PushedRef::Absent
                 },
                 &mut ri,
                 &mut oi
@@ -1140,6 +1164,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1148,6 +1173,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qiok = parse_select(&sql_idx)?;
         let mut riok = relation();
@@ -1160,11 +1189,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut riok,
             &mut oiok,
@@ -1223,6 +1253,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1231,6 +1262,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qnh = parse_select(&sql_null_hash)?;
         let mut rnh = relation();
@@ -1243,11 +1278,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rnh,
             &mut onh,
@@ -1277,6 +1313,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1285,6 +1322,10 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let mut qni = parse_select(&sql_null_idx)?;
         let mut rni = relation();
@@ -1297,11 +1338,12 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
             Run {
                 destination: Destination::Tsv,
                 header: false,
-                depth: 0,
                 pull: false,
                 exists_only: false,
-                key_proj: KeyProj::None,
                 trusted_indexes: false,
+                depth: 0,
+                key_proj: KeyProj::None,
+                pushed: PushedRef::Absent,
             },
             &mut rni,
             &mut oni,
@@ -1391,6 +1433,7 @@ fn multi_column_join_late_nan_pre_scan_skips_key_1_allocation_and_budget() -> Te
             used_nondet: false,
             spec_work: 0,
             total_spec_work: 0,
+            push_work: 0,
             correlated_execs: 0,
             min_non_trig_depth: u32::MAX,
             min_outer_depth: u32::MAX,
@@ -1399,6 +1442,10 @@ fn multi_column_join_late_nan_pre_scan_skips_key_1_allocation_and_budget() -> Te
             tracking: false,
             resolved: Vec::new(),
             fts_plans: Vec::new(),
+            schema_trust: SchemaTrust::Trusted,
+            trust_check: TrustCheck::Enforce,
+            saw_untrusted: false,
+            trust_rejected: false,
         };
         let ids: Vec<u64> = vec![0];
         let scans: Vec<SourceScan> = Vec::new();

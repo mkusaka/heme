@@ -1,5 +1,28 @@
 use super::*;
 
+pub fn admission_counts(p: &Pager) -> Result<(u64, u64, u64, u64), Error> {
+    let Proof::Closed(lease, snap) = p.proof else {
+        return Err(Error::Corrupt);
+    };
+    if lease != p.lease.id || snap != p.snap.id || !matches!(p.phase, Phase::Snapshot) {
+        return Err(Error::Corrupt);
+    }
+    let (claims, blocks) = proof_totals(p);
+    let mut leaves = 0u64;
+    for i in 0..p.pool.frames.len() as u64 {
+        if let Some(f) = p.pool.frames[i as usize] {
+            let page = page_view(p, ticket_for(FrameId::of(i), f))?;
+            let kind = page[page_header_off(f.tag.page.raw) as usize];
+            if kind == PAGE_LEAF_TABLE || kind == PAGE_LEAF_INDEX {
+                leaves += 1;
+            }
+        }
+    }
+    let windows =
+        (p.pool.frames.len() as u64 * p.pool.geometry.size + WINDOW_BYTES - 1) / WINDOW_BYTES;
+    Ok((windows, leaves, blocks, claims))
+}
+
 // Stock SQLite 3.55.0, S=512, two index-format roots:
 // CREATE TABLE c(pk INTEGER PRIMARY KEY,k INT) WITHOUT ROWID;
 // CREATE INDEX ck ON c(k);
@@ -1050,7 +1073,7 @@ fn record_classes_and_preserve_classes_reject_reader_catalogs_and_mismatched_rul
             Err(Error::Usage)
         ));
         assert!(matches!(
-            preserve_classes(p, &w, &bad_req, &facts),
+            preserve_classes(p, &w, &bad_req, &mut facts),
             Err(Error::Usage)
         ));
         let mut bad_len = w.clone();
@@ -1060,29 +1083,29 @@ fn record_classes_and_preserve_classes_reject_reader_catalogs_and_mismatched_rul
             Err(Error::Usage)
         ));
         assert!(matches!(
-            preserve_classes(p, &bad_len, &w, &facts),
+            preserve_classes(p, &bad_len, &w, &mut facts),
             Err(Error::Usage)
         ));
         assert!(matches!(
-            preserve_classes(p, &w, &r, &facts),
+            preserve_classes(p, &w, &r, &mut facts),
             Err(Error::Usage)
         ));
         assert!(matches!(
-            preserve_classes(p, &r, &w, &facts),
+            preserve_classes(p, &r, &w, &mut facts),
             Err(Error::Usage)
         ));
         assert!(matches!(
-            preserve_classes(p, &r, &r, &facts),
+            preserve_classes(p, &r, &r, &mut facts),
             Err(Error::Usage)
         ));
-        let unavail = Evidence {
+        let mut unavail = Evidence {
             coverage: Vec::new(),
             committed: Vec::new(),
             current: ClassWork::Unavailable,
             trusted: false,
         };
         assert!(matches!(
-            preserve_classes(p, &w, &r, &unavail),
+            preserve_classes(p, &w, &r, &mut unavail),
             Err(Error::Usage)
         ));
         assert_eq!(out.len() as u64, 0);
@@ -1090,11 +1113,11 @@ fn record_classes_and_preserve_classes_reject_reader_catalogs_and_mismatched_rul
         record_classes(p, &w, TableId { raw: 1 }, &mut out)?;
         assert!(!out.is_empty());
         assert!(matches!(
-            preserve_classes(p, &w, &w, &facts)?,
+            preserve_classes(p, &w, &w, &mut facts)?,
             ClassWork::Active(_)
         ));
         assert!(matches!(
-            preserve_classes(p, &w, &w, &unavail)?,
+            preserve_classes(p, &w, &w, &mut unavail)?,
             ClassWork::Unavailable
         ));
         Ok(())
@@ -1267,6 +1290,27 @@ fn packed_table_runs_bail_atomically_before_double_counting_plan_0_on_plan_1_tra
     );
     assert!(run1.idx == 1 && run1.end == 32 && run1.rem == 32 && run1.last == 1);
     assert!(c0a[4245] == 0 && c1a[77] == u16::MAX);
+    let mut empty_c1: [u16; 0] = [];
+    let run1_lazy = packed_rows_multi(
+        page1,
+        8,
+        64,
+        0,
+        2,
+        1,
+        32,
+        32,
+        1,
+        true,
+        1,
+        &mut c0a,
+        true,
+        2,
+        &mut empty_c1,
+        &r1,
+    );
+    assert_eq!(run1_lazy.idx, 1);
+    assert_eq!(c0a[4245], 0);
     // Row 1 has a cached shape whose b serial is 13 (empty TEXT): stop
     // before committing a=55 while plan 0 is still active.
     let mut b2 = vec![0; 64];
@@ -1418,17 +1462,13 @@ fn writer_catalog_and_preserve_classes_match_indexed_paths_above_admit_index_min
         for ti in 0u64..20 {
             record_classes(p, &w, TableId { raw: ti as u32 }, &mut out)?;
         }
-        let kept = preserve_classes(
-            p,
-            &w,
-            &w,
-            &Evidence {
-                coverage: Vec::new(),
-                committed: out,
-                current: ClassWork::Same,
-                trusted: false,
-            },
-        )?;
+        let mut ev = Evidence {
+            coverage: Vec::new(),
+            committed: out,
+            current: ClassWork::Same,
+            trusted: false,
+        };
+        let kept = preserve_classes(p, &w, &w, &mut ev)?;
         assert!(matches!(kept, ClassWork::Active(_)));
         Ok(())
     }
@@ -1557,15 +1597,22 @@ fn signed_classdelta_records_add_sub_cancels_at_capacity_guards_bounds_and_appli
     assert!(class_bound(&ev, TableId { raw: 0 }, ColumnId { raw: 2 }, 30) == Some(1));
     // Applying signed deltas updates committed in place and matches materialized counts.
     let mat = materialize_class_deltas(&ev.committed, d);
+    let (base_v, mat_v) = (&ev.committed, &mat);
+    assert!(
+        work_ready_bound(base_v, mat_v, TableId { raw: 0 }, ColumnId { raw: 1 }, 10) == Some(1)
+    );
+    assert!(
+        work_ready_bound(base_v, mat_v, TableId { raw: 0 }, ColumnId { raw: 2 }, 20) == Some(0)
+    );
+    assert!(
+        work_ready_bound(base_v, mat_v, TableId { raw: 0 }, ColumnId { raw: 2 }, 30) == Some(1)
+    );
     apply_class_deltas(&mut ev.committed, d);
     ev.current = ClassWork::Same;
     assert!(ready_bound(&ev.committed, TableId { raw: 0 }, ColumnId { raw: 1 }, 10) == Some(1));
     assert!(ready_bound(&ev.committed, TableId { raw: 0 }, ColumnId { raw: 1 }, -1) == Some(65535));
     assert!(ready_bound(&ev.committed, TableId { raw: 0 }, ColumnId { raw: 2 }, 20) == Some(0));
     assert!(ready_bound(&ev.committed, TableId { raw: 0 }, ColumnId { raw: 2 }, 30) == Some(1));
-    assert!(ready_bound(&mat, TableId { raw: 0 }, ColumnId { raw: 1 }, 10) == Some(1));
-    assert!(ready_bound(&mat, TableId { raw: 0 }, ColumnId { raw: 2 }, 20) == Some(0));
-    assert!(ready_bound(&mat, TableId { raw: 0 }, ColumnId { raw: 2 }, 30) == Some(1));
     // preserve_classes applies signed .Delta directly when carrying histograms across DDL.
     {
         let _fs = MemRoot::new();
@@ -1607,17 +1654,12 @@ fn signed_classdelta_records_add_sub_cancels_at_capacity_guards_bounds_and_appli
             ClassDeltaDir::Add
         ));
         pf.current = ClassWork::Delta(pd);
-        let kept = preserve_classes(p, &w, &w, &pf)?;
-        match kept {
-            ClassWork::Active(cs) => {
-                assert!(ready_bound(&cs, TableId { raw: 0 }, ColumnId { raw: 1 }, 10) == Some(1));
-                assert!(ready_bound(&cs, TableId { raw: 0 }, ColumnId { raw: 2 }, 20) == Some(1));
-                assert!(ready_bound(&cs, TableId { raw: 0 }, ColumnId { raw: 2 }, 30) == Some(1));
-            }
-            _ => {
-                assert!(false);
-            }
-        }
+        let kept = preserve_classes(p, &w, &w, &mut pf)?;
+        pf.current = kept;
+        assert!(matches!(pf.current, ClassWork::Active(_)));
+        assert!(class_bound(&pf, TableId { raw: 0 }, ColumnId { raw: 1 }, 10) == Some(1));
+        assert!(class_bound(&pf, TableId { raw: 0 }, ColumnId { raw: 2 }, 20) == Some(1));
+        assert!(class_bound(&pf, TableId { raw: 0 }, ColumnId { raw: 2 }, 30) == Some(1));
     }
     // Non-.Ready and wrong-length .Ready states are rejected by class_delta_record.
     let col_state = ClassCounts::Collecting(vec![0; CLASS_BUCKETS as usize]);
@@ -1648,4 +1690,214 @@ fn signed_classdelta_records_add_sub_cancels_at_capacity_guards_bounds_and_appli
         ClassDeltaDir::Add
     ));
     Ok(())
+}
+
+#[test]
+fn copy_on_write_class_histograms_keep_siblings_inherited_across_ddl_and_overflow() -> TestResult {
+    {
+        let _fs = MemRoot::new();
+
+        let db = Database::open_writer("/cow.db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        let _ = db.exec("BEGIN")?;
+        for i in 0u64..40 {
+            let _ = db.exec(&format!(
+                "CREATE TABLE t_{i}(id INTEGER PRIMARY KEY, a INT, b INT)"
+            ))?;
+            if i >= 2 {
+                let _ = db.exec(&format!("INSERT INTO t_{i} VALUES(1, 1, 2)"))?;
+            }
+        }
+        let b_idx = heap_bytes();
+        let _ = db.exec("CREATE INDEX ix_0 ON t_0(a)")?;
+        // 40 tables = 80 histograms (2.5 MiB each for primary_sink + copy); stays far below.
+        assert!(heap_bytes() - b_idx < 1_000_000);
+        // Blood also counts copies of buffers here. The bytes show the same.
+        let _ = db.exec("CREATE TABLE t_40(id INTEGER PRIMARY KEY, a INT, b INT); COMMIT")?;
+        assert_eq!(db.session.facts.committed.len() as u64, 82);
+        let (t0, t1, ca, cb) = (
+            TableId { raw: 0 },
+            TableId { raw: 1 },
+            ColumnId { raw: 1 },
+            ColumnId { raw: 2 },
+        );
+        let _ = db.exec("INSERT INTO t_1 VALUES(1, 55, 66); BEGIN")?;
+        let _ = db.exec("INSERT INTO t_0 VALUES(1, 10, 20), (2, 11, 21)")?;
+        assert!(matches!(db.session.facts.current, ClassWork::Delta(_)));
+        // 5th/6th delta (row 3) forks only t_0's two slots; t_1 stays .Inherited even after NULL.
+        let b_ov = heap_bytes();
+        let _ = db.exec("INSERT INTO t_0 VALUES(3, 12, 22)")?;
+        assert!(heap_bytes() - b_ov < 256_000);
+        let b_null = heap_bytes();
+        let _ = db.exec("INSERT INTO t_1 VALUES(2, NULL, NULL)")?;
+        assert!(heap_bytes() - b_null < CLASS_BUCKETS * 2);
+        assert!(
+            matches!(&db.session.facts.current, ClassWork::Active(ws) if matches!(ws[0].state, ClassEntry::Owned(_)) && matches!(ws[2].state, ClassEntry::Inherited(_)))
+        );
+        let _ = db.exec("CREATE TABLE t_mid(id INTEGER PRIMARY KEY, a INT); ROLLBACK")?;
+        assert!(matches!(db.session.facts.current, ClassWork::Same));
+        assert_eq!(db.session.facts.committed.len() as u64, 82);
+        assert!(class_bound(&db.session.facts, t0, ca, 12) == Some(0));
+        assert!(class_bound(&db.session.facts, t1, ca, 55) == Some(1));
+        // Mixed DML + DDL + savepoint release + TEXT retirement + commit (moves .Inherited).
+        let _ = db.exec("BEGIN; INSERT INTO t_0 VALUES(1, 10, NULL), (2, 11, 21), (3, 12, 22)")?;
+        let _ = db.exec("SAVEPOINT s1; CREATE TABLE t_41(id INTEGER PRIMARY KEY, a INT)")?;
+        let _ = db.exec("INSERT INTO t_0 VALUES(4, 'txt', 23); RELEASE s1; COMMIT")?;
+        assert!(class_bound(&db.session.facts, t0, ca, 10).is_none());
+        assert!(class_bound(&db.session.facts, t0, cb, 23) == Some(1));
+        assert!(class_bound(&db.session.facts, t1, ca, 55) == Some(1));
+        // Reordered/dropped and duplicate-name preservation keep counts without aliasing.
+        let p = test_pager("/cow.db", 8)?;
+        let mut p_scope = Scoped::new(p, Pager::close);
+        let p = &mut *p_scope;
+        let mut pf = empty_evidence();
+        let w = admit_writer(p, &mut pf)?;
+        let mut rev = w.clone();
+        rev.schema.tables = vec![w.schema.tables[1].clone(), w.schema.tables[0].clone()];
+        rev.tables = vec![w.tables[1].clone(), w.tables[0].clone()];
+        let mut dup = rev.clone();
+        dup.schema.tables = vec![rev.schema.tables[0].clone(), rev.schema.tables[0].clone()];
+        dup.tables = vec![rev.tables[0].clone(), rev.tables[0].clone()];
+        let kept_rev = preserve_classes(p, &w, &rev, &mut pf)?;
+        pf.current = kept_rev;
+        commit_class_work(&mut pf);
+        assert_eq!(pf.committed.len() as u64, 4);
+        assert!(class_bound(&pf, t0, ca, 55) == Some(1));
+        assert!(class_bound(&pf, t1, cb, 23) == Some(1));
+        let kept_dup = preserve_classes(p, &rev, &dup, &mut pf)?;
+        pf.current = kept_dup;
+        commit_class_work(&mut pf);
+        assert!(class_bound(&pf, t0, ca, 55) == Some(1));
+        assert!(class_bound(&pf, t1, ca, 55) == Some(1));
+        for &ddl in [
+            "SAVEPOINT sp; INSERT INTO t_1 VALUES(2, 7, 8); ROLLBACK TO sp",
+            "DROP TABLE t_41",
+            "ALTER TABLE t_41 ADD COLUMN c INT",
+        ]
+        .iter()
+        {
+            let _ = db.exec(&format!("BEGIN; {ddl}"))?;
+            assert!(matches!(db.session.facts.current, ClassWork::Unavailable));
+            let _ = db.exec("ROLLBACK")?;
+            assert!(matches!(db.session.facts.current, ClassWork::Same));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn empty_and_all_null_integer_columns_stay_classcounts_zero_until_first_integer() -> TestResult {
+    assert_eq!(std::mem::size_of::<ClassCounts>() as u64, 32);
+    let mut d = ClassDelta {
+        entries: [0; 4],
+        len: 0,
+    };
+    assert!(!class_delta_record(
+        &mut d,
+        &ClassCounts::Zero,
+        0,
+        7,
+        ClassDeltaDir::Sub
+    ));
+    assert!(class_delta_record(
+        &mut d,
+        &ClassCounts::Zero,
+        0,
+        7,
+        ClassDeltaDir::Add
+    ));
+    assert!(class_delta_record(
+        &mut d,
+        &ClassCounts::Zero,
+        0,
+        7,
+        ClassDeltaDir::Sub
+    ));
+    assert_eq!(d.len, 0);
+    let mut dec: ClassCounts = ClassCounts::Zero;
+    class_counts_dec(&mut dec, 0);
+    assert!(matches!(dec, ClassCounts::Unavailable));
+    {
+        let _fs = MemRoot::new();
+
+        {
+            let setup = Database::open_writer("/zero.db", "")?;
+            let mut setup_scope = Scoped::new(setup, Database::close);
+            let setup = &mut *setup_scope;
+            let _ = setup.exec("BEGIN")?;
+            for i in 0u64..40 {
+                let _ = setup.exec(&format!(
+                    "CREATE TABLE e_{i}(id INTEGER PRIMARY KEY, a INT, b INT)"
+                ))?;
+            }
+            let _ =
+                setup.exec("INSERT INTO e_1 VALUES(1,NULL,NULL),(2,NULL,NULL),(3,NULL,NULL)")?;
+            let _ =
+                setup.exec("INSERT INTO e_2 VALUES(1,10,NULL),(2,10,NULL),(3,11,99),(4,10,99)")?;
+            let _ = setup.exec("COMMIT")?;
+        }
+        let before = heap_bytes();
+        let db = Database::open_writer("/zero.db", "")?;
+        let mut db_scope = Scoped::new(db, Database::close);
+        let db = &mut *db_scope;
+        // 78 unallocated 32 KiB histograms save ~2.5 MiB on open (only e_2's 2 allocate).
+        assert!(heap_bytes() - before < 2_000_000);
+        let (t0, t1, t2) = (TableId { raw: 0 }, TableId { raw: 1 }, TableId { raw: 2 });
+        let (ca, cb) = (ColumnId { raw: 1 }, ColumnId { raw: 2 });
+        for i in 0u64..4 {
+            assert!(matches!(
+                db.session.facts.committed[i as usize].state,
+                ClassCounts::Zero
+            ));
+        }
+        for i in 4u64..6 {
+            assert!(matches!(
+                db.session.facts.committed[i as usize].state,
+                ClassCounts::Ready(_)
+            ));
+        }
+        assert!(class_bound(&db.session.facts, t0, ca, 42) == Some(0));
+        assert!(class_bound(&db.session.facts, t1, cb, 0) == Some(0));
+        assert!(class_bound(&db.session.facts, t2, ca, 10) == Some(3));
+        assert!(class_bound(&db.session.facts, t2, ca, 11) == Some(1));
+        assert!(class_bound(&db.session.facts, t2, cb, 99) == Some(2));
+        // NULL commit, cancelled delta, and rolled-back insert keep e_0.a as .Zero.
+        let _ = db.exec("INSERT INTO e_0 VALUES(1, NULL, NULL)")?;
+        assert!(matches!(
+            db.session.facts.committed[0].state,
+            ClassCounts::Zero
+        ));
+        let _ = db.exec("BEGIN; INSERT INTO e_0 VALUES(2, 42, NULL)")?;
+        assert!(matches!(db.session.facts.current, ClassWork::Delta(_)));
+        assert!(class_bound(&db.session.facts, t0, ca, 42) == Some(1));
+        let _ = db.exec("DELETE FROM e_0 WHERE id = 2; COMMIT")?;
+        assert!(matches!(
+            db.session.facts.committed[0].state,
+            ClassCounts::Zero
+        ));
+        let _ = db.exec("BEGIN; INSERT INTO e_0 VALUES(2, 42, NULL); ROLLBACK")?;
+        assert!(matches!(
+            db.session.facts.committed[0].state,
+            ClassCounts::Zero
+        ));
+        // Committing an integer promotes only that column; TEXT retires directly.
+        let _ = db.exec("INSERT INTO e_0 VALUES(2, 42, NULL)")?;
+        assert!(matches!(
+            db.session.facts.committed[0].state,
+            ClassCounts::Ready(_)
+        ));
+        assert!(matches!(
+            db.session.facts.committed[1].state,
+            ClassCounts::Zero
+        ));
+        assert!(class_bound(&db.session.facts, t0, ca, 42) == Some(1));
+        let _ = db.exec("INSERT INTO e_0 VALUES(3, NULL, 'txt')")?;
+        assert!(matches!(
+            db.session.facts.committed[1].state,
+            ClassCounts::Unavailable
+        ));
+        assert!(class_bound(&db.session.facts, t0, cb, 0).is_none());
+        Ok(())
+    }
 }

@@ -1524,13 +1524,7 @@ pub fn range_sum_projection(q: &Query, schema: &Schema) -> FastRangeSum {
             flags: 0,
         };
     }
-    let tref = TableRef {
-        cols: &tbl.cols,
-        root: tbl.root,
-        without_rowid: tbl.without_rowid,
-        rowid_alias: tbl.rowid_alias,
-        generated: Some(&tbl.generated),
-    };
+    let tref = table_ref_of(tbl);
     if has_clock_defaults(q, tref) {
         return FastRangeSum {
             table: 0,
@@ -1965,7 +1959,7 @@ pub fn sum_leaf_int_miss(
     let foff = hdr.offs.wrapping_shr(sh as u32) & 0xff;
     let v = drain_read_int(page, u, body, total, foff, st);
     let next = (*acc).wrapping_add(v);
-    if ((*acc ^ next) & (v ^ next)) < 0 {
+    if fast_agg_add_overflows(*acc, v, next) {
         return false;
     }
     *acc = next;
@@ -2024,7 +2018,7 @@ pub fn sum_leaf_int_range(
         if slot == RANGE_ROWID {
             let v = raw_id as i64;
             let next = (*acc).wrapping_add(v);
-            if ((*acc ^ next) & (v ^ next)) < 0 {
+            if fast_agg_add_overflows(*acc, v, next) {
                 return false;
             }
             *acc = next;
@@ -2049,7 +2043,7 @@ pub fn sum_leaf_int_range(
                             fast_page_int_short(page, u, body.wrapping_add(foff), st)
                         };
                         let next = (*acc).wrapping_add(v);
-                        if ((*acc ^ next) & (v ^ next)) < 0 {
+                        if fast_agg_add_overflows(*acc, v, next) {
                             return false;
                         }
                         *acc = next;

@@ -7,6 +7,7 @@ pub mod group_scan;
 pub mod index;
 pub mod join;
 pub mod local_scan;
+pub mod pushdown;
 pub mod relation;
 pub mod results;
 pub mod subquery;
@@ -21,6 +22,7 @@ pub use group_scan::*;
 pub use index::*;
 pub use join::*;
 pub use local_scan::*;
+pub use pushdown::*;
 pub use relation::*;
 pub use results::*;
 pub use subquery::*;
@@ -114,19 +116,21 @@ pub enum KeyProj {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Run {
+pub struct Run<'a> {
     pub destination: Destination,
     pub header: bool,
-    pub depth: u64,
     pub pull: bool,
     pub exists_only: bool,
+    /// Caller-vouched secondary-index consistency (only from trusted writer sessions).
+    pub trusted_indexes: bool,
+    pub depth: u64,
     /// For decorrelated subqueries, replace (`Exists`/`SelfIn`) or append
     /// (`Scalar`/`RowScalar`) the correlation key column after `bind_query` so star
     /// expansion, projection aliases, and `ORDER BY` ordinals validate against the
     /// original projection width first.
     pub key_proj: KeyProj,
-    /// Caller-vouched secondary-index consistency (only from trusted writer sessions).
-    pub trusted_indexes: bool,
+    /// Outer equality predicates forwarded into a `UNION ALL` compound source.
+    pub pushed: PushedRef<'a>,
 }
 
 pub fn column_label(c: &ProjCol) -> Str {
@@ -296,7 +300,7 @@ pub fn finish(
     q: &Query,
     t: TableRef<'_>,
     plan: Plan,
-    mode: Run,
+    mode: Run<'_>,
     mut acc: Acc,
     rel: &mut Relation,
     out: &mut Output,
@@ -322,7 +326,7 @@ pub fn finish(
     }
     let peak: u64 = acc.buckets.groups.len() as u64 + acc.results.peak;
     if !q.order.is_empty() {
-        sort_results(q, &mut acc.results.rows);
+        sort_results(q, &mut acc.results.rows)?;
     }
     let retained = acc.results.retained;
     let skipped = acc.results.skipped;
@@ -361,7 +365,7 @@ pub fn finish(
 /// and `skipped` counts leading rows elided by `skip_proj`.
 pub fn deliver(
     q: &Query,
-    mode: Run,
+    mode: Run<'_>,
     mut rows: Vec<OutRow>,
     retained: u64,
     skipped: u64,
@@ -430,7 +434,7 @@ pub fn deliver(
 /// only the kept window; TSV callers render cells straight from `rows.arena`.
 pub fn deliver_flat(
     q: &Query,
-    mode: Run,
+    mode: Run<'_>,
     mut rows: OrderRows,
     rel: &mut Relation,
     out: &mut Output,
@@ -507,7 +511,7 @@ pub fn deliver_flat(
 
 pub fn emit_count_star(
     q: &Query,
-    mode: Run,
+    mode: Run<'_>,
     n: u64,
     rel: &mut Relation,
     out: &mut Output,
@@ -589,7 +593,7 @@ pub fn run_bound(
     s: &Schema,
     env: &mut Scope<'_>,
     ids: &[u64],
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
@@ -955,7 +959,7 @@ pub fn try_fast_agg(
     p: &mut Pager,
     q: &Query,
     t: TableRef<'_>,
-    mode: Run,
+    mode: Run<'_>,
     hash_key: SipKey,
     rel: &mut Relation,
     out: &mut Output,
@@ -978,7 +982,7 @@ pub fn run_plan(
     env: &mut Scope<'_>,
     ids: &[u64],
     index: Option<IndexPlan>,
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
@@ -1100,12 +1104,23 @@ pub fn run_query(
     q: &mut Query,
     s: &Schema,
     env: &mut Scope<'_>,
-    mode: Run,
+    mode: Run<'_>,
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
     if mode.depth > 16 || env.statements >= 128 {
         return Err(Error::ResourceLimit);
+    }
+    env.schema_trust = schema_trust(p);
+    let gated = view_trust_gated(env.trust_check, env.view_stack.len() as u64);
+    if ((!p.trusted_schema && gated) || matches!(env.pass, ReadPass::Describe(_)))
+        && query_has_untrusted(q)
+    {
+        env.saw_untrusted = true;
+        if !p.trusted_schema && gated {
+            env.trust_rejected = true;
+            return Err(Error::Sql(0));
+        }
     }
     let mut base_outer: u64 = 0;
     if mode.depth == 1 {
@@ -1224,9 +1239,13 @@ pub fn run_query(
                     env,
                     mode.depth + 1,
                     mode.exists_only,
+                    mode.pushed,
                     &mut cols,
                     &mut ids,
                 )?;
+                if !env.fts_plans.is_empty() {
+                    fts_bind_bm25_slots(q, &cols, &env.fts_plans)?;
+                }
                 TableRef {
                     cols: &cols,
                     rowid_alias: None,
@@ -1394,7 +1413,7 @@ pub fn run(
     p: &mut Pager,
     q: &mut Query,
     s: &Schema,
-    mode: Run,
+    mode: Run<'_>,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
     let mut env = Scope {
@@ -1418,6 +1437,7 @@ pub fn run(
         used_nondet: false,
         spec_work: 0,
         total_spec_work: 0,
+        push_work: 0,
         correlated_execs: 0,
         min_non_trig_depth: u32::MAX,
         min_outer_depth: u32::MAX,
@@ -1426,6 +1446,10 @@ pub fn run(
         tracking: false,
         resolved: Vec::new(),
         fts_plans: Vec::new(),
+        schema_trust: SchemaTrust::Trusted,
+        trust_check: TrustCheck::Enforce,
+        saw_untrusted: false,
+        trust_rejected: false,
     };
     let mut rel = relation();
     run_query(p, q, s, &mut env, mode, &mut rel, out)
@@ -1446,11 +1470,12 @@ pub fn execute(
         Run {
             destination: Destination::Tsv,
             header: false,
-            depth: 0,
             pull: false,
             exists_only: false,
-            key_proj: KeyProj::None,
             trusted_indexes: false,
+            depth: 0,
+            key_proj: KeyProj::None,
+            pushed: PushedRef::Absent,
         },
         &mut batch,
     )?;
