@@ -60,3 +60,11 @@ retries = 2
 filter = "package(heme-du) and (test(=tests_du_tui::phase_2_a_worker_stalled_2s_shows_its_live_path_in_the_status_bar_and_q_exits_in_20_ms) or test(=tests_du_tui::phase_2_ctrl_c_during_a_wedged_root_openat_on_j_1_restores_the_terminal_and_exits_in_20_ms) or test(=tests_du_scan::phase_1_fast_tty_scan_wakes_in_2_ms_with_0_progress_lines_no_20_ms_pause_us_tail))"
 threads-required = "num-cpus"
 retries = 2
+
+# Four times the work must take less than six times as long. Work that grows sixteenfold is found because of that limit, so it
+# stays. On a busy shared machine the short run once found a quiet moment and the long one did not (7.67): run alone, and try
+# again. What fails three times is a failure.
+[[profile.ci.overrides]]
+filter = "package(heme-rt) and binary(growth)"
+threads-required = "num-cpus"
+retries = 2
