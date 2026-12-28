@@ -90,7 +90,7 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `gitindex` | 0 | 54 | `git` without the settings of the user, who may sign commits; a borrow of a value that ends too early; text compared with text |
 | `terminal` | 0 | 17 | `unsafe` around `fork`; one test reads the intermediate code of Blood's compiler and is ignored |
 | `hloc` | 2 | 2 | The name of the language in the help |
-| `hsort` | 23 | 0 | `sysctl`, which `bsort` declares as an `extern service`, for the size of the memory |
+| `hsort` | 78 | 0 | `sysctl`, which `bsort` declares as an `extern service`, for the size of the memory; the sign of a number without a branch, at eight places |
 | `hpm` | 2 | 0 | A comparison through a reference |
 | `tui` | 0 | 2 | Rust ends with another signal when memory runs out |
 | `heme-rt` | 0 | 66 | Types that stand only in Blood's source; owned texts and views of them; bytes behind the length of a list, which Rust has no safe way to read |

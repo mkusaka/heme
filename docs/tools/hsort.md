@@ -1,7 +1,7 @@
 # hsort
 
 Port of `bsort` 0.1.1 (`apps/bsort`) at the pinned commit, translated by `blood2rs`: GNU-style `sort` with `LC_ALL=C` semantics.
-The reference is Blood v0.0.23. Only `Cargo.toml`, the head of `src/root.rs`, and `src/bin.rs` are written by hand. Each file of
+The reference is Blood v0.0.23. Only `Cargo.toml`, the head of `src/root.rs`, `src/bin.rs`, and the places in `scripts/blood2rs/edits/hsort.patch` are written by hand. Each file of
 Blood is the Rust file of the same name.
 
 ## Blood's design
@@ -82,6 +82,16 @@ order did (the least of 5 runs):
 | `-d` | 1.029 | 0.828 |
 
 With `-i`, Rust's sort asks for 300,675 comparisons and Blood's for 182,344, and a comparison is slow there.
+
+The sign of a number in `radix/keys.rs` is chosen with `std::hint::select_unpredictable` (`rdx_signed`, by hand). As the `if` of the source it was a branch, where `bsort` has a conditional move.
+Time against `bsort` built for the same processors (`x86-64-v3`), medians of 25 to 30 runs in turns on machines of GitHub, before and after:
+
+| Input, `--parallel=1` | EPYC 9V45 | Xeon Platinum 8573C | Xeon Platinum 8370C | Neoverse-V3 |
+| --- | --- | --- | --- | --- |
+| `-n`, 2 million integers of either sign | 1.09 → 1.00 | 1.15 → 1.02 | 1.08 → 1.01 | 1.04 → 0.99 |
+| `-n`, with 3 decimals | 1.11 → 1.02 | 1.12 → 1.01 | 1.07 → 1.01 | 1.03 → 1.00 |
+| `-t, -k2,2n` | 1.08 → 0.99 | 1.13 → 1.01 | 1.07 → 1.02 | 1.09 → 0.99 |
+| `-n`, positive integers | 1.01 → 1.02 | 1.02 → 1.03 | 1.00 → 1.02 | 0.99 → 1.00 |
 
 `-c` costs more than in `bsort` only in the start of the program: each symbol imported from libc costs about 50,000 instructions.
 

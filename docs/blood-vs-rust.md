@@ -150,6 +150,9 @@ for [a, b] in xs.array_windows() {
 
 Together with `xs.reverse()` for a loop that swaps from both ends: reversed 1.66 → 0.98, sorted 1.31 → 1.09 **[converted]**. The same kind of leftover costs `\w+` in the regex engine two instructions for each byte (15 against 13).
 
+**A choice becomes a branch.** `if neg { zero - x } else { zero + x }` is a conditional move in Blood's program and a jump in ours. The sign of random numbers cannot be guessed, so `hsort -n` took 1.08 to 1.15 times as long as Blood
+on x86-64 and 1.04 to 1.09 on ARM64. The count of instructions does not show it. `std::hint::select_unpredictable` says what is meant: 0.99 to 1.02 times **[main]**.
+
 ### 7. The obvious library function is another function
 
 A converter wants to write idiomatic Rust. Each of these has the same result and another cost:
@@ -422,6 +425,9 @@ Compare only with `opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = 
 - **Make sure that the new program is measured.** A build that fails and leaves the old file in place gives convincing numbers.
 - **A check that compared nothing reports no differences.** Print how many items were compared.
 
+- **More processor time is not always more work.** Two threads on one core slow each other down, so a program whose threads overlap better needs more processor time and less time. Pin both programs to one processor, then to two cores, before looking for a cause.
+- **Compare the median of the processor time, not the least.** How threads meet on the cores differs from run to run, in both directions, so the least run is an accident and not the closest to the truth: for `hwc` on a Xeon 6973P-C it gave 1.11, the median of the same 30 runs 0.99.
+
 ## Open questions
 - How much of hsed's 40 cases above 1.10 disappears with one bounds check for each round.
 - Time on an idle machine with many cores. On shared machines with 3 or 4 cores, see the log of 2026-12-28.
@@ -480,3 +486,5 @@ Add a finding when it says something about the languages, their libraries or the
 | 2026-12-28 | Values that die late in Rust rarely cost memory. 393 lists of the translated tools grow or are read and stay alive while other calls follow, but of 313 commands with large inputs only `hdu -f` needed over 1.05 times the peak of Blood. A search of the source did not find its lists, because they come out of a pair; measuring did | 18 tools (all but `hsqlite` and `hpm`), files of 8 to 64 MB, macOS ARM64, medians of 3 runs; on Linux x86-64 and ARM64 none is above with both corrected. Two causes: `reserve` (see above) and the two lists of `hdu --flat`. `hsd -p --json` had been corrected before **[converted]** |
 | 2026-12-28 | The copy loop of Blood's `slice.copy_bytes` is not worth its code outside of the SQL engine; `copy_from_slice` does as well | Instructions of all cases, before and after: `hcsv` (27 uses) 0.885 and 0.884 of Blood, `hsed` 0.891 and 0.891, `hgrep` 0.833 and 0.836 **[converted]** |
 | 2026-12-28 | `a.append(&mut b)` of Rust copies into a new block of exactly the needed size when `a` is empty. `append_move` of Blood takes `b` as it is, with the room that is left in it. The copy is cheap; what is lost is the room: the next list that comes to it asks for a new block, and the next. A repair of the second step alone (twice the room) made another case worse, since macOS keeps a freed block of 20 MiB for later instead of giving it back. A log of the large blocks of both programs, one line for each with the footprint, showed in a minute what two rounds of reading had not | SQL engine, peak memory: 64 selects with `UNION ALL` 136 → 27 MiB (Blood 32), `UNION` of two large tables 122 → 94 (Blood 106), a list for `IN` 54 → 47 (Blood 46). 23 places **[main]** |
+| 2026-12-28 | A choice between two values that depends on the data can be a branch in Rust and a conditional move in Blood. Neither instructions nor ARM64 showed it clearly; time and the disassembly on x86-64 did | `hsort --parallel=1 -n`, 2 million numbers of random sign, medians of 30 runs in turns, three rounds. Before: EPYC 9V45 1.08 to 1.09, Xeon 8573C 1.15, Xeon 8370C 1.08 to 1.09, Neoverse-V3 1.04. After: 1.00, 1.02, 1.01 to 1.02, 0.99 to 1.00. With positive numbers only there was no difference before **[main]** |
+| 2026-12-28 | `hwc` takes more processor time than `bwc` with files of 90 MB on x86-64, and less time, because its threads run more at the same time and share the two cores of the machine | `-l`, medians of 60 runs, EPYC 9V45, processor time against Blood: 0.93 on one processor, 1.03 on two cores, 1.25 on the two threads of one core, 1.23 on all four, where the time is 0.85. The same on two Xeons; on Neoverse-V3, with one thread for each core, 0.97 to 0.99 **[main]** |

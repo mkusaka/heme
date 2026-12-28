@@ -10,9 +10,10 @@ BEGIN, END = "<!-- benchmarks: written by benchmarks/summary.py -->", "<!-- /ben
 
 
 def value(entry, metric):
-    """Other work on the machine only adds instructions and time, so the smallest run is the closest to the truth."""
+    """Other work on the machine only adds instructions, so the smallest run is the closest to the truth. The processor time of
+    several threads also depends on how they meet on the cores, which goes both ways, and it is measured on quiet machines."""
     if metric == "cpu":
-        return min(u + s for u, s in zip(entry["user"]["values"], entry["system"]["values"]))
+        return statistics.median(u + s for u, s in zip(entry["user"]["values"], entry["system"]["values"]))
     if metric == "binary_bytes":
         return entry.get(metric)
     if metric not in entry:
@@ -179,7 +180,7 @@ def main():
     time = "" if timed else (f" The machine was busy (load {load:.0f}), so it gives no times: instructions and memory "
                              "depend little on other work, times do.")
     if clocks:
-        time += (" CPU time is that of the user and the system together, the least of "
+        time += (" CPU time is that of the user and the system together, the median of "
                  f"{min(len(e['wall']['values']) for c in clocks.values() for r in c.values() for e in r['entries'].values())} runs, on virtual "
                  "machines of GitHub Actions. They share their processors with others, so a few percent mean nothing.")
     intro = (f"Heme divided by Blood: below 1 Heme needs less. Each number is the geometric mean over the workloads of a tool, "
@@ -198,7 +199,7 @@ def main():
     out = ["# Results", "", "Written by `summary.py`. See [README.md](README.md) for how to measure.", "",
            f"Measured on {where}.{time}", "",
            "Instructions are in millions, the smallest of all runs. Peak memory is in MiB, the median."
-           + (" CPU time is in milliseconds, user and system, the smallest." if timed else "")
+           + (" CPU time is in milliseconds, user and system, the median." if timed else "")
            + " `-`: no counterpart, or its output differs."]
     for n, rows in tools.items():
         out += ["", f"## {n}", "", f"![{n} beside {names[n]}. The table below has the numbers.](charts/{n}.svg)", "", "| Workload | " + " | ".join(

@@ -64,3 +64,6 @@ Time on Linux x86-64 (`x86-64-v3`, 4 processors of a shared AMD EPYC 9V74), with
 
 An AMD EPYC 7763 (Zen 3) is an exception. With files of about 90 MB, `hwc` takes 1.2 to 2.4 times as long as `bwc` there, which is 4 to 7 ms more. The kernel copies the file into
 buffers that start 16 bytes into a page, and this processor does that at a sixth of its speed. See [Where large blocks start](heme-alloc.md#where-large-blocks-start).
+
+On x86-64 the processor time is up to 1.25 times that of `bwc`, although the time is 0.8 to 0.95 times. The threads of `hwc` overlap more and share cores: pinned to one processor, or to two separate cores, both programs
+take about the same processor time (0.93 to 1.06 times), and on the two threads of one core `hwc` takes 1.1 to 1.45 times. Seen on an EPYC 9V45, a Xeon Platinum 8370C and a Xeon Platinum 8573C; a Neoverse-V3 has one thread for each core and shows nothing of it.

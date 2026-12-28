@@ -214,6 +214,13 @@ rdx_text_lut(s, skip, std::hint::black_box(&KEY_LUT_PRINT))
 }
 }
 
+/// The key of a number: `mag` above or below zero. The sign of a line is hard to predict, and rustc made a branch of the
+/// `if`, where Blood's compiler has a conditional move.
+#[inline(always)]
+pub(crate) fn rdx_signed(neg: bool, mag: u64) -> u64 {
+std::hint::select_unpredictable(neg, RDX_SIGN.wrapping_sub(mag), RDX_SIGN.wrapping_add(mag))
+}
+
 /// Most -n keys fit a single multiply-add scan. Reserve four fractional places
 /// through 14 integer digits, and place an inexact marker in bit 0 (0 = exact
 /// value `(raw - RDX_SIGN) / 20_000`, 1 = truncated/nonzero tail). Because
@@ -271,11 +278,7 @@ if rem <= 8 {
 let v: u64 = rdx_parse_u64_1to8(w0, rem);
 if v != u64::MAX {
 let mag: u64 = v.wrapping_mul(10_000) << 1u64;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 } else if rem <= 14 {
 let v0: u64 = rdx_parse_u64_1to8(w0, 8);
@@ -294,11 +297,7 @@ j = j.wrapping_add(1);
 }
 if ok {
 let mag: u64 = v.wrapping_mul(10_000) << 1u64;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 }
 }
@@ -339,11 +338,7 @@ if fn_rem <= 4 {
 let fv: u64 = rdx_parse_u64_1to8(wf, fn_rem);
 if fv != u64::MAX {
 let mag: u64 = iv.wrapping_mul(10_000).wrapping_add(fv.wrapping_mul(RDX_POW10_4[fn_rem as usize])) << 1u64;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 } else {
 let f4: u64 = rdx_parse_u64_1to8(wf, 4);
@@ -360,11 +355,7 @@ let inx: u64 = if tlo != 0 {
 0
 };
 let mag: u64 = (iv.wrapping_mul(10_000).wrapping_add(f4) << 1u64) | inx;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 }
 }
@@ -422,11 +413,7 @@ break;
 j = j.wrapping_add(1);
 }
 let mag: u64 = (iv.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inx;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 }
 }
@@ -445,11 +432,7 @@ i = i.wrapping_add(1);
 }
 if ok {
 let mag: u64 = v.wrapping_mul(10_000) << 1u64;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 if i < n && s[i as usize] == b'.' {
 let mut j: u64 = i.wrapping_add(1);
@@ -469,11 +452,7 @@ break;
 j = j.wrapping_add(1);
 }
 let mag: u64 = (v.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inx;
-return if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-};
+return rdx_signed(neg, mag);
 }
 }
 }
@@ -532,11 +511,7 @@ i = i.wrapping_add(1);
 }
 (v.wrapping_mul(10_000).wrapping_add(frac.wrapping_mul(RDX_POW10_4[fc as usize])) << 1u64) | inexact
 };
-if neg {
-RDX_SIGN.wrapping_sub(mag)
-} else {
-RDX_SIGN.wrapping_add(mag)
-}
+rdx_signed(neg, mag)
 }
 
 /// Single-pass order-preserving 64-bit radix key for `-h` (human numeric).

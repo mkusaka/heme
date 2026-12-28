@@ -18,7 +18,7 @@ python3 benchmarks/summary.py results.json
 
 The commands take turns, `--rounds` times with a few runs each. This matters on a busy Mac, where the instructions of one and the same command fall into two groups up to 40 % apart. When all runs of a command came one after the other, `hgrep walk-literal` measured 1.23 times those of Blood in 30 runs, and 0.95 in turns.
 
-`--times FILE...` takes the CPU time from other machines that did nothing else, such as those of GitHub Actions. Give it the results of several rounds. Those with the same system and processor count as one, and the least of all runs is used. The sources have to be the same as those of `results.json`.
+`--times FILE...` takes the CPU time from other machines that did nothing else, such as those of GitHub Actions. Give it the results of several rounds. Those with the same system and processor count as one, and the median of all runs is used. The sources have to be the same as those of `results.json`.
 
 Workloads live in `workloads/<binary>.toml`:
 
