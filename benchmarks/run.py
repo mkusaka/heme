@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Compare the original, Blood, and Heme binaries. See benchmarks/README.md."""
-import argparse, json, os, platform, shlex, shutil, subprocess, sys, tempfile, tomllib
+import argparse, json, os, platform, shlex, shutil, statistics, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WARMUP = 2
+WARMUP = 1
 
 
 def capture(cmd, cwd):
@@ -49,6 +49,21 @@ def measure(exe, metrics, cmds, cwd, runs):
     return entries
 
 
+def in_turns(exe, metrics, cmds, cwd, runs, rounds):
+    """Rounds of a few runs, each beginning with another command. Other work on the machine comes and goes, and must not meet
+    all runs of one command and none of another. Returns the values of all rounds, and the summary of their medians."""
+    names, whole = list(cmds), {}
+    for i in range(rounds):
+        order = names[i % len(names):] + names[:i % len(names)]
+        for name, entry in measure(exe, metrics, {n: cmds[n] for n in order}, cwd, runs).items():
+            for metric, m in entry.items():
+                whole.setdefault(name, {}).setdefault(metric, {"values": []})["values"] += m["values"]
+    for entry in whole.values():
+        for m in entry.values():
+            m.update(count=len(m["values"]), median=statistics.median(m["values"]), min=min(m["values"]), max=max(m["values"]))
+    return {n: whole[n] for n in names}
+
+
 def processor():
     """Times compare differently from one processor to the next, so each result names its own."""
     command = ["sysctl", "-n", "machdep.cpu.brand_string"] if sys.platform == "darwin" else ["lscpu"]
@@ -88,10 +103,13 @@ def main():
     ap.add_argument("tools", nargs="+")
     ap.add_argument("--blood-dir", default=os.environ.get("HEME_BLOOD_BIN"))
     ap.add_argument("--heme-dir", default=ROOT / "target/release")
-    ap.add_argument("--runs", type=int, default=10)
+    ap.add_argument("--runs", type=int, default=10, help="runs of each command, in all rounds together")
+    ap.add_argument("--rounds", type=int, default=5, help="how often the commands take turns")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--hyperfine", default=os.environ.get("HYPERFINE", "hyperfine"), help="hyperfine 2 or later")
     a = ap.parse_args()
+    if a.rounds < 1 or a.runs % a.rounds:
+        ap.error("--runs has to be a multiple of --rounds")
     if not a.blood_dir:
         ap.error("--blood-dir or HEME_BLOOD_BIN is required")
     upstream = tomllib.loads((ROOT / "conformance/upstream.toml").read_text())
@@ -100,7 +118,7 @@ def main():
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True).stdout)
     report = {"blood": {k: upstream[k] for k in ("tag", "commit")}, "heme_commit": rev, "heme_dirty": dirty,
               "os": platform.platform(), "machine": platform.machine(), "cpu": processor(), "cpus": os.cpu_count(),
-              "load_before": os.getloadavg(), "runs": a.runs,
+              "load_before": os.getloadavg(), "runs": a.runs, "rounds": a.rounds,
               "hyperfine": hyperfine_version(a.hyperfine), "results": []}
     metrics = available_metrics(a.hyperfine)
     failed = False
@@ -140,7 +158,7 @@ def main():
                     print(f"{tool}/{w['name']}: {row['error']}")
                     report["results"].append(row)
                     continue
-                for k, e in measure(a.hyperfine, metrics, cmds, cwd, a.runs).items():
+                for k, e in in_turns(a.hyperfine, metrics, cmds, cwd, a.runs // a.rounds, a.rounds).items():
                     exe = cmds[k][0]
                     row["entries"][k] = {"version": version(exe), "binary_bytes": os.path.getsize(exe), **e}
                 print(f"{tool}/{w['name']}: " + "  ".join(brief(k, e) for k, e in row["entries"].items()), flush=True)
