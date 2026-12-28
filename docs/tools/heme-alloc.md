@@ -31,6 +31,7 @@ Everything else goes to the system unchanged. `SmallHeap` has the same rules for
 - **It is worth it for programs that build several large vectors.** While a block is copied, both exist, so a program that builds a single vector has a higher peak: a vector that doubles needs one and a half times its new size for a moment.
 - `mallopt` is not called if another thread runs, if glibc cannot tell (before 2.32), or if the user set `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_` or `GLIBC_TUNABLES`. A program that starts its threads first is therefore not tuned.
   The programs that use the crate are: `htoml` has no other threads, `hsqlite` starts one only for very deep expressions, and `hgrep` makes a block of 128 KiB before its first worker in every mode that was looked at (search, count, sorted, a list of patterns, `--files`).
+- `mallopt` is not called either once the pool of tasks of `heme-rt` has started (`threads_start`), as in Blood. With the limits fixed, lists that the threads have outgrown stay on the heaps of these threads: `hdu -0` needed 1.14 to 1.44 times the memory of Blood with four workers, and needs 0.94 to 0.99 times without.
 - Musl is left out when the crate is compiled, so nothing there refers to `mallopt`.
 
 ## `SmallHeap`

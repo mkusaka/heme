@@ -33,6 +33,11 @@ pub fn tune(size: usize) {
     }
 }
 
+/// From now on [`tune`] does nothing.
+pub fn leave() {
+    DONE.store(true, Ordering::Release);
+}
+
 #[cold]
 fn set_limits() {
     if !single_threaded() || user_chose() {

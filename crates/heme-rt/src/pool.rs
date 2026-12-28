@@ -400,6 +400,7 @@ static POOL: OnceLock<Pool> = OnceLock::new();
 /// The pool. The first call reads the limits of the host, and starts no thread.
 fn pool() -> &'static Pool {
     POOL.get_or_init(|| {
+        crate::heme_alloc::threads_start();
         let cpus = cpus();
         let slots = slots(cpus);
         let limit = std::env::var("BLOOD_THREADS").ok();

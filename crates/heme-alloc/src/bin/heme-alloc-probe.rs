@@ -12,6 +12,9 @@ fn main() {
         // It stays until the program ends.
         std::thread::spawn(std::thread::park);
     }
+    if std::env::args().nth(1).as_deref() == Some("pool-first") {
+        heme_alloc::threads_start();
+    }
     // SAFETY: `mallinfo2` has no preconditions.
     let mappings = || unsafe { libc::mallinfo2() }.hblks;
     let mapped = [MIB, 16 * MIB, 40 * MIB].map(|size| {

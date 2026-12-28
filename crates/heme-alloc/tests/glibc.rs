@@ -39,6 +39,12 @@ fn a_program_that_starts_a_thread_first_is_not_tuned() {
     assert_ne!(probe(&["thread-first"], &[]).0, TUNED);
 }
 
+/// A pool says so before it has any thread (`pool_state() != POOL_IDLE`), and its program keeps glibc's own limits, too.
+#[test]
+fn a_program_whose_pool_starts_first_is_not_tuned() {
+    assert_ne!(probe(&["pool-first"], &[]).0, TUNED);
+}
+
 /// What the limits are for: freed pages are used again instead of being asked for anew.
 #[test]
 fn growing_vectors_fault_less_with_the_limits() {

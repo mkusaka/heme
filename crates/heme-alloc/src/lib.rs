@@ -49,6 +49,16 @@ fn before(size: usize) {
     let _ = size;
 }
 
+/// Leaves the limits of glibc as they are from now on, unless they are fixed already. A pool of threads calls this before it starts.
+///
+/// Each thread has a heap of its own. With the limits fixed, the lists that its threads have outgrown stay on these heaps, and a
+/// program that hands the results of many threads to one needs half as much memory again. Blood does not fix them either once its
+/// pool has started (`pool_state() != POOL_IDLE` in `tune_glibc_mmap`).
+pub fn threads_start() {
+    #[cfg(all(target_os = "linux", target_env = "gnu", not(miri)))]
+    glibc::leave();
+}
+
 /// Moves a block to a new one of `size` bytes. When there is none, the old block stays and the
 /// result is null.
 ///
