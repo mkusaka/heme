@@ -51,4 +51,4 @@ compare = "trim"                       # exact (default) / trim / sort / none
 
 ## Patterns
 
-`patterns/` has 17 small functions in Blood, in plain Rust and in idiomatic Rust, for the table in [docs/blood-vs-rust.md](../docs/blood-vs-rust.md#the-same-work-in-blood-in-plain-rust-and-in-idiomatic-rust). `run.py` in it builds, compares and measures them. It needs the compiler of Blood and no crate, and nothing else depends on it.
+`patterns/` has 17 small functions in Blood, in plain Rust and in idiomatic Rust, for the table in [docs/blood-vs-rust.md](../docs/blood-vs-rust.md#the-same-work-in-blood-in-plain-rust-and-in-idiomatic-rust). `run.py` in it builds, compares and measures them. It needs the compiler of Blood and no crate, and nothing else depends on it. `patterns/grace` has them in Grace; [grace/bench/patterns.py](../grace/bench/patterns.py) compares the three languages.

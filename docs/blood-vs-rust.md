@@ -2,7 +2,7 @@
 
 What porting 20 programs from [Blood](https://github.com/anomalyco/blood) v0.0.23 and v0.0.25 to Rust has shown about the two languages: what each can express, how each uses memory and the system, which one tends to be faster at what, and what the Rust side needed to catch up.
 
-This is a log. It grows with the port; see [Adding to this file](#adding-to-this-file).
+This is a log. It grows with the port; see [Adding to this file](#adding-to-this-file). [Blood, Rust and Grace](blood-rust-grace.md) compares both with a third language.
 
 - Ratios are Heme divided by Blood, so below 1 is better for Heme. "Instructions" and "memory" are retired instructions and peak resident memory of the whole process, on macOS ARM64 unless a line says otherwise.
 - The machine was busy during nearly all measurements. Instructions and memory are fairly stable then, times are not. Nothing here is a published benchmark.
