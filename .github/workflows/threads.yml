@@ -27,6 +27,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
   tests:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: rustup toolchain install "$RUST" --profile minimal --component clippy && rustup default "$RUST"
-      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: nextest }
       - run: cargo clippy -p heme-rt --all-targets --features made-pool --locked -- -D warnings
       # Left out: a test of the terminal that counts the open files of the process. The pool's own thread opens one for a moment.
@@ -47,6 +49,8 @@ jobs:
         env:
           HEME_TEST_TIME_SCALE: ${{ runner.os == 'macOS' && '8' || '1' }}
   models:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -58,12 +62,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: nextest }
       - name: Every order of the threads
         run: $MODELS
   # The models are worth something only if they notice a mistake. Each of the 24 versions with one takes about five minutes.
   mistakes:
+    permissions:
+      contents: read
     if: github.event_name != 'push'
     strategy:
       fail-fast: false
@@ -80,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with: { tool: nextest }
       - run: |
           breaks=crates/heme-rt/src/threads/translated/models/breaks.py

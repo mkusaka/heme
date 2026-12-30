@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "312ac635e9911383",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run is started while one is running (it runs for pushed tags). add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: false\", so that a new run waits for the running release or deployment to finish instead of cancelling it. a newer run that is waiting replaces an older one that is waiting, so add \"queue: max\" when no release may be skipped"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "pipeline-without-pipefail",
+      "fingerprint": "6171c31e261a9197",
+      "context": "6f625087d93a99df",
+      "occurrence": 0,
+      "message": "failure of \"cargo\" is hidden in the pipeline \"cargo metadata --no-deps --format-version 1 | jq -r --arg c ...\" because the default shell runs \"bash -e {0}\" without pipefail. add \"set -o pipefail\" before the pipeline or use \"shell: bash\", which runs with pipefail"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "pipeline-without-pipefail",
+      "fingerprint": "7233791e4fbd934b",
+      "context": "877cf4a1ec0bce79",
+      "occurrence": 0,
+      "message": "failure of \"cargo\" is hidden in the pipeline \"cargo metadata --no-deps --format-version 1 | jq -r --arg c ...\" because the default shell runs \"bash -e {0}\" without pipefail. add \"set -o pipefail\" before the pipeline or use \"shell: bash\", which runs with pipefail"
+    },
+    {
+      "file": ".github/workflows/threads.yml",
+      "rule": "pipeline-without-pipefail",
+      "fingerprint": "020ef54b3da1a300",
+      "context": "814e3c5b7dd8e605",
+      "occurrence": 0,
+      "message": "failure of \"python3\" is hidden in the pipeline \"python3 $breaks | tee /dev/stderr | wc -l\" because the default shell runs \"bash -e {0}\" without pipefail. add \"set -o pipefail\" before the pipeline or use \"shell: bash\", which runs with pipefail"
+    }
+  ]
+}

@@ -11,6 +11,8 @@ env:
   TAG: ${{ github.ref_name }}
 jobs:
   build:
+    permissions:
+      contents: read
     strategy:
       matrix:
         include:
@@ -49,6 +51,7 @@ jobs:
           path: "*.tar.gz"
           if-no-files-found: error
   draft:
+    timeout-minutes: 360
     needs: build
     runs-on: ubuntu-latest
     permissions:
